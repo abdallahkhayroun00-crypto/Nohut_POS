@@ -332,3 +332,86 @@ test('N1: store_status_set refuses mismatched payload.storeId, confirms matching
   assert.equal(jClose.workingStatus, 'CLOSED');
   assert.equal(putCalls, 1);
 });
+
+test('Claude review note #1: simultaneous execute calls on same lease yield 1 confirmed + 1 conflict, no double effect', async () => {
+  let putCalls = 0;
+  let accepted = false;
+  const config = loadProxyConfig(makeEnv());
+  const tgo = createTgoClient(config, {
+    fetchImpl: async (url, init) => {
+      if (init.method === 'GET' && url.includes('/packages/pkg-race')) {
+        return new Response(
+          JSON.stringify({ id: 'pkg-race', packageStatus: 'Created', deliveryType: 'GO', lines: [] }),
+          { status: 200 },
+        );
+      }
+      if (init.method === 'PUT' && url.includes('/picked')) {
+        putCalls++;
+        if (!accepted) {
+          accepted = true;
+          return new Response('', { status: 200 });
+        }
+        return new Response(JSON.stringify({ message: 'already accepted' }), { status: 409 });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+  const handler = createTrendyolProxyHandler({
+    config,
+    tgo,
+    ports: {
+      authenticateAgent: async () => ({ restaurantId: SYNTH_RESTAURANT }),
+      validateCommandLease: async () => ({
+        valid: true,
+        payload: { packageId: 'pkg-race', action: 'accept', preparationMinutes: 15 },
+      }),
+    },
+  });
+
+  const body = { version: 1, action: 'execute', commandId: CMD_ID, leaseGeneration: 1, envelopeSha256: ENV_SHA };
+  const [r1, r2] = await Promise.all([handler(makeReq(body)), handler(makeReq(body))]);
+  const statuses = [ (await r1.json()).status, (await r2.json()).status ].sort();
+  assert.deepEqual(statuses, ['confirmed', 'conflict']);
+  assert.equal(putCalls, 2);
+});
+
+test('Claude review note #2: per-agent read rate limit returns 429 after cap without blocking execute', async () => {
+  let now = 1_700_000_000_000;
+  const config = loadProxyConfig(makeEnv());
+  const tgo = createTgoClient(config, {
+    fetchImpl: async (url, init) => {
+      if (init.method === 'GET' && url.includes('/stores')) {
+        return new Response(
+          JSON.stringify({
+            restaurants: [{ id: 316490, name: 'Nohut Falafel', supplierId: 999001, workingStatus: 'OPEN', workingHours: [] }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+  const handler = createTrendyolProxyHandler({
+    config,
+    tgo,
+    ports: { authenticateAgent: async () => ({ restaurantId: SYNTH_RESTAURANT }) },
+    maxReadsPerMinute: 2,
+    nowMs: () => now,
+  });
+
+  const r1 = await handler(makeReq({ version: 1, action: 'verify' }));
+  const r2 = await handler(makeReq({ version: 1, action: 'store_status_read' }));
+  const r3 = await handler(makeReq({ version: 1, action: 'verify' }));
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(r3.status, 429);
+  const j3 = await r3.json();
+  assert.equal(j3.status, 'rate_limited');
+  assert.ok(j3.retryAfterSeconds >= 1);
+
+  // After window advances by 61s, reads succeed again
+  now += 61_000;
+  const r4 = await handler(makeReq({ version: 1, action: 'verify' }));
+  assert.equal(r4.status, 200);
+});
+

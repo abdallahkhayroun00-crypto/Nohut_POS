@@ -39,7 +39,35 @@ function validateLeaseEnvelope(body) {
   );
 }
 
-export function createTrendyolProxyHandler({ config, tgo, ports }) {
+const READ_ACTIONS = new Set(['verify', 'poll', 'store_status_read']);
+const DEFAULT_MAX_READS_PER_MINUTE = 60;
+const RATE_WINDOW_MS = 60 * 1000;
+
+export function createTrendyolProxyHandler({
+  config,
+  tgo,
+  ports,
+  maxReadsPerMinute = DEFAULT_MAX_READS_PER_MINUTE,
+  nowMs = () => Date.now(),
+}) {
+  const readHitsByAgent = new Map();
+
+  function checkReadRateLimit(agentKey) {
+    if (!Number.isInteger(maxReadsPerMinute) || maxReadsPerMinute <= 0) return null;
+    const now = nowMs();
+    const cutoff = now - RATE_WINDOW_MS;
+    const prev = readHitsByAgent.get(agentKey) || [];
+    const recent = prev.filter((ts) => ts > cutoff);
+    if (recent.length >= maxReadsPerMinute) {
+      readHitsByAgent.set(agentKey, recent);
+      const retryAfterSeconds = Math.max(1, Math.ceil((recent[0] + RATE_WINDOW_MS - now) / 1000));
+      return retryAfterSeconds;
+    }
+    recent.push(now);
+    readHitsByAgent.set(agentKey, recent);
+    return null;
+  }
+
   return async function handle(req) {
     if (req.method !== 'POST') {
       return jsonResponse(405, { status: 'method_not_allowed' });
@@ -92,6 +120,13 @@ export function createTrendyolProxyHandler({ config, tgo, ports }) {
     }
     if (!agent || !agent.restaurantId || agent.restaurantId.toLowerCase() !== config.restaurantId) {
       return jsonResponse(403, { status: 'denied' });
+    }
+
+    if (READ_ACTIONS.has(body.action)) {
+      const retryAfterSeconds = checkReadRateLimit(agent.restaurantId.toLowerCase());
+      if (retryAfterSeconds !== null) {
+        return jsonResponse(429, { status: 'rate_limited', retryAfterSeconds });
+      }
     }
 
     // 1. Safe read-only credential & store verification
