@@ -51,7 +51,7 @@ The Functional column records test coverage.
 | Finans, giderler | `finance_ui.dart` | 🔄 duplicate page title removed; cards and pills already on the shared tokens | tests ✓ | |
 | Market takibi | `market_prices.dart`, `market_price_tracking.dart` | ⬜ | tests ✓ | |
 | Personel, Mesai, Vardiya, Maaş | `operations_ui.dart`, `workforce.dart`, `payroll.dart`, `shifts.dart` | 🔄 Ayarlar › Personel: duplicate title removed, normal-size Personel Ekle button. Windows weekly payroll and expenses live in Finans tabs, rendered by `sections_render_test` (Haftalık Maaşlar, Günlük Malzeme, Sabit, Diğer): already on the shared tokens, no change needed. Populated-data states still to review | tests ✓ | |
-| Bildirimler | `notifications_ui.dart`, `notification_center.dart` | ⬜ | tests ✓ | |
+| Bildirimler | `notifications_ui.dart`, `notification_center.dart` | 🔄 reviewed 2026-11-28 at 1536 (Ayarlar › Bildirimler & Sesler): empty state, Gün Sonu card and toggles already match the tokens; no change (decision recorded, owner visual approval pending) | tests ✓ | |
 | Ayarlar (9 pages), Yedekleme, Bulut | `simple_settings.dart`, `backup_ui.dart` | 🔄 (IA regrouped) | tests ✓ | Sync/backup stay Windows-only |
 | Dialogs, menus, empty/error/offline states | across | ⬜ | — | Shared components first |
 
