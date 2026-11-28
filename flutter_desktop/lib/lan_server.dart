@@ -29,7 +29,7 @@ class PosLanServer extends ChangeNotifier {
     : _staffHtml = staffHtml, _yoneticiHtml = yoneticiHtml;
   String? _yoneticiHtml;
   late final YoneticiApi? yonetici = authGate == null ? null : YoneticiApi(store, authGate!, platforms: platforms);
-  late final WorkforceApi? workforce = authGate == null ? null : WorkforceApi(store, authGate!);
+  late final WorkforceApi? workforce = authGate == null ? null : WorkforceApi(store, authGate!, google: googleProvider);
   late final QrMenuLanApi? menuApi =
       authGate == null ? null : QrMenuLanApi(store, authGate!, remote: menuRemote);
   /// Phones' QR publish / photo / POS sync, done with Windows' own key.

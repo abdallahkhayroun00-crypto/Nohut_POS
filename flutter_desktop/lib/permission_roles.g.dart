@@ -58,6 +58,8 @@ const Map<String, List<String>> permissionRoleDefaults = {
   'accounts.settle': ['Yönetici'],
   'integrations.view': ['Yönetici'],
   'reviews.reply': ['Yönetici'],
+  'reviews.view': ['Müdür', 'Yönetici'],
+  'google.view': ['Müdür', 'Yönetici'],
   'audit.view': ['Yönetici'],
   'users.manage': [],
 };

@@ -7,6 +7,7 @@ import 'performance_page.dart';
 import 'personel_dashboard.dart';
 import 'activation_page.dart';
 import 'staff_expense_page.dart';
+import 'customer_pages.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
 import 'pos_api.dart';
@@ -866,15 +867,35 @@ class _StaffHomeState extends State<StaffHome> {
         ])),
       ],
       if (!widget.ownerMode) ...[
-        const NohutSection('Menü'),
-        Card(child: ListTile(
-          key: const ValueKey('more-menu-admin'),
-          leading: const Icon(Icons.restaurant_menu_outlined),
-          title: const Text('Menü Yönetimi'),
-          subtitle: Text(c.api.signedIn ? 'Stok, fiyat ve QR görünürlüğü · yetkinize göre'
-              : 'Kendi hesabınızla giriş yapın'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: c.api.signedIn ? () => Navigator.of(context).push(menuAdminRoute(c.api)) : _login)),
+        const NohutSection('Müşteri'),
+        Card(child: Column(children: [
+          ListTile(
+            key: const ValueKey('more-reviews'),
+            leading: const Icon(Icons.star_outline),
+            title: const Text('Geri Bildirimler'),
+            subtitle: Text(c.api.signedIn ? 'Platform yorumları · yetkinize göre' : 'Kendi hesabınızla giriş yapın'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: c.api.signedIn ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => ReviewsPage(api: c.api))) : _login),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('more-google'),
+            leading: const Icon(Icons.place_outlined),
+            title: const Text('Google İşletme Profili'),
+            subtitle: Text(c.api.signedIn ? 'Google yorumları ve puan · yetkinize göre' : 'Kendi hesabınızla giriş yapın'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: c.api.signedIn ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => GooglePage(api: c.api))) : _login),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('more-menu-admin'),
+            leading: const Icon(Icons.restaurant_menu_outlined),
+            title: const Text('QR Menü Yönetimi'),
+            subtitle: Text(c.api.signedIn ? 'Stok, fiyat ve QR görünürlüğü · yetkinize göre'
+                : 'Kendi hesabınızla giriş yapın'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: c.api.signedIn ? () => Navigator.of(context).push(menuAdminRoute(c.api)) : _login),
+        ])),
         const NohutSection('Hesabım'),
         Card(child: Column(children: [
           ListTile(

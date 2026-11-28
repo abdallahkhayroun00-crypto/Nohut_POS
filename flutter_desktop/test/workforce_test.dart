@@ -295,4 +295,56 @@ void main() {
         throwsFormatException);
     expect(shiftPlansOf(store.read().data), isEmpty);
   });
+
+  test('Geri Bildirimler and Google are read-only views behind their own grants', () async {
+    final auth = LocalAuth(store.authDatabase, iterations: 1000);
+    await auth.createUser(username: 'sahip', password: 'owner-pass-1', role: 'Yönetici', isOwner: true);
+    await auth.createUser(username: 'ayse', password: 'staff-pass-1', role: 'Personel', employeeId: ayse);
+    await auth.createUser(username: 'mudur', password: 'mudur-pass-1', role: 'Müdür', employeeId: mehmet);
+    final snap = store.read();
+    snap.data['platformReviews'] = [
+      {'platform': 'trendyol_go', 'reviewId': 'r1', 'createdAt': '2026-11-20T10:00:00Z',
+        'rating': {'average': 50, 'flavor': 50}, 'comment': 'Çok lezzetli', 'products': ['Falafel']},
+      {'platform': 'trendyol_go', 'reviewId': 'r2', 'createdAt': '2026-11-21T10:00:00Z',
+        'rating': {'average': 20}, 'reply': {'text': 'Teşekkürler', 'status': 'APPROVED'}},
+    ];
+    store.replace(snap.data, snap.revision);
+    final server = PosLanServer(store, port: 0, staffHtml: '<p>', yoneticiHtml: '<p>', authGate: LanAuthGate(auth));
+    await server.start();
+    addTearDown(() async { await server.stop(); server.dispose(); });
+    Future<(int, Map)> call(String path, String cookie) async {
+      final c = HttpClient();
+      try {
+        final r = await c.openUrl('GET', Uri.parse('http://127.0.0.1:${server.port}$path'));
+        r.headers.set(HttpHeaders.cookieHeader, cookie);
+        final res = await r.close();
+        return (res.statusCode, jsonDecode(await res.transform(utf8.decoder).join()) as Map);
+      } finally { c.close(force: true); }
+    }
+    Future<String> login(String u, String p) async {
+      final c = HttpClient();
+      try {
+        final r = await c.openUrl('POST', Uri.parse('http://127.0.0.1:${server.port}/api/auth/login'));
+        r.headers.contentType = ContentType.json;
+        r.write(jsonEncode({'username': u, 'password': p, 'deviceId': 'device-$u-000000', 'client': 'personel'}));
+        final res = await r.close();
+        await res.drain<void>();
+        return res.headers.value(HttpHeaders.setCookieHeader)!.split(';').first;
+      } finally { c.close(force: true); }
+    }
+    auth.setSetting('lan_login_required', '0');
+    final staff = await login('ayse', 'staff-pass-1');
+    expect((await call('/api/work/reviews', staff)).$1, 403);
+    expect((await call('/api/work/google', staff)).$1, 403);
+    final mudur = await login('mudur', 'mudur-pass-1');
+    final (rs, rb) = await call('/api/work/reviews', mudur);
+    expect(rs, 200, reason: '$rb');
+    expect(rb['total'], 2);
+    expect((rb['reviews'] as List).first['reviewId'], 'r2', reason: 'newest first');
+    expect(((rb['reviews'] as List).last as Map).containsKey('customerName'), false, reason: 'no customer identity');
+    // Google is not linked on this PC: an honest "not connected", never fake data.
+    final (gs, gb) = await call('/api/work/google', mudur);
+    expect(gs, 200);
+    expect(gb['connected'], false);
+  });
 }

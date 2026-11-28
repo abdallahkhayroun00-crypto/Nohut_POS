@@ -52,7 +52,7 @@ const operationNames = {
   'shifts.manage': 'Vardiya planlama', 'payroll.view': 'Maaşları görme',
   'payroll.manage': 'Maaş ödemesi işleme', 'accounts.view': 'Cari hesapları görme',
   'accounts.settle': 'Cari hesap kapatma', 'integrations.view': 'Entegrasyonları görme',
-  'reviews.reply': 'Yorum yanıtlama', 'audit.view': 'Denetim kaydını görme',
+  'reviews.reply': 'Yorum yanıtlama', 'reviews.view': 'Geri bildirimleri görme', 'google.view': 'Google İşletme Profilini görme', 'audit.view': 'Denetim kaydını görme',
 };
 
 class AccountsPanel extends StatefulWidget {
