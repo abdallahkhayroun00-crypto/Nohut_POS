@@ -218,3 +218,10 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 | Android signing | JKS keystore + passwords in Secrets; verified by the "Verify Nohut Configuration" workflow. A full signed release build is still to run. |
 
 **KVKK gate (spec §12.2):** no real personal data goes to Supabase until the owner confirms the legal review. All tests use synthetic data.
+
+## 2026-11-28 (Claude, #51)
+
+- Owner request 16:25: Ek Sipariş one-tap repeat of account items and per-unit editing of multi-unit lines. Done on Windows (665cc84), native Personel (343d70f, `cart_units_test.dart`) and the LAN browser app (e6a8197).
+- LAN staff app header: two rows, 195 → 114 px at phone width (65145bd).
+- Owner requirement 17:21: no per-PC secrets (GitHub App key for QR, Trendyol GO, Yemeksepeti, Migros). Windows client `cloud_capabilities.dart` (7bedb7c) hides the `.pem` and key prompts only when the #46 `cloud-capabilities` endpoint reports the capability true; fail-closed otherwise. QR publish and Trendyol polling still use the local path until verified cutover. Cutover blocker: whether #53 wires image uploads (asset publication throws `asset_publication_disabled` otherwise).
+- Reviews posted: #52 (no blockers, read-only), #53 (partial: token, publish and dispatcher files only).

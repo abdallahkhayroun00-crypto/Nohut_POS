@@ -81,7 +81,9 @@ The Functional column records test coverage.
 
 | Surface | Visual | Functional | Notes |
 |---|---|---|---|
-| Personel: login/PIN, Masalar, Ürünler, Sepet, Siparişler, detail, Mesai, Menü | ⬜ (Menü 🔄) | Playwright smoke ✓ | Serif-heavy legacy CSS; align to tokens |
+| Personel: header | ✓ 2026-11-28 (390/360 px: 195 → 114 px, two rows, hidden-label bug fixed; screenshots `screens/premium/lan-header/`) | browser check ✓ | Real-page Playwright check on a mocked page; owner visual approval still pending |
+| Personel: Sepet (per-unit split, one-tap account repeat) | ✓ | browser check ✓ | Owner request 2026-11-28 16:25 |
+| Personel: login/PIN, Masalar, Ürünler, siparişler, detail, Mesai, Menü | ⬜ (Menü 🔄) | Playwright smoke ✓ | Serif-heavy legacy CSS; align to tokens |
 | Yönetici: Özet, Sipariş, Menü, Personel, Finans, Gün Sonu | ⬜ (Menü 🔄) | smoke ✓ | |
 
 ### Cloud PWAs (`pwa/src/personel`, `pwa/src/yonetici`)
