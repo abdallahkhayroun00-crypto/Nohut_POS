@@ -7,6 +7,7 @@ import 'performance_page.dart';
 import 'personel_dashboard.dart';
 import 'activation_page.dart';
 import 'staff_expense_page.dart';
+import 'floor_plan_view.dart';
 import 'models.dart';
 import 'pos_api.dart';
 import 'style.dart';
@@ -481,11 +482,9 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   Widget _tablePage(double width) {
-    final cols = width >= 1100 ? 5 : width >= 800 ? 4 : width >= 330 ? 3 : 2;
     final busy = [for (var n = 1; n <= 5; n++)
       if (c.orders.any((o) => o['source'] == 'Masa' && o['table'] == n)) n];
     final pickups = c.orders.where((o) => o['source'] == 'Gel-Al').length;
-    final nc = context.nohut, scheme = Theme.of(context).colorScheme;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
       _heading('Masa Planı', 'Masayı seçerek sipariş oluşturun'),
       const SizedBox(height: 12),
@@ -494,51 +493,7 @@ class _StaffHomeState extends State<StaffHome> {
         NohutMetric(label: 'Açık Gel-Al', value: '$pickups', icon: Icons.takeout_dining_outlined),
       ]),
       const SizedBox(height: 14),
-      GridView.count(
-        crossAxisCount: cols,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.02,
-        children: [
-          for (var n = 1; n <= 5; n++)
-            Builder(builder: (context) {
-              final o = c.orders.where((o) =>
-                  o['source'] == 'Masa' && o['table'] == n).firstOrNull;
-              final taken = o != null;
-              return Material(
-                color: taken ? scheme.secondaryContainer : nc.card,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(color: taken ? scheme.secondary : nc.outline, width: taken ? 1.4 : 1)),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _chooseTable(n),
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Icon(Icons.table_restaurant_outlined, size: 20,
-                          color: taken ? scheme.onSecondaryContainer : nc.muted),
-                        const Spacer(),
-                        Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle,
-                          color: taken ? scheme.secondary : nc.success)),
-                      ]),
-                      const Spacer(),
-                      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-                        child: Text('Masa $n', style: TextStyle(fontFamily: 'Bree', fontSize: 21,
-                          color: taken ? scheme.onSecondaryContainer : nc.heading))),
-                      Text(taken ? money(orderTotal(o)) : 'Boş',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
-                          color: taken ? scheme.onSecondaryContainer : nc.muted)),
-                    ]),
-                  ),
-                ),
-              );
-            }),
-        ],
-      ),
+      FloorPlanView(orders: c.orders, plan: c.state['floorPlan'], onTable: _chooseTable),
       const SizedBox(height: 14),
       FilledButton.tonalIcon(
         onPressed: () => setState(() {
