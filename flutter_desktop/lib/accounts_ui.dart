@@ -361,7 +361,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             'sonra uygulamadaki 6 haneli kodu girin.'),
         const SizedBox(height: 10),
         SizedBox(width: 200, height: 200, child: QrImageView(data: uri, backgroundColor: Colors.white)),
-        SelectableText(secret, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+        SelectableText(secret, style: const TextStyle(fontFamily: 'Consolas', fontFamilyFallback: ['Courier New', 'monospace'], fontSize: 12)),
         TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6,
             decoration: const InputDecoration(labelText: 'Doğrulama kodu')),
       ])),
@@ -568,8 +568,36 @@ class _AccountsPanelState extends State<AccountsPanel> {
       ]),
       _card('Son güvenlik olayları', 'Girişler, yetki değişiklikleri ve kaldırılan cihazlar.', [
         for (final a in auth.audit(limit: 15))
-          Text('${a['at']}  ${a['action']}', style: const TextStyle(fontSize: 12)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(
+            auditLine(a, {for (final u in users) '${u['userId']}': '${u['username']}'}),
+            style: const TextStyle(fontSize: 12.5))),
       ]),
     ]);
   }
+}
+
+
+const _auditLabels = {
+  'login': 'Giriş yaptı', 'login.failed': 'Hatalı giriş denemesi', 'logout': 'Çıkış yaptı',
+  'unlock.failed': 'Hatalı PIN denemesi', 'pin.set': 'PIN belirlendi',
+  'pin.cleared_after_failures': 'PIN çok hatalı denendiği için silindi',
+  'user.create': 'Hesap oluşturuldu', 'user.activation_issued': 'Aktivasyon kodu oluşturuldu',
+  'user.activated': 'Hesap etkinleştirildi', 'activation.failed': 'Hatalı aktivasyon kodu',
+  'user.password_reset': 'Şifre sıfırlandı', 'user.pin_reset': 'PIN sıfırlandı',
+  'user.role': 'Rol değişti', 'user.sessions_revoked': 'Oturumlar kapatıldı',
+  'grant.add': 'Yetki eklendi', 'setting.update': 'Ayar değişti',
+  'device.enroll': 'Cihaz eklendi', 'device.revoke': 'Cihaz kaldırıldı',
+  'mfa.enroll': 'İki adımlı doğrulama kuruldu', 'mfa.verified': 'İki adımlı doğrulama geçildi',
+  'mfa.failed': 'Hatalı doğrulama kodu',
+};
+
+/// "28.11 22:37 · Hesap oluşturuldu · mehmet", for the security list.
+String auditLine(Map a, Map<String, String> names) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final at = DateTime.tryParse('${a['at']}')?.toLocal();
+  final when = at == null ? '${a['at']}'
+      : '${two(at.day)}.${two(at.month)} ${two(at.hour)}:${two(at.minute)}';
+  final action = '${a['action']}';
+  final who = names['${a['target']}'];
+  return [when, _auditLabels[action] ?? action, if (who != null) who].join(' · ');
 }

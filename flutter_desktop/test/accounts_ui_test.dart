@@ -100,4 +100,11 @@ void main() {
     // Codes not used yet: phones keep the old picker until someone activates.
     expect(auth.lanLoginRequired, false);
   });
+
+  test('security events read as Turkish lines with the person named', () {
+    expect(auditLine({'at': '2026-11-28T19:37:11Z', 'action': 'user.create', 'target': 'u1'}, {'u1': 'mehmet'}),
+        endsWith('Hesap oluşturuldu · mehmet'));
+    expect(auditLine({'at': 'not a date', 'action': 'weird.new', 'target': null}, {}),
+        'not a date · weird.new');
+  });
 }
