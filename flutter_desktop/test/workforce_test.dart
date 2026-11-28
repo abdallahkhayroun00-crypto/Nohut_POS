@@ -223,6 +223,7 @@ void main() {
       } finally { c.close(force: true); }
     }
     // Legacy shared panel mode is still on, but /api/work needs a person.
+    auth.setSetting('lan_login_required', '0');
     expect(auth.lanLoginRequired, false);
     expect((await call('GET', '/api/work/week')).$1, 401);
     final staff = await login('ayse', 'staff-pass-1', 'personel');

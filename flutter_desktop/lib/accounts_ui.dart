@@ -375,7 +375,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
           value: auth.lanLoginRequired,
           title: const Text('Bireysel giriş zorunlu'),
           subtitle: const Text('Açıkken telefonlar ad seçerek değil, kendi kullanıcı adı ve şifresiyle girer. '
-              'Önce çalışanlar için hesap oluşturun.'),
+              'Çalışan hesabı oluşturulunca otomatik açık gelir; buradan kapatabilirsiniz.'),
           onChanged: (v) async {
             if (v && users.length < 2 &&
                 !await _confirm('Yalnızca sahip hesabı var', 'Henüz çalışan hesabı yok. Açarsanız telefonlarda yalnızca sahip giriş yapabilir. Devam edilsin mi?')) {

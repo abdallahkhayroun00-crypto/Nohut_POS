@@ -29,6 +29,8 @@ void main() {
     await tester.pumpWidget(host(auth));
     expect(find.byKey(const ValueKey('user-ayse')), findsOneWidget);
     expect(find.textContaining('Personel · Ayşe · 1 cihaz'), findsOneWidget);
+    auth.setSetting('lan_login_required', '0');
+    await tester.pumpWidget(host(auth));
     expect(auth.lanLoginRequired, false);
     await tester.tap(find.byKey(const ValueKey('lan-login-required')));
     await tester.pump();

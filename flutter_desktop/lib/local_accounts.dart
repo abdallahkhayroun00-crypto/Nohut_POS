@@ -185,9 +185,15 @@ class LocalAuth {
     _audit('setting.update', actor: actor, target: key, detail: {'value': value});
   }
 
-  /// "Bireysel giriş zorunlu": LAN apps need an individual login. Off until
-  /// the owner turns it on, so existing restaurant phones keep working.
-  bool get lanLoginRequired => setting('lan_login_required') == '1';
+  /// "Bireysel giriş zorunlu": LAN apps need an individual login (username +
+  /// PIN), not a name picker. An explicit owner choice always wins; until
+  /// then it is on as soon as a staff account exists, so phones that have no
+  /// individual accounts yet keep working.
+  bool get lanLoginRequired {
+    final chosen = setting('lan_login_required');
+    if (chosen != null) return chosen == '1';
+    return db.select('SELECT 1 FROM auth_users WHERE active=1 AND is_owner=0 LIMIT 1').isNotEmpty;
+  }
 
   /// Loads the owner-configured idle lock (minutes) into [idleLock].
   void loadSettings() {

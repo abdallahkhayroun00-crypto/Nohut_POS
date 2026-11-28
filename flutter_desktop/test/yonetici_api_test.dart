@@ -65,6 +65,7 @@ void main() {
     expect(page, 200);
     expect(html, contains('Yönetici'));
     // Even with "Bireysel giriş zorunlu" off (legacy Personel mode).
+    auth.setSetting('lan_login_required', '0');
     expect(auth.lanLoginRequired, false);
     final (status, body, _) = await call('GET', '/api/yonetici/overview?day=$day');
     expect(status, 401);
