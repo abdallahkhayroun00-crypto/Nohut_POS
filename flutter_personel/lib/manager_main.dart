@@ -569,6 +569,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Finans')),body:ManagerFinancePage(store:finance)))),
           icon:const Icon(Icons.account_balance_wallet),label:const Text('Finans · Giderler · Aylık Rapor')),
+        const SizedBox(height:8),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Hızlı Günlük Gider')),body:ExpenseDraftPage(store:finance,ownerMode:true)))),
           icon:const Icon(Icons.add),label:const Text('Hızlı Günlük Gider')),

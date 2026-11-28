@@ -64,7 +64,7 @@ The Functional column records test coverage.
 | Masalar, Sipariş/Ürünler, Sepet, Siparişler | `home.dart` | 🔄 first pass | `order_tabs_render_test` (13: phone, dark, 320 px at 1.3×) ✓ | Fixed: product categories showed raw Windows keys (`wrap`, `plate`, `drink`); now Dürümler / Porsiyonlar / İçecekler in Windows order (`menuCategoryLabels`). Siparişler rows gain source icon and item count. Renders: `screens/personel/orders/`. Sepet polish 7e00813: qty × unit price, Not/Çıkar details, compact stepper, Ek sipariş hint, sticky total + send. Next: table tile status word |
 | Mesai ve Maaşım (Mesai, Vardiya, Maaş) | `work_page.dart` | 🔄 | ✓ | |
 | Menü Yönetimi | `menu_admin_page.dart` | 🔄 | 8 ✓ | Full parity incl. publish (ea4b42b) |
-| Daha Fazla, Gider taslakları, Ayarlar | `home.dart`, `expense_drafts.dart` | ⬜ | ✓ | |
+| Daha Fazla, Gider taslakları, Ayarlar | `home.dart`, `expense_drafts.dart` | 🔄 Daha Fazla reviewed 2026-11-28 (no change); Gider taslakları pending | ✓ | |
 
 ### Android Yönetici (`flutter_personel`, manager mode)
 
@@ -74,7 +74,7 @@ The Functional column records test coverage.
 | Personel, Maaş, Ekip Performansı | `manager_main.dart`, `owner_payroll.dart`, `team_performance_page.dart` | 🔄 | ✓ `team_performance_page_test` (3) | |
 | Raporlar: Satış Analizi, Yoğunluk | `sales_page.dart`, `demand_page.dart` | 🔄 new, awaiting owner approval | `sales_page_test` (4), `demand_page_test` (4) ✓ | |
 | Pairing | `manager_main.dart` (`_OwnerPair`) | 🔄 redesign 83bd4fd | `login_render_test` ✓ | |
-| Finans | `manager_finance.dart` | ⬜ | ✓ | |
+| Finans | `manager_main.dart` | 🔄 2026-11-28: missing gap between action buttons fixed; data states not reviewed | ✓ | |
 | QR Menü, Ayarlar | `manager_main.dart` | 🔄 | ✓ | |
 
 ### LAN browser apps (`flutter_desktop/assets/staff.html`, `yonetici.html`)
@@ -84,7 +84,8 @@ The Functional column records test coverage.
 | Personel: header | ✓ 2026-11-28 (390/360 px: 195 → 114 px, two rows, hidden-label bug fixed; screenshots `screens/premium/lan-header/`) | browser check ✓ | Real-page Playwright check on a mocked page; owner visual approval still pending |
 | Personel: Sepet (per-unit split, one-tap account repeat) | ✓ | browser check ✓ | Owner request 2026-11-28 16:25 |
 | Personel: login/PIN, Masalar, Ürünler, siparişler, detail, Mesai, Menü | ⬜ (Menü 🔄) | Playwright smoke ✓ | Serif-heavy legacy CSS; align to tokens |
-| Yönetici: Özet, Sipariş, Menü, Personel, Finans, Gün Sonu | ⬜ (Menü 🔄) | smoke ✓ | |
+| Yönetici: shell (header, bottom nav, Özet) at 390 px | ✓ 2026-11-28 reviewed, no change needed (67 px header, no horizontal scroll) | smoke ✓ | Data states not reviewed (page was loaded without a server) |
+| Yönetici: Sipariş, Menü, Personel, Finans, Gün Sonu | ⬜ (Menü 🔄) | smoke ✓ | |
 
 ### Cloud PWAs (`pwa/src/personel`, `pwa/src/yonetici`)
 

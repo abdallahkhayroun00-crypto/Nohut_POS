@@ -154,6 +154,29 @@ void main() {
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
+    testWidgets('staff Daha Fazla $m', (t) async {
+      await renderScreen(t, 'staff-more-$m', MaterialApp(debugShowCheckedModeBanner: false,
+          theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+          home: StaffHome(controller: staffController(), onUnpair: () {})),
+          brightness: mode, before: (t) async {
+            await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Daha Fazla')));
+            await t.pumpAndSettle();
+          });
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('owner Finans $m', (t) async {
+      final api = FakeOwnerApi();
+      await renderScreen(t, 'owner-finance-$m', MaterialApp(debugShowCheckedModeBanner: false,
+          theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+          home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
+          brightness: mode, before: (t) async {
+            await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Finans')));
+            await t.pumpAndSettle();
+          });
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
     testWidgets('owner Ayarlar $m', (t) async {
       final api = FakeOwnerApi();
       await renderScreen(t, 'owner-settings-$m', MaterialApp(debugShowCheckedModeBanner: false,
