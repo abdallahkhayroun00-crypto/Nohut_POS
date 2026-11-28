@@ -177,6 +177,83 @@ class _AccountsPanelState extends State<AccountsPanel> {
     if (userId != null) await _issueActivation(userId!, name.text.trim(), confirm: false);
   }
 
+  /// Staff already in Personel keep their linked history: one account per
+  /// person, linked by employee id, each with a one-time activation code.
+  Future<void> _fromEmployees() async {
+    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
+    final pending = [for (final e in widget.employees)
+      if (e['active'] != false && e['id'] != null && !linked.contains(e['id'])) e];
+    if (pending.isEmpty) {
+      _toast('Hesabı olmayan personel yok.');
+      return;
+    }
+    final taken = <String>{};
+    final names = <int, TextEditingController>{};
+    for (final e in pending) {
+      final n = auth.suggestUsername('${e['name']}', taken);
+      taken.add(n);
+      names[e['id'] as int] = TextEditingController(text: n);
+    }
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Personelden hesap oluştur'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Her personel kayıtlı verisiyle (mesai, maaş, siparişler) bağlı kalır. '
+          'Kullanıcı adlarını değiştirebilirsiniz. Herkese tek kullanımlık aktivasyon kodu verilir; '
+          'kişi kodla kendi şifresini ve PIN’ini belirler.'),
+        const SizedBox(height: 10),
+        for (final e in pending)
+          Padding(padding: const EdgeInsets.only(top: 8), child: TextField(
+            key: ValueKey('from-employee-${e['id']}'),
+            controller: names[e['id'] as int],
+            decoration: InputDecoration(labelText: '${e['name']} · kullanıcı adı'))),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('from-employees-create'),
+          onPressed: () => Navigator.pop(c, true), child: Text('${pending.length} hesap oluştur')),
+      ],
+    ));
+    if (ok != true) return;
+    final done = <(String, String)>[];
+    final failed = <String>[];
+    final rnd = Random.secure();
+    for (final e in pending) {
+      final username = names[e['id'] as int]!.text.trim();
+      try {
+        final placeholder = List.generate(32, (_) => rnd.nextInt(36).toRadixString(36)).join();
+        final id = await auth.createUser(username: username, password: placeholder,
+            role: 'Personel', employeeId: e['id'] as int, actor: actor);
+        final i = await auth.issueActivation(id, actor: actor);
+        done.add((username, i.code));
+      } on LocalAuthException catch (err) {
+        failed.add('${e['name']}: ${err.message.isNotEmpty ? err.message : err.code}');
+      }
+    }
+    for (final t in names.values) {
+      t.dispose();
+    }
+    if (mounted) setState(() {});
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Aktivasyon kodları'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (u, code) in done)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+            Expanded(child: Text(u, style: const TextStyle(fontWeight: FontWeight.w700))),
+            SelectableText(code, key: ValueKey('code-$u'), style: const TextStyle(
+              fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 3, color: NohutBrand.green)),
+          ])),
+        for (final f in failed) Text(f, style: const TextStyle(color: Colors.red)),
+        const SizedBox(height: 10),
+        const Text('Kodlar 72 saat geçerli ve tek kullanımlıktır. Bu pencere kapanınca bir daha gösterilmez; '
+          'gerekirse kişinin menüsünden yenisini oluşturun.'),
+      ]))),
+      actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
+    ));
+  }
+
   Future<void> _issueActivation(String userId, String username, {bool confirm = true}) async {
     if (confirm && !await _confirm('Aktivasyon kodu oluştur',
         '$username için yeni bir tek seferlik kod oluşturulsun mu? Mevcut şifresi ve açık oturumları geçersiz olur; '
@@ -458,12 +535,20 @@ class _AccountsPanelState extends State<AccountsPanel> {
               ],
             ),
           ),
-        Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-          key: const ValueKey('add-user'),
-          onPressed: _userDialog,
-          icon: const Icon(Icons.person_add_alt_outlined),
-          label: const Text('Kullanıcı ekle'),
-        )),
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            key: const ValueKey('add-user'),
+            onPressed: _userDialog,
+            icon: const Icon(Icons.person_add_alt_outlined),
+            label: const Text('Kullanıcı ekle'),
+          ),
+          FilledButton.tonalIcon(
+            key: const ValueKey('accounts-from-employees'),
+            onPressed: _fromEmployees,
+            icon: const Icon(Icons.groups_2_outlined),
+            label: const Text('Personelden hesap oluştur'),
+          ),
+        ]),
       ]),
       _card('Güvenilen cihazlar', 'Bir telefon kaybolursa buradan kaldırın; oturumu hemen kapanır.', [
         if (devices.isEmpty) const Text('Henüz giriş yapılmış cihaz yok.'),

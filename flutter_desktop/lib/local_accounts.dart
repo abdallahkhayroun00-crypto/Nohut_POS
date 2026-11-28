@@ -187,12 +187,14 @@ class LocalAuth {
 
   /// "Bireysel giriş zorunlu": LAN apps need an individual login (username +
   /// PIN), not a name picker. An explicit owner choice always wins; until
-  /// then it is on as soon as a staff account exists, so phones that have no
-  /// individual accounts yet keep working.
+  /// then it is on as soon as one staff account is activated (has a password
+  /// or PIN of its own, not a pending code), so phones keep working while
+  /// accounts are still being handed out.
   bool get lanLoginRequired {
     final chosen = setting('lan_login_required');
     if (chosen != null) return chosen == '1';
-    return db.select('SELECT 1 FROM auth_users WHERE active=1 AND is_owner=0 LIMIT 1').isNotEmpty;
+    return db.select('SELECT 1 FROM auth_users u WHERE u.active=1 AND u.is_owner=0 '
+        'AND NOT EXISTS (SELECT 1 FROM auth_activations a WHERE a.user_id=u.user_id) LIMIT 1').isNotEmpty;
   }
 
   /// Loads the owner-configured idle lock (minutes) into [idleLock].
@@ -305,6 +307,26 @@ class LocalAuth {
           jsonEncode((defaultGrants(role).toList()..sort())), _now()]);
     _audit('user.create', actor: actor, target: id, detail: {'role': role, 'owner': isOwner});
     return id;
+  }
+
+  /// A free login name from a person's display name ("Ayşe Yılmaz" becomes
+  /// "ayse"), unique among [taken] and existing accounts. Always valid.
+  String suggestUsername(String displayName, [Set<String> taken = const {}]) {
+    const from = 'çğıöşüÇĞİÖŞÜâîûÂÎÛ', to = 'cgiosuCGIOSUaiuAIU';
+    var first = displayName.trim().split(RegExp(r'\s+')).first;
+    for (var i = 0; i < from.length; i++) {
+      first = first.replaceAll(from[i], to[i]);
+    }
+    var base = first.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (base.length < 3) base = (base + 'personel').substring(0, base.length < 3 ? 3 + base.length : base.length);
+    if (base.length > 28) base = base.substring(0, 28);
+    bool used(String n) => taken.contains(n) ||
+        db.select('SELECT 1 FROM auth_users WHERE username=?', [n]).isNotEmpty;
+    var name = base, n = 2;
+    while (used(name)) {
+      name = '$base${n++}';
+    }
+    return name;
   }
 
   String _uuid() {

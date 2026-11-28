@@ -63,7 +63,7 @@ void main() {
 
   String cookieOf(String? setCookie) => setCookie!.split(';').first;
 
-  test('with a staff account, individual login is on by default', () async {
+  test('with an activated staff account, individual login is on by default', () async {
     expect(auth.lanLoginRequired, true);
     expect((await call('GET', '/api/state')).$1, 401);
   });
