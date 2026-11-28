@@ -49,6 +49,15 @@ const nohutStorePlaces = <MarketStorePlace>[
     branchName: 'MAVİ DURAK',
     address: 'Kemalpaşa Mah. Döner Sk. No:29/A, 54050 Serdivan / Sakarya',
     googleMapsFeatureId: '0x14ccb2902b5902ff:0x61bed91bd9283862'),
+  // Added from the owner's written address (2026-11-28). No Google Maps pin
+  // was supplied: the id is a manual marker, and the coordinates are the
+  // Mavi Durak neighbourhood, used only to suggest nearby price-service
+  // depots. A depot is never queried until the owner confirms it.
+  MarketStorePlace('sok-1', 'ŞOK', 'ŞOK Mavi Durak',
+    40.7632, 30.3570,
+    branchName: 'MAVİ DURAK',
+    address: 'Kemalpaşa Mah. 185. Sk. No:12/D, 54050 Serdivan / Sakarya',
+    googleMapsFeatureId: 'manual:sok-mavi-durak'),
 ];
 
 String marketBrandKey(String input) {
@@ -57,6 +66,7 @@ String marketBrandKey(String input) {
   if (lower.startsWith('a101')) return 'a101';
   if (lower.startsWith('bim')) return 'bim';
   if (lower.startsWith('hakmar')) return 'hakmar';
+  if (lower.startsWith('sok') || lower.startsWith('şok')) return 'sok';
   return lower;
 }
 
