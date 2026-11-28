@@ -29,5 +29,27 @@ void main() {
     final due = [a, b, c, d, e].fold<int>(0, (n, o) => n + orderDueCents(o));
     expect(col.cashCents + col.cardCents + due, perf, reason: 'net collected + open balance = sales');
     expect(col.refundCents, 50);
+    final r = dayReconciliation(s, day);
+    expect(r.salesCents, perf);
+    expect(r.unpaidCents, due);
+    expect(r.residualCents, 0);
+  });
+
+  test('yesterday\'s account paid today is explained, not a mismatch', () {
+    final s = <String, dynamic>{...emptyPosState()};
+    final old = newLocalOrder(state: s, source: 'Masa', table: 1,
+        productLines: [line(0, 'Dürüm', 160, 2)]);
+    final fresh = newLocalOrder(state: s, source: 'Masa', table: 2,
+        productLines: [line(1, 'Tabak', 230, 1)]);
+    final yesterday = DateTime.now().toUtc().subtract(const Duration(days: 1)).toIso8601String();
+    old['createdAt'] = yesterday;
+    recordPayment(old, orderDueCents(old), 'Kart');   // paid today
+    recordPayment(fresh, orderDueCents(fresh), 'Kart');
+    final day = istanbulDay(DateTime.now());
+    final r = dayReconciliation(s, day);
+    expect(r.salesCents, 23000);
+    expect(r.otherReceiptsCents, 32000);
+    expect(r.collectedCents, 55000);
+    expect(r.residualCents, 0);
   });
 }
