@@ -9,6 +9,8 @@ import 'finance_logic.dart';
 import 'finance_pdf.dart';
 import 'market_prices.dart';
 import 'operations_ui.dart' show askFields, EditState;
+import 'payroll.dart' show payrollWeek;
+import 'workforce.dart' show istanbulDayOfInstant;
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 
@@ -1400,11 +1402,44 @@ class _FinancePanelState extends State<FinancePanel> {
     hours.dispose(); bonus.dispose(); advance.dispose();
   }
 
+  /// Payroll ledger (same math as the phones: payrollWeek): earned, paid,
+  /// remaining and status per person for the selected week.
+  Widget _ledger() {
+    final rows = payrollWeek(widget.state, week, today: istanbulDayOfInstant(DateTime.now()));
+    if (rows.isEmpty) return const SizedBox.shrink();
+    String money(Object? c) => c is int ? formatTry(c) : '—';
+    return Card(
+      key: const ValueKey('payroll-ledger'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Maaş Defteri', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Expanded(flex: 3, child: Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                Expanded(flex: 2, child: Text('Kazanılan ${money(r['earnedCents'])}')),
+                Expanded(flex: 2, child: Text('Ödenen ${money(r['paidCents'])}')),
+                Expanded(flex: 2, child: Text('Kalan ${money(r['remainingCents'])}')),
+                Expanded(flex: 2, child: Text('${r['financialStatus']}',
+                  textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w700))),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
   Widget _payroll() {
     final list = financeRows(widget.state, 'weeklyPayroll')
       .where((p) => p['weekStart'] == week)
       .toList();
-    final total = list.fold<int>(0, (v, p) => v + (p['grossCents'] as int));
+    final ledgerEarned = payrollWeek(widget.state, week, today: istanbulDayOfInstant(DateTime.now()))
+      .where((r) => r['legacy'] != true && r['earnedCents'] is int)
+      .fold<int>(0, (v, r) => v + (r['earnedCents'] as int));
+    final total = list.fold<int>(0, (v, p) => v + (p['grossCents'] as int)) + ledgerEarned;
     final end = weekEndOf(week);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1430,7 +1465,8 @@ class _FinancePanelState extends State<FinancePanel> {
         ]),
         _metric('Haftalık hak ediş', formatTry(total),
           Icons.groups_outlined),
-        if (list.isEmpty)
+        _ledger(),
+        if (list.isEmpty && payrollWeek(widget.state, week, today: istanbulDayOfInstant(DateTime.now())).isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(20),
             child: Text('Bu hafta için maaş kaydı yok.'))),
         for (final p in list)
