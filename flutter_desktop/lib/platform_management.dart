@@ -9,6 +9,8 @@ library;
 
 import 'package:nohut_core/platform_status.dart';
 
+import 'tgo_review_api.dart';
+import 'trendyol_admin.dart';
 import 'trendyol_go_readonly.dart';
 
 abstract class PlatformControl {
@@ -76,4 +78,135 @@ class DeferredPlatformControl implements PlatformControl {
   Future<void> setStoreStatus(String provider, PlatformWorking target,
           {required PlatformWorking expected}) =>
       _resolve().setStoreStatus(provider, target, expected: expected);
+}
+
+/// Windows-local Trendyol GO control until the cloud provider path (#50)
+/// is verified. Uses the PC's own credentials and only the documented
+/// endpoints: `GET .../stores` (read-back, `workingStatus`) and
+/// `PUT .../stores/{id}/status` (OPEN/CLOSED). Rules:
+///  * `load` never calls the provider (the Ana Sayfa widget polls it);
+///  * a command first reads the store back and refuses unless the live
+///    status still equals what the operator saw (`expected`);
+///  * exactly one restaurant must be returned for the supplier, otherwise
+///    nothing is changed (no guessing which branch);
+///  * after the PUT the store is read back; only that readback is shown
+///    as the new status. Nothing is retried.
+/// Yemeksepeti and Migros Yemek stay on [PendingPlatformControl].
+class LocalTrendyolPlatformControl implements PlatformControl {
+  LocalTrendyolPlatformControl({
+    required this.fallback,
+    required this.api,
+    required this.admin,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  final PlatformControl fallback;
+  final TgoReviewApi? Function() api;
+  final TgoMealAdmin? Function() admin;
+  final DateTime Function() _now;
+
+  PlatformWorking _working = PlatformWorking.unknown;
+  String? _storeId, _storeName, _note;
+  DateTime? _verifiedAt;
+  final List<PlatformAuditEntry> _audit = [];
+
+  static const _tgo = 'trendyol_go';
+
+  @override
+  Future<List<PlatformCard>> load() async {
+    final base = await fallback.load();
+    final reader = api();
+    if (reader == null || admin() == null) return base;
+    final card = PlatformCard(
+      provider: _tgo,
+      connection: PlatformConnection.connected,
+      working: _working,
+      verifiedStoreId: _storeId,
+      verifiedStoreName: _storeName,
+      lastVerifiedAt: _verifiedAt,
+      audit: List.unmodifiable(_audit.reversed.take(5)),
+      canToggleStore: true,
+      note: _note ?? (_verifiedAt == null
+          ? 'Güncel durumu görmek için Yenile\'ye basın.' : null),
+    );
+    return [for (final c in base) c.provider == _tgo ? card : c];
+  }
+
+  Future<TgoStore?> _read() async {
+    final reader = api();
+    if (reader == null) throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
+    final res = await reader.stores();
+    if (!res.ok) throw const PlatformUnavailable('Trendyol GO durumu okunamadı. Bağlantıyı kontrol edip yeniden deneyin.');
+    if (res.stores.length != 1) {
+      _note = res.stores.isEmpty
+          ? 'Trendyol GO hesabında restoran bulunamadı.'
+          : 'Hesapta birden fazla restoran var; hangisinin değişeceği doğrulanamadığı için Aç/Kapat kapalı.';
+      _working = PlatformWorking.unknown;
+      _storeId = null;
+      _storeName = null;
+      return null;
+    }
+    final store = res.stores.single;
+    _note = null;
+    _storeId = store.id;
+    _storeName = store.name;
+    _working = switch (store.workingStatus) {
+      'OPEN' => PlatformWorking.open,
+      'CLOSED' => PlatformWorking.closed,
+      _ => PlatformWorking.unknown,
+    };
+    _verifiedAt = _now().toUtc();
+    return store;
+  }
+
+  @override
+  Future<void> refresh(String provider) async {
+    if (provider != _tgo) return fallback.refresh(provider);
+    await _read();
+  }
+
+  @override
+  Future<void> setStoreStatus(String provider, PlatformWorking target,
+      {required PlatformWorking expected}) async {
+    if (provider != _tgo) {
+      return fallback.setStoreStatus(provider, target, expected: expected);
+    }
+    if (target == PlatformWorking.unknown || target == expected) {
+      throw const PlatformUnavailable('Geçersiz Aç/Kapat isteği.');
+    }
+    final writer = admin();
+    if (writer == null) {
+      throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
+    }
+    final before = await _read();
+    if (before == null || _working == PlatformWorking.unknown) {
+      throw PlatformUnavailable(_note ?? 'Güncel durum doğrulanamadı.');
+    }
+    if (_working != expected) {
+      throw const PlatformUnavailable('Restoran durumu bu arada değişti. Yenileyip tekrar deneyin.');
+    }
+    final id = int.tryParse(before.id);
+    if (id == null) throw const PlatformUnavailable('Restoran kimliği geçersiz.');
+    final from = PlatformCard.workingWire(_working);
+    final to = PlatformCard.workingWire(target);
+    String outcome;
+    try {
+      await writer.updateStoreStatus(
+          storeId: id, open: target == PlatformWorking.open);
+      await _read();
+      outcome = _working == target ? 'confirmed' : 'unconfirmed';
+    } on FormatException catch (e) {
+      _audit.add(PlatformAuditEntry(at: _now().toUtc().toIso8601String(),
+          actor: 'Windows POS', action: 'store_status', oldStatus: from,
+          newStatus: to, outcome: 'failed'));
+      throw PlatformUnavailable(e.message);
+    }
+    _audit.add(PlatformAuditEntry(at: _now().toUtc().toIso8601String(),
+        actor: 'Windows POS', action: 'store_status', oldStatus: from,
+        newStatus: to, outcome: outcome));
+    if (outcome != 'confirmed') {
+      throw const PlatformUnavailable(
+          'Platform isteği kabul etti ama durum henüz doğrulanamadı. Biraz sonra Yenile\'ye basın.');
+    }
+  }
 }

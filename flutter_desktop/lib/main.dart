@@ -57,6 +57,7 @@ import 'backup_service.dart';
 import 'backup_ui.dart';
 import 'platform_workflows.dart';
 import 'review_sync_service.dart';
+import 'trendyol_admin.dart' show TgoMealAdmin;
 import 'tgo_review_api.dart';
 import 'local_accounts.dart';
 import 'payroll.dart' show ensureOwnerPayrollDefault;
@@ -188,7 +189,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final QrMenuAutoSync qrSync;
   late final TrendyolGoReadonly tgo;
   /// One source for Platform Yönetimi and the Ana Sayfa quick widget.
-  late final PlatformControl platformControl = PendingPlatformControl(tgo: tgo);
+  late final PlatformControl platformControl = LocalTrendyolPlatformControl(
+    fallback: PendingPlatformControl(tgo: tgo),
+    api: () {
+      final c = tgo.credentials;
+      if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
+      return TgoReviewApi(c.supplierId, tgoHttpGet(c));
+    },
+    admin: () {
+      final c = tgo.credentials;
+      if (!TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
+          c == null || !c.valid) return null;
+      return TgoMealAdmin(c);
+    },
+  );
   late final ReviewSyncService reviewSync;
   final List<Json> _pendingReviewPopups = [];
   Timer? _reviewPopupTimer;
