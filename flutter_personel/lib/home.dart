@@ -290,6 +290,11 @@ class _StaffHomeState extends State<StaffHome> {
     );
   }
 
+  String _initial() {
+    final label = _signedInLabel().trim();
+    return label.isEmpty ? '?' : label.characters.first.toUpperCase();
+  }
+
   String _signedInLabel() {
     final id = c.api.sessionEmployeeId;
     final name = c.employees.where((e) => e['id'] == id).map((e) => '${e['name']}').firstOrNull;
@@ -833,7 +838,7 @@ class _StaffHomeState extends State<StaffHome> {
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
     return ListView(padding: const EdgeInsets.all(16), children: [
       _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', 'Android yerel uygulama'),
-      if (!widget.ownerMode && (canWork || hasDrafts)) ...[
+      if (!widget.ownerMode && canWork) ...[
         const NohutSection('Çalışmam'),
         Card(child: Column(children: [
           if (canWork) ...[
@@ -858,10 +863,6 @@ class _StaffHomeState extends State<StaffHome> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => StaffExpensePage(api: c.api))))
-          else if (hasDrafts)
-            ListTile(leading: const Icon(Icons.account_balance_wallet_outlined), title: const Text('Giderler'),
-              subtitle: const Text('Hızlı Gider Ekle'),
-              trailing: const Icon(Icons.chevron_right), onTap: () => setState(() => tab = 5)),
         ])),
       ],
       if (!widget.ownerMode) ...[
@@ -1020,33 +1021,34 @@ class _StaffHomeState extends State<StaffHome> {
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Center(child: Text(widget.ownerName ?? 'İşletme sahibi', overflow: TextOverflow.ellipsis)))
               else if (c.api.signedIn) ...[
-                if (c.api.sessionEmployeeId != null)
-                  IconButton(tooltip: 'Mesai ve Maaşım', onPressed: () => _openWork(),
-                    icon: const Icon(Icons.badge_outlined)),
                 PopupMenuButton<String>(
+                  key: const ValueKey('account-menu'),
                   tooltip: 'Hesabım',
                   onSelected: (v) async {
                     if (v == 'work') _openWork();
+                    if (v == 'performance') {
+                      Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => PerformancePage(api: c.api)));
+                    }
                     if (v == 'logout') {
                       await c.api.logout();
                       if (mounted) setState(() {});
                     }
                   },
                   itemBuilder: (_) => [
-                    if (c.api.sessionEmployeeId != null)
-                      const PopupMenuItem(value: 'work', child: Text('Mesai ve Maaşım')),
+                    PopupMenuItem(enabled: false, child: Text(_signedInLabel(),
+                      style: const TextStyle(fontWeight: FontWeight.w800))),
+                    if (c.api.sessionEmployeeId != null) ...const [
+                      PopupMenuItem(value: 'work', child: Text('Mesai ve Maaşım')),
+                      PopupMenuItem(value: 'performance', child: Text('Performansım')),
+                    ],
                     const PopupMenuItem(value: 'logout', child: Text('Çıkış Yap')),
                   ],
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.verified_user_outlined, size: 20),
-                      // Compact phones: the icon alone, so the brand stays readable.
-                      if (width >= 380) ...[
-                        const SizedBox(width: 6),
-                        ConstrainedBox(constraints: BoxConstraints(maxWidth: wide ? 180 : 96),
-                          child: Text(_signedInLabel(), overflow: TextOverflow.ellipsis)),
-                      ],
-                    ])),
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: CircleAvatar(radius: 18,
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      child: Text(_initial(), style: TextStyle(fontFamily: 'Bree', fontSize: 16,
+                        color: Theme.of(context).colorScheme.onPrimary)))),
                 ),
               ]
               else if (c.api.loginRequired)
@@ -1082,6 +1084,7 @@ class _StaffHomeState extends State<StaffHome> {
                 onPressed: c.refresh,
                 icon: const Icon(Icons.sync),
               ),
+              const SizedBox(width: 4),
             ],
           ),
           body: Row(children: [

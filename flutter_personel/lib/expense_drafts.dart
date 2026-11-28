@@ -427,32 +427,6 @@ class _ExpenseDraftPageState extends State<ExpenseDraftPage> {
     }
   }
 
-  Future<void> _configure() async {
-    final controller = TextEditingController();
-    final secret = await showDialog<String>(context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Yönetici Finans Anahtarı'),
-        content: TextField(controller: controller, obscureText: true,
-          autocorrect: false, enableSuggestions: false,
-          decoration: const InputDecoration(labelText: 'Windows finans anahtarı')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Bağla')),
-        ],
-      ));
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    controller.dispose();
-    if (secret == null || !mounted) return;
-    try {
-      await widget.store.configure(secret);
-      await widget.store.sync(force: true);
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Geçersiz finans anahtarı.')));
-    }
-  }
-
   String _status(Map<String, dynamic> e) => switch (e['status']) {
     'synced' => e['voided'] == true ? 'İptal' : 'Senkronize edildi',
     'pending' => 'Onay bekliyor · tekrar gönderilecek',
@@ -471,15 +445,13 @@ class _ExpenseDraftPageState extends State<ExpenseDraftPage> {
             style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
           const Text('Çevrimdışı giriş · Windows onayı gelene kadar giderler '
-            'bekler. Finans anahtarı ile restoran ağına bağlanın.'),
+            'bekler.'),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            if (!widget.ownerMode) OutlinedButton.icon(onPressed: widget.store.syncing ? null : _configure,
-              icon: const Icon(Icons.vpn_key_outlined), label: const Text('Finans Anahtarı')),
             OutlinedButton.icon(onPressed: widget.store.syncing ? null :
               () => widget.store.sync(force: true), icon: const Icon(Icons.sync),
               label: const Text('Bekleyenleri Gönder')),
           ]),
-          OutlinedButton.icon(
+          if (widget.ownerMode) OutlinedButton.icon(
             onPressed: () async {
               if (!await widget.store.configured()) {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(

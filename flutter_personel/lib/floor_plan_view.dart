@@ -57,6 +57,15 @@ int _due(Json o) {
   return left > 0 ? left : 0;
 }
 
+/// Right edge of the drawn room (0..1): right-most table + its chairs.
+double _xMax(Map<int, Rect> rects) {
+  var right = .0;
+  for (final r in rects.values) {
+    if (r.right > right) right = r.right;
+  }
+  return (right + .07).clamp(.55, 1.0);
+}
+
 class FloorPlanView extends StatelessWidget {
   const FloorPlanView({
     super.key,
@@ -108,19 +117,22 @@ class FloorPlanView extends StatelessWidget {
         ]),
         const SizedBox(height: 10),
         LayoutBuilder(builder: (context, c) {
-          final w = c.maxWidth, h = w * .92;
+          // Crop the empty right side of the room: the canvas ends just
+          // after the right-most table and its chairs.
+          final xMax = _xMax(rects);
+          final w = c.maxWidth, h = w * .9;
           return SizedBox(
             key: const ValueKey('floor-canvas'),
             width: w, height: h,
             child: Stack(children: [
-              Positioned.fill(child: CustomPaint(painter: _FloorPainter(rects, w, nc.outline))),
-              Positioned(left: w * .133, top: h * .333 + 6,
+              Positioned.fill(child: CustomPaint(painter: _FloorPainter(rects, w, nc.outline, xMax))),
+              Positioned(left: w * .133 / xMax, top: h * .333 + 6,
                 child: const Text('KAPI', style: TextStyle(color: Color(0xffbd6b5c),
                   fontSize: 11, letterSpacing: 1.6, fontWeight: FontWeight.w900))),
-              Positioned(right: 14, top: h * .333 + 4,
+              Positioned(right: 14, bottom: 12,
                 child: const Text('OTURMA ALANI', style: TextStyle(color: Color(0xffa0b5a0),
                   fontSize: 8.5, letterSpacing: 1.4, fontWeight: FontWeight.bold))),
-              for (final n in [2, 1, 3, 4, 5]) _table(n, rects[n]!, w, h),
+              for (final n in [2, 1, 3, 4, 5]) _table(n, rects[n]!, w, h, xMax),
             ]),
           );
         }),
@@ -139,12 +151,12 @@ class FloorPlanView extends StatelessWidget {
     ]),
   );
 
-  Widget _table(int n, Rect r, double w, double h) {
+  Widget _table(int n, Rect r, double w, double h, double xMax) {
     final o = _order(n);
     final tone = FloorTone.of(o);
     // Touch-sized: never narrower than 52 dp or lower than 44 dp.
-    var width = r.width * w, height = r.height * h;
-    var left = r.left * w, top = r.top * h;
+    var width = r.width * w / xMax, height = r.height * h;
+    var left = r.left * w / xMax, top = r.top * h;
     if (width < 52) { left -= (52 - width) / 2; width = 52; }
     if (height < 44) { top -= (44 - height) / 2; height = 44; }
     left = left.clamp(0.0, w - width);
@@ -204,28 +216,29 @@ class FloorPlanView extends StatelessWidget {
 }
 
 class _FloorPainter extends CustomPainter {
-  const _FloorPainter(this.tables, this.width, this.border);
+  const _FloorPainter(this.tables, this.width, this.border, this.xMax);
   final Map<int, Rect> tables;
   final double width;
   final Color border;
+  final double xMax;
 
   @override
   void paint(Canvas canvas, Size size) {
     final wall = Paint()..color = const Color(0xffdf968c)..strokeWidth = 3;
-    canvas.drawLine(Offset(0, size.height * .333), Offset(size.width * .118, size.height * .333), wall);
-    canvas.drawLine(Offset(size.width * .221, size.height * .333), Offset(size.width, size.height * .333), wall);
+    canvas.drawLine(Offset(0, size.height * .333), Offset(size.width * .118 / xMax, size.height * .333), wall);
+    canvas.drawLine(Offset(size.width * .221 / xMax, size.height * .333), Offset(size.width, size.height * .333), wall);
     final outer = Paint()..color = const Color(0xffddb25a);
     final inner = Paint()..color = const Color(0xffffe5a2);
     final radius = (width / 48).clamp(5.5, 8.0);
     void chair(double x, double y) {
-      final p = Offset(size.width * x, size.height * y);
+      final p = Offset(size.width * x / xMax, size.height * y);
       canvas.drawCircle(p, radius, outer);
       canvas.drawCircle(p, radius * .7, inner);
       canvas.drawCircle(p, radius * .33, outer);
     }
     // Chair offsets are in dp-equivalent fractions so they hug the tables on
     // the taller phone canvas.
-    final dx = radius * 1.6 / size.width, dyT = radius * 1.7 / size.height, dyB = radius * 2.3 / size.height;
+    final dx = radius * 1.6 * xMax / size.width, dyT = radius * 1.7 / size.height, dyB = radius * 2.3 / size.height;
     for (final n in tables.keys) {
       final r = tables[n]!;
       if (n == 1 || n == 2) {
@@ -252,5 +265,5 @@ class _FloorPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _FloorPainter old) => old.tables != tables || old.width != width;
+  bool shouldRepaint(covariant _FloorPainter old) => old.tables != tables || old.width != width || old.xMax != xMax;
 }
