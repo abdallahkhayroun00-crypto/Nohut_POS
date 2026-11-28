@@ -141,6 +141,28 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
 
+      // Split dialogs from the same account (only when the seed allows them).
+      await click(t, find.text('Masa Planı').last);
+      await click(t, onPlan('Masa 3'));
+      final byProduct = find.text('Ürün seçerek öde');
+      if (byProduct.evaluate().isNotEmpty) {
+        await click(t, byProduct.last);
+        expect(t.takeException(), isNull);
+        await shot(t, 'flow-$name-7-urun-secerek-ode');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+      }
+      final equal = find.byTooltip('Hesabı eşit böl');
+      if (equal.evaluate().isNotEmpty) {
+        await click(t, equal.last);
+        expect(t.takeException(), isNull);
+        await shot(t, 'flow-$name-8-esit-bol');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+
       await click(t, find.text('Ödeme Bekleyen').last);
       await shot(t, 'flow-$name-4-odeme-bekleyen');
       expect(t.takeException(), isNull);
