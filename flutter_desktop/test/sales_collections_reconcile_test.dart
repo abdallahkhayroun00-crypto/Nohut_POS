@@ -10,7 +10,7 @@ Json line(int id, String name, int price, int qty) =>
     {'productId': id, 'name': name, 'price': price, 'qty': qty};
 
 void main() {
-  test('performance total (Performans) equals Nakit + Kart + açık bakiye on the same day, with refunds and partial payments, () {
+  test('performance total (Performans) equals Nakit + Kart + açık bakiye on the same day, with refunds and partial payments', () {
     final s = <String, dynamic>{...emptyPosState()};
     Json mk(List<Json> l, {int table = 1}) => newLocalOrder(state: s, source: 'Masa', table: table, productLines: l);
     final a = mk([line(0, 'Dürüm', 160, 2)], table: 1);
