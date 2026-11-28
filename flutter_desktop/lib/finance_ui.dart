@@ -267,6 +267,7 @@ class _FinancePanelState extends State<FinancePanel> {
     'BİM' => const Color(0xffCA283C),
     'A101' => const Color(0xff1686B5),
     'Hakmar' => const Color(0xff268052),
+    'Şok' => const Color(0xffC98A00),
     _ => const Color(0xff6F7180),
   };
 
