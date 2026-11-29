@@ -82,6 +82,14 @@ are not integrated into this release audit.
 - Base #46 eight workflow runs independently observed green at b6d641b;
   this is CI evidence, not approval of all backend or physical release gates.
   See `docs/release/INDEPENDENT_RELEASE_AUDIT.md` for findings and remaining gates.
+- Artifact follow-up (2026-11-29): downloaded b6d641b Setup from CI 46250732369;
+  ZIP digest and bundled Setup checksum both match, actual PE version 2.0.0.14,
+  Authenticode **NotSigned**. Enabled Defender (signature 1.463.522.0) custom
+  scan found no threats / exit 0 for that file. Setup was not executed; this
+  does not close physical installation/behavioral-detection/incident gates.
+  #58 release-source CI 46252419892 and HTTP CI 46252419950 passed; Windows
+  46252419922 still pending at this checkpoint. RE-05/06 requested from Claude
+  on #55 comment 7254428751, not silently fixed in another agent's ownership.
 
 ### Task board (§23)
 

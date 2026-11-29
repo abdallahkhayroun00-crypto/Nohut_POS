@@ -46,6 +46,35 @@ dependency lockfile changes are part of this audit. SQL/large dataset parity
 and backend security review remain coordinated with Gemini/Claude; their
 reported results are not relabelled as new independent Codex executions.
 
+## Downloaded Setup artifact verification (2026-11-29)
+
+Read-only inspection of run **46250732369**, artifact **15306223123**,
+`NohutFalafel-Windows-Setup`, source **b6d641b**:
+
+- Downloaded ZIP SHA-256 matches GitHub's artifact digest:
+  `3c79bec76d106e689b589d69ef290ae2cf9955bb7f9282e32a145eec67c98653`.
+- Extracted Setup SHA-256 matches its bundled `SHA256SUMS.txt`:
+  `8ca953795bd27932f5caf565281e8213a49ecd35030f8f063d5ec607fb0a0a91`.
+- PE FileVersion and ProductVersion are **2.0.0.14** (desktop `2.0.0+14`).
+- Actual `Get-AuthenticodeSignature` status: **NotSigned**. Do not describe
+  this installer as publisher-signed.
+- Microsoft Defender was enabled with real-time protection enabled, signature
+  **1.463.522.0**. A custom scan of this exact downloaded Setup using
+  `MpCmdRun.exe -Scan -ScanType 3 -File <artifact>` completed with exit **0**,
+  **found no threats**. No protection setting was changed.
+
+The executable was **not run**. This scan does not establish clean install,
+SmartScreen reputation, absence of runtime behavioral detections, another
+antivirus result, or resolution of the reported restaurant-PC incident.
+Physical checks and exact incident metadata remain necessary. No production
+profile, database, credential or QR publication was touched.
+
+PR #58 CI at c475962: release-source regression **46252419892 passed**;
+actual HTTP/PostgreSQL **46252419950 passed**; Windows build **46252419922**
+was still running when this evidence was recorded. Backend stress result
+cb968db and its subsequent SQL changes belong to Gemini's report, not to this
+downloaded b6d641b artifact.
+
 ## Remaining release gates
 
 1. Integrate the agreed #46 backend and #55/#57 convergence under independent
