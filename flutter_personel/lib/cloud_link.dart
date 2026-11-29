@@ -168,6 +168,11 @@ class CloudLink {
           client: client, permissionVersion: i.permissionVersion ?? 0);
     });
 
+  final _requestIds = <String, String>{};
+  /// One stable UUID per screen-level request id, so a retry after a lost
+  /// reply is the same cloud command and Windows records it once.
+  String requestIdFor(String key) => _requestIds.putIfAbsent(key, _uuid);
+
   /// Queues a command for Windows. Never means "done": the POS confirms later.
   Future<Json> enqueue(String action, Json payload) async {
     final requestId = '${payload['requestId'] ?? _uuid()}';

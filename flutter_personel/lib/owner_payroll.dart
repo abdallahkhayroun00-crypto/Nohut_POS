@@ -99,10 +99,13 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
     String message;
     var unknown = false;
     try {
-      await widget.request({'operation': 'managerWrite', 'requestId': requestId,
+      final reply = await widget.request({'operation': 'managerWrite', 'requestId': requestId,
         'action': 'payroll_payment', 'data': payload});
-      ids.done(payload);
-      message = 'Ödeme Windows’a kaydedildi.';
+      // Queued over the cloud: keep the id so an identical tap is the same command.
+      if (reply['queued'] != true) ids.done(payload);
+      message = reply['queued'] == true
+          ? 'Ödeme Windows’a gönderildi; Windows onaylayınca görünür.'
+          : 'Ödeme Windows’a kaydedildi.';
       HapticFeedback.mediumImpact();
     } on FormatException catch (e) {
       ids.done(payload);
