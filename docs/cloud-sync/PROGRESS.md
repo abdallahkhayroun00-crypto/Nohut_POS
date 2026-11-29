@@ -576,7 +576,7 @@ PR #39: previous head 15316b1 all checks passed (PostgreSQL, auth and Windows bu
 | Post-activation reconciliation (Mutabakat) | PR open | #67 |
 | Activation invites (6 chars, Personel+Yönetici) — Gemini #66 continued on one branch | PR open; fixed: failed attempts were rolled back by RAISE (lock/throttle never engaged), `display_name` test error, registry-drift failure; added `public.nohut_activate_account`, BFF `/api/auth/activate` | #68 |
 | PWA sign-in gate (Giriş / İlk Aktivasyon / PIN) | in #68; production still shows "awaiting data" after sign-in | `pwa/src/shared/session.ts` |
-| Cloud read projections for apps (orders/tables/menu → StaffState, OwnerOverview, MonthView) | **not started** — largest remaining item | needs SQL read RPCs + PWA adapter |
+| Cloud read projections for apps | **StaffState read implemented** (`public.nohut_staff_state`: open Masa/Gel-Al orders, menu, employees; JWT identity, `tables.view`/`menu.view`, no contact data; SQL test + PWA `cloud-read.ts` + tests; in #68). **Not done:** online/platform orders, notices, OwnerOverview, MonthView, sales (Yönetici dashboard) | `supabase/migrations/20261129040000_nohut_app_staff_state.sql` |
 | Android Personel/Yönetici cloud login/activation parity | not started (local activation page exists, 6 chars) | |
 | iPhone status label, Finans/iPhone UI checks | not started | |
 | PWA deploy source binding (RE-05), installer uninstall tests (RE-06) | RE-05 `--commit-hash` and RE-06 WMI check already on main; no new tests | |
