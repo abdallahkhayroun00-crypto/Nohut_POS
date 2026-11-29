@@ -111,6 +111,10 @@ class FirstSyncController extends ChangeNotifier {
       message = e.message;
     } on FormatException catch (e) {
       message = 'Hazırlık tamamlanamadı: ${e.message}';
+    } on Object catch (e) {
+      // Never swallow a failure silently: show the kind of error (no data) next to the action.
+      message = 'Beklenmeyen hata (${e.runtimeType}). Kayıtlarınız değişmedi; tekrar deneyin. '
+          'Sürerse Ayarlar › Yedekleme\'den yedek alıp destek isteyin.';
     } finally {
       busy = false;
       plan = currentInitialSyncPlan(db);
@@ -125,7 +129,9 @@ class FirstSyncController extends ChangeNotifier {
   });
 
   /// Step 2: identities, then a snapshot of the current revision.
-  Future<void> prepare() => _guard(() async {
+  Future<void> prepare() => _guard(() async => _prepareNow());
+
+  void _prepareNow() {
     store.prepareCloudOrderIdentities();
     final snap = store.read();
     build = buildSnapshotCategories(db, state: snap.data, revision: snap.revision,
@@ -134,20 +140,33 @@ class FirstSyncController extends ChangeNotifier {
         now: _clock());
     builtRevision = snap.revision;
     message = '';
-  });
+  }
 
   /// Step 3: freeze. Refuses (stale) if the POS changed since [prepare].
   Future<void> freeze() => _guard(() async {
-    final b = build, rev = builtRevision;
-    if (b == null || rev == null) return;
+    if (planOpen || active) {
+      message = 'Anlık görüntü zaten donduruldu; yeniden dondurulmaz.';
+      return;
+    }
+    var b = build, rev = builtRevision;
+    if (b == null || rev == null) {
+      // The preview was lost (e.g. a failed attempt): prepare again, then freeze that exact snapshot.
+      _prepareNow();
+      b = build;
+      rev = builtRevision;
+      if (b == null || rev == null) return;
+    }
     try {
       planInitialSync(db, snapshotRevision: rev, categories: b.categories, clock: _clock);
     } on InitialSyncException catch (e) {
-      if (e.code == 'stale_snapshot') {
-        build = null;
-        builtRevision = null;
-      }
-      rethrow;
+      if (e.code != 'stale_snapshot') rethrow;
+      // The POS changed since the preview. One bounded retry on a fresh snapshot, never over a frozen plan.
+      build = null;
+      builtRevision = null;
+      _prepareNow();
+      final b2 = build, rev2 = builtRevision;
+      if (b2 == null || rev2 == null) return;
+      planInitialSync(db, snapshotRevision: rev2, categories: b2.categories, clock: _clock);
     }
     message = 'Anlık görüntü donduruldu. Şimdi yedek alıp başlatabilirsiniz.';
   });
@@ -363,6 +382,10 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
               onPressed: c.busy ? null : c.freeze,
               icon: const Icon(Icons.lock_clock_outlined),
               label: Text('${b.eventCount} kaydı dondur')),
+          if (c.busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+          if (!frozen && c.message.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.message,
+              key: const ValueKey('first-sync-freeze-message'), style: const TextStyle(fontWeight: FontWeight.w600))),
         ]),
       _step(4, 'Yedek al ve gönder',
         'Önce şifreli yedek alınıp doğrulanır. Gönderim yarıda kalırsa kaldığı yerden devam eder.',
