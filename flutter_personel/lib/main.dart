@@ -35,6 +35,7 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
 
   Future<void> _initialize() async {
     try {
+      await controller.api.enableCloud('personel');
       await controller.start();
     } catch (e) {
       debugPrint('Android initialization failed: $e');

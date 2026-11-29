@@ -1,0 +1,177 @@
+/// Cloud mode for the Android apps: the same username + PIN, from anywhere.
+/// Sign-in goes through the login BFF ([CloudSession]); reads call the
+/// authorised `nohut_staff_state` / `nohut_owner_overview` RPCs with the
+/// user's own token; writes are queued commands that Windows executes
+/// ([CloudCommandChannel]). Nothing here decides who the person is or what
+/// they may do: the database does.
+library;
+
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+import 'cloud_command_channel.dart';
+import 'cloud_session.dart';
+
+typedef Json = Map<String, dynamic>;
+
+/// Build-time configuration (`--dart-define`). Public values only: the
+/// Supabase publishable key is public by design; no secret is ever embedded.
+class CloudConfig {
+  const CloudConfig({required this.base, required this.supabase, required this.publishableKey});
+  final Uri base, supabase;
+  final String publishableKey;
+
+  static CloudConfig? fromEnvironment(String client) {
+    const url = String.fromEnvironment('NOHUT_SUPABASE_URL');
+    const key = String.fromEnvironment('NOHUT_SUPABASE_PUBLISHABLE_KEY');
+    const personel = String.fromEnvironment('NOHUT_CLOUD_BASE_PERSONEL', defaultValue: 'https://nohut-personel.pages.dev');
+    const yonetici = String.fromEnvironment('NOHUT_CLOUD_BASE_YONETICI', defaultValue: 'https://nohut-yonetici.pages.dev');
+    if (url.isEmpty || key.isEmpty) return null;
+    return CloudConfig(
+      base: Uri.parse(client == 'yonetici' ? yonetici : personel),
+      supabase: Uri.parse(url),
+      publishableKey: key,
+    );
+  }
+}
+
+class SecureSessionStore implements SessionStore {
+  SecureSessionStore(this.client, [FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage();
+  final String client;
+  final FlutterSecureStorage _s;
+  String _k(String key) => 'cloud.$client.$key';
+  @override
+  Future<String?> read(String key) => _s.read(key: _k(key));
+  @override
+  Future<void> write(String key, String? value) =>
+      value == null ? _s.delete(key: _k(key)) : _s.write(key: _k(key), value: value);
+}
+
+String _uuid() {
+  final r = Random.secure();
+  final b = List.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+class CloudLink {
+  CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http})
+      : _http = http ?? _newClient(),
+        session = CloudSession(
+          base: config.base, client: client, newDeviceId: _uuid,
+          store: store ?? SecureSessionStore(client), http: http),
+        _storeRef = store ?? SecureSessionStore(client);
+
+  static http.Client _newClient() => http.Client();
+  final CloudConfig config;
+  final String client; // 'personel' | 'yonetici'
+  final CloudSession session;
+  final http.Client _http;
+  final SessionStore _storeRef;
+  CloudSessionInfo? info;
+
+  static const _infoKey = 'info';
+  bool get signedIn => info != null && session.accessToken.isNotEmpty;
+
+  Future<void> _remember(CloudSessionInfo i) async {
+    info = i;
+    await _storeRef.write(_infoKey, jsonEncode({
+      'username': i.username, 'role': i.role, 'is_owner': i.isOwner, 'has_pin': i.hasPin,
+      'grants': i.grants, 'employee_id': i.employeeId, 'permission_version': i.permissionVersion}));
+  }
+
+  /// Restores a remembered cloud session after an app restart: the refresh
+  /// cookie stays in secure storage; a new access token needs the PIN unlock.
+  Future<void> restore() async {
+    final raw = await _storeRef.read(_infoKey);
+    if (raw == null) return;
+    try {
+      info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
+    } catch (_) {
+      info = null;
+    }
+  }
+
+  bool get needsUnlock => info != null && session.accessToken.isEmpty;
+
+  Future<void> login(String username, String pin) => _apply(session.login(username, pin));
+  Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin));
+  Future<void> unlock(String pin) => _apply(session.unlock(pin));
+
+  Future<void> _apply(Future<AuthOutcome> call) async {
+    final out = await call;
+    switch (out) {
+      case AuthOk(:final session):
+        await _remember(session);
+      case AuthRefused(:final code):
+        throw FormatException(authMessage(code));
+    }
+  }
+
+  Future<void> logout() async {
+    await session.logout();
+    info = null;
+    await _storeRef.write(_infoKey, null);
+  }
+
+  Future<Json> _rpc(String fn, Json args) async {
+    if (!signedIn) throw const FormatException('Giriş gerekli. Kullanıcı adınızla giriş yapın.');
+    final device = await session.deviceId();
+    final res = await _http.post(
+      config.supabase.replace(path: '/rest/v1/rpc/$fn'),
+      headers: {'apikey': config.publishableKey, 'Authorization': 'Bearer ${session.accessToken}', 'Content-Type': 'application/json'},
+      body: jsonEncode({'p_device_id': device, 'p_client': client, ...args}),
+    ).timeout(const Duration(seconds: 15));
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw const FormatException('Giriş gerekli. Kullanıcı adınızla giriş yapın.');
+    }
+    if (res.statusCode != 200) throw const FormatException('Bulut verisi alınamadı.');
+    final data = jsonDecode(utf8.decode(res.bodyBytes));
+    if (data is! Map) throw const FormatException('Geçersiz sunucu yanıtı');
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Same shape as the LAN bootstrap: {revision, state}.
+  Future<Json> staffBootstrap() async {
+    final data = await _rpc('nohut_staff_state', {});
+    if (data['status'] != 'ok') throw const FormatException('Bulut verisi alınamadı.');
+    final s = data['state'] is Map ? Map<String, dynamic>.from(data['state'] as Map) : <String, dynamic>{};
+    for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
+      s[k] = s[k] is List ? s[k] : <dynamic>[];
+    }
+    return {'revision': 0, 'state': s, 'serverId': 'cloud'};
+  }
+
+  Future<Json?> ownerOverview(String? day) async {
+    final data = await _rpc('nohut_owner_overview', {'p_day': day});
+    return data['status'] == 'ok' && data['overview'] is Map ? Map<String, dynamic>.from(data['overview'] as Map) : null;
+  }
+
+  late final CloudCommandChannel _commands = CloudCommandChannel(
+    url: config.supabase, publishableKey: config.publishableKey,
+    authorityAvailable: () => true, client: _http,
+    session: () async {
+      final i = info;
+      if (i == null || session.accessToken.isEmpty) return null;
+      return CloudCommandSession(accessToken: session.accessToken, deviceId: await session.deviceId(),
+          client: client, permissionVersion: i.permissionVersion ?? 0);
+    });
+
+  /// Queues a command for Windows. Never means "done": the POS confirms later.
+  Future<Json> enqueue(String action, Json payload) async {
+    final requestId = '${payload['requestId'] ?? _uuid()}';
+    final body = {...payload}..remove('requestId')..remove('staffId');
+    final r = await _commands.enqueue(requestId, action, body);
+    if (r.state == CloudCommandState.rejected) {
+      throw const FormatException('İşlem reddedildi. Ekranı yenileyip tekrar deneyin.');
+    }
+    return {'ok': true, 'pending': true, 'orderNumber': 'Bekliyor', 'requestId': requestId};
+  }
+
+  void close() { _http.close(); }
+}

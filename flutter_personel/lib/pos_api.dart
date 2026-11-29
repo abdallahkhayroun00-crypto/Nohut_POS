@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'cloud_link.dart';
 import 'expense_drafts.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -41,11 +42,15 @@ class NohutApi {
   String? session;
   /// Last `/api/auth/session` reply: {required, session: {status, username, employeeId, …}}.
   Json sessionInfo = const {};
-  bool get paired => host != null && token != null && serverId != null;
-  bool get signedIn => sessionInfo['session'] is Map && (sessionInfo['session'] as Map)['status'] == 'ok';
+  /// Cloud mode (sign-in from anywhere): set when no laptop answers on the Wi-Fi.
+  CloudLink? cloud;
+  bool get cloudMode => cloud?.signedIn == true && !(host != null && token != null);
+  bool get lanPaired => host != null && token != null && serverId != null;
+  bool get paired => lanPaired || cloudMode;
+  bool get signedIn => cloudMode || sessionInfo['session'] is Map && (sessionInfo['session'] as Map)['status'] == 'ok';
   bool get loginRequired => sessionInfo['required'] == true;
-  int? get sessionEmployeeId => signedIn ? (sessionInfo['session'] as Map)['employeeId'] as int? : null;
-  String? get sessionUser => signedIn ? '${(sessionInfo['session'] as Map)['username']}' : null;
+  int? get sessionEmployeeId => cloudMode ? cloud!.info!.employeeId : signedIn ? (sessionInfo['session'] as Map)['employeeId'] as int? : null;
+  String? get sessionUser => cloudMode ? cloud!.info!.username : signedIn ? '${(sessionInfo['session'] as Map)['username']}' : null;
   String? get sessionStatus => sessionInfo['session'] is Map ? '${(sessionInfo['session'] as Map)['status']}' : null;
 
   static const _cookie = 'nohut_lan';
@@ -76,6 +81,13 @@ class NohutApi {
     }
     return Uri(scheme: 'http', host: incoming.host,
         port: incoming.hasPort ? incoming.port : 8787);
+  }
+
+  /// Turns on sign-in from anywhere when the build has the public cloud config.
+  Future<void> enableCloud(String client, {CloudLink? link}) async {
+    final config = CloudConfig.fromEnvironment(client);
+    cloud = link ?? (config == null ? null : CloudLink(config: config, client: client));
+    await cloud?.restore();
   }
 
   Future<void> restore() async {
@@ -139,7 +151,13 @@ class NohutApi {
           _ => 'Giriş yapılamadı.',
         };
 
-  Future<Json> refreshSession() async => sessionInfo = await _auth('GET', 'session');
+  Future<Json> refreshSession() async {
+    if (cloudMode) {
+      return sessionInfo = {'required': true, 'session': {'status': 'ok',
+        'username': cloud!.info!.username, 'employeeId': cloud!.info!.employeeId}};
+    }
+    return sessionInfo = await _auth('GET', 'session');
+  }
 
   /// Username + 5-digit PIN. The first time this phone signs in, it also pairs
   /// itself with the laptop by that signed-in session: no QR, no pairing code.
@@ -180,7 +198,8 @@ class NohutApi {
   }
 
   Future<void> logout() async {
-    try { await _auth('POST', 'logout'); } catch (_) {}
+    if (cloud?.info != null) { try { await cloud!.logout(); } catch (_) {} }
+    try { if (host != null) await _auth('POST', 'logout'); } catch (_) {}
     session = null;
     sessionInfo = const {};
     await _storage.delete(key: 'lanSession');
@@ -314,6 +333,7 @@ class NohutApi {
   }
 
   Future<Json> bootstrap() async {
+    if (cloudMode) return cloud!.staffBootstrap();
     try {
       final data = await _jsonRequest('/api/mobile/bootstrap');
       if (data['serverId'] != serverId) {
@@ -331,15 +351,32 @@ class NohutApi {
     }
   }
 
-  Future<Json> submitOrder(Json payload) =>
-      _jsonRequest('/api/mobile/orders', body: payload);
+  Future<Json> submitOrder(Json payload) => cloudMode
+      ? cloud!.enqueue(payload['orderId'] == null ? 'create_order' : 'add_order_items', payload)
+      : _jsonRequest('/api/mobile/orders', body: payload);
 
-  Future<Json> submitAction(Json payload) =>
-      _jsonRequest('/api/mobile/actions', body: payload);
+  Future<Json> submitAction(Json payload) => cloudMode
+      ? _cloudAction(payload)
+      : _jsonRequest('/api/mobile/actions', body: payload);
 
   /// Trendyol Go Kabul Et / Hazır, performed by the laptop (online.act).
-  Future<Json> submitPlatform(Json payload) =>
-      _jsonRequest('/api/mobile/platform', body: payload);
+  Future<Json> submitPlatform(Json payload) => cloudMode
+      ? cloud!.enqueue('platform_action', {...payload, 'action': payload['operation']}..remove('operation')..remove('platform')..remove('orderNumber'))
+      : _jsonRequest('/api/mobile/platform', body: payload);
+
+  static const _cloudRoutes = {
+    'pay': 'record_payment', 'payMixed': 'record_payment', 'payProducts': 'record_payment',
+    'splitEqual': 'split_bill', 'addGuest': 'split_bill', 'allocate': 'split_bill', 'resetGuests': 'split_bill',
+    'move': 'move_order', 'close': 'close_order', 'status': 'mark_delivered',
+    'editLine': 'edit_order_line', 'delete': 'delete_order',
+    'printProductPayment': 'print_payment_receipt', 'printOrder': 'print_payment_receipt',
+  };
+
+  Future<Json> _cloudAction(Json payload) {
+    final route = _cloudRoutes['${payload['action']}'];
+    if (route == null) throw const FormatException('Bu uzaktan işlem henüz desteklenmiyor.');
+    return cloud!.enqueue(route, payload);
+  }
 
   /// LAN UDP broadcast: reconnect after DHCP IP changes without QR rescanning.
   Future<bool> discover() async {
