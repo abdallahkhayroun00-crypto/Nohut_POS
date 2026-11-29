@@ -351,6 +351,26 @@ class NohutApi {
     }
   }
 
+  /// Unified notification feed (same events on Windows and in the cloud),
+  /// normalised to {id, category, title, body, createdAt, read}.
+  Future<List<Json>> notificationFeed() async {
+    final List raw;
+    if (cloudMode) {
+      final r = await cloud!.read('nohut_notifications_list', {'p_limit': 50});
+      raw = r['items'] is List ? r['items'] as List : const [];
+    } else {
+      final r = await _jsonRequest('/api/notifications');
+      raw = r['notifications'] is List ? r['notifications'] as List : const [];
+    }
+    return [
+      for (final e in raw.whereType<Map>())
+        if ((e['id'] ?? e['eventId']) != null)
+          {'id': '${e['id'] ?? e['eventId']}', 'category': '${e['category'] ?? ''}',
+           'title': '${e['title'] ?? ''}', 'body': '${e['body'] ?? ''}',
+           'createdAt': '${e['createdAt'] ?? ''}', 'read': e['read'] == true},
+    ];
+  }
+
   Future<Json> submitOrder(Json payload) => cloudMode
       ? cloud!.enqueue(payload['orderId'] == null ? 'create_order' : 'add_order_items', payload)
       : _jsonRequest('/api/mobile/orders', body: payload);
@@ -455,6 +475,22 @@ class StaffNotifications {
     }
   }
 
+  /// A unified feed event (payroll, print error, daily report, platform order…).
+  Future<void> feedEvent(Json event) async {
+    if (!initialized) return;
+    try {
+      await plugin.show(
+        '${event['id']}'.hashCode & 0x7fffffff,
+        'Nohut · ${event['title']}',
+        '${event['body']}'.isEmpty ? null : '${event['body']}',
+        const NotificationDetails(android: AndroidNotificationDetails(
+          'nohut_events_v1', 'Bildirimler',
+          channelDescription: 'Restoran bildirimleri',
+          importance: Importance.high, priority: Priority.high)),
+      );
+    } catch (_) {}
+  }
+
   Future<void> newStaffOrder(Json notice) async {
     if (!initialized) return;
     final title = notice['action'] == 'Ek sipariş'
@@ -530,6 +566,7 @@ class PersonelController extends ChangeNotifier {
         }
       }
       seen.addAll(incoming.map((n) => '${n['id']}'));
+      await _feed(notify: !firstLoad);
       firstLoad = false;
       revision = result['revision'] as int;
       state = next;
@@ -551,6 +588,22 @@ class PersonelController extends ChangeNotifier {
       }
     }
     if (!_disposed) notifyListeners();
+  }
+
+  final Set<String> seenFeed = {};
+
+  /// Pulls the unified feed; the first pull only remembers what exists so an
+  /// old backlog never floods the phone. Failures never break the refresh.
+  Future<void> _feed({required bool notify}) async {
+    try {
+      final items = await api.notificationFeed();
+      for (final e in items) {
+        final id = '${e['id']}';
+        if (seenFeed.add(id) && notify && e['read'] != true) {
+          unawaited(notifications.feedEvent(e));
+        }
+      }
+    } catch (_) {}
   }
 
   Future<String> sendOrder(Json order) async {
