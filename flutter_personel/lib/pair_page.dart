@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter/services.dart';
 
+import 'activation_page.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
+/// First sign-in on a phone: find the laptop on the Wi-Fi by itself, then
+/// username + 5-digit PIN. No QR, no pairing code, no password. Signing in
+/// also registers this phone with the laptop (revocable per device).
 class PairPage extends StatefulWidget {
   const PairPage({super.key, required this.controller, required this.onPaired});
   final PersonelController controller;
@@ -14,76 +18,97 @@ class PairPage extends StatefulWidget {
 }
 
 class _PairPageState extends State<PairPage> {
+  final user = TextEditingController();
   final pin = TextEditingController();
   final address = TextEditingController();
   Uri? url;
-  bool scanning = false;
+  bool searching = false;
   bool submitting = false;
   String? error;
 
   @override
+  void initState() {
+    super.initState();
+    _search();
+  }
+
+  @override
   void dispose() {
+    user.dispose();
     pin.dispose();
     address.dispose();
     super.dispose();
   }
 
-  void _readQr(String raw) {
-    final candidate = NohutApi.normalizeQr(raw);
-    if (candidate == null) {
-      setState(() => error = 'Geçersiz QR kodu. POS Personel QR kodunu okutun.');
-      return;
-    }
+  Future<void> _search() async {
+    setState(() { searching = true; error = null; });
+    final found = await widget.controller.api.findServer();
+    if (!mounted) return;
     setState(() {
-      url = candidate;
-      address.text = candidate.toString();
-      scanning = false;
-      error = null;
+      searching = false;
+      if (found != null) {
+        url = found;
+        address.text = found.toString();
+      }
     });
   }
 
-  Future<void> _pair() async {
-    final next = url ?? NohutApi.normalizeQr(address.text);
-    if (next == null || pin.text.trim().length != 6) {
-      setState(() => error = 'Geçerli restoran QR kodu ve 6 haneli PIN gerekli.');
+  Uri? get _target => NohutApi.normalizeQr(address.text) ?? url;
+
+  Future<void> _signIn() async {
+    final next = _target;
+    if (next == null) {
+      setState(() => error = 'Restoran bilgisayarı bulunamadı. Aynı Wi-Fi’de olun veya adresi elle girin.');
+      return;
+    }
+    if (user.text.trim().length < 3 || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) {
+      setState(() => error = 'Kullanıcı adınızı ve 5 haneli PIN’inizi girin.');
       return;
     }
     setState(() { submitting = true; error = null; });
+    final api = widget.controller.api;
     try {
-      await widget.controller.api.pair(next, pin.text.trim());
+      api.useServer(next);
+      await api.login(user.text, pin.text);
       await widget.controller.refresh();
+      HapticFeedback.lightImpact();
       if (!mounted) return;
       widget.onPaired();
-    } catch (e) {
-      if (mounted) setState(() => error = '$e');
+    } on FormatException catch (e) {
+      HapticFeedback.heavyImpact();
+      if (!api.paired) api.host = null;
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (!api.paired) api.host = null;
+      if (mounted) setState(() => error = 'Restoran bilgisayarına ulaşılamadı.');
     } finally {
       if (mounted) setState(() => submitting = false);
     }
   }
 
-  Widget _step(BuildContext context, int n, String title, String hint, List<Widget> body, {bool done = false}) {
-    final nc = context.nohut;
-    final scheme = Theme.of(context).colorScheme;
-    return Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        CircleAvatar(radius: 13, backgroundColor: nc.heading,
-          child: done ? Icon(Icons.check, size: 16, color: scheme.onPrimary)
-              : Text('$n', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w800, fontSize: 13))),
-        const SizedBox(width: 10),
-        Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-      ]),
-      Padding(padding: const EdgeInsets.only(top: 4, bottom: 12, left: 36),
-        child: Text(hint, style: TextStyle(color: nc.muted, fontSize: 13, height: 1.35))),
-      ...body,
-    ])));
+  Future<void> _activate() async {
+    final next = _target;
+    if (next == null) {
+      setState(() => error = 'Önce restoran bilgisayarını bulun.');
+      return;
+    }
+    final api = widget.controller.api;
+    api.useServer(next);
+    final ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => ActivationPage(api: api)));
+    if (ok == true && mounted) {
+      await widget.controller.refresh();
+      if (mounted) widget.onPaired();
+    } else if (!api.paired) {
+      api.host = null;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final nc = context.nohut;
-    final found = url;
+    final found = _target;
     return Scaffold(
       appBar: AppBar(title: const Text('Nohut Personel')),
       body: Center(
@@ -92,43 +117,29 @@ class _PairPageState extends State<PairPage> {
           child: ListView(
             padding: EdgeInsets.symmetric(horizontal: width < 400 ? 16 : 24, vertical: 16),
             children: [
-              const NohutBrandHeader(subtitle: 'Restoran bilgisayarına bir kez bağlanın'),
+              const NohutBrandHeader(subtitle: 'Kullanıcı adı ve PIN ile giriş'),
               const SizedBox(height: 18),
-              _step(context, 1, 'QR kodunu okutun',
-                'Windows POS’ta Ayarlar › Personel Bağlantısı’nı açın ve ekrandaki QR kodunu okutun.', [
-                if (scanning)
-                  Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(height: 260, child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: MobileScanner(
-                      onDetect: (capture) {
-                        if (!scanning || capture.barcodes.isEmpty) return;
-                        final raw = capture.barcodes.first.rawValue;
-                        if (raw != null) _readQr(raw);
-                      },
-                    ),
-                  ))),
-                if (found != null && !scanning)
-                  Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [
-                    Icon(Icons.check_circle, size: 18, color: nc.heading),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text('Bilgisayar bulundu · ${found.host}',
-                      key: const ValueKey('pair-found'),
-                      style: TextStyle(color: nc.heading, fontWeight: FontWeight.w700))),
-                  ])),
-                OutlinedButton.icon(
-                  key: const ValueKey('pair-scan'),
-                  icon: Icon(scanning ? Icons.close : Icons.qr_code_scanner),
-                  onPressed: () => setState(() {
-                    scanning = !scanning;
-                    error = null;
-                  }),
-                  label: Text(scanning ? 'Kamerayı Kapat' : found == null ? 'QR Kodunu Tara' : 'Yeniden Tara'),
-                ),
-                const SizedBox(height: 4),
+              Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  if (searching)
+                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  else
+                    Icon(found != null ? Icons.check_circle : Icons.wifi_find, size: 18,
+                        color: found != null ? nc.heading : nc.muted),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(
+                    searching ? 'Restoran bilgisayarı aranıyor…'
+                        : found != null ? 'Bilgisayar bulundu · ${found.host}'
+                        : 'Bilgisayar bulunamadı',
+                    key: const ValueKey('pair-found'),
+                    style: TextStyle(color: found != null ? nc.heading : nc.muted, fontWeight: FontWeight.w700))),
+                  TextButton(onPressed: searching ? null : _search, child: const Text('Yeniden Ara')),
+                ]),
                 Theme(data: Theme.of(context).copyWith(dividerColor: Colors.transparent), child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 4),
-                  title: Text('Kamera yoksa adresi elle girin',
+                  title: Text('Bulunamazsa adresi elle girin',
                     style: TextStyle(fontSize: 13.5, color: nc.muted, fontWeight: FontWeight.w600)),
                   children: [
                     TextField(
@@ -138,31 +149,40 @@ class _PairPageState extends State<PairPage> {
                       keyboardType: TextInputType.url,
                       decoration: const InputDecoration(
                         labelText: 'Bilgisayar adresi',
-                        hintText: 'http://192.168.1.10:8787/personel',
+                        hintText: 'http://192.168.1.10:8787',
                         prefixIcon: Icon(Icons.wifi),
                       ),
-                      onChanged: (v) => setState(() => url = NohutApi.normalizeQr(v)),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ],
                 )),
-              ], done: found != null),
-              const SizedBox(height: 8),
-              _step(context, 2, 'Tek seferlik PIN', 'QR kodunun altında yazan 6 haneli kod. 15 dakika geçerlidir.', [
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('pair-user'),
+                  controller: user,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.username],
+                  decoration: const InputDecoration(
+                    labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline)),
+                ),
+                const SizedBox(height: 12),
                 TextField(
                   key: const ValueKey('pair-pin'),
                   controller: pin,
                   obscureText: true,
-                  maxLength: 6,
+                  maxLength: 5,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   style: const TextStyle(letterSpacing: 6, fontWeight: FontWeight.w800, fontSize: 18),
-                  onSubmitted: (_) => _pair(),
+                  onSubmitted: (_) => _signIn(),
                   decoration: const InputDecoration(
-                    labelText: 'PIN',
+                    labelText: 'PIN (5 hane)',
                     prefixIcon: Icon(Icons.lock_outline),
                     counterText: '',
                   ),
                 ),
-              ]),
+              ]))),
               if (error != null)
                 Padding(padding: const EdgeInsets.only(top: 10),
                   child: Text(error!, key: const ValueKey('pair-error'),
@@ -170,17 +190,23 @@ class _PairPageState extends State<PairPage> {
               const SizedBox(height: 14),
               FilledButton.icon(
                 key: const ValueKey('pair-submit'),
-                onPressed: submitting ? null : _pair,
+                onPressed: submitting ? null : _signIn,
                 icon: submitting
                     ? const SizedBox(width: 17, height: 17,
                         child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.link),
-                label: const Text('Bağlan'),
+                    : const Icon(Icons.login),
+                label: const Text('Giriş Yap'),
+              ),
+              const SizedBox(height: 6),
+              TextButton.icon(
+                key: const ValueKey('open-activation'),
+                onPressed: submitting ? null : _activate,
+                icon: const Icon(Icons.key_outlined),
+                label: const Text('İlk kez mi? Aktivasyon kodum var'),
               ),
               const SizedBox(height: 12),
               Text('Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır; internet gerekmez. '
-                'Bağlandıktan sonra kendi hesabınızla giriş yaparsınız. İlk kez giriyorsanız '
-                'yöneticinizden aktivasyon kodu isteyin.',
+                'Gün içinde uygulama kilitlenirse yalnızca PIN’inizi girersiniz.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: nc.muted, height: 1.4)),
             ],

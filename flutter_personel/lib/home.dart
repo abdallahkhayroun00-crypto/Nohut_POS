@@ -238,11 +238,12 @@ class _StaffHomeState extends State<StaffHome> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('PIN Değiştir', style: Theme.of(ctx).textTheme.headlineSmall),
           const SizedBox(height: 6),
-          Text('Güvenlik için hesap şifreniz de istenir.', style: TextStyle(color: ctx.nohut.muted)),
+          Text('Güvenlik için mevcut PIN’iniz de istenir.', style: TextStyle(color: ctx.nohut.muted)),
           const SizedBox(height: 14),
           TextField(key: const ValueKey('pin-password'), controller: password, obscureText: true,
-            autofillHints: const [AutofillHints.password],
-            decoration: const InputDecoration(labelText: 'Şifre')),
+            keyboardType: TextInputType.number, maxLength: 5,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Mevcut PIN')),
           const SizedBox(height: 10),
           TextField(key: const ValueKey('pin-new'), controller: pin, obscureText: true, maxLength: 5,
             keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -251,7 +252,7 @@ class _StaffHomeState extends State<StaffHome> {
             child: Text(error!, style: TextStyle(color: ctx.nohut.danger))),
           FilledButton(onPressed: busy ? null : () async {
             if (password.text.isEmpty || pin.text.length != 5) {
-              setSheet(() => error = 'Şifrenizi ve 5 haneli yeni PIN’i girin.');
+              setSheet(() => error = 'Mevcut PIN’inizi ve 5 haneli yeni PIN’i girin.');
               return;
             }
             setSheet(() { busy = true; error = null; });
@@ -320,7 +321,7 @@ class _StaffHomeState extends State<StaffHome> {
           Text(locked ? 'Kilidi Aç' : 'Giriş Yap', style: Theme.of(sheet).textTheme.headlineSmall),
           const SizedBox(height: 4),
           Text(locked ? 'Oturumunuz kilitlendi. 5 haneli PIN’inizi girin.'
-              : 'Windows › Kullanıcılar’da oluşturulan hesabınızla giriş yapın.',
+              : 'Kullanıcı adınız ve 5 haneli PIN’iniz ile giriş yapın.',
               style: Theme.of(sheet).textTheme.bodyMedium),
           const SizedBox(height: 16),
           if (!locked) TextField(controller: user, autofocus: true,
@@ -328,10 +329,10 @@ class _StaffHomeState extends State<StaffHome> {
             decoration: const InputDecoration(labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline))),
           if (!locked) const SizedBox(height: 12),
           TextField(controller: pass, obscureText: true, autofocus: locked,
-            autofillHints: locked ? null : const [AutofillHints.password],
-            keyboardType: locked ? TextInputType.number : TextInputType.visiblePassword,
-            maxLength: locked ? 5 : null,
-            decoration: InputDecoration(labelText: locked ? 'PIN' : 'Şifre',
+                        keyboardType: TextInputType.number,
+            maxLength: 5,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(labelText: 'PIN',
               prefixIcon: const Icon(Icons.lock_outline))),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(error!, style: TextStyle(color: Theme.of(sheet).colorScheme.error))),

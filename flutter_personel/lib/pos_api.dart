@@ -50,7 +50,7 @@ class NohutApi {
 
   static const _cookie = 'nohut_lan';
   Map<String, String> _headers({bool json = false}) => {
-    'Authorization': 'Bearer $token',
+    if (token != null) 'Authorization': 'Bearer $token',
     if (json) 'Content-Type': 'application/json',
     if (session != null) 'Cookie': '$_cookie=$session',
   };
@@ -97,7 +97,7 @@ class NohutApi {
   }
 
   Future<Json> _auth(String method, String path, [Json? body]) async {
-    if (!paired) throw const FormatException('Önce cihazı eşleştirin.');
+    if (host == null) throw const FormatException('Önce restoran bilgisayarını bulun.');
     final uri = Uri.parse(host!).replace(path: '/api/auth/$path',
         queryParameters: method == 'GET' ? {'client': 'personel'} : null);
     final response = method == 'GET'
@@ -127,13 +127,13 @@ class NohutApi {
   static String _authMessage(String code, Object? message) => message is String && message.isNotEmpty
       ? message
       : switch (code) {
-          'invalid_credentials' => 'Kullanıcı adı veya şifre hatalı.',
+          'invalid_credentials' => 'Kullanıcı adı veya PIN hatalı.',
           'locked_out' || 'too_many_attempts' => 'Çok fazla hatalı deneme. Biraz sonra tekrar deneyin.',
           'invalid_pin' => 'PIN hatalı.',
           'invalid_activation' => 'Kullanıcı adı veya aktivasyon kodu hatalı ya da kodun süresi dolmuş.',
-          'weak_password' => 'Şifre en az 8 karakter olmalı.',
+          'weak_password' => 'PIN 5 haneli olmalı ve tahmin edilmesi kolay olmamalı.',
           'weak_pin' => 'PIN 5 haneli olmalı ve kolay tahmin edilmemeli.',
-          'password_required' => 'Mevcut şifrenizi girin.',
+          'password_required' => 'Mevcut PIN’inizi girin.',
           'inactive' => 'Hesap devre dışı.',
           'device_revoked' || 'revoked' => 'Bu cihazın oturumu kaldırıldı. Yeniden giriş yapın.',
           _ => 'Giriş yapılamadı.',
@@ -141,21 +141,31 @@ class NohutApi {
 
   Future<Json> refreshSession() async => sessionInfo = await _auth('GET', 'session');
 
-  Future<void> login(String username, String password) async {
-    await _auth('POST', 'login', {'username': username.trim(), 'password': password,
+  /// Username + 5-digit PIN. The first time this phone signs in, it also pairs
+  /// itself with the laptop by that signed-in session: no QR, no pairing code.
+  Future<void> login(String username, String pin) async {
+    await _auth('POST', 'login', {'username': username.trim(), 'password': pin,
       'deviceId': await _deviceId(), 'label': 'Android Personel'});
+    await _pairWithSession();
     await refreshSession();
     if (sessionEmployeeId != null) await saveEmployee(sessionEmployeeId!);
   }
 
-  /// İlk Aktivasyon: one-time code from Windows › Kullanıcılar, own
-  /// password and this phone's 5-digit PIN, in one step.
+  /// İlk Aktivasyon: one-time code from Windows › Kullanıcılar and the
+  /// person's own 5-digit PIN (also this phone's unlock PIN).
   Future<void> activate({required String username, required String code,
-      required String password, required String pin}) async {
+      required String pin}) async {
     await _auth('POST', 'activate', {'username': username.trim(), 'code': code.trim(),
-      'password': password, 'pin': pin, 'deviceId': await _deviceId(), 'label': 'Android Personel'});
+      'password': pin, 'pin': pin, 'deviceId': await _deviceId(), 'label': 'Android Personel'});
+    await _pairWithSession();
     await refreshSession();
     if (sessionEmployeeId != null) await saveEmployee(sessionEmployeeId!);
+  }
+
+  /// Sets the laptop address (found by broadcast or typed) before signing in.
+  /// Not persisted until the sign-in succeeds.
+  void useServer(Uri url) {
+    host = url.toString().replaceAll(RegExp(r'/$'), '');
   }
 
   Future<void> unlock({String? pin, String? password}) async {
@@ -181,26 +191,57 @@ class NohutApi {
     await _storage.write(key: 'employeeId', value: employeeId);
   }
 
-  Future<void> pair(Uri url, String pin) async {
+  Future<void> _pairWithSession() async {
+    if (token != null && serverId != null) return;
+    if (host == null || session == null) throw const FormatException('Giriş yapılamadı.');
+    final url = Uri.parse(host!);
     if (!isLocalHost(url.host)) throw const FormatException('Yalnızca restoran Wi-Fi ağı.');
     final response = await _client.post(
       url.replace(path: '/api/mobile/pair'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'pin': pin, 'deviceName': 'Nohut Personel Android'}),
+      headers: _headers(json: true),
+      body: jsonEncode({'deviceName': 'Nohut Personel Android'}),
     ).timeout(const Duration(seconds: 10));
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map || response.statusCode != 200 ||
         decoded['token'] is! String || decoded['serverId'] is! String) {
       throw FormatException(decoded is Map
-          ? '${decoded['message'] ?? 'Eşleştirme başarısız'}'
-          : 'Eşleştirme başarısız');
+          ? '${decoded['message'] ?? 'Cihaz bağlanamadı'}'
+          : 'Cihaz bağlanamadı');
     }
-    host = url.toString().replaceAll(RegExp(r'/$'), '');
     token = decoded['token'] as String;
     serverId = decoded['serverId'] as String;
     await _storage.write(key: 'lanUrl', value: host);
     await _storage.write(key: 'deviceToken', value: token);
     await _storage.write(key: 'serverId', value: serverId);
+  }
+
+  /// First-time discovery: asks every laptop on the Wi-Fi (`*`) and takes the
+  /// first answer. Null when none answers.
+  Future<Uri?> findServer() async {
+    RawDatagramSocket? socket;
+    try {
+      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      socket.broadcastEnabled = true;
+      final found = Completer<Uri>();
+      final subscription = socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final packet = socket?.receive();
+        if (packet == null || !isLocalHost(packet.address.address)) return;
+        final parts = utf8.decode(packet.data, allowMalformed: true).split(':');
+        if (parts.length != 3 || parts[0] != 'NOHUT_HERE_V1') return;
+        final port = int.tryParse(parts[2]);
+        if (port == null || port < 1024 || port > 65535 || found.isCompleted) return;
+        found.complete(Uri(scheme: 'http', host: packet.address.address, port: port));
+      });
+      socket.send(utf8.encode('NOHUT_DISCOVER_V1:*'), InternetAddress('255.255.255.255'), 8788);
+      final uri = await found.future.timeout(const Duration(seconds: 3));
+      await subscription.cancel();
+      return uri;
+    } catch (_) {
+      return null;
+    } finally {
+      socket?.close();
+    }
   }
 
   Future<Json> _jsonRequest(String path, {Json? body}) async {

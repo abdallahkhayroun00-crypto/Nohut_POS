@@ -24,7 +24,7 @@ void main() {
       switch (r.url.path) {
         case '/api/auth/login':
           final body = jsonDecode(r.body) as Map;
-          if (body['password'] != 'staff-pass-1') {
+          if (body['password'] != '47302') {
             return http.Response(jsonEncode({'error': 'invalid_credentials'}), 401);
           }
           loggedIn = true;
@@ -44,10 +44,10 @@ void main() {
     });
     final api = NohutApi(client: client);
     await api.restore();
-    await expectLater(api.login('personela', 'wrong'), throwsA(isA<FormatException>()
-        .having((e) => e.message, 'message', 'Kullanıcı adı veya şifre hatalı.')));
+    await expectLater(api.login('personela', '11111'), throwsA(isA<FormatException>()
+        .having((e) => e.message, 'message', 'Kullanıcı adı veya PIN hatalı.')));
     expect(api.signedIn, false);
-    await api.login('personela', 'staff-pass-1');
+    await api.login('personela', '47302');
     expect(api.signedIn, true);
     expect(api.sessionEmployeeId, 7);
     expect(api.employeeId, '7', reason: 'the picker follows the session');
@@ -67,7 +67,40 @@ void main() {
     expect(fresh.session, isNull);
   });
 
-  testWidgets('PIN Değiştir sends the password and new PIN; a wrong password stays on the sheet', (t) async {
+  test('a new phone signs in with username + PIN and registers itself: no QR, no code', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final seen = <http.Request>[];
+    final client = MockClient((r) async {
+      seen.add(r);
+      switch (r.url.path) {
+        case '/api/auth/login':
+          return http.Response(jsonEncode({'session': {'status': 'ok'}}), 200,
+              headers: {'set-cookie': 'nohut_lan=abc123; Path=/; HttpOnly'});
+        case '/api/mobile/pair':
+          return r.headers['cookie'] == 'nohut_lan=abc123'
+              ? http.Response(jsonEncode({'ok': true, 'serverId': 'server-1234567890', 'token': 't' * 40}), 200)
+              : http.Response(jsonEncode({'error': 'auth_required'}), 401);
+        case '/api/auth/session':
+          return http.Response(jsonEncode({'required': true,
+              'session': {'status': 'ok', 'username': 'personela', 'employeeId': 7}}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final api = NohutApi(client: client);
+    await api.restore();
+    expect(api.paired, false);
+    api.useServer(Uri.parse('http://192.168.1.5:8787'));
+    await api.login('personela', '47302');
+    expect(api.paired, true);
+    expect(api.signedIn, true);
+    final pair = seen.firstWhere((r) => r.url.path == '/api/mobile/pair');
+    expect(jsonDecode(pair.body), isNot(contains('pin')), reason: 'no pairing code is sent');
+    final again = NohutApi(client: client);
+    await again.restore();
+    expect(again.paired, true);
+  });
+
+  testWidgets('PIN Değiştir sends the current PIN and new PIN; a wrong PIN stays on the sheet', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       'lanUrl': 'http://192.168.1.5:8787', 'deviceToken': 'x' * 40, 'serverId': 'server-1234567890', 'lanSession': 'abc123',
     });
@@ -79,7 +112,7 @@ void main() {
         case '/api/auth/pin':
           final b = jsonDecode(r.body) as Map;
           pins.add(b);
-          return b['password'] == 'staff-pass-1'
+          return b['password'] == '47302'
               ? http.Response(jsonEncode({'ok': true}), 200)
               : http.Response(jsonEncode({'error': 'invalid_credentials'}), 403);
       }
@@ -102,16 +135,16 @@ void main() {
     await t.scrollUntilVisible(find.byKey(const ValueKey('change-pin')), 200, scrollable: find.byType(Scrollable).first);
     await t.tap(find.byKey(const ValueKey('change-pin')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('pin-password')), 'wrong');
+    await t.enterText(find.byKey(const ValueKey('pin-password')), '11111');
     await t.enterText(find.byKey(const ValueKey('pin-new')), '47302');
     await t.tap(find.text('PIN Kaydet'));
     await t.pumpAndSettle();
-    expect(find.text('Kullanıcı adı veya şifre hatalı.'), findsOneWidget);
-    await t.enterText(find.byKey(const ValueKey('pin-password')), 'staff-pass-1');
+    expect(find.text('Kullanıcı adı veya PIN hatalı.'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('pin-password')), '47302');
     await t.tap(find.text('PIN Kaydet'));
     await t.pumpAndSettle();
     expect(find.text('PIN kaydedildi.'), findsOneWidget);
-    expect(pins.last, allOf(containsPair('pin', '47302'), containsPair('password', 'staff-pass-1')));
+    expect(pins.last, allOf(containsPair('pin', '47302'), containsPair('password', '47302')));
     expect(t.takeException(), isNull);
   });
 }

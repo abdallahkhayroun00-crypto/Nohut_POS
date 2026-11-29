@@ -56,9 +56,15 @@ class OwnerApi extends NohutApi {
       rethrow;
     }
   }
+  // The owner phone is enrolled only with the Yönetim QR (owner key), never
+  // by a staff username + PIN that would also register a Personel device.
   @override
-  Future<void> pair(Uri url,String pin) async {
-    throw const FormatException('Personel PIN değil, Yönetim QR kodu kullanın.');
+  Future<void> login(String username,String pin) async {
+    throw const FormatException('Yönetim uygulaması Yönetim QR kodu ile bağlanır.');
+  }
+  @override
+  Future<void> activate({required String username,required String code,required String pin}) async {
+    throw const FormatException('Yönetim uygulaması Yönetim QR kodu ile bağlanır.');
   }
   @override
   Future<void> saveEmployee(int id) async {
