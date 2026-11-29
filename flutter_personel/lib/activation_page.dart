@@ -19,8 +19,9 @@ class ActivationCodeFormatter extends TextInputFormatter {
 }
 
 class ActivationPage extends StatefulWidget {
-  const ActivationPage({super.key, required this.api});
+  const ActivationPage({super.key, required this.api, this.cloudOnly = false});
   final NohutApi api;
+  final bool cloudOnly;
   @override
   State<ActivationPage> createState() => _ActivationPageState();
 }
@@ -56,8 +57,11 @@ class _ActivationPageState extends State<ActivationPage> {
     }
     setState(() { busy = true; error = null; });
     try {
-      await widget.api.activate(username: user.text, code: code.text,
-          pin: pin.text);
+      if (widget.cloudOnly && widget.api.cloud != null) {
+        await widget.api.cloud!.activate(user.text, code.text, pin.text);
+      } else {
+        await widget.api.activate(username: user.text, code: code.text, pin: pin.text);
+      }
       HapticFeedback.lightImpact();
       if (mounted) Navigator.of(context).pop(true);
     } on FormatException catch (e) {

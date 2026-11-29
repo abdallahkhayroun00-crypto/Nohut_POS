@@ -109,10 +109,14 @@ jobs:
         run: flutter test --reporter expanded
       - name: Build native release APK
         working-directory: flutter_personel
+        env:
+          # Public values (the Supabase publishable key is public by design).
+          NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         # Maven Central can answer HTTP 429; retry with growing backoff.
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --target lib/manager_main.dart; then exit 0; fi
+            if flutter build apk --release --target lib/manager_main.dart --dart-define=NOHUT_SUPABASE_URL="$NOHUT_SUPABASE_URL" --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY="$NOHUT_SUPABASE_PUBLISHABLE_KEY"; then exit 0; fi
             echo "Build attempt $attempt failed; retrying after $((attempt * 60)) s"
             sleep $((attempt * 60))
           done

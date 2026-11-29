@@ -55,9 +55,11 @@ class _PairPageState extends State<PairPage> {
 
   Uri? get _target => NohutApi.normalizeQr(address.text) ?? url;
 
+  bool get _cloudFallback => _target == null && widget.controller.api.cloud != null;
+
   Future<void> _signIn() async {
     final next = _target;
-    if (next == null) {
+    if (next == null && !_cloudFallback) {
       setState(() => error = 'Restoran bilgisayarı bulunamadı. Aynı Wi-Fi’de olun veya adresi elle girin.');
       return;
     }
@@ -68,8 +70,13 @@ class _PairPageState extends State<PairPage> {
     setState(() { submitting = true; error = null; });
     final api = widget.controller.api;
     try {
-      api.useServer(next);
-      await api.login(user.text, pin.text);
+      if (next == null) {
+        // Away from the restaurant Wi-Fi: same username + PIN, through the cloud.
+        await api.cloud!.login(user.text, pin.text);
+      } else {
+        api.useServer(next);
+        await api.login(user.text, pin.text);
+      }
       await widget.controller.refresh();
       HapticFeedback.lightImpact();
       if (!mounted) return;
@@ -88,14 +95,14 @@ class _PairPageState extends State<PairPage> {
 
   Future<void> _activate() async {
     final next = _target;
-    if (next == null) {
+    if (next == null && !_cloudFallback) {
       setState(() => error = 'Önce restoran bilgisayarını bulun.');
       return;
     }
     final api = widget.controller.api;
-    api.useServer(next);
+    if (next != null) api.useServer(next);
     final ok = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(builder: (_) => ActivationPage(api: api)));
+        MaterialPageRoute(builder: (_) => ActivationPage(api: api, cloudOnly: next == null)));
     if (ok == true && mounted) {
       await widget.controller.refresh();
       if (mounted) widget.onPaired();
@@ -131,6 +138,7 @@ class _PairPageState extends State<PairPage> {
                   Expanded(child: Text(
                     searching ? 'Restoran bilgisayarı aranıyor…'
                         : found != null ? 'Bilgisayar bulundu · ${found.host}'
+                        : _cloudFallback ? 'Restoran Wi-Fi’sinde değilsiniz · bulut üzerinden girilecek'
                         : 'Bilgisayar bulunamadı',
                     key: const ValueKey('pair-found'),
                     style: TextStyle(color: found != null ? nc.heading : nc.muted, fontWeight: FontWeight.w700))),

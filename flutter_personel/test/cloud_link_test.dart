@@ -1,0 +1,62 @@
+// Cloud mode: a phone away from the restaurant Wi-Fi signs in with username
+// + PIN, reads the authorised state and queues commands for Windows.
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:nohut_personel/cloud_link.dart';
+import 'package:nohut_personel/cloud_session.dart';
+import 'package:nohut_personel/pos_api.dart';
+
+class _Mem implements SessionStore {
+  final m = <String, String>{};
+  @override
+  Future<String?> read(String key) async => m[key];
+  @override
+  Future<void> write(String key, String? value) async => value == null ? m.remove(key) : m[key] = value;
+}
+
+void main() {
+  test('cloud sign-in, state read and queued order; nothing claims it is executed', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final seen = <http.Request>[];
+    final mock = MockClient((r) async {
+      seen.add(r);
+      final name = r.url.pathSegments.last;
+      switch (name) {
+        case 'login':
+          return http.Response(jsonEncode({'accessToken': 'jwt', 'session': {
+            'status': 'ok', 'username': 'deniz', 'role': 'Personel', 'is_owner': false,
+            'has_pin': true, 'grants': ['tables.view'], 'employee_id': 5, 'permission_version': 3}}), 200);
+        case 'nohut_staff_state':
+          return http.Response(jsonEncode({'status': 'ok', 'state': {'employees': [{'id': 5, 'name': 'Deniz', 'active': true}]}}), 200);
+        case 'nohut_enqueue_command':
+          return http.Response(jsonEncode({'status': 'accepted'}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final link = CloudLink(
+      config: CloudConfig(base: Uri.parse('https://nohut-personel.pages.dev'),
+          supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
+      client: 'personel', store: _Mem(), http: mock);
+    final api = NohutApi(client: mock);
+    await api.enableCloud('personel', link: link);
+    expect(api.paired, false);
+    await link.login('deniz', '47302');
+    expect(api.cloudMode, true);
+    expect(api.paired, true);
+    expect(api.signedIn, true);
+    expect(api.sessionEmployeeId, 5);
+    final boot = await api.bootstrap();
+    expect((boot['state'] as Map)['orders'], isEmpty);
+    final r = await api.submitOrder({'requestId': '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90', 'staffId': 5, 'lines': []});
+    expect(r['pending'], true, reason: 'queued for Windows, not executed');
+    final enq = seen.lastWhere((x) => x.url.pathSegments.last == 'nohut_enqueue_command');
+    final body = jsonDecode(enq.body) as Map;
+    expect(body['p_action'], 'create_order');
+    expect((body['p_payload'] as Map).containsKey('staffId'), false, reason: 'identity comes from the session');
+    expect(enq.headers['Authorization'], 'Bearer jwt');
+  });
+}
