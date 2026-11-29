@@ -90,6 +90,8 @@ class OverviewPanel extends StatelessWidget {
                 '${collected.refundCents > 0 ? ' · İade ${formatTry(collected.refundCents)}' : ''}',
           ),
         ]),
+        const SizedBox(height: 12),
+        _Reconciliation(r: dayReconciliation(state, businessDay)),
         const SizedBox(height: 18),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
@@ -586,6 +588,53 @@ class _TopProducts extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
               ],
             ),
+    );
+  }
+}
+
+
+/// Explains the difference between sales and Nakit + Kart, line by line.
+class _Reconciliation extends StatelessWidget {
+  const _Reconciliation({required this.r});
+  final DayReconciliation r;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String label, int cents, {bool strong = false, String sign = ''}) =>
+        Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+          Expanded(child: Text(label, style: TextStyle(
+            fontWeight: strong ? FontWeight.w800 : FontWeight.w500))),
+          Text('$sign${formatTry(cents)}', style: TextStyle(
+            fontWeight: strong ? FontWeight.w800 : FontWeight.w600)),
+        ]));
+    return Card(
+      key: const ValueKey('overview-reconciliation'),
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: const Icon(Icons.balance_outlined),
+        title: const Text('Mutabakat · Satış ve Nakit + Kart farkı'),
+        subtitle: Text(r.residualCents == 0
+            ? 'Rakamlar birbiriyle uyumlu'
+            : 'Açıklanamayan fark ${formatTry(r.residualCents)}'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        children: [
+          row('Satış (Performans: bugün açılan hesaplar)', r.salesCents),
+          row('Henüz ödenmemiş bakiye', r.unpaidCents, sign: '− '),
+          if (r.paidLaterCents != 0)
+            row('Sonraki günlerde tahsil edilen', r.paidLaterCents, sign: '− '),
+          if (r.otherReceiptsCents != 0)
+            row('Önceki günlerden / iptal hesaplardan tahsilat', r.otherReceiptsCents, sign: '+ '),
+          if (r.residualCents != 0)
+            row('Açıklanamayan fark', r.residualCents.abs(), sign: r.residualCents > 0 ? '+ ' : '− '),
+          const Divider(),
+          row('Nakit + Kart (iade düşülmüş)', r.collectedCents, strong: true, sign: '= '),
+          if (r.refundCents > 0)
+            Align(alignment: Alignment.centerLeft, child: Text(
+              'İade bugün: ${formatTry(r.refundCents)} (Nakit + Kart içinde düşülmüştür)',
+              style: const TextStyle(color: NohutBrand.muted, fontSize: 12.5))),
+        ],
+      ),
     );
   }
 }

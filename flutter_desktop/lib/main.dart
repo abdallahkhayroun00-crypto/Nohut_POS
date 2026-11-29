@@ -31,6 +31,9 @@ import 'dart:collection';
 import 'receipt_printer.dart';
 import 'receipt_preview.dart';
 import 'qr_menu_sync.dart';
+import 'qr_menu_remote.dart';
+import 'qr_publisher_client.dart';
+import 'qr_publisher_service.dart';
 
 import 'dart:convert';
 import 'dart:math' show min;
@@ -52,9 +55,9 @@ import 'operations_ui.dart';
 import 'backup_container.dart';
 import 'backup_service.dart';
 import 'backup_ui.dart';
-import 'platform_ui.dart';
 import 'platform_workflows.dart';
 import 'review_sync_service.dart';
+import 'trendyol_admin.dart' show TgoMealAdmin;
 import 'tgo_review_api.dart';
 import 'local_accounts.dart';
 import 'payroll.dart' show ensureOwnerPayrollDefault;
@@ -62,6 +65,12 @@ import 'lan_auth_gate.dart';
 import 'accounts_ui.dart';
 import 'notification_events.dart';
 import 'notifications_ui.dart';
+import 'first_sync_ui.dart';
+import 'platform_management.dart';
+import 'platform_management_ui.dart';
+import 'test_build.dart';
+import 'test_build_seed.dart';
+import 'windows_pin_lock.dart';
 
 part 'order_composer.dart';
 
@@ -71,7 +80,11 @@ const emerald = Color(0xff3b7550);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const NohutFalafelApp());
+  if (nohutTestBuild) {
+    installTestBuildGuards();
+    prepareTestBuildStore();
+  }
+  runApp(NohutFalafelApp(requirePin: !nohutTestBuild));
 }
 
 class Product {
@@ -123,19 +136,30 @@ class NohutFalafelApp extends StatelessWidget {
     this.databaseFile,
     this.startServer = true,
     this.inposGateway,
+    this.requirePin = false,
   });
+  /// The real app asks for the 4-digit Windows PIN once per start; tests do not.
+  final bool requirePin;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Nohut Falafel · Yönetici Paneli',
+    title: nohutTestBuild ? 'Nohut Falafel · TEST' : 'Nohut Falafel · Yönetici Paneli',
     theme: NohutBrand.theme(),
+    builder: nohutTestBuild ? (context, child) => Column(children: [
+      Material(color: const Color(0xffB3261E), child: SafeArea(bottom: false, child: SizedBox(
+        width: double.infinity, height: 28,
+        child: const Center(child: Text(testBuildBanner, key: ValueKey('test-build-banner'),
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)))))),
+      Expanded(child: child ?? const SizedBox()),
+    ]) : null,
     home: ManagerDesktop(
       databaseFile: databaseFile,
       startServer: startServer,
       inposGateway: inposGateway,
+      requirePin: requirePin,
     ),
   );
 }
@@ -146,7 +170,9 @@ class ManagerDesktop extends StatefulWidget {
     this.databaseFile,
     this.startServer = true,
     this.inposGateway,
+    this.requirePin = false,
   });
+  final bool requirePin;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
@@ -157,6 +183,9 @@ class ManagerDesktop extends StatefulWidget {
 class _ManagerDesktopState extends State<ManagerDesktop> {
   late final PosStore store;
   late final BackupService backups;
+  FirstSyncController? _firstSync;
+  FirstSyncController get firstSync => _firstSync ??= FirstSyncController.forStore(store, backups);
+
   late final RestoreManager restorer;
   RestoreOutcome? restoreOutcome;
   late final InposPayments inpos;
@@ -166,6 +195,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final LocalAuth localAuth;
   late final QrMenuAutoSync qrSync;
   late final TrendyolGoReadonly tgo;
+  /// One source for Platform Yönetimi and the Ana Sayfa quick widget.
+  late final PlatformControl platformControl = LocalTrendyolPlatformControl(
+    fallback: PendingPlatformControl(tgo: tgo),
+    api: () {
+      final c = tgo.credentials;
+      if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
+      return TgoReviewApi(c.supplierId, tgoHttpGet(c));
+    },
+    admin: () {
+      final c = tgo.credentials;
+      if (!TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
+          c == null || !c.valid) return null;
+      return TgoMealAdmin(c);
+    },
+  );
   late final ReviewSyncService reviewSync;
   final List<Json> _pendingReviewPopups = [];
   Timer? _reviewPopupTimer;
@@ -199,7 +243,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   static const _sectionIcons = <IconData>[
     Icons.dashboard_outlined, Icons.table_restaurant_outlined,
-    Icons.delivery_dining_outlined, Icons.star_outline, Icons.storefront_outlined,
+    Icons.delivery_dining_outlined, Icons.toggle_on_outlined, Icons.star_outline, Icons.storefront_outlined,
     Icons.menu_book_outlined, Icons.account_balance_wallet_outlined,
     Icons.point_of_sale_outlined, Icons.bar_chart_outlined,
     Icons.account_balance_wallet_outlined, Icons.trending_up_outlined,
@@ -225,7 +269,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     backups = BackupService(
       store,
       keyStore: DpapiRecoveryKeyStore(databasePath),
-      appVersion: '0.6.7',
+      appVersion: '2.0.0',
     );
     marketApi = MarketPriceClient();
     final initial = store.read(), migrated = copyJson(initial.data);
@@ -250,12 +294,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     onlineAlarm.setAudioEnabled(settings['onlineOrderSound'] != false);
     inpos = InposPayments(store, widget.inposGateway ?? UnavailableInpos());
     localAuth = LocalAuth(store.authDatabase)..loadSettings();
+    if (nohutTestBuild) unawaited(seedTestAccount(localAuth));
     lan = PosLanServer(
       store,
       authGate: LanAuthGate(localAuth),
       googleProvider: () => google,
       platformWritable: () => tgo.canWrite && !tgo.writing,
       platformAction: _staffPlatformAction,
+      platforms: DeferredPlatformControl(() => platformControl),
+      menuRemote: QrMenuRemoteService(
+        store,
+        publisher: () => QrPublisherClient(store.filePath),
+        endpoint: () => QrPublisherClient.configuredEndpoint(store.read().data['settings']?['qrPublisherUrl']),
+        syncPos: () => qrSync.syncNow(),
+      ),
     );
     receiptPrinter = ReceiptPrinter(store);
     qrSync = QrMenuAutoSync(store);
@@ -333,6 +385,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (widget.startServer) _scheduleMarketPopup();
     if (widget.startServer && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
+      // Bring the local QR publisher up quietly (no prompts, no PowerShell
+      // window); QR Menü Yönetimi explains anything it cannot fix itself.
+      unawaited(QrPublisherSupervisor(
+        endpoint: QrPublisherClient.configuredEndpoint(
+            store.read().data['settings']?['qrPublisherUrl']),
+        client: QrPublisherClient(store.filePath),
+      ).ensureRunning().then((d) {
+        if (!d.ok) debugPrint('QR publisher: ${d.title}');
+      }, onError: (Object e) => debugPrint('QR publisher: $e')));
     }
     final migrationNotice = store.migrationError != null
         ? 'Veri taşıma yapılmadı, eski biçim korunuyor: ${store.migrationError}'
@@ -1598,7 +1659,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => widget.requirePin
+      ? WindowsPinGate(lock: windowsPin, child: _desk(context))
+      : _desk(context);
+
+  late final WindowsPinLock windowsPin = WindowsPinLock(localAuth);
+
+  Widget _desk(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([store, lan, tgo, onlineAlarm]),
     builder: (ctx, _) {
       final data = store.read().data;
@@ -1730,7 +1797,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     child: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 24, 14, 20),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
           child: Row(
             children: [
               Container(
@@ -1782,7 +1849,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             children: [
               for (final item in sections)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
+                  padding: const EdgeInsets.only(bottom: 2),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -1916,6 +1983,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         );
       case 'online':
         return _online(db);
+      case 'platform':
+        return PlatformManagementPage(control: platformControl);
       case 'google':
         return GoogleBusinessPanel(google: google);
       case 'reviews':
@@ -2031,6 +2100,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onNavigate: _switch,
       ),
       const SizedBox(height: 16),
+      PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
+      const SizedBox(height: 16),
       StaffPerformanceChart(state: db, day: businessDay),
     ],
   );
@@ -2041,114 +2112,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         : asMaps(db['orders'])
               .where((o) => o['id'] == selectedOrder)
               .firstOrNull;
-    final positions = floorEditing
-        ? draftFloor
-        : positionsFromJson(db['floorPositions']);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TablesSummaryStrip(state: db, now: DateTime.now()),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            if (floorEditing) ...[
-              OutlinedButton(
-                onPressed: () =>
-                    setState(() => draftFloor = {...floorDefaults}),
-                child: const Text('İlk Yerleşim'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                onPressed: () => setState(() => floorEditing = false),
-                child: const Text('Vazgeç'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () {
-                  if (!validFloorPlacement(draftFloor)) {
-                    _notify(
-                      'Masalar çakışamaz ve kapı açık kalmalı.',
-                      error: true,
-                    );
-                    return;
-                  }
-                  final done = _edit(
-                    (data) =>
-                        data['floorPositions'] = positionsToJson(draftFloor),
-                  );
-                  if (done) setState(() => floorEditing = false);
-                },
-                child: const Text('Düzeni Kaydet'),
-              ),
-            ],
-          ],
-        ),
-        if (floorEditing) const SizedBox(height: 12),
-        LayoutBuilder(builder: (context, box) {
-          final plan = RestaurantFloorPlan(
-          state: db,
-          positions: positions,
-          editing: floorEditing,
-          selected: selectedTable,
-          onTable: _onTable,
-          onMove: (n, delta) => setState(() {
-            final r = draftFloor[n]!;
-            final left = (r.left + delta.dx)
-                .clamp(0.0, 1.0 - r.width)
-                .toDouble();
-            final top = (r.top + delta.dy)
-                .clamp(0.0, 1.0 - r.height)
-                .toDouble();
-            final next = {
-              ...draftFloor,
-              n: Rect.fromLTWH(left, top, r.width, r.height),
-            };
-            if (validFloorPlacement(next)) draftFloor = next;
-          }),
-          );
-          if (floorEditing || box.maxWidth < 1150) return plan;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 3, child: plan),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: min(420, box.maxWidth * 0.34),
-                child: OpenOrdersPanel(
-                  state: db,
-                  now: DateTime.now(),
-                  onOpenTable: _onTable,
-                  onOpenOrder: (o) => _showOrder(o['id'] as int),
-                  onPrintBill: _printBillBeforePayment,
-                ),
-              ),
-            ],
-          );
-        }),
-        const SizedBox(height: 17),
-        if (order != null && order['source'] == 'Masa')
-          OutlinedButton(
-            onPressed: () => _showOrder(order['id'] as int),
-            child: Text('Masa ${order['table']} · Hesabı Aç'),
-          ),
-        if (order == null)
-          Row(
-            children: [
-              const Icon(Icons.info_outline, size: 16, color: Color(0xff647a67)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  floorEditing
-                      ? 'Masaları sürükleyin. Numaralar, hesaplar ve 5 masa değişmez.'
-                      : 'Boş masaya tıklayın: yeni sipariş. Dolu masaya tıklayın: hesap, ek sipariş ve ödeme.',
-                  style: const TextStyle(color: Color(0xff647a67), fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-      ],
+    return MasalarBoard(
+      state: db,
+      now: DateTime.now(),
+      positions: floorEditing
+          ? draftFloor
+          : positionsFromJson(db['floorPositions']),
+      editing: floorEditing,
+      selectedTable: selectedTable,
+      selectedOrder: order,
+      onTable: _onTable,
+      onOpenOrder: (o) => _showOrder(o['id'] as int),
+      onPrintBill: _printBillBeforePayment,
+      onResetLayout: () => setState(() => draftFloor = {...floorDefaults}),
+      onCancelLayout: () => setState(() => floorEditing = false),
+      onSaveLayout: () {
+        if (!validFloorPlacement(draftFloor)) {
+          _notify('Masalar çakışamaz ve kapı açık kalmalı.', error: true);
+          return;
+        }
+        final done = _edit(
+          (data) => data['floorPositions'] = positionsToJson(draftFloor),
+        );
+        if (done) setState(() => floorEditing = false);
+      },
+      onMove: (n, delta) => setState(() {
+        final r = draftFloor[n]!;
+        final left = (r.left + delta.dx).clamp(0.0, 1.0 - r.width).toDouble();
+        final top = (r.top + delta.dy).clamp(0.0, 1.0 - r.height).toDouble();
+        final next = {
+          ...draftFloor,
+          n: Rect.fromLTWH(left, top, r.width, r.height),
+        };
+        if (validFloorPlacement(next)) draftFloor = next;
+      }),
     );
   }
+
 
   Widget _orderDetail(Json o) {
     final id = o['id'] as int;
@@ -2383,6 +2383,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               if (canSplitByProduct)
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10)),
                     onPressed: () => _selectProductsToPay(o),
                     icon: const Icon(Icons.checklist, size: 18),
                     label: const Text('Ürün seçerek öde',
@@ -2404,10 +2406,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         ),
                     ],
                     child: Container(
-                      height: 40,
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xffBECFC5)),
                       ),
                       child: const Row(
@@ -2452,50 +2455,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             const Text(
               'Bu hesap kapalı. Ek ürün ve yeni ödeme eklenemez.',
               style: TextStyle(color: Colors.teal),
-            ),
-          ],
-          if (!isPlatform(o)) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xffB3261E)),
-                onPressed: () async {
-                  final v = await askFields(
-                    context,
-                    'Siparişi sil (arşive taşı)',
-                    [('Silme nedeni', '')],
-                    validate: (v) => v[0].trim().isEmpty
-                        ? 'Silme nedeni gerekli' : null,
-                  );
-                  if (v == null || !mounted) return;
-                  if (await confirmAction(
-                    context,
-                    'Sipariş silinsin mi?',
-                    '#${displayOrderNumber(o)} · Toplam ${formatTry(total)} · Tahsilat ${formatTry(paid)}\n'
-                        'Sipariş raporlardan ve listelerden çıkar, ancak tüm '
-                        'kaydı (ürünler, ödemeler, fişler) kimin, ne zaman ve '
-                        'neden sildiği ile birlikte arşivde saklanır. Son günlük '
-                        'numara yeniden kullanılabilir.',
-                    confirm: 'Sil (Arşive Taşı)',
-                  )) {
-                    try {
-                      store.deleteOrder(
-                        o['id'] as int,
-                        store.read().revision,
-                        'delete_${DateTime.now().microsecondsSinceEpoch}',
-                        reason: v[0],
-                      );
-                      if (mounted) Navigator.of(context).pop();
-                    } catch (e) {
-                      _notify('$e', error: true);
-                    }
-                  }
-                },
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('Siparişi Sil'),
-              ),
             ),
           ],
         ],
@@ -2607,8 +2566,56 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 '${store.read().data['settings']?['printerName'] ?? ''}',
           ),
         ),
+        if (!isPlatform(o)) ...[
+          const SizedBox(height: 12),
+          OrderDangerZone(
+            order: o,
+            onCancel: () => _cancelOrder(o),
+            onDelete: () => _deleteOrder(o, total, paid),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _cancelOrder(Json o) async {
+    final v = await askFields(context, 'Siparişi İptal Et', [('Neden', '')],
+        validate: (v) => v[0].trim().isEmpty ? 'İptal nedeni gerekli' : null);
+    if (v == null || !mounted) return;
+    _edit((s) => cancelLocalOrder(s, o['id'] as int, v[0]));
+  }
+
+  Future<void> _deleteOrder(Json o, int total, int paid) async {
+    final v = await askFields(
+      context,
+      'Siparişi sil (arşive taşı)',
+      [('Silme nedeni', '')],
+      validate: (v) => v[0].trim().isEmpty
+          ? 'Silme nedeni gerekli' : null,
+    );
+    if (v == null || !mounted) return;
+    if (await confirmAction(
+      context,
+      'Sipariş silinsin mi?',
+      '#${displayOrderNumber(o)} · Toplam ${formatTry(total)} · Tahsilat ${formatTry(paid)}\n'
+          'Sipariş raporlardan ve listelerden çıkar, ancak tüm '
+          'kaydı (ürünler, ödemeler, fişler) kimin, ne zaman ve '
+          'neden sildiği ile birlikte arşivde saklanır. Son günlük '
+          'numara yeniden kullanılabilir.',
+      confirm: 'Sil (Arşive Taşı)',
+    )) {
+      try {
+        store.deleteOrder(
+          o['id'] as int,
+          store.read().revision,
+          'delete_${DateTime.now().microsecondsSinceEpoch}',
+          reason: v[0],
+        );
+        if (mounted) Navigator.of(context).pop();
+      } catch (e) {
+        _notify('$e', error: true);
+      }
+    }
   }
 
   Widget _orders(Json db) {
@@ -3017,7 +3024,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     integration: tgo,
     businessDay: businessDay,
     initialSource: onlinePlatform,
-    demo: () => _platformDemo(db),
     // Only a ticket whose earlier send is uncertain can be sent again; the
     // operator checks the printer first (same rule as the Masa print queue).
     onReprint: (order) async {
@@ -3040,32 +3046,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       });
     },
   );
-
-  Widget _platformDemo(Json db) {
-    platformDemo ??= {...emptyPosState(), 'localMenu': asMaps(db['localMenu'])};
-    seedPlatformMenu(
-      platformDemo!,
-      asMaps(platformDemo!['localMenu'])
-          .where((p) => p['active'] != false)
-          .toList(),
-    );
-    return PlatformPanel(
-      state: platformDemo!,
-      fixedSource: 'Yemeksepeti',
-      edit: (change) {
-        try {
-          final next = copyJson(platformDemo!);
-          change(next);
-          PosStore.validate(next);
-          setState(() => platformDemo = next);
-          return true;
-        } catch (e) {
-          _notify('$e', error: true);
-          return false;
-        }
-      },
-    );
-  }
 
   Widget _payments(Json db) {
     final locals = asMaps(db['orders'])
@@ -3658,9 +3638,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     staffPanel: _staff(db),
     wifiPanel: _wifi(db),
     backupPanel: BackupPanel(service: backups, restore: restorer),
+    cloudPanel: FirstSyncPanel(controller: firstSync),
     notificationHistory: NotificationHistoryPanel(store: store),
-    accountsPanel: AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
-        yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.requirePin) PinChangeCard(lock: windowsPin),
+      AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
+          yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    ]),
   );
 
   Widget _notice(String text) => Container(

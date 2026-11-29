@@ -1,5 +1,5 @@
 /// Shared financial rules: amounts are integer kuruş, never floating-point TL.
-const materialStores = <String>['BİM', 'A101', 'Hakmar', 'Diğer'];
+const materialStores = <String>['BİM', 'A101', 'Hakmar', 'Şok', 'Diğer'];
 const financeMethods = <String>['Nakit', 'Kart', 'Banka', 'Ödenmedi'];
 
 int quickMaterialTotalCents(List<int> amounts) {

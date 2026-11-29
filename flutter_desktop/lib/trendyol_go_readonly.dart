@@ -8,6 +8,7 @@ import 'package:path/path.dart' as paths;
 import 'pos_logic.dart';
 import 'order_reporting.dart';
 import 'pos_store.dart';
+import 'trendyol_transport.dart';
 import 'windows_vault.dart';
 
 // Official MEAL order reader, with explicitly gated lifecycle operations.
@@ -28,20 +29,20 @@ class TgoCredentials {
 }
 
 class TgoWindowsVault {
-  TgoWindowsVault(String databasePath, {File? credentialFile})
-    : file =
-          credentialFile ??
-          File(
-            paths.join(
-              Platform.environment['APPDATA'] ?? paths.dirname(databasePath),
-              'NohutFalafel',
-              'trendyol-go-credentials.dpapi',
-            ),
-          );
+  TgoWindowsVault(String databasePath, {File? credentialFile, SecretRecordVault? record})
+    : file = credentialFile ?? defaultFile(databasePath),
+      _record = record;
   final File file;
+  final SecretRecordVault? _record;
+  SecretRecordVault get record => _record ?? WindowsVault(file);
 
-  Future<TgoCredentials?> load() async {
-    final fields = await WindowsVault(file).load();
+  static File defaultFile(String databasePath) => File(paths.join(
+    Platform.environment['APPDATA'] ?? paths.dirname(databasePath),
+    'NohutFalafel',
+    'trendyol-go-credentials.dpapi',
+  ));
+
+  static TgoCredentials? fromFields(Map<String, dynamic>? fields) {
     if (fields == null) return null;
     return TgoCredentials(
       fields['supplierId'] as String,
@@ -51,18 +52,22 @@ class TgoWindowsVault {
     );
   }
 
+  static Map<String, dynamic> toFields(TgoCredentials value) => {
+    'supplierId': value.supplierId,
+    'apiKey': value.apiKey,
+    'apiSecret': value.apiSecret,
+    'email': value.email,
+  };
+
+  Future<TgoCredentials?> load() async => fromFields(record.read());
+
   Future<void> save(TgoCredentials value) async {
     if (!value.valid) {
       throw const FormatException(
         'Satıcı ID, API Key, API Secret ve e-posta gerekli.',
       );
     }
-    await WindowsVault(file).save({
-      'supplierId': value.supplierId,
-      'apiKey': value.apiKey,
-      'apiSecret': value.apiSecret,
-      'email': value.email,
-    });
+    record.write(toFields(value));
   }
 }
 
@@ -258,6 +263,22 @@ String tgoKitchenTicket(Json order) {
       ? order['totalCents'] as int
       : sum;
   final customer = '${order['customerName'] ?? ''}'.trim();
+  // Owner request 7236654585: courier type, and contact details only when
+  // the restaurant itself delivers (STORE). Trendyol GO couriers and Gel-Al
+  // need no address on the kitchen ticket; masked values are never printed.
+  final delivery = '${order['deliveryType'] ?? ''}'.trim().toUpperCase();
+  final pickup = order['pickup'] == true;
+  final courier = pickup ? null : switch (delivery) {
+    'GO' => 'Trendyol GO Kuryesi',
+    'STORE' => 'Restoran Kuryesi',
+    _ => null,
+  };
+  bool masked(String v) => v.contains('*') || RegExp(r'[xX•]{3,}').hasMatch(v);
+  String contact(String key) {
+    final v = '${order[key] ?? ''}'.trim();
+    return !pickup && delivery == 'STORE' && v.isNotEmpty && !masked(v) ? v : '';
+  }
+  final phone = contact('customerPhone'), address = contact('deliveryAddress');
   return [
     'NOHUT FALAFEL · SİPARİŞ FİŞİ',
     'MALİ FİŞ DEĞİLDİR',
@@ -265,6 +286,11 @@ String tgoKitchenTicket(Json order) {
     'Platform no: ${order['orderNumber']}${code.isEmpty ? '' : ' · Kod: $code'}',
     if (customer.isNotEmpty) 'Müşteri: $customer',
     receiptStamp(order['createdAt']),
+    // Added after the original header (unchanged), printed as a compact
+    // left-aligned block by the receipt renderer.
+    if (courier != null) 'Kurye: $courier',
+    if (phone.isNotEmpty) 'Tel: $phone',
+    if (address.isNotEmpty) 'Adres: $address',
     for (final line in lines) ...[
       unit(line) > 0
           ? '${line['qty']} × ${line['name']} · '
@@ -396,6 +422,13 @@ class TrendyolGoReadonly extends ChangeNotifier {
       status = 'Güvenli kasa okunamadı';
     }
     if (_closed) return;
+    // One polling path only (#50): when the cloud proxy is the authority
+    // this PC never polls with its local credentials, and vice versa.
+    if (!TrendyolSourceMode.of(store.read().data['settings'] as Map?).localPolls) {
+      status = 'Trendyol bulut bağlantısıyla yönetiliyor';
+      notifyListeners();
+      return;
+    }
     notifyListeners();
     if (!liveSyncEnabled) return;
     final meta = store.read().data['tgoSyncInfo'];

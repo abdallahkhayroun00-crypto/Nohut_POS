@@ -5,6 +5,7 @@
 /// PIN or token is ever shown again after it is entered.
 library;
 
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -17,11 +18,41 @@ const _sectionNames = {
   'menu': 'Menü', 'sync': 'Bulut & Senkronizasyon', 'backup': 'Yedekleme',
   'permissions': 'Yetkiler', 'tables': 'Masalar', 'orders': 'Siparişler',
   'pickup': 'Gel-Al', 'payments': 'Ödemeler', 'receipts': 'Fişler',
-  'online': 'Online siparişler', 'shifts': 'Vardiyalar', 'payroll': 'Bordro',
+  'online': 'Online siparişler', 'platform': 'Platform Yönetimi', 'shifts': 'Vardiyalar', 'payroll': 'Bordro',
   'dashboard': 'Genel bakış', 'sales': 'Satışlar', 'finance': 'Finans',
   'reports': 'Raporlar', 'staff': 'Personel', 'accounts': 'Cari hesaplar',
   'integrations': 'Entegrasyonlar', 'reviews': 'Yorumlar', 'audit': 'Denetim',
   'users': 'Kullanıcılar',
+};
+
+/// Plain Turkish names for the grant editor; the id stays as a small caption
+/// so support can match it to the contract. A missing entry shows the id.
+const operationNames = {
+  'menu.view': 'Menüyü görme', 'menu.product.edit': 'Ürün düzenleme',
+  'menu.price.edit': 'Fiyat değiştirme', 'menu.category.edit': 'Kategori düzenleme',
+  'menu.campaign.edit': 'Kampanya düzenleme', 'menu.stock.toggle': 'Stok aç/kapat',
+  'menu.qr.publish': 'QR menüyü yayınlama',
+  'sync.view': 'Senkronizasyon durumunu görme', 'sync.manual': 'Elle senkronizasyon',
+  'sync.retry': 'Başarısız senkronizasyonu yeniden deneme', 'sync.auto.configure': 'Otomatik senkronizasyon ayarı',
+  'backup.view': 'Yedekleri görme', 'backup.manual': 'Elle yedek alma',
+  'backup.auto.configure': 'Otomatik yedek ayarı', 'backup.verify': 'Yedeği doğrulama',
+  'tables.view': 'Masaları görme', 'orders.create': 'Sipariş alma', 'orders.edit': 'Siparişi düzeltme',
+  'orders.move': 'Masa taşıma', 'orders.release': 'Masayı boşaltma',
+  'pickup.contact.view': 'Gel-Al müşteri iletişimini görme',
+  'payments.take': 'Ödeme alma', 'payments.correct': 'Ödeme düzeltme', 'payments.refund': 'İade',
+  'receipts.print': 'Fiş yazdırma', 'online.view': 'Online siparişleri görme',
+  'online.act': 'Online siparişi işleme',
+  'platform.view': 'Platform durumunu görme', 'platform.store.toggle': 'Restoranı platformda açma/kapatma',
+  'platform.schedule.edit': 'Platform çalışma saatlerini değiştirme', 'platform.catalog.toggle': 'Platformda ürün/kategori açma/kapatma', 'shifts.self': 'Kendi mesai ve vardiyası',
+  'payroll.self.view': 'Kendi ücretini görme', 'dashboard.view': 'Genel bakış',
+  'sales.view': 'Satış tutarlarını görme', 'finance.view': 'Finansı görme',
+  'finance.edit': 'Finans düzenleme', 'expenses.quick_add': 'Hızlı gider ekleme',
+  'reports.view': 'Raporları görme', 'reports.export': 'Rapor dışa aktarma',
+  'staff.view': 'Personeli ve ekip performansını görme', 'staff.manage': 'Personel düzenleme',
+  'shifts.manage': 'Vardiya planlama', 'payroll.view': 'Maaşları görme',
+  'payroll.manage': 'Maaş ödemesi işleme', 'accounts.view': 'Cari hesapları görme',
+  'accounts.settle': 'Cari hesap kapatma', 'integrations.view': 'Entegrasyonları görme',
+  'reviews.reply': 'Yorum yanıtlama', 'reviews.view': 'Geri bildirimleri görme', 'google.view': 'Google İşletme Profilini görme', 'audit.view': 'Denetim kaydını görme',
 };
 
 class AccountsPanel extends StatefulWidget {
@@ -80,16 +111,27 @@ class _AccountsPanelState extends State<AccountsPanel> {
     String role = owner ? 'Yönetici' : 'Personel';
     int? employee;
     String? error;
+    // Staff normally get a one-time code and choose their own password.
+    var withCode = !owner;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
         title: Text(owner ? 'İşletme sahibi hesabı' : 'Kullanıcı ekle'),
         content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: name, decoration: const InputDecoration(labelText: 'Kullanıcı adı')),
-          TextField(controller: pass, obscureText: true,
-              decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
-          TextField(controller: pass2, obscureText: true,
-              decoration: const InputDecoration(labelText: 'Şifre (tekrar)')),
+          if (!owner) SwitchListTile(
+            key: const ValueKey('user-with-code'),
+            contentPadding: EdgeInsets.zero,
+            value: withCode,
+            onChanged: (v) => set(() => withCode = v),
+            title: const Text('Aktivasyon koduyla'),
+            subtitle: const Text('Kişi telefonunda kodu girip kendi şifresini ve PIN’ini belirler.')),
+          if (!withCode) ...[
+            TextField(controller: pass, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
+            TextField(controller: pass2, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Şifre (tekrar)')),
+          ],
           if (!owner) DropdownButtonFormField<String>(
             initialValue: role,
             decoration: const InputDecoration(labelText: 'Rol (varsayılan yetkiler)'),
@@ -112,15 +154,136 @@ class _AccountsPanelState extends State<AccountsPanel> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
           FilledButton(onPressed: () {
-            if (pass.text != pass2.text) return set(() => error = 'Şifreler aynı değil.');
+            if (!withCode && pass.text != pass2.text) return set(() => error = 'Şifreler aynı değil.');
             Navigator.pop(c, true);
           }, child: const Text('Oluştur')),
         ],
       )),
     );
     if (ok != true) return;
-    await _run(() => auth.createUser(username: name.text, password: pass.text, role: role,
-        employeeId: employee, isOwner: owner, actor: actor), 'Hesap oluşturuldu.');
+    if (!withCode) {
+      await _run(() => auth.createUser(username: name.text, password: pass.text, role: role,
+          employeeId: employee, isOwner: owner, actor: actor), 'Hesap oluşturuldu.');
+      return;
+    }
+    String? userId;
+    await _run(() async {
+      // A random password nobody knows until the code is used.
+      final rnd = Random.secure();
+      final placeholder = List.generate(32, (_) => rnd.nextInt(36).toRadixString(36)).join();
+      userId = await auth.createUser(username: name.text, password: placeholder, role: role,
+          employeeId: employee, actor: actor);
+    }, 'Hesap oluşturuldu.');
+    if (userId != null) await _issueActivation(userId!, name.text.trim(), confirm: false);
+  }
+
+  /// Staff already in Personel keep their linked history: one account per
+  /// person, linked by employee id, each with a one-time activation code.
+  Future<void> _fromEmployees() async {
+    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
+    final pending = [for (final e in widget.employees)
+      if (e['active'] != false && e['id'] != null && !linked.contains(e['id'])) e];
+    if (pending.isEmpty) {
+      _toast('Hesabı olmayan personel yok.');
+      return;
+    }
+    final taken = <String>{};
+    final names = <int, TextEditingController>{};
+    for (final e in pending) {
+      final n = auth.suggestUsername('${e['name']}', taken);
+      taken.add(n);
+      names[e['id'] as int] = TextEditingController(text: n);
+    }
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Personelden hesap oluştur'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Her personel kayıtlı verisiyle (mesai, maaş, siparişler) bağlı kalır. '
+          'Kullanıcı adlarını değiştirebilirsiniz. Herkese tek kullanımlık aktivasyon kodu verilir; '
+          'kişi kodla kendi şifresini ve PIN’ini belirler.'),
+        const SizedBox(height: 10),
+        for (final e in pending)
+          Padding(padding: const EdgeInsets.only(top: 8), child: TextField(
+            key: ValueKey('from-employee-${e['id']}'),
+            controller: names[e['id'] as int],
+            decoration: InputDecoration(labelText: '${e['name']} · kullanıcı adı'))),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('from-employees-create'),
+          onPressed: () => Navigator.pop(c, true), child: Text('${pending.length} hesap oluştur')),
+      ],
+    ));
+    if (ok != true) return;
+    final done = <(String, String)>[];
+    final failed = <String>[];
+    final rnd = Random.secure();
+    for (final e in pending) {
+      final username = names[e['id'] as int]!.text.trim();
+      try {
+        final placeholder = List.generate(32, (_) => rnd.nextInt(36).toRadixString(36)).join();
+        final id = await auth.createUser(username: username, password: placeholder,
+            role: 'Personel', employeeId: e['id'] as int, actor: actor);
+        final i = await auth.issueActivation(id, actor: actor);
+        done.add((username, i.code));
+      } on LocalAuthException catch (err) {
+        failed.add('${e['name']}: ${err.message.isNotEmpty ? err.message : err.code}');
+      }
+    }
+    for (final t in names.values) {
+      t.dispose();
+    }
+    if (mounted) setState(() {});
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Aktivasyon kodları'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (u, code) in done)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+            Expanded(child: Text(u, style: const TextStyle(fontWeight: FontWeight.w700))),
+            SelectableText(code, key: ValueKey('code-$u'), style: const TextStyle(
+              fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 3, color: NohutBrand.green)),
+          ])),
+        for (final f in failed) Text(f, style: const TextStyle(color: Colors.red)),
+        const SizedBox(height: 10),
+        const Text('Kodlar 72 saat geçerli ve tek kullanımlıktır. Bu pencere kapanınca bir daha gösterilmez; '
+          'gerekirse kişinin menüsünden yenisini oluşturun.'),
+      ]))),
+      actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
+    ));
+  }
+
+  Future<void> _issueActivation(String userId, String username, {bool confirm = true}) async {
+    if (confirm && !await _confirm('Aktivasyon kodu oluştur',
+        '$username için yeni bir tek seferlik kod oluşturulsun mu? Mevcut şifresi ve açık oturumları geçersiz olur; '
+        'kişi telefonunda kodu girip yeni şifresini ve PIN’ini belirler.')) {
+      return;
+    }
+    ({String code, DateTime expiresAt})? issued;
+    await _run(() async => issued = await auth.issueActivation(userId, actor: actor), 'Aktivasyon kodu hazır.');
+    final i = issued;
+    if (i == null || !mounted) return;
+    final until = i.expiresAt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    await showDialog<void>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Aktivasyon kodu'),
+      content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Kullanıcı adı: $username', style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        Center(child: SelectableText(i.code, key: const ValueKey('activation-code'),
+          style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: 4,
+            color: NohutBrand.green))),
+        const SizedBox(height: 12),
+        Text('Son kullanım: ${two(until.day)}.${two(until.month)}.${until.year} ${two(until.hour)}:${two(until.minute)} · tek kullanımlık',
+          style: const TextStyle(color: NohutBrand.muted)),
+        const SizedBox(height: 8),
+        const Text('Kişi Nohut Personel uygulamasında “Aktivasyon kodum var”a dokunup kullanıcı adını ve bu kodu girer. '
+          'Kod bu pencere kapanınca bir daha gösterilmez; gerekirse yenisini oluşturun.'),
+      ])),
+      actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
+    ));
   }
 
   Future<void> _passwordDialog(Json user) async {
@@ -163,8 +326,9 @@ class _AccountsPanelState extends State<AccountsPanel> {
             CheckboxListTile(
               dense: true,
               value: grants.contains(op),
-              title: Text(op),
+              title: Text(operationNames[op] ?? op),
               subtitle: Text([
+                op,
                 if (permissionCatalogue[op]!.sensitivity == 'elevated') 'hassas',
                 permissionCatalogue[op]!.clients.join(' · '),
               ].join(' · ')),
@@ -197,7 +361,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             'sonra uygulamadaki 6 haneli kodu girin.'),
         const SizedBox(height: 10),
         SizedBox(width: 200, height: 200, child: QrImageView(data: uri, backgroundColor: Colors.white)),
-        SelectableText(secret, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+        SelectableText(secret, style: const TextStyle(fontFamily: 'Consolas', fontFamilyFallback: ['Courier New', 'monospace'], fontSize: 12)),
         TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6,
             decoration: const InputDecoration(labelText: 'Doğrulama kodu')),
       ])),
@@ -227,6 +391,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
         return _run(() async => auth.revokeSessions(id, devicesToo: true, actor: actor), 'Cihazlar kaldırıldı.');
       case 'mfa':
         return _mfaDialog(user);
+      case 'activation':
+        return _issueActivation(id, '${user['username']}');
       case 'toggle':
         final active = user['active'] == true;
         if (active && !await _confirm('Hesabı devre dışı bırak', '${user['username']} artık giriş yapamaz. Geçmiş kayıtları korunur.')) return;
@@ -265,7 +431,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
     final users = auth.users();
     final owner = users.where((u) => u['isOwner'] == true).firstOrNull;
     if (owner == null) {
-      return _card('Kullanıcılar & Yetkiler',
+      return _card('İşletme sahibi hesabı',
           'Bireysel girişleri başlatmak için önce işletme sahibi hesabını oluşturun. '
           'Personel paneli bu ayar açılana kadar bugünkü gibi çalışmaya devam eder.', [
         Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
@@ -286,7 +452,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
           value: auth.lanLoginRequired,
           title: const Text('Bireysel giriş zorunlu'),
           subtitle: const Text('Açıkken telefonlar ad seçerek değil, kendi kullanıcı adı ve şifresiyle girer. '
-              'Önce çalışanlar için hesap oluşturun.'),
+              'Çalışan hesabı oluşturulunca otomatik açık gelir; buradan kapatabilirsiniz.'),
           onChanged: (v) async {
             if (v && users.length < 2 &&
                 !await _confirm('Yalnızca sahip hesabı var', 'Henüz çalışan hesabı yok. Açarsanız telefonlarda yalnızca sahip giriş yapabilir. Devam edilsin mi?')) {
@@ -342,6 +508,9 @@ class _AccountsPanelState extends State<AccountsPanel> {
               if (_employeeName(u['employeeId']).isNotEmpty) _employeeName(u['employeeId']),
               '${u['devices']} cihaz',
               if (u['isOwner'] == true) u['mfa'] == true ? 'iki adımlı doğrulama açık' : 'iki adımlı doğrulama kapalı',
+              if (u['activation'] is Map)
+                (u['activation'] as Map)['expired'] == true ? 'aktivasyon kodu geçersiz, yenisini oluşturun'
+                    : 'aktivasyon bekliyor',
             ].join(' · ')),
             trailing: PopupMenuButton<String>(
               tooltip: 'İşlemler',
@@ -352,6 +521,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
                   for (final r in localAuthRoles)
                     if (r != u['role']) PopupMenuItem(value: 'role:$r', child: Text('Rol: $r')),
                 ],
+                if (u['isOwner'] != true && u['active'] == true)
+                  const PopupMenuItem(value: 'activation', child: Text('Aktivasyon kodu oluştur')),
                 const PopupMenuItem(value: 'password', child: Text('Şifre sıfırla')),
                 const PopupMenuItem(value: 'pin', child: Text('PIN sıfırla')),
                 const PopupMenuItem(value: 'sessions', child: Text('Oturumları kapat')),
@@ -364,12 +535,20 @@ class _AccountsPanelState extends State<AccountsPanel> {
               ],
             ),
           ),
-        Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-          key: const ValueKey('add-user'),
-          onPressed: _userDialog,
-          icon: const Icon(Icons.person_add_alt_outlined),
-          label: const Text('Kullanıcı ekle'),
-        )),
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            key: const ValueKey('add-user'),
+            onPressed: _userDialog,
+            icon: const Icon(Icons.person_add_alt_outlined),
+            label: const Text('Kullanıcı ekle'),
+          ),
+          FilledButton.tonalIcon(
+            key: const ValueKey('accounts-from-employees'),
+            onPressed: _fromEmployees,
+            icon: const Icon(Icons.groups_2_outlined),
+            label: const Text('Personelden hesap oluştur'),
+          ),
+        ]),
       ]),
       _card('Güvenilen cihazlar', 'Bir telefon kaybolursa buradan kaldırın; oturumu hemen kapanır.', [
         if (devices.isEmpty) const Text('Henüz giriş yapılmış cihaz yok.'),
@@ -389,8 +568,36 @@ class _AccountsPanelState extends State<AccountsPanel> {
       ]),
       _card('Son güvenlik olayları', 'Girişler, yetki değişiklikleri ve kaldırılan cihazlar.', [
         for (final a in auth.audit(limit: 15))
-          Text('${a['at']}  ${a['action']}', style: const TextStyle(fontSize: 12)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(
+            auditLine(a, {for (final u in users) '${u['userId']}': '${u['username']}'}),
+            style: const TextStyle(fontSize: 12.5))),
       ]),
     ]);
   }
+}
+
+
+const _auditLabels = {
+  'login': 'Giriş yaptı', 'login.failed': 'Hatalı giriş denemesi', 'logout': 'Çıkış yaptı',
+  'unlock.failed': 'Hatalı PIN denemesi', 'pin.set': 'PIN belirlendi',
+  'pin.cleared_after_failures': 'PIN çok hatalı denendiği için silindi',
+  'user.create': 'Hesap oluşturuldu', 'user.activation_issued': 'Aktivasyon kodu oluşturuldu',
+  'user.activated': 'Hesap etkinleştirildi', 'activation.failed': 'Hatalı aktivasyon kodu',
+  'user.password_reset': 'Şifre sıfırlandı', 'user.pin_reset': 'PIN sıfırlandı',
+  'user.role': 'Rol değişti', 'user.sessions_revoked': 'Oturumlar kapatıldı',
+  'grant.add': 'Yetki eklendi', 'setting.update': 'Ayar değişti',
+  'device.enroll': 'Cihaz eklendi', 'device.revoke': 'Cihaz kaldırıldı',
+  'mfa.enroll': 'İki adımlı doğrulama kuruldu', 'mfa.verified': 'İki adımlı doğrulama geçildi',
+  'mfa.failed': 'Hatalı doğrulama kodu',
+};
+
+/// "28.11 22:37 · Hesap oluşturuldu · mehmet", for the security list.
+String auditLine(Map a, Map<String, String> names) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final at = DateTime.tryParse('${a['at']}')?.toLocal();
+  final when = at == null ? '${a['at']}'
+      : '${two(at.day)}.${two(at.month)} ${two(at.hour)}:${two(at.minute)}';
+  final action = '${a['action']}';
+  final who = names['${a['target']}'];
+  return [when, _auditLabels[action] ?? action, if (who != null) who].join(' · ');
 }

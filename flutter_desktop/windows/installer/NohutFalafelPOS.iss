@@ -59,7 +59,15 @@ Source: "{#ReleaseDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ReleaseDir}\build-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\QRPublisher\server.mjs"; DestDir: "{app}\QRPublisher"; Flags: ignoreversion
-Source: "{#ReleaseDir}\QRPublisher\start-windows.ps1"; DestDir: "{app}\QRPublisher"; Flags: ignoreversion
+
+[InstallDelete]
+; Older releases started the publisher through PowerShell with
+; ExecutionPolicy Bypass (scripts, a Start menu entry and a sign-in shortcut).
+; POS now starts Node.js itself, so all of that is removed on upgrade.
+Type: files; Name: "{app}\QRPublisher\start-windows.ps1"
+Type: files; Name: "{app}\QRPublisher\stop-windows.ps1"
+Type: files; Name: "{userprograms}\Nohut QR Publisher Kurulum.lnk"
+Type: files; Name: "{userstartup}\Nohut QR Publisher.lnk"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -67,10 +75,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Icons]
 Name: "{userdesktop}\{#AppTitle}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\{#AppTitle}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{userprograms}\Nohut QR Publisher Kurulum"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\QRPublisher\start-windows.ps1"""; WorkingDir: "{app}\QRPublisher"
 
 [Run]
+; Setup runs no scripts. POS starts (or, after an upgrade, replaces) the
+; local QR publisher itself when it opens; QR Menü Yönetimi shows any fix.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: files; Name: "{userstartup}\Nohut QR Publisher.lnk"
 
 [CustomMessages]
 english.NewerInstalled=A newer version of Nohut Falafel POS is already installed.
@@ -93,5 +105,42 @@ begin
     if not WizardSilent then
       MsgBox(CustomMessage('NewerInstalled'), mbError, MB_OK);
     Result := False;
+  end;
+end;
+
+// Uninstall: stop only the publisher POS started (its recorded PID, verified
+// via WMI Win32_Process to be node.exe running this installation's qr-publisher
+// script — never terminating an unrelated reused PID). Keys and DPAPI vaults stay.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  PidText: AnsiString;
+  Pid: Integer;
+  Locator, Services, Processes, Proc: Variant;
+  CmdLine, ProcName: String;
+  I: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  if not LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText) then Exit;
+  Pid := StrToIntDef(Trim(String(PidText)), 0);
+  if Pid <= 0 then Exit;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('.', 'root\cimv2');
+    Processes := Services.ExecQuery('SELECT ProcessId, Name, CommandLine FROM Win32_Process WHERE ProcessId = ' + IntToStr(Pid));
+    for I := 0 to Processes.Count - 1 do
+    begin
+      Proc := Processes.ItemIndex(I);
+      ProcName := Lowercase(String(Proc.Name));
+      if VarIsNull(Proc.CommandLine) then Continue;
+      CmdLine := Lowercase(String(Proc.CommandLine));
+      if (ProcName = 'node.exe')
+        and (Pos('qr-publisher', CmdLine) > 0)
+        and (Pos('server.mjs', CmdLine) > 0) then
+      begin
+        Proc.Terminate(0);
+      end;
+    end;
+  except
+    // Stale PID or WMI unavailable: fail safely without touching unrelated processes.
   end;
 end;

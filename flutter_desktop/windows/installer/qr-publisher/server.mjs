@@ -1,8 +1,27 @@
 // Nohut QR Publisher • Node 22+ • private localhost bridge, never ship private keys with POS.
 import http from 'node:http';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,appendFileSync,renameSync,statSync} from 'node:fs';
+import {join} from 'node:path';
+import {format} from 'node:util';
 import {createSign,timingSafeEqual} from 'node:crypto';
 
+// Keep in step with qrPublisherVersion in lib/qr_publisher_service.dart.
+const VERSION='2026.11.28.2';
+// Started directly by Windows POS (no PowerShell): the publisher keeps its
+// own logs and secret-free status.json, which POS reads for diagnostics.
+const logDir=process.env.QR_PUBLISH_LOG_DIR||'';
+const statusFile=process.env.QR_PUBLISH_STATUS_FILE||'';
+function logTo(name){
+  const file=join(logDir,name);
+  try{if(statSync(file).size>512*1024)renameSync(file,file+'.1')}catch{}
+  return(...a)=>{try{appendFileSync(file,format(...a)+'\n')}catch{}};
+}
+if(logDir){console.log=logTo('publisher.log');console.error=logTo('publisher-error.log')}
+function writeStatus(state,message){
+  if(!statusFile)return;
+  try{writeFileSync(statusFile,JSON.stringify({state,at:new Date().toISOString(),message,
+    port:Number(process.env.QR_PUBLISH_PORT||'18787')}))}catch{}
+}
 const repo='nohutfalafel/qr-menu',branch='main',api='https://api.github.com';
 const appId=process.env.GITHUB_APP_ID || '5845851';
 const privateKey=(process.env.GITHUB_APP_PRIVATE_KEY_FILE
@@ -11,6 +30,7 @@ const privateKey=(process.env.GITHUB_APP_PRIVATE_KEY_FILE
 const adminToken=process.env.QR_PUBLISH_ADMIN_TOKEN || '';
 const port=Number(process.env.QR_PUBLISH_PORT || '18787');
 if(!privateKey.includes('BEGIN')||adminToken.length<32) {
+  writeStatus('failed','GitHub App anahtarı veya erişim kodu eksik.');
   throw new Error('Set GITHUB_APP_PRIVATE_KEY_FILE and QR_PUBLISH_ADMIN_TOKEN (32+ characters).');
 }
 if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid port');
@@ -153,9 +173,20 @@ let publishing=false;
 const server=http.createServer(async(req,res)=>{
   try {
     if(req.method==='GET'&&req.url==='/health'){
-      return respond(res,200,{service:'Nohut QR Publisher',status:'ready'});
+      return respond(res,200,{service:'Nohut QR Publisher',status:'ready',version:VERSION});
     }
     if(!authorized(req))return respond(res,401,{error:'Yönetici anahtarı yanlış.'});
+    if(req.method==='POST'&&req.url==='/shutdown') {
+      // POS restarts an outdated publisher after an upgrade. Never mid-publish.
+      if(publishing)throw fail(409,'Yayın devam ediyor; bitince yeniden deneyin.');
+      res.on('finish',()=>{
+        server.close(()=>process.exit(0));
+        server.closeIdleConnections?.();
+        setTimeout(()=>process.exit(0),2000).unref();
+      });
+      respond(res,200,{status:'stopping',version:VERSION});
+      return;
+    }
     if(req.method==='GET'&&req.url==='/catalog') {
       const result=await currentCatalog(await installationToken());
       return respond(res,200,result);
@@ -216,6 +247,18 @@ const server=http.createServer(async(req,res)=>{
       'Yayın hizmeti başarısız. İşlem gönderilmeden önce bağlantıyı denetleyin.'});
   }
 });
+server.on('error',e=>{
+  // Report a taken port plainly (POS shows it); exit so the script records it.
+  console.error(e.code==='EADDRINUSE'
+    ?'PORT_IN_USE 127.0.0.1:'+port+' başka bir program tarafından kullanılıyor.'
+    :'SERVER_ERROR '+(e.code||e.message));
+  writeStatus(e.code==='EADDRINUSE'?'port_busy':'exited',e.code==='EADDRINUSE'
+    ?'127.0.0.1:'+port+' başka bir program tarafından kullanılıyor.'
+    :'Hizmet kapandı. Teknik ayrıntılara bakın.');
+  process.exit(e.code==='EADDRINUSE'?98:1);
+});
+process.on('exit',code=>{if(code===0)writeStatus('stopped','Hizmet durduruldu.')});
 server.listen(port,'127.0.0.1',()=>{
-  console.log('Nohut QR Publisher only on http://127.0.0.1:'+port);
+  writeStatus('running','127.0.0.1:'+port+' · Node '+process.versions.node);
+  console.log('Nohut QR Publisher '+VERSION+' only on http://127.0.0.1:'+port);
 });

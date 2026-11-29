@@ -295,9 +295,18 @@ class NohutMetricGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final cols = (box.maxWidth / minTileWidth).floor().clamp(1, 4);
-    final w = (box.maxWidth - (cols - 1) * 10) / cols;
-    return Wrap(spacing: 10, runSpacing: 10, children: [
-      for (final ch in children) SizedBox(width: w, child: ch),
+    // Rows of equal height: a caption on one tile never leaves its
+    // neighbours short (Premium UI review QA-22).
+    return Column(children: [
+      for (var i = 0; i < children.length; i += cols) ...[
+        if (i > 0) const SizedBox(height: 10),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var j = i; j < i + cols; j++) ...[
+            if (j > i) const SizedBox(width: 10),
+            Expanded(child: j < children.length ? children[j] : const SizedBox()),
+          ],
+        ])),
+      ],
     ]);
   });
 }
@@ -374,16 +383,25 @@ class NohutBrandHeader extends StatelessWidget {
             Text(compact ? 'Nohut' : 'Nohut Falafel', maxLines: 1,
               overflow: TextOverflow.ellipsis, style: TextStyle(
                 fontSize: compact ? 17 : 20, fontFamily: 'Bree', color: c.heading, height: 1.1)),
-            if (subtitle != null) Row(children: [
-              if (online != null) ...[
-                Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle,
-                    color: online! ? c.success : c.warning)),
-                const SizedBox(width: 5),
-              ],
-              Flexible(child: Text(subtitle!, maxLines: 1,
-                overflow: TextOverflow.ellipsis, style:
-                TextStyle(fontFamily: 'Barlow', fontSize: compact ? 11 : 12.5, color: c.muted, fontWeight: FontWeight.w600))),
-            ]),
+            if (subtitle != null) Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (online == false ? c.warning : c.success).withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(99)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (online != null) ...[
+                    Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle,
+                        color: online! ? c.success : c.warning)),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(child: Text(subtitle!, maxLines: 1,
+                    overflow: TextOverflow.ellipsis, style:
+                    TextStyle(fontFamily: 'Barlow', fontSize: compact ? 10.5 : 12, color: c.heading, fontWeight: FontWeight.w700))),
+                ]),
+              ),
+            ),
           ],
         )),
       ]);

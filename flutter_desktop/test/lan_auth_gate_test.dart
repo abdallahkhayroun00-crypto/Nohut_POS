@@ -63,7 +63,13 @@ void main() {
 
   String cookieOf(String? setCookie) => setCookie!.split(';').first;
 
-  test('legacy mode keeps the shared panel working until the owner opts in', () async {
+  test('with an activated staff account, individual login is on by default', () async {
+    expect(auth.lanLoginRequired, true);
+    expect((await call('GET', '/api/state')).$1, 401);
+  });
+
+  test('legacy mode keeps the shared panel working when the owner turns it off', () async {
+    auth.setSetting('lan_login_required', '0');
     final (status, _, _) = await call('GET', '/api/state');
     expect(status, 200);
     final (s, session, _) = await call('GET', '/api/auth/session');
@@ -131,6 +137,7 @@ void main() {
   });
 
   test('Android paired-device writes obey individual login and never trust staffId', () async {
+    auth.setSetting('lan_login_required', '0');
     final (ps, pb, _) = await call('POST', '/api/mobile/pair',
         body: {'pin': server.pairing.pin, 'deviceName': 'Test Android'});
     expect(ps, 200, reason: '$pb');
@@ -155,6 +162,7 @@ void main() {
   });
 
   test('Android bootstrap follows required login; staff session opens it', () async {
+    auth.setSetting('lan_login_required', '0');
     final (_, pb, _) = await call('POST', '/api/mobile/pair',
         body: {'pin': server.pairing.pin, 'deviceName': 'Test Android'});
     final token = pb['token'] as String;
@@ -206,6 +214,24 @@ void main() {
     expect(g.guard(token: token, client: 'personel', operation: 'tables.view').allowed, true);
   });
 
+  test('PIN change later needs the password; a wrong one is refused and throttled like login', () async {
+    var now = DateTime.utc(2026, 11, 27, 12);
+    final a = LocalAuth(store.authDatabase, iterations: 1000, clock: () => now);
+    final g = LanAuthGate(a, clock: () => now);
+    final login = await g.handle('POST', 'login',
+        {'username': 'ayse', 'password': 'staff-pass-1', 'deviceId': device}, ip: '10.0.0.2');
+    final token = login.setToken!;
+    expect((await g.handle('POST', 'pin', {'pin': '48291'}, token: token, ip: '10.0.0.2')).status, 200);
+    now = now.add(const Duration(minutes: 10));
+    final bare = await g.handle('POST', 'pin', {'pin': '37162'}, token: token, ip: '10.0.0.2');
+    expect(bare.body['error'], 'password_required');
+    final wrong = await g.handle('POST', 'pin', {'pin': '37162', 'password': 'nope'}, token: token, ip: '10.0.0.2');
+    expect(wrong.body['error'], 'invalid_credentials');
+    expect(wrong.status, 403); // the session stays; the page keeps the PIN form
+    final ok = await g.handle('POST', 'pin', {'pin': '37162', 'password': 'staff-pass-1'}, token: token, ip: '10.0.0.2');
+    expect(ok.status, 200);
+  });
+
   test('action to operation mapping is decided on the server', () {
     expect(LanAuthGate.operationForAction({'action': 'pay'}), 'payments.take');
     expect(LanAuthGate.operationForAction({'action': 'move'}), 'orders.move');
@@ -213,5 +239,23 @@ void main() {
     expect(LanAuthGate.operationForAction({'action': 'whatever'}), 'orders.edit');
     expect(LanAuthGate.tokenFrom(cookie: 'a=b; nohut_lan=xyz'), 'xyz');
     expect(LanAuthGate.tokenFrom(authorization: 'Bearer pairing-token'), isNull);
+  });
+
+  test('İlk Aktivasyon over LAN signs the person in with a cookie', () async {
+    final ayse = auth.users().firstWhere((u) => u['username'] == 'ayse')['userId'] as String;
+    final issued = await auth.issueActivation(ayse);
+    final (bad, badBody, _) = await call('POST', '/api/auth/activate', body: {
+      'username': 'ayse', 'code': 'AAAA-AAAA', 'password': 'ayse-yeni-sifre', 'pin': '48207',
+      'deviceId': 'android-aaaaaaaaaaaaaaaa', 'client': 'personel'});
+    expect(bad, 403);
+    expect(badBody['error'], 'invalid_activation');
+    final (ok, body, setCookie) = await call('POST', '/api/auth/activate', body: {
+      'username': 'ayse', 'code': issued.code, 'password': 'ayse-yeni-sifre', 'pin': '48207',
+      'deviceId': 'android-aaaaaaaaaaaaaaaa', 'client': 'personel', 'label': 'Android Personel'});
+    expect(ok, 200, reason: '$body');
+    expect((body['session'] as Map)['employeeId'], 7);
+    final (s, session, _) = await call('GET', '/api/auth/session', cookie: cookieOf(setCookie));
+    expect(s, 200);
+    expect((session['session'] as Map)['status'], 'ok');
   });
 }

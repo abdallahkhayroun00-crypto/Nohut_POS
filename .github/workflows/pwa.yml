@@ -90,8 +90,9 @@ jobs:
           for app in personel yonetici; do
             project="nohut-$app"
             # Creates the Direct Upload project once; harmless if it exists.
+            printf '{"app":"%s","commit":"%s","builtAt":"%s"}\n' "$app" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "dist/$app/build-manifest.json"
             npx --yes wrangler@4.160.0 pages project create "$project" --production-branch main >/dev/null 2>&1 || true
-            npx --yes wrangler@4.160.0 pages deploy "dist/$app" --project-name "$project" --branch main --commit-dirty=true | tee "deploy-$app.log"
+            npx --yes wrangler@4.160.0 pages deploy "dist/$app" --project-name "$project" --branch main --commit-hash "$GITHUB_SHA" --commit-message "Deploy $app from $GITHUB_SHA" | tee "deploy-$app.log"
           done
           echo "### Nohut PWAs" >> "$GITHUB_STEP_SUMMARY"
           grep -ho 'https://[a-z0-9.-]*pages\.dev' deploy-*.log | sort -u >> "$GITHUB_STEP_SUMMARY" || true
