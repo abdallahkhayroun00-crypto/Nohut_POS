@@ -262,7 +262,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     backups = BackupService(
       store,
       keyStore: DpapiRecoveryKeyStore(databasePath),
-      appVersion: '0.6.7',
+      appVersion: '2.0.0',
     );
     marketApi = MarketPriceClient();
     final initial = store.read(), migrated = copyJson(initial.data);

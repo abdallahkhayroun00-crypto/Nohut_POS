@@ -1,7 +1,7 @@
 # Nohut POS — local-first release candidate (draft)
 
 Status: candidate for testing. Not "stable" until the owner's physical acceptance below passes.
-Version: tag is chosen when cut (no tags exist yet; `v1.0.0-rc1` proposed). `release.yml` builds
+Version: 2.0.0 (owner correction). Tag is chosen when cut
 Setup.exe, Personel APK and Yönetici APK with SHA256SUMS from one commit.
 
 ## Included
