@@ -180,10 +180,11 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
         'p_request': requestId, 'p_envelope_sha256': fingerprint, 'p_result': result,
       }));
 
-  /// The five first-sync RPCs (`initial_sync_transport.dart`); nothing else.
+  /// The initial-sync RPCs (`initial_sync_transport.dart`); nothing else.
   Future<Object?> initialSyncRpc(String method, Map<String, Object?> args) {
     const allowed = {
       'nohut_agent_begin_initial_sync', 'nohut_agent_upload_snapshot_batch',
+      'nohut_agent_promote_initial_sync_chunk',
       'nohut_agent_activate_initial_sync', 'nohut_agent_abort_initial_sync',
       'nohut_agent_migration_status',
     };
