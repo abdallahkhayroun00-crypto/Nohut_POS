@@ -222,7 +222,7 @@ class FirstSyncProgress {
 /// Local, resumable driver. Not wired to any button yet; the Windows-only
 /// Bulut & Senkronizasyon screen will call [run] and show [progress].
 class FirstSyncRunner {
-  FirstSyncRunner(this.store, this.transport, this.ids, {this.authorityEpoch, this.activationChunk = 200, this.batchEvents = 200, this.batchBytes = 1500000, DateTime Function()? clock})
+  FirstSyncRunner(this.store, this.transport, this.ids, {this.onProgress, this.authorityEpoch, this.activationChunk = 200, this.batchEvents = 200, this.batchBytes = 1500000, DateTime Function()? clock})
       : _clock = clock ?? (() => DateTime.now().toUtc()) {
     _tables();
   }
@@ -230,6 +230,9 @@ class FirstSyncRunner {
   final FirstSyncTransport transport;
   final CloudIdentityMap ids;
   final String? authorityEpoch;
+
+  /// Called after every uploaded batch and every applied chunk (for the UI).
+  final void Function(FirstSyncProgress)? onProgress;
   final int activationChunk, batchEvents, batchBytes;
   final DateTime Function() _clock;
   Database get _db => store.authDatabase;
@@ -316,6 +319,7 @@ class FirstSyncRunner {
       final res = await transport.firstSyncStage(mid, batch);
       if (res['status'] != 'staged' && res['status'] != 'duplicate') throw FirstSyncException('stage_refused', res['status']);
       _db.execute('UPDATE first_sync_batches SET staged=1 WHERE ordinal=?', [batch.ordinal]);
+      onProgress?.call(progress());
     }
     final fin = await transport.firstSyncFinish(mid);
     if (fin['status'] == 'verified') {
@@ -366,6 +370,7 @@ class FirstSyncRunner {
       final res = await transport.firstSyncActivate(mid, activationChunk);
       if (res['status'] == 'active') break;
       if (res['status'] != 'applying') throw FirstSyncException('activate_refused', res['status']);
+      onProgress?.call(progress(remaining: res['remaining'] as int?));
     }
     final seq = int.parse(syncStateValue(_db, 'first_sync_snapshot_seq') ?? '0');
     if (seq > 0) ackOutboxThrough(_db, seq, _clock().toIso8601String());

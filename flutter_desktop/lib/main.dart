@@ -52,6 +52,7 @@ import 'operations_ui.dart';
 import 'backup_container.dart';
 import 'backup_service.dart';
 import 'backup_ui.dart';
+import 'first_sync_ui.dart';
 import 'platform_ui.dart';
 import 'platform_workflows.dart';
 import 'review_sync_service.dart';
@@ -3658,6 +3659,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     staffPanel: _staff(db),
     wifiPanel: _wifi(db),
     backupPanel: BackupPanel(service: backups, restore: restorer),
+    // The cloud agent is not provisioned on this PC yet → the panel says so.
+    cloudPanel: FirstSyncPanel(store: store, runner: null),
     notificationHistory: NotificationHistoryPanel(store: store),
     accountsPanel: AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
         yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),

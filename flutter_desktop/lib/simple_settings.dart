@@ -31,6 +31,7 @@ class SimpleSettings extends StatefulWidget {
     this.staffPanel,
     this.wifiPanel,
     this.backupPanel,
+    this.cloudPanel,
     this.accountsPanel,
     this.notificationHistory,
   });
@@ -41,7 +42,7 @@ class SimpleSettings extends StatefulWidget {
   final TrendyolGoReadonly tgoIntegration;
   final VoidCallback onOpenGoogle;
   final ValueChanged<String>? onTestOnlineSound;
-  final Widget? staffPanel, wifiPanel, backupPanel, accountsPanel, notificationHistory;
+  final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
 }
@@ -762,6 +763,12 @@ class _SimpleSettingsState extends State<SimpleSettings> {
               ),
             ],
           ),
+        if (tab == 'Bulut' && widget.cloudPanel != null)
+          section(
+            'Bulut & Senkronizasyon',
+            'Yalnızca bu bilgisayarda yönetilir. Telefon uygulamaları yalnızca durumu görür.',
+            [widget.cloudPanel!],
+          ),
         if (tab == 'Yedekleme')
           section(
             'Yedekleme ve Geri Yükleme',
@@ -827,6 +834,9 @@ class _SimpleSettingsState extends State<SimpleSettings> {
       'Trendyol Go, Yemeksepeti, Migros ve Google bağlantı durumu.', 'trendyol yemeksepeti migros google api'),
     const _SettingsPage('Menü', 'Menü & QR', 'Operasyon', Icons.qr_code_2_outlined,
       'Ürünler ve QR menü yayını.', 'ürün fiyat qr menü yayın'),
+    if (widget.cloudPanel != null)
+      const _SettingsPage('Bulut', 'Bulut & Senkronizasyon', 'Sistem', Icons.cloud_sync_outlined,
+        'İlk senkronizasyon ve bulut durumu (yalnızca Windows).', 'bulut senkron yükle supabase ilk'),
     const _SettingsPage('Yedekleme', 'Yedekleme & Geri Yükleme', 'Sistem', Icons.backup_outlined,
       'Şifreli yedek, doğrulama ve geri yükleme (yalnızca Windows).', 'yedek geri yükle veritabanı şifreli'),
   ];
