@@ -58,25 +58,27 @@
 - **`QA-31B` ($O(N^2)$ Full-Table Scan in `apply_typed_projection`):** Live `pg_stat_user_tables` profiling caught `where to_jsonb(t) @> $1` scanning **6,568,500 sequential tuples** on just **3,625 rows** (48.8s for a single 125-order chunk at 600 orders).
   - **Fix (`cb968db`, `20261129021000_nohut_typed_apply_pk_index_fix.sql`):** Replaced `to_jsonb(t) @> $1` with exact composite primary-key B-tree index lookup ($O(\log N)$), eliminating the quadratic degradation for both initial sync and live restaurant writes.
 
-### Measured Post-Fix Stress & Financial Reconciliation Results (`cb968db`, 73 Migrations)
-- **Dataset:** **10 employees**, **12 distinct months**, **1,200 orders** (1,000 initial + 200 live incremental), **6,000 order items**, **1,440 payments** (40% Nakit, 40% Kart, 20% Karma split).
+- **`QA-31C` (`b6e5f0b`, `20261129022000_nohut_chunked_promotion_abort_safety.sql`):** Hardened `nohut_agent_abort_initial_sync` so aborting mid-chunked-promotion atomically calls `clear_restaurant_projections` (verified in `initial_sync_chunked_promotion_test.sql`: **0 partial rows remain**), and allowlisted `nohut_agent_promote_initial_sync_chunk` in `flutter_desktop/lib/supabase_agent_transport.dart`.
+
+### Measured Post-Fix FULL 10,000-Order / 50,000-Item Stress & Financial Reconciliation Results (`b6e5f0b`, 74 Migrations)
+- **Dataset:** **10 employees**, **12 distinct months**, **10,200 orders** (10,000 initial + 200 live incremental), **51,000 order items** (50,000 + 1,000), **12,240 payments** (40% Nakit, 40% Kart, 20% Karma split).
 - **Disconnect & Idempotency:**
   - Mid-upload 50% disconnect live leak: **`0` rows** (zero partial snapshot leak).
   - Duplicate batch replays after reconnect: **`5/5` returned `duplicate`**.
   - Lost-ACK incremental transaction replays: **`50/50` returned `duplicate`**.
 - **Measured Timings (Docker PostgreSQL 16):**
-  - Upload (21 batches + 5 duplicate replays): **`10.26s`**
-  - Chunked promotion (5 chunks of 200 orders): **`27.97s` total**, **max single chunk `7.42s`** (8× below Supabase 60s HTTP timeout — linear scaling to 10,000+ orders / 50,000+ items with zero timeouts)
-  - Final `activate_initial_sync`: **`0.19s`**
-  - Live incremental ingest (200 orders + 50 duplicate replays): **`54.78s`**
+  - Upload (201 batches + 5 duplicate replays): **`71.96s`**
+  - Chunked promotion (41 bounded chunks): **`222.75s` total**, **max single chunk `6.34s`** (flat $O(\log N)$ from order #1 to #10,000 — **10× below Supabase's 60s HTTP timeout**)
+  - Final `activate_initial_sync`: **`0.75s`**
+  - Live incremental ingest (200 orders + 50 duplicate replays): **`55.52s`**
 - **Penny-for-Penny (`Kuruş`) Financial Reconciliation (Windows Source vs Supabase Postgres):**
-  - `orders`: **`1,200` / `1,200`** (0 lost, 0 duplicated)
-  - `order_items`: **`6,000` / `6,000`** (0 lost, 0 duplicated)
-  - `payments`: **`1,440` / `1,440`** (0 lost, 0 duplicated)
-  - `orders.total_kurus` = `orders.paid_kurus` = `payments.amount_kurus` = **`101,700,000` kuruş (`1,017,000.00 ₺`)**
-  - `nakit_kurus` (`50,850,000`) + `kart_kurus` (`50,850,000`) = **`101,700,000`**
+  - `orders`: **`10,200` / `10,200`** (0 lost, 0 duplicated)
+  - `order_items`: **`51,000` / `51,000`** (0 lost, 0 duplicated)
+  - `payments`: **`12,240` / `12,240`** (0 lost, 0 duplicated)
+  - `orders.total_kurus` = `orders.paid_kurus` = `payments.amount_kurus` = **`864,450,000` kuruş (`8,644,500.00 ₺`)**
+  - `nakit_kurus` (`432,225,000`) + `kart_kurus` (`432,225,000`) = **`864,450,000`**
   - **Financial Discrepancy:** **`0` kuruş**
-- **Full 2-Role Postgres 16 Verification:** **73/73 migrations & 36/36 SQL tests PASS** under both `postgres` superuser and `cloud_migrator` (`NOSUPERUSER NOBYPASSRLS`).
+- **Full 2-Role Postgres 16 Verification:** **74/74 migrations & 36/36 SQL tests PASS** under both `postgres` superuser and `cloud_migrator` (`NOSUPERUSER NOBYPASSRLS`).
 
 ---
 
