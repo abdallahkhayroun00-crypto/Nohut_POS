@@ -104,6 +104,9 @@ class OwnerApi extends NohutApi {
   @override
   Future<Json> submitAction(Json payload) =>
     request({'operation':'ownerAction','data':payload});
+  @override
+  Future<Json> submitPlatform(Json payload) =>
+    request({'operation':'ownerPlatformAct','data':payload});
 
   @override
   Future<bool> discover() async {
