@@ -7,6 +7,7 @@
 import type { CloudState } from './cloud';
 import { probe, readConfig } from './cloud';
 import { type CommandChannel, offlineChannel } from './commands';
+import { ReadRefused, type ReadSession, readSnapshot } from './cloud-read';
 import type { Snapshot } from './model';
 
 export type LoadState =
@@ -16,16 +17,24 @@ export type LoadState =
   | { kind: 'awaitingData'; cloud: CloudState };
 
 export interface DataSource {
-  load(signedIn?: boolean): Promise<LoadState>;
+  load(session?: ReadSession | null): Promise<LoadState>;
   commands: CommandChannel;
 }
 
 export function cloudSource(env: Record<string, string | undefined>): DataSource {
   return {
     commands: offlineChannel,
-    async load(signedIn = false) {
-      const cloud = await probe(readConfig(env));
-      return signedIn ? { kind: 'awaitingData', cloud } : { kind: 'signedOut', cloud };
+    async load(session = null) {
+      const config = readConfig(env);
+      const cloud = await probe(config);
+      if (!session) return { kind: 'signedOut', cloud };
+      if (!config) return { kind: 'awaitingData', cloud };
+      try {
+        return { kind: 'ready', snapshot: await readSnapshot(config, session), fixtures: false };
+      } catch (e) {
+        if (e instanceof ReadRefused && e.code === 'auth_required') return { kind: 'signedOut', cloud };
+        return { kind: 'awaitingData', cloud };
+      }
     },
   };
 }

@@ -4,7 +4,7 @@ import { cloudLabels } from './cloud';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
-import { SessionClient, authMessage, hasStoredSession, type AuthResult } from './session';
+import { SessionClient, authMessage, deviceId, hasStoredSession, type AuthResult } from './session';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -108,6 +108,7 @@ export async function run(app: AppDef) {
   let snapshot: Snapshot | null = null;
   let fixtures = false;
   let authed = false;
+  let lastAuth: Extract<AuthResult, { ok: true }> | null = null;
   const session = new SessionClient(app.client);
 
   const render = () => {
@@ -134,11 +135,12 @@ export async function run(app: AppDef) {
   };
 
   const load = async () => {
-    const state = await source.load(authed);
+    const state = await source.load(authed && lastAuth ? { accessToken: session.accessToken, deviceId: deviceId(), client: app.client === 'yonetici' ? 'yonetici' : 'personel', info: lastAuth.session } : null);
     if (state.kind === 'signedOut') {
       snapshot = null;
-      root.replaceChildren(signIn(app, state.cloud, session, () => {
+      root.replaceChildren(signIn(app, state.cloud, session, (r) => {
         authed = true;
+        lastAuth = r;
         void load();
       }));
       return;
@@ -150,7 +152,7 @@ export async function run(app: AppDef) {
         h('h1', {}, app.name),
         h('p', { class: 'muted' }, 'Giriş yapıldı. Canlı veriler, restoranın İlk Senkronizasyonu tamamlandıktan sonra burada görünür.'),
         h('p', { class: `chip ${state.cloud === 'reachable' ? 'ok' : 'off'} inline` }, h('span', { class: 'dot' }), `Bulut: ${cloudLabels[state.cloud]}`),
-        h('button', { class: 'btn ghost wide', type: 'button', onclick: async () => { await session.logout(); authed = false; void load(); } }, 'Çıkış'))));
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: async () => { await session.logout(); authed = false; lastAuth = null; void load(); } }, 'Çıkış'))));
       return;
     }
     snapshot = state.snapshot;
