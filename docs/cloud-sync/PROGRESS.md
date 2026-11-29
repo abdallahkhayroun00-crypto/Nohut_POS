@@ -110,8 +110,10 @@ branch `gemini/full-cloud-v2-integration` (from `origin/main` `cf608e2`):
 - **Owner-only gates still respected (NOT executed):** production Supabase
   migrations/Edge deploy (`nohut-supabase-edge-deploy-verify.yml`), live
   restaurant data upload, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` /
-  `NOHUT_QR_PUBLISHER_ENABLED`, KVKK sign-off, physical device/installer/APK
-  upgrade acceptance, and final stable `v2.0.0` tag.
+  `NOHUT_QR_PUBLISHER_ENABLED`, physical device/installer/APK upgrade acceptance
+  (owner will run after receiving 2 APKs + 1 Windows Setup.exe + PWA URLs), and
+  final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive
+  (2026-11-29, recorded in PR #60 comment `7255521495`).
 
 **Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
 applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
