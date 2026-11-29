@@ -51,6 +51,14 @@ class AgentInitialSyncTransport implements InitialSyncTransport {
       });
 
   @override
+  Future<Map<String, Object?>> promoteChunk({required String migrationId,
+      required int expectedBatches, required String manifestSha256, int maxBatches = 5}) =>
+      _call('nohut_agent_promote_initial_sync_chunk', {
+        'p_migration_id': migrationId, 'p_expected_batches': expectedBatches,
+        'p_expected_manifest_sha256': manifestSha256, 'p_max_batches': maxBatches,
+      });
+
+  @override
   Future<Map<String, Object?>> activate({required String migrationId, required int expectedBatches,
       required String manifestSha256}) =>
       _call('nohut_agent_activate_initial_sync', {

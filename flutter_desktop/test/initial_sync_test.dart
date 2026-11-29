@@ -77,6 +77,49 @@ class FakeAgentServer implements InitialSyncTransport {
         '${b['category']}:${b['batch_id']}:${b['item_count']}:${b['body_sha256']}').join('\n'));
   }
 
+  final promoted = <String, Set<String>>{};
+  int promoteChunkSize = 5;
+  int failPromoteAfter = -1;
+
+  @override
+  Future<Map<String, Object?>> promoteChunk({
+    required String migrationId,
+    required int expectedBatches,
+    required String manifestSha256,
+    int maxBatches = 5,
+  }) async {
+    _net('promoteChunk');
+    if (failPromoteAfter == 0) {
+      failPromoteAfter = -1;
+      throw const InitialSyncNetworkException('promote kesildi');
+    }
+    if (failPromoteAfter > 0) failPromoteAfter--;
+    final m = migrations[migrationId]!;
+    if (m['status'] == 'active') {
+      return {'status': 'already_active', 'remaining_batches': 0};
+    }
+    if (batches[migrationId]!.length != expectedBatches) {
+      throw const InitialSyncException('22023', 'incomplete_batches');
+    }
+    if (_manifest(migrationId) != m['manifest_sha256'] || manifestSha256 != m['manifest_sha256']) {
+      throw const InitialSyncException('22023', 'manifest');
+    }
+    m['status'] = 'verifying';
+    final done = promoted.putIfAbsent(migrationId, () => <String>{});
+    final pending = batches[migrationId]!.keys.where((id) => !done.contains(id)).toList()..sort();
+    final take = promoteChunkSize < maxBatches ? promoteChunkSize : maxBatches;
+    final slice = pending.take(take).toList();
+    done.addAll(slice);
+    final remaining = pending.length - slice.length;
+    return {
+      'status': remaining == 0 ? 'ready_to_activate' : 'in_progress',
+      'migration_status': 'verifying',
+      'promoted_this_call': slice.length,
+      'promoted_total': done.length,
+      'remaining_batches': remaining,
+    };
+  }
+
   @override
   Future<Map<String, Object?>> activate({required String migrationId, required int expectedBatches,
       required String manifestSha256}) async {
@@ -98,6 +141,7 @@ class FakeAgentServer implements InitialSyncTransport {
     _net('abort');
     migrations[migrationId]!['status'] = 'safely_aborted';
     batches[migrationId]!.clear();
+    promoted.remove(migrationId);
     return {'status': 'safely_aborted'};
   }
 
@@ -329,6 +373,32 @@ void main() {
       expect(server.migrations[p.migrationId]!['status'], 'safely_aborted');
       expect(currentInitialSyncPlan(db)!.status, 'aborted');
       expect(plan().migrationId, isNot(p.migrationId));
+    });
+
+    test('QA-31: promotes in bounded chunks and resumes cleanly after a mid-promotion drop', () async {
+      final events = [for (var i = 0; i < 1100; i++) snapshotEvent('typed_order', '$i', {'n': i})];
+      final snap = store.read();
+      final p = planInitialSync(db, snapshotRevision: snap.revision,
+          categories: [SnapshotCategory('orders', events)]);
+      expect(p.batchCount, 3);
+      server.promoteChunkSize = 1;
+      server.failPromoteAfter = 1;
+
+      final first = await runner.run(backup: backup);
+      expect(first.outcome, InitialSyncOutcome.retryLater);
+      expect(server.migrations[p.migrationId]!['status'], 'verifying');
+      expect(server.promoted[p.migrationId], hasLength(1));
+      expect(server.calls, isNot(contains('activate')));
+
+      server.calls.clear();
+      final second = await runner.run();
+      expect(second.outcome, InitialSyncOutcome.active);
+      expect(server.calls.where((c) => c == 'upload'), isEmpty,
+          reason: 'already-uploaded batches must not be re-uploaded during promotion resume');
+      expect(server.calls.where((c) => c == 'promoteChunk'), hasLength(2));
+      expect(server.calls.last, 'activate');
+      expect(server.promoted[p.migrationId], hasLength(3));
+      expect(server.migrations[p.migrationId]!['status'], 'active');
     });
   });
 

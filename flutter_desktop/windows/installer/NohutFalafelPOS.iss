@@ -108,17 +108,39 @@ begin
   end;
 end;
 
-// Uninstall: stop only the publisher POS started (its recorded PID, and
-// only if that PID is node.exe). Keys and DPAPI vaults in %APPDATA% stay.
+// Uninstall: stop only the publisher POS started (its recorded PID, verified
+// via WMI Win32_Process to be node.exe running this installation's qr-publisher
+// script — never terminating an unrelated reused PID). Keys and DPAPI vaults stay.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   PidText: AnsiString;
-  ResultCode: Integer;
+  Pid: Integer;
+  Locator, Services, Processes, Proc: Variant;
+  CmdLine, ProcName: String;
+  I: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
-  if LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText)
-    and (StrToIntDef(Trim(String(PidText)), 0) > 0) then
-    Exec(ExpandConstant('{sys}\taskkill.exe'),
-      '/PID ' + IntToStr(StrToIntDef(Trim(String(PidText)), 0)) + ' /F /FI "IMAGENAME eq node.exe"',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if not LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText) then Exit;
+  Pid := StrToIntDef(Trim(String(PidText)), 0);
+  if Pid <= 0 then Exit;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('.', 'root\cimv2');
+    Processes := Services.ExecQuery('SELECT ProcessId, Name, CommandLine FROM Win32_Process WHERE ProcessId = ' + IntToStr(Pid));
+    for I := 0 to Processes.Count - 1 do
+    begin
+      Proc := Processes.ItemIndex(I);
+      ProcName := Lowercase(String(Proc.Name));
+      if VarIsNull(Proc.CommandLine) then Continue;
+      CmdLine := Lowercase(String(Proc.CommandLine));
+      if (ProcName = 'node.exe')
+        and (Pos('qr-publisher', CmdLine) > 0)
+        and (Pos('server.mjs', CmdLine) > 0) then
+      begin
+        Proc.Terminate(0);
+      end;
+    end;
+  except
+    // Stale PID or WMI unavailable: fail safely without touching unrelated processes.
+  end;
 end;
