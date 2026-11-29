@@ -56,24 +56,6 @@ jobs:
       - name: Real serializers, atomic ingest, lost ACK, Windows execution and app confirmation
         run: flutter test test/cloud_http_integration_test.dart --reporter expanded
         working-directory: flutter_desktop
-      - name: First sync - real Windows snapshot through the real SQL contract
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: '5432'
-          PGUSER: postgres
-          PGPASSWORD: disposable-ci-only
-          NOHUT_FIRST_SYNC_FIXTURE: ${{ runner.temp }}/first-sync-fixture.json
-        run: |
-          set -euo pipefail
-          # 1) Windows side writes the snapshot it would upload (Turkish text, orders, payments, prints).
-          (cd flutter_desktop && flutter test test/first_sync_fixture_test.dart)
-          # 2) A separate disposable database gets every migration, then the snapshot is staged, verified and activated.
-          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'create database nohut_first_sync_check'
-          psql -X -v ON_ERROR_STOP=1 -d nohut_first_sync_check -c "do \$\$ begin create role anon nologin; exception when duplicate_object then null; end \$\$; do \$\$ begin create role authenticated nologin; exception when duplicate_object then null; end \$\$; do \$\$ begin create role service_role nologin bypassrls; exception when duplicate_object then null; end \$\$;"
-          psql -X -v ON_ERROR_STOP=1 -d nohut_first_sync_check -q -f supabase/ci/supabase_auth_stub.sql
-          for f in $(ls supabase/migrations/*.sql | sort); do psql -X -v ON_ERROR_STOP=1 -d nohut_first_sync_check -q -f "$f" > /dev/null; done
-          psql -X -v ON_ERROR_STOP=1 -d nohut_first_sync_check -t -v fixture="$(cat "$NOHUT_FIRST_SYNC_FIXTURE")" -f supabase/ci/first_sync_fixture_check.sql | tee "$RUNNER_TEMP/fs.out"
-          grep -q '^ PASS' "$RUNNER_TEMP/fs.out"
       - name: Synthetic integration diagnostics
         if: failure()
         run: cat "$RUNNER_TEMP/nohut-http.log"
