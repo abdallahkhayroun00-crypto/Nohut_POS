@@ -31,7 +31,7 @@ export function commandPayload(kind: CommandKind, input: object): { action: stri
       pay: 'record_payment', payMixed: 'record_payment', payProducts: 'record_payment',
       splitEqual: 'split_bill', addGuest: 'split_bill', allocate: 'split_bill', resetGuests: 'split_bill',
       move: 'move_order', close: 'close_order', status: 'mark_delivered',
-      editLine: 'edit_order_line', delete: 'delete_order', printProductPayment: 'print_payment_receipt',
+      editLine: 'edit_order_line', delete: 'delete_order', printProductPayment: 'print_payment_receipt', printOrder: 'print_payment_receipt',
     };
     action = routes[String(p.action)];
   } else if (kind === 'shift') {
