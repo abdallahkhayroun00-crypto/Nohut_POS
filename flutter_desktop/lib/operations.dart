@@ -394,7 +394,9 @@ void setLocalService(Json o, String status) {
 
 void markPickupDelivered(Json order) {
   requireOpen(order);
-  if (order['source'] != 'Gel-Al' || order['deliveredAt'] != null) {
+  // Gel-Al counter slips and table orders are both handed over with Teslim
+  // Edildi; a table stays open until Hesabı Kapat.
+  if (!const {'Gel-Al', 'Masa'}.contains(order['source']) || order['deliveredAt'] != null) {
     throw const FormatException('Teslim işlemi geçersiz');
   }
   order['serviceStatus'] = 'Teslim Edildi';

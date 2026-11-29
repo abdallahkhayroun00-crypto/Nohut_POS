@@ -143,6 +143,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.actions.single['action'], 'printOrder');
     expect(api.actions.single['orderId'], 9);
+    expect(api.actions.single['expectedRevision'], isNotNull,
+        reason: 'the laptop rejects an action without the revision the phone saw');
+    await tester.tap(find.byType(ListTile).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deliver-order')));
+    await tester.pumpAndSettle();
+    expect(api.actions.last['action'], 'status');
+    expect(api.actions.last['expectedRevision'], isNotNull);
   });
 }
 

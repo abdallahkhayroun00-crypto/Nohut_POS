@@ -468,6 +468,28 @@ class _StaffHomeState extends State<StaffHome> {
               Text('Toplam: ${money(orderTotal(order))}',
                 style: const TextStyle(fontSize: 22,
                     fontWeight: FontWeight.w800)),
+              if (order['id'] is int && order['deliveredAt'] == null &&
+                  const {'Masa', 'Gel-Al'}.contains(order['source']))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('deliver-order'),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final error = await c.orderAction({
+                        'requestId': requestId(),
+                        'expectedRevision': c.revision,
+                        'staffId': _actingStaff,
+                        'action': 'status',
+                        'orderId': order['id'],
+                        'status': 'Teslim Edildi',
+                      });
+                      _message(error ?? 'Teslim Edildi olarak işaretlendi ✓');
+                    },
+                    icon: const Icon(Icons.done),
+                    label: const Text('Teslim Edildi'),
+                  ),
+                ),
               if (order['id'] is int)
                 Padding(
                   padding: const EdgeInsets.only(top: 18),
@@ -477,6 +499,7 @@ class _StaffHomeState extends State<StaffHome> {
                       Navigator.pop(ctx);
                       final error = await c.orderAction({
                         'requestId': requestId(),
+                        'expectedRevision': c.revision,
                         'staffId': _actingStaff,
                         'action': 'printOrder',
                         'orderId': order['id'],

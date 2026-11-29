@@ -2173,7 +2173,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         : '${o['source']}${customerName.isEmpty ? '' : ' · $customerName'}';
     final statusText = closed
         ? 'Kapalı'
-        : o['source'] == 'Gel-Al' && o['deliveredAt'] != null
+        : o['deliveredAt'] != null
             ? 'Teslim Edildi'
             : 'Açık';
     const border = Color(0xffE1E7E3);

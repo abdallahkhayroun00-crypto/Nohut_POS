@@ -121,10 +121,15 @@ void main() {
         ),
       );
       expect(store.read().data['orders'], hasLength(1));
+      // Table orders can be marked Teslim Edildi (once); the table stays open.
+      submitStaffAction(
+        store,
+        command('serve_00001', action: 'status', fields: {'orderId': id}),
+      );
       expect(
         () => submitStaffAction(
           store,
-          command('serve_00001', action: 'status', fields: {'orderId': id}),
+          command('serve_00002', action: 'status', fields: {'orderId': id}),
         ),
         throwsFormatException,
       );
