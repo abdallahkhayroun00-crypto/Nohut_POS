@@ -567,3 +567,20 @@ PR #39: previous head 15316b1 all checks passed (PostgreSQL, auth and Windows bu
 - LAN staff app header: two rows, 195 → 114 px at phone width (65145bd).
 - Owner requirement 17:21: no per-PC secrets (GitHub App key for QR, Trendyol GO, Yemeksepeti, Migros). Windows client `cloud_capabilities.dart` (7bedb7c) hides the `.pem` and key prompts only when the #46 `cloud-capabilities` endpoint reports the capability true; fail-closed otherwise. QR publish and Trendyol polling still use the local path until verified cutover. Cutover blocker: whether #53 wires image uploads (asset publication throws `asset_publication_disabled` otherwise).
 - Reviews posted: #52 (no blockers, read-only), #53 (partial: token, publish and dispatcher files only).
+
+## Claude — sole lead for remaining V2.0 (owner directive 2026-11-29)
+| Item | State | Evidence |
+|---|---|---|
+| Windows agent provisioning + setup card + one-click first sync | merged, CI green, not physically verified | #65 |
+| Windows 4-digit PIN | merged, CI green, not physically verified | #55 |
+| Post-activation reconciliation (Mutabakat) | PR open | #67 |
+| Activation invites (6 chars, Personel+Yönetici) — Gemini #66 continued on one branch | PR open; fixed: failed attempts were rolled back by RAISE (lock/throttle never engaged), `display_name` test error, registry-drift failure; added `public.nohut_activate_account`, BFF `/api/auth/activate` | #68 |
+| PWA sign-in gate (Giriş / İlk Aktivasyon / PIN) | in #68; production still shows "awaiting data" after sign-in | `pwa/src/shared/session.ts` |
+| Cloud read projections for apps (orders/tables/menu → StaffState, OwnerOverview, MonthView) | **not started** — largest remaining item | needs SQL read RPCs + PWA adapter |
+| Android Personel/Yönetici cloud login/activation parity | not started (local activation page exists, 6 chars) | |
+| iPhone status label, Finans/iPhone UI checks | not started | |
+| PWA deploy source binding (RE-05), installer uninstall tests (RE-06) | RE-05 `--commit-hash` and RE-06 WMI check already on main; no new tests | |
+| 10,000-order stress test | **owner-deferred, not verified** | owner correction 7256422174 |
+| Financial QA | reused from #46 (1,200 orders, 0 kuruş) and #58 | |
+| Final Setup.exe + 2 signed APKs + 2 PWAs | not built; physical acceptance required | |
+Production note: Supabase must allow e-mail sign-up without confirmation for `*@users.nohut.invalid`; no production migration/deploy applied.
