@@ -249,7 +249,8 @@ jobs:
               echo "Deploying ${fn}..."
               supabase functions deploy "${fn}" \
                 --project-ref "${SUPABASE_PROJECT_REF}" \
-                --no-verify-jwt
+                --no-verify-jwt \
+                --yes
               DEPLOYED="${DEPLOYED} ${fn}"
             else
               echo "Skipping ${fn} (not present on this ref)."
