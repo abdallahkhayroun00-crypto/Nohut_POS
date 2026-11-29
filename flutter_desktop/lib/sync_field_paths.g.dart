@@ -517,6 +517,7 @@ const knownStateFieldPaths = <String>{
   'orders[].payments[].time',
   'orders[].payments[].transactionId',
   'orders[].pickupChannel',
+  'orders[].serviceMode',
   'orders[].platformAdjustments',
   'orders[].platformCancelledAmount',
   'orders[].platformCollection',

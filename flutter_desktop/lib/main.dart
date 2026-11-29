@@ -115,6 +115,7 @@ class OrderRequest {
     required this.source,
     required this.table,
     required this.pickupChannel,
+    this.serviceMode = 'Paket',
     required this.lines,
     this.customer = const {},
     this.expectedTableOrderId,
@@ -123,6 +124,7 @@ class OrderRequest {
   final String source;
   final int? table;
   final String pickupChannel;
+  final String serviceMode;
   final List<Json> lines;
   final Json customer;
   final int? expectedTableOrderId;
@@ -827,6 +829,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         source: request.source,
         table: request.table,
         pickupChannel: request.pickupChannel,
+        serviceMode: request.serviceMode,
         productLines: request.lines,
         cashier: personName,
         staffId: personId,

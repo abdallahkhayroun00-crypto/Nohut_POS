@@ -130,7 +130,7 @@ Every key below is registered in `lib/sync_registry.dart`. CI fails if a new key
 
 ### 3.1 Order header
 Fields:
-- Identity and placement: `id`, `dailyNumber`, `numberDay`, `source` (`Masa`/`Gel-Al`/`Yemeksepeti`/`Trendyol Go`), `table`, `pickupChannel`.
+- Identity and placement: `id`, `dailyNumber`, `numberDay`, `source` (`Masa`/`Gel-Al`/`Yemeksepeti`/`Trendyol Go`), `table`, `pickupChannel`, `serviceMode` (Gel-Al only: `Paket` manual Teslim Edildi, `Yerinde` full payment = delivered; local, not sent to cloud yet).
 - Times: `created`, `createdAt`.
 - Status: `closed`, `closedAt`, `cancelled`, `cancelledAt`, `cancelReason`, `tableReleased`, `serviceStatus`, `serviceStartedAt`, `readyAt`, `deliveredAt`.
 - `customer` (§3.5) and `customerLinkHistory`.

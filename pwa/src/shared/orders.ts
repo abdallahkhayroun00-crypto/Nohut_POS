@@ -517,6 +517,17 @@ function pickupFields(target: OrderTarget, ctx: Ctx): HTMLElement {
         ctx.rerender();
       },
     ),
+    segmented(
+      [
+        { id: 'Paket', label: 'Paket' },
+        { id: 'Yerinde', label: 'Yerinde' },
+      ],
+      target.serviceMode ?? 'Paket',
+      (v) => {
+        target.serviceMode = v;
+        ctx.rerender();
+      },
+    ),
     h('input', { placeholder: 'Müşteri adı', value: c.name, oninput: bind('name'), 'aria-label': 'Müşteri adı' }),
     target.pickupChannel === 'Telefon'
       ? h('input', { placeholder: 'Telefon (fişe basılmaz)', inputmode: 'tel', value: c.phone, oninput: bind('phone'), 'aria-label': 'Telefon' })

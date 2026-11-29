@@ -29,6 +29,7 @@ export interface OrderTarget {
   table?: number;
   orderId?: number;
   pickupChannel?: 'Tezgahtan' | 'Telefon';
+  serviceMode?: 'Paket' | 'Yerinde';
   customer?: { name: string; phone: string; time: string };
 }
 
@@ -47,6 +48,7 @@ export function orderRequest(
     table: target.source === 'Masa' ? target.table : null,
     ...(target.source === 'Masa' && target.orderId ? { orderId: target.orderId } : {}),
     pickupChannel: target.pickupChannel ?? 'Tezgahtan',
+    ...(target.source === 'Gel-Al' ? { serviceMode: target.serviceMode ?? 'Paket' } : {}),
     ...(target.source === 'Gel-Al' ? { customer: target.customer ?? { name: '', phone: '', time: '' } } : {}),
     lines: cart.map((l) => ({
       productId: l.product.id,

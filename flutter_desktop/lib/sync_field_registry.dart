@@ -178,7 +178,7 @@ const cloudAllowedFieldPaths = <String>{
   'shifts', 'shifts[]', 'shifts[].id', 'shifts[].employeeId', 'shifts[].employeeName', 'shifts[].start', 'shifts[].end', 'shifts[].source', 'shifts[].corrections', 'shifts[].corrections[]', 'shifts[].corrections[].at', 'shifts[].corrections[].byId', 'shifts[].corrections[].by', 'shifts[].corrections[].before', 'shifts[].corrections[].before.start', 'shifts[].corrections[].before.end', 'shifts[].corrections[].after', 'shifts[].corrections[].after.start', 'shifts[].corrections[].after.end', 'shifts[].corrections[].reason',
   // Orders: commercial and financial facts, no customer contact data.
   'orders', 'orders[].id', 'orders[].dailyNumber', 'orders[].numberDay',
-  'orders[].source', 'orders[].table', 'orders[].pickupChannel',
+  'orders[].source', 'orders[].table', 'orders[].pickupChannel', 'orders[].serviceMode',
   'orders[].created', 'orders[].createdAt', 'orders[].closed',
   'orders[].closedAt', 'orders[].cancelled', 'orders[].cancelledAt',
   'orders[].cancelReason', 'orders[].tableReleased', 'orders[].serviceStatus',

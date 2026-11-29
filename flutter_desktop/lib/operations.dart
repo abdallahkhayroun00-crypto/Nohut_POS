@@ -406,6 +406,19 @@ void markPickupDelivered(Json order) {
 }
 
 void finishPickupIfSettled(Json order) {
+  // Yerinde counter order: paying the whole slip is the handover.
+  if (order['source'] == 'Gel-Al' &&
+      order['serviceMode'] == 'Yerinde' &&
+      order['closed'] != true &&
+      order['cancelled'] != true &&
+      order['terminalPending'] == null &&
+      order['deliveredAt'] == null &&
+      orderDueCents(order) == 0 &&
+      (order['payments'] as List?)?.isNotEmpty == true) {
+    order['serviceStatus'] = 'Teslim Edildi';
+    order['deliveredAt'] = utcNow();
+    (order['events'] as List).add('${utcNow()} · Teslim Edildi (Yerinde, ödeme tamam)');
+  }
   if (order['source'] == 'Gel-Al' &&
       order['closed'] != true &&
       order['cancelled'] != true &&
