@@ -278,6 +278,7 @@ const syncEntityRegistry = <String, SyncEntity>{
 /// top-level state keys (fields of nested maps, or of other JSON documents
 /// that happen to use the same variable names). Each entry names its owner.
 const syncRegistryScannerFalsePositives = <String, String>{
+  'tgoCanWrite': 'projection flag for phones (never stored)',
   'advanceCents': 'finance.weeklyPayroll row',
   'amountCents': 'finance row',
   'amountsCents': 'finance sync request body',

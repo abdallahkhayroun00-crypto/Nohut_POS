@@ -29,10 +29,13 @@ import 'platform_management.dart';
 /// Independent, physically enrolled financial capability. Never grant it to
 /// an ordinary staff bearer token. The key is held in the Windows DPAPI vault.
 class FinanceSyncServer {
-  FinanceSyncServer(this.store, {this.staffProjection, this.googleProvider, this.ownerEmployeeIds, this.menuRemote, this.platforms}) :
+  FinanceSyncServer(this.store, {this.staffProjection, this.googleProvider, this.ownerEmployeeIds, this.menuRemote, this.platforms, this.platformAction, this.platformWritable}) :
     vault = WindowsVault(File(store.filePath + '.finance-sync.dpapi'));
 
   final PosStore store;
+  /// Trendyol Go Kabul Et / Hazır, served to the owner's phone like the browser app.
+  final Future<Json> Function(Json)? platformAction;
+  final bool Function()? platformWritable;
   final Json Function(Json)? staffProjection;
   final GoogleBusiness Function()? googleProvider;
   /// Employee profiles linked to owner accounts (Windows › Kullanıcılar).
@@ -591,12 +594,21 @@ class FinanceSyncServer {
           if (project == null) throw const FormatException('Sipariş bağlantısı hazır değil.');
           final state = project(snap.data);
           state['employees'] = [{'id':employee['id'],'name':employee['name'],'active':true}];
+          state['tgoCanWrite'] = platformWritable?.call() ?? false;
           result = {'ok':true,'revision':snap.revision,'state':state,'serverId':serverId};
         } else if (op == 'ownerOrder' || op == 'ownerAction') {
           if (payload['data'] is! Map) throw const FormatException('İstek geçersiz.');
           final data = Map<String,dynamic>.from(payload['data'] as Map);
           data['staffId'] = employee['id'];
           result = op == 'ownerOrder' ? submitStaffOrder(store,data) : submitStaffAction(store,data);
+        } else if (op == 'ownerPlatformAct') {
+          final handler = platformAction;
+          if (handler == null || payload['data'] is! Map) {
+            throw const FormatException('Trendyol Go işlemleri bu cihazda kapalı.');
+          }
+          final data = Map<String,dynamic>.from(payload['data'] as Map);
+          data['staffId'] = employee['id'];
+          result = await handler(data);
         } else {
           throw const FormatException('Yönetici işlemi desteklenmiyor.');
         }

@@ -49,6 +49,7 @@ class PosLanServer extends ChangeNotifier {
   final GoogleBusiness Function()? googleProvider;
   late final MobilePairing pairing = MobilePairing(store);
   late final FinanceSyncServer financeSync = FinanceSyncServer(store, menuRemote: menuRemote, platforms: platforms, staffProjection: _staffState,
+      platformAction: platformAction, platformWritable: platformWritable,
       googleProvider: googleProvider, ownerEmployeeIds: () => authGate?.auth.ownerEmployeeIds() ?? const []);
   HttpServer? _server;
   RawDatagramSocket? _discovery;
@@ -612,6 +613,7 @@ class PosLanServer extends ChangeNotifier {
       if (_guard(request, 'tables.view', touch: false) == null) return;
       final snapshot = store.read();
       final state = _staffState(snapshot.data);
+      state['tgoCanWrite'] = platformWritable?.call() ?? false;
       state['staffNotices'] = [
         for (final notice in asMaps(snapshot.data['staffNotices']).take(30))
           {
@@ -628,7 +630,7 @@ class PosLanServer extends ChangeNotifier {
     }
 
     if (request.method == 'POST' &&
-        ['/api/mobile/pair', '/api/mobile/orders', '/api/mobile/actions']
+        ['/api/mobile/pair', '/api/mobile/orders', '/api/mobile/actions', '/api/mobile/platform']
             .contains(resource)) {
       final addr = request.connectionInfo?.remoteAddress.address ?? '';
       if (!_privateIp(addr) && addr != '127.0.0.1' && addr != '::1') {
@@ -664,11 +666,18 @@ class PosLanServer extends ChangeNotifier {
           // app applies: with Bireysel giriş zorunlu an individual session
           // is required, and a session always fixes the acting employee.
           final isOrder = resource == '/api/mobile/orders';
+          final isPlatform = resource == '/api/mobile/platform';
           final decision = _guard(request,
-              isOrder ? 'orders.create' : LanAuthGate.operationForAction(decoded));
+              isOrder ? 'orders.create' : isPlatform ? 'online.act' : LanAuthGate.operationForAction(decoded));
           if (decision == null) return;
           final acting = LanAuthGate.withIdentity(decoded, decision.context);
-          result = isOrder ? submitStaffOrder(store, acting) : submitStaffAction(store, acting);
+          if (isPlatform) {
+            final handler = platformAction;
+            if (handler == null) throw const FormatException('Trendyol Go işlemleri bu cihazda kapalı.');
+            result = await handler(acting);
+          } else {
+            result = isOrder ? submitStaffOrder(store, acting) : submitStaffAction(store, acting);
+          }
         }
         _json(request.response, 200, result);
       } on StaffConflict {

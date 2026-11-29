@@ -95,4 +95,71 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
   });
+
+  testWidgets('Siparişler: Trendyol Kabul Et / Hazır and Fiş Yazdır reach the laptop', (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final api = _RecordingApi();
+    final c = PersonelController(api, StaffNotifications());
+    api.next = {
+      'employees': [{'id': 1, 'name': 'Ömer', 'active': true}],
+      'localMenu': <dynamic>[],
+      'tgoCanWrite': true,
+      'orders': [{'id': 9, 'source': 'Gel-Al', 'serviceStatus': 'Hazırlanıyor',
+        'lines': [{'qty': 1, 'name': 'Ayran', 'price': 35}]}],
+      'trendyolGoOrders': [{'orderNumber': 'TG-1', 'packageId': 'pkg-1', 'status': 'Created',
+        'totalCents': 14000, 'lines': [{'qty': 2, 'name': 'Falafel'}]}],
+    };
+    c.state = api.next;
+    c.online = true;
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: StaffHome(controller: c, onUnpair: () {})));
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Siparişler')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#TG-1'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 × Falafel'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tgo-accept')));
+    await tester.pumpAndSettle();
+    expect(api.platform.single['action'], 'accept');
+    expect(api.platform.single['packageId'], 'pkg-1');
+    api.next['trendyolGoOrders'][0]['status'] = 'Picking';
+    await c.refreshAfterWrite();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#TG-1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tgo-accept')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tgo-ready')));
+    await tester.pumpAndSettle();
+    expect(api.platform.last['action'], 'ready');
+    // Fiş Yazdır on a local order.
+    await tester.tap(find.byType(ListTile).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('print-order')));
+    await tester.pumpAndSettle();
+    expect(api.actions.single['action'], 'printOrder');
+    expect(api.actions.single['orderId'], 9);
+  });
+}
+
+class _RecordingApi extends NohutApi {
+  final platform = <Map<String, dynamic>>[];
+  final actions = <Map<String, dynamic>>[];
+  Map<String, dynamic> next = {};
+  @override
+  Future<Map<String, dynamic>> submitPlatform(Map<String, dynamic> payload) async {
+    platform.add(payload);
+    return {'ok': true};
+  }
+  @override
+  Future<Map<String, dynamic>> submitAction(Map<String, dynamic> payload) async {
+    actions.add(payload);
+    return {'ok': true};
+  }
+  @override
+  Future<Map<String, dynamic>> bootstrap() async => {'revision': 1, 'state': next, 'serverId': 's'};
 }

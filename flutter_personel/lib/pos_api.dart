@@ -296,6 +296,10 @@ class NohutApi {
   Future<Json> submitAction(Json payload) =>
       _jsonRequest('/api/mobile/actions', body: payload);
 
+  /// Trendyol Go Kabul Et / Hazır, performed by the laptop (online.act).
+  Future<Json> submitPlatform(Json payload) =>
+      _jsonRequest('/api/mobile/platform', body: payload);
+
   /// LAN UDP broadcast: reconnect after DHCP IP changes without QR rescanning.
   Future<bool> discover() async {
     if (serverId == null) return false;
@@ -479,6 +483,30 @@ class PersonelController extends ChangeNotifier {
       final result = await api.submitOrder(order);
       await refreshAfterWrite();
       return '${result['orderNumber'] ?? result['orderId'] ?? '—'}';
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Fiş Yazdır / other order action on the laptop. Returns an error text or null.
+  Future<String?> orderAction(Json payload) => _write(() => api.submitAction(payload));
+
+  /// Trendyol Go Kabul Et / Hazır. Returns an error text or null.
+  Future<String?> platformAction(Json payload) => _write(() => api.submitPlatform(payload));
+
+  Future<String?> _write(Future<Json> Function() send) async {
+    if (!online || busy) return 'Laptop bağlantısı gerekli.';
+    busy = true;
+    notifyListeners();
+    try {
+      await send();
+      await refreshAfterWrite();
+      return null;
+    } on FormatException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
     } finally {
       busy = false;
       notifyListeners();

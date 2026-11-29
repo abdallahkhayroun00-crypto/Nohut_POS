@@ -161,6 +161,27 @@ void main() {
     expect(asMaps(store.read().data['orders']), isEmpty);
   });
 
+  test('Android Kabul Et / Hazır: paired device reaches the laptop handler, identity enforced', () async {
+    auth.setSetting('lan_login_required', '0');
+    final (_, pb, _) = await call('POST', '/api/mobile/pair',
+        body: {'pin': server.pairing.pin, 'deviceName': 'Test Android'});
+    final token = pb['token'] as String;
+    final (noToken, _, _) = await call('POST', '/api/mobile/platform',
+        body: {'packageId': 'p', 'action': 'accept'});
+    expect(noToken, 401);
+    final (ok, ob, _) = await call('POST', '/api/mobile/platform', bearer: token,
+        body: {'staffId': 3, 'packageId': 'p', 'action': 'accept'});
+    expect(ok, isNot(401), reason: '$ob');
+    expect(received.single['action'], 'accept');
+    expect(received.single['staffId'], 3, reason: 'legacy shared mode keeps the picker');
+    received.clear();
+    auth.setSetting('lan_login_required', '1');
+    final (needsLogin, _, _) = await call('POST', '/api/mobile/platform', bearer: token,
+        body: {'packageId': 'p', 'action': 'accept'});
+    expect(needsLogin, 401);
+    expect(received, isEmpty);
+  });
+
   test('Android bootstrap follows required login; staff session opens it', () async {
     auth.setSetting('lan_login_required', '0');
     final (_, pb, _) = await call('POST', '/api/mobile/pair',
