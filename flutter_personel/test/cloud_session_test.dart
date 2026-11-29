@@ -33,11 +33,11 @@ void main() {
 
   test('login keeps the rotated refresh cookie in the store and the access token in memory only', () async {
     final c = make({'login': (200, {'session': session, 'accessToken': 'access-synthetic-1', 'expiresIn': 3600}, {'set-cookie': '__Host-nohut_rt=refresh-synthetic-1; Path=/; Secure; HttpOnly'})});
-    final r = await c.login('Deniz', 'synthetic-pass-1');
+    final r = await c.login('Deniz', '58291');
     expect(r, isA<AuthOk>());
     expect(c.accessToken, 'access-synthetic-1');
     expect(store.m['nohut.rt'], 'refresh-synthetic-1');
-    expect(jsonEncode(store.m).contains('synthetic-pass-1'), false);
+    expect(jsonEncode(store.m).contains('58291'), false);
     expect(jsonEncode(store.m).contains('access-synthetic-1'), false);
     expect(jsonDecode(seen.single.body)['client'], 'personel');
     expect(seen.single.headers['Origin'], 'https://nohut-personel.pages.dev');
@@ -45,7 +45,7 @@ void main() {
 
   test('activate sends the normalised 6-character code and no hyphen', () async {
     final c = make({'activate': (200, {'session': session, 'accessToken': 'a', 'expiresIn': 3600}, {})});
-    await c.activate('ayse', 'k7m-2p9 ', 'synthetic-long-pass', '58291');
+    await c.activate('ayse', 'k7m-2p9 ', '58291');
     expect(jsonDecode(seen.single.body)['code'], 'K7M2P9');
   });
 
@@ -56,7 +56,7 @@ void main() {
     expect(r, isA<AuthRefused>().having((e) => e.code, 'code', 'password_required'));
     expect(seen.single.headers['Cookie'], contains('refresh-synthetic-1'));
     expect(store.m.containsKey('nohut.rt'), false);
-    expect(authMessage('password_required'), contains('Şifrenizle'));
+    expect(authMessage('password_required'), contains('Kullanıcı adı ve PIN ile'));
   });
 
   test('device id is stable; wrong codes and network failures never throw', () async {

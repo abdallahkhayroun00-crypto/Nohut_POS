@@ -50,13 +50,12 @@ class AuthRefused extends AuthOutcome {
 }
 
 const authMessages = <String, String>{
-  'invalid_credentials': 'Kullanıcı adı veya şifre hatalı.',
+  'invalid_credentials': 'Kullanıcı adı veya PIN hatalı.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
-  'weak_password': 'Şifre en az 10 karakter olmalı.',
-  'weak_pin': 'PIN 5 haneli olmalı.',
+  'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_pin': 'PIN hatalı.',
-  'password_required': 'PIN kilitlendi. Şifrenizle yeniden giriş yapın.',
+  'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   'auth_required': 'Oturum bitti. Yeniden giriş yapın.',
   'signup_not_available': 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   'not_configured': 'Bulut bağlantısı yapılandırılmadı.',
@@ -140,20 +139,20 @@ class CloudSession {
     await store.write(_cookieKey, value.isEmpty ? null : value);
   }
 
-  Future<AuthOutcome> login(String username, String password) =>
-      _call('login', {'username': username.trim(), 'password': password, 'label': 'Android'});
+  /// First login on a phone or re-login: username + PIN. No password exists.
+  Future<AuthOutcome> login(String username, String pin) =>
+      _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
 
-  Future<AuthOutcome> activate(String username, String code, String password, String pin) => _call('activate', {
+  Future<AuthOutcome> activate(String username, String code, String pin) => _call('activate', {
         'username': username.trim(),
         'code': code.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase(),
-        'password': password,
         'pin': pin.trim(),
         'label': 'Android',
       });
 
   Future<AuthOutcome> unlock(String pin) => _call('unlock', {'pin': pin.trim()});
-  Future<AuthOutcome> setPin(String pin, {String? password}) =>
-      _call('pin', {'pin': pin.trim(), if (password != null) 'password': password}, bearer: true);
+  Future<AuthOutcome> setPin(String pin, {String? currentPin}) =>
+      _call('pin', {'pin': pin.trim(), if (currentPin != null) 'currentPin': currentPin.trim()}, bearer: true);
 
   Future<void> logout() async {
     await _call('logout', const {}, bearer: true);

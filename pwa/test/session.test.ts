@@ -23,7 +23,7 @@ describe('session client', () => {
     expect(deviceId()).toBe(a);
     const b = bff({ login: { status: 200, body: ok } });
     const c = new SessionClient('personel', b.fetcher);
-    const r = await c.login('deniz', 'synthetic-pass-1');
+    const r = await c.login('deniz', '58291');
     expect(r.ok).toBe(true);
     expect(c.accessToken).toBe('access-synthetic-1');
     expect(hasStoredSession()).toBe(true);
@@ -35,7 +35,7 @@ describe('session client', () => {
 
   it('activate normalises the 6-character code and sends no hyphen/space', async () => {
     const b = bff({ activate: { status: 200, body: ok } });
-    await new SessionClient('yonetici', b.fetcher).activate('ayse', 'k7m-2p9 ', 'synthetic-long-pass', '58291');
+    await new SessionClient('yonetici', b.fetcher).activate('ayse', 'k7m-2p9 ', '58291');
     expect(b.calls[0]!.body.code).toBe('K7M2P9');
     expect(b.calls[0]!.body.client).toBe('yonetici');
   });
@@ -43,24 +43,24 @@ describe('session client', () => {
   it('errors are mapped to Turkish and a revoked session clears the flag', async () => {
     const b = bff({ unlock: { status: 403, body: { error: 'password_required' } }, login: { status: 401, body: { error: 'invalid_credentials' } } });
     const c = new SessionClient('personel', b.fetcher);
-    expect((await c.login('deniz', 'x')).ok).toBe(false);
+    expect((await c.login('deniz', '00000')).ok).toBe(false);
     localStorage.setItem('nohut.hasSession', '1');
     const r = await c.unlock('58291');
     expect(r.ok).toBe(false);
     expect(hasStoredSession()).toBe(false);
-    expect(authMessage('password_required')).toContain('Şifrenizle');
+    expect(authMessage('password_required')).toContain('Kullanıcı adı ve PIN ile');
     expect(authMessage('weird')).toBe('İşlem tamamlanamadı.');
   });
 
   it('a network failure is reported, not thrown', async () => {
     const c = new SessionClient('personel', (async () => { throw new Error('offline'); }) as unknown as typeof fetch);
-    expect(await c.login('deniz', 'x')).toEqual({ ok: false, error: 'unavailable', status: 0 });
+    expect(await c.login('deniz', '00000')).toEqual({ ok: false, error: 'unavailable', status: 0 });
   });
 
   it('the access token is sent as a bearer only to the PIN endpoint', async () => {
     const b = bff({ login: { status: 200, body: ok }, pin: { status: 200, body: { ok: true } } });
     const c = new SessionClient('personel', b.fetcher);
-    await c.login('deniz', 'synthetic-pass-1');
+    await c.login('deniz', '58291');
     await c.setPin('58291');
     expect(b.calls[0]!.auth).toBeNull();
     expect(b.calls[1]!.auth).toBe('Bearer access-synthetic-1');
