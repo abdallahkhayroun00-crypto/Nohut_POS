@@ -304,3 +304,22 @@ PR #39: previous head 15316b1 all checks passed (PostgreSQL, auth and Windows bu
 - Commit `d3c2eea` all seven CI checks passed: Windows 45981968319, Android Personel 45981968066, Android Yönetim 45981968077, PWA 45981968047, PostgreSQL 45981968196, auth 45981968051 and real HTTP/PostgreSQL integration 45981968283.
 - Added typed products/product versions, categories/category versions and campaigns/campaign versions with exact kuruş, multilingual definitions, private schemas and immutable content verification. Catalog removals use durable source tombstones; reactivation clears the current tombstone while all prior versions remain. `internalMenu` follows the catalog field policy and retains its internal-only flag. No QR publishing code was changed.
 - Catalog validation: targeted serializers/privacy/outbox tests passed (16); every SQL suite passes in both privilege modes, including new forged-field/hash/immutable-version/tombstone tests. Expanded real HTTP integration passed for multi-category atomic ingest, price/name change, removal/reactivation with both historical prices retained, lost ACK recovery and Windows shift execution. Catalog analysis has no errors/warnings; full subsequent CI remains to verify. Other domains and the previously documented first-sync/read/session gates remain incomplete.
+
+## Claude continuation of PR-05B (owner decision 2026-11-29)
+
+The owner asked Claude to take over the remaining PR-05B work from what is **pushed** on `chatgpt/pr-05b-cloud-rpcs` (ChatGPT's unpushed local files were not available). Rules kept: Claude does **not** push to ChatGPT's branch; work lives on `claude/pr05b-continuation` and is offered as a PR **targeting** `chatgpt/pr-05b-cloud-rpcs` (ChatGPT or the owner merges it). If ChatGPT already has the same pieces locally, say so on that PR and reconcile there — do not duplicate.
+
+| Increment | State | Evidence |
+|---|---|---|
+| **First-sync control plane** (owner approval → staging → verify → owner activation → chunked apply → checkpoint → incremental ingest resumes) | ✅ implemented + tested (not merged/deployed) | `supabase/migrations/20261127171500_nohut_first_sync.sql`, `supabase/tests/first_sync_test.sql`; all 29 SQL suites pass as superuser and as a non-BYPASSRLS owner |
+| Windows client for it: manifest + batch builder from `PosStore`, `FirstSyncRunner` (resume after interruption), wizard UI under Bulut & Senkronizasyon | ⏳ next (Claude) | — |
+| Reconciliation (cloud ↔ Windows counts/hashes after activation) and recovery (failed `catching_up`) | ⏳ | — |
+| Authorized read projections for the apps (`staff_state`, `owner_overview`, `month_view`, `sales_daily`) | ⏳ | — |
+
+Design notes for whoever touches this next:
+- `ingest_sync_transaction` is **not** redefined. The snapshot is staged in `first_sync_staging` (live tables untouched, so abort is clean) and applied through the same typed appliers via `nohut_private.apply_snapshot_event`. **If you add a typed category to `ingest_sync_transaction`, add it to `snapshot_event_rank` and `apply_snapshot_event` too** (the test pins the rank table).
+- Manifest and batch fingerprints use `canonical_command_json` (same canonical form as command envelopes); the Windows side must build them identically.
+- Statuses used: `backup_verified → uploading → verifying → verified_pending_activation → catching_up → active` (+ `failed`, `safely_aborted`); one unfinished migration per authority epoch (partial unique index).
+- Two owner approvals are required (`start`, `activate`): Windows owner session, MFA (`aal2`), `sync.initial.start`, 30-minute expiry, single use; `start` also carries the verified-backup SHA-256.
+- After activation the checkpoint is `(snapshot_seq, snapshot_revision)`, so the next outbox event is `snapshot_seq + 1`.
+- Abort before `catching_up` deletes staging only; during apply the migration becomes `failed` and needs owner recovery (never reported as a clean abort).
