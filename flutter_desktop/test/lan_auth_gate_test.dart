@@ -63,7 +63,13 @@ void main() {
 
   String cookieOf(String? setCookie) => setCookie!.split(';').first;
 
-  test('legacy mode keeps the shared panel working until the owner opts in', () async {
+  test('with an activated staff account, individual login is on by default', () async {
+    expect(auth.lanLoginRequired, true);
+    expect((await call('GET', '/api/state')).$1, 401);
+  });
+
+  test('legacy mode keeps the shared panel working when the owner turns it off', () async {
+    auth.setSetting('lan_login_required', '0');
     final (status, _, _) = await call('GET', '/api/state');
     expect(status, 200);
     final (s, session, _) = await call('GET', '/api/auth/session');
@@ -131,6 +137,7 @@ void main() {
   });
 
   test('Android paired-device writes obey individual login and never trust staffId', () async {
+    auth.setSetting('lan_login_required', '0');
     final (ps, pb, _) = await call('POST', '/api/mobile/pair',
         body: {'pin': server.pairing.pin, 'deviceName': 'Test Android'});
     expect(ps, 200, reason: '$pb');
@@ -155,6 +162,7 @@ void main() {
   });
 
   test('Android bootstrap follows required login; staff session opens it', () async {
+    auth.setSetting('lan_login_required', '0');
     final (_, pb, _) = await call('POST', '/api/mobile/pair',
         body: {'pin': server.pairing.pin, 'deviceName': 'Test Android'});
     final token = pb['token'] as String;

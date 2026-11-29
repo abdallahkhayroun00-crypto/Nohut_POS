@@ -265,6 +265,18 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Text(message),
         ),
+      if (!google.connected)
+        Padding(
+          key: const ValueKey('google-not-connected-hint'),
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+            child: Text(
+              'Hesap bağlandıktan sonra ${section.label.toLowerCase()} burada görünür. '
+              'Bağlanana kadar hiçbir veri gösterilmez.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
       if (google.connected) ...[
         const SizedBox(height: 12),
         Align(

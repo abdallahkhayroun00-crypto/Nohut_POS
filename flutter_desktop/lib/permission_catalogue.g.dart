@@ -58,6 +58,8 @@ const Map<String, ({String section, String sensitivity, List<String> clients})> 
   'accounts.settle': (section: 'accounts', sensitivity: 'elevated', clients: ['windows', 'yonetici']),
   'integrations.view': (section: 'integrations', sensitivity: 'normal', clients: ['windows', 'yonetici']),
   'reviews.reply': (section: 'integrations', sensitivity: 'elevated', clients: ['windows', 'yonetici']),
+  'reviews.view': (section: 'integrations', sensitivity: 'normal', clients: ['windows', 'personel', 'yonetici']),
+  'google.view': (section: 'integrations', sensitivity: 'normal', clients: ['windows', 'personel', 'yonetici']),
   'audit.view': (section: 'admin', sensitivity: 'normal', clients: ['windows', 'yonetici']),
   'users.manage': (section: 'admin', sensitivity: 'ownerOnly', clients: ['windows', 'yonetici']),
 };

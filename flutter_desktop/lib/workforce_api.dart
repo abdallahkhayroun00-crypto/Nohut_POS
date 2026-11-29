@@ -12,10 +12,16 @@ import 'pos_store.dart';
 import 'personal_performance.dart';
 import 'finance_logic.dart' show financeRows, saveQuickMaterialPurchase, materialStores, financeMethods;
 import 'payroll.dart' show payrollStatus, payRateOn, payrollPaymentsFor;
+import 'google_business.dart' show GoogleBusiness;
+import 'review_repository.dart';
+import 'review_sync_service.dart' show reviewRowsStateKey;
 import 'workforce.dart';
 
 class WorkforceApi {
-  WorkforceApi(this.store, this.gate, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  WorkforceApi(this.store, this.gate, {DateTime Function()? clock, this.google})
+      : _clock = clock ?? DateTime.now;
+  /// Google İşletme Profili (read-only here); null or unconnected = not linked.
+  final GoogleBusiness Function()? google;
   final PosStore store;
   final LanAuthGate gate;
   final DateTime Function() _clock;
@@ -62,6 +68,52 @@ class WorkforceApi {
             (view['employee'] as Map)..['payType'] = rate?.$1..['payRateCents'] = rate?.$2;
           }
           return GateReply(200, {'today': today, 'self': who == ctx.employeeId, 'week': view});
+        case ('GET', 'reviews'):
+          // Geri Bildirimler (read-only): platform review cache, no customer
+          // identity in the rows. Replying stays with `reviews.reply`.
+          final d = guard('reviews.view', touch: query['poll'] != '1');
+          if (!d.allowed) return GateReply(d.status, {'error': d.error});
+          final rows = asMaps(store.read().data[reviewRowsStateKey]);
+          final stats = reviewStats(rows);
+          return GateReply(200, {
+            'total': stats.total, 'average10': stats.average10,
+            'unread': stats.unread, 'waiting': stats.waiting,
+            'distribution': {for (final e in stats.distribution.entries) '${e.key}': e.value},
+            'reviews': [
+              for (final r in queryReviews(rows, const ReviewQuery()).take(40))
+                {
+                  'platform': r['platform'], 'reviewId': r['reviewId'], 'createdAt': r['createdAt'],
+                  'average': reviewStars10(r),
+                  'flavor': (r['rating'] as Map?)?['flavor'],
+                  'service': (r['rating'] as Map?)?['service'],
+                  'delivery': (r['rating'] as Map?)?['delivery'],
+                  'comment': r['comment'], 'products': r['products'],
+                  'replyStatus': replyStatusOf(r),
+                  'replyText': (r['reply'] as Map?)?['text'],
+                },
+            ],
+          });
+        case ('GET', 'google'):
+          final d = guard('google.view', touch: query['poll'] != '1');
+          if (!d.allowed) return GateReply(d.status, {'error': d.error});
+          final g = google?.call();
+          if (g == null || !g.connected) return const GateReply(200, {'connected': false});
+          try {
+            final profile = await g.profile();
+            final reviews = await g.reviews();
+            return GateReply(200, {
+              'connected': true,
+              'profile': {for (final k in ['title', 'websiteUri', 'phoneNumbers', 'regularHours', 'openInfo']) k: profile[k]},
+              'averageRating': reviews['averageRating'], 'totalReviewCount': reviews['totalReviewCount'],
+              'reviews': [
+                for (final r in asMaps(reviews['reviews']))
+                  {for (final k in ['reviewId', 'starRating', 'comment', 'createTime', 'reviewReply']) k: r[k]},
+              ],
+            });
+          } on Object {
+            return const GateReply(502, {'error': 'google_unavailable',
+              'message': 'Google bilgileri alınamadı. Windows’taki Google bağlantısını kontrol edin.'});
+          }
         case ('GET', 'performance'):
           // Own numbers only; a phone never chooses whose.
           final d = guard('shifts.self', touch: query['poll'] != '1');

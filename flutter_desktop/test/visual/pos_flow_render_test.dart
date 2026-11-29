@@ -19,7 +19,7 @@ Json line(int id, String name, int price, int qty) => {
   'note': '', 'removed': <String>[],
 };
 
-Json seed() {
+Json seed({bool paid = false}) {
   final s = <String, dynamic>{
     ...emptyPosState(),
     'settings': {'autoPrint': false, 'qrAutoSync': false},
@@ -34,8 +34,9 @@ Json seed() {
   newLocalOrder(state: s, source: 'Masa', table: 3, productLines: [
     line(0, 'Falafel Dürüm', 160, 2), line(3, 'Ayran', 35, 2),
     line(2, 'Humus', 110, 1)]);
-  newLocalOrder(state: s, source: 'Masa', table: 1, productLines: [
+  final t1 = newLocalOrder(state: s, source: 'Masa', table: 1, productLines: [
     line(1, 'Falafel Tabağı', 230, 1), line(4, 'Çay', 20, 2)]);
+  if (paid) recordPayment(t1, orderDueCents(t1), 'Kart');
   newLocalOrder(state: s, source: 'Gel-Al', productLines: [
     line(0, 'Falafel Dürüm', 160, 3)], customer: {'name': 'Ayşe'});
   return s;
@@ -43,11 +44,11 @@ Json seed() {
 
 var fontsLoaded = false;
 
-Future<void> mount(WidgetTester t, Size size) async {
+Future<void> mount(WidgetTester t, Size size, {bool paid = false}) async {
   final dir = Directory.systemTemp.createTempSync('nohut-flow-'),
       file = '${dir.path}/db.sqlite3';
   final store = PosStore(databaseFile: file);
-  store.replace(seed(), 0);
+  store.replace(seed(paid: paid), 0);
   store.dispose();
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -130,9 +131,61 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
 
+      // Payment dialog from the account.
+      await click(t, find.text('Masa Planı').last);
+      await click(t, onPlan('Masa 3'));
+      await click(t, find.text('Nakit / Kart').last);
+      expect(t.takeException(), isNull);
+      await shot(t, 'flow-$name-5-odeme-dialog');
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+
+      // Split dialogs from the same account (only when the seed allows them).
+      await click(t, find.text('Masa Planı').last);
+      await click(t, onPlan('Masa 3'));
+      final byProduct = find.text('Ürün seçerek öde');
+      if (byProduct.evaluate().isNotEmpty) {
+        await click(t, byProduct.last);
+        expect(t.takeException(), isNull);
+        await shot(t, 'flow-$name-7-urun-secerek-ode');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+      }
+      final equal = find.byTooltip('Hesabı eşit böl');
+      if (equal.evaluate().isNotEmpty) {
+        await click(t, equal.last);
+        expect(t.takeException(), isNull);
+        await shot(t, 'flow-$name-8-esit-bol');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+
       await click(t, find.text('Ödeme Bekleyen').last);
       await shot(t, 'flow-$name-4-odeme-bekleyen');
       expect(t.takeException(), isNull);
+
+      // Last, so a slow tab switch cannot affect the steps above.
+      await click(t, find.text('Online Siparişler').last);
+      await shot(t, 'flow-$name-6-online');
+      expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('refund dialog on a paid account', (t) async {
+    await mount(t, const Size(1536, 864), paid: true);
+    await click(t, find.text('Masalar & Siparişler').last);
+    await click(t, onPlan('Masa 1'));
+    final history = find.text('İşlem Geçmişi');
+    if (history.evaluate().isNotEmpty) await click(t, history.last);
+    final refund = find.text('Kısmi / Tam İade');
+    if (refund.evaluate().isNotEmpty) {
+      await click(t, refund.last);
+      expect(t.takeException(), isNull);
+      await shot(t, 'flow-1536-9-iade-dialog');
+    }
+  });
 }

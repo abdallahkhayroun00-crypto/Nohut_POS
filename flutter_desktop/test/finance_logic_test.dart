@@ -171,13 +171,14 @@ void main() {
       .single['key'], 'a-1');
     expect(marketTrackedForMaterial(state, 'Hakmar', query: 'mavi')
       .single['key'], 'h-1');
-    expect(marketTrackedForMaterial(state, 'Diğer')
+    expect(marketTrackedForMaterial(state, 'Şok')
       .single['key'], 'o-1');
+    expect(marketTrackedForMaterial(state, 'Diğer'), isEmpty);
     expect(marketTrackedForMaterial(state, 'BİM', query: 'unlisted'),
       isEmpty);
   });
 
-  test('manual material still stores BİM/A101/Hakmar/Diğer identity', () {
+  test('manual material still stores BİM/A101/Hakmar/Şok/Diğer identity', () {
     final state = <String, dynamic>{};
     saveMaterialPurchase(state,
       date: '2026-11-22', title: 'Domates', unit: 'kg',
