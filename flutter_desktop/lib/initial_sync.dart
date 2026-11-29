@@ -459,6 +459,16 @@ abstract class InitialSyncTransport {
     required String eventsJson,
   });
 
+  /// Bounded chunked promotion (`nohut_agent_promote_initial_sync_chunk`, QA-31/RE-07B)
+  /// so large snapshots never hit HTTP timeouts. Default is a no-op for fake transports.
+  Future<Map<String, Object?>> promoteChunk({
+    required String migrationId,
+    required int expectedBatches,
+    required String manifestSha256,
+    int maxBatches = 5,
+  }) async =>
+      const {'status': 'ready_to_activate', 'remaining_batches': 0};
+
   Future<Map<String, Object?>> activate({
     required String migrationId,
     required int expectedBatches,
@@ -622,6 +632,33 @@ class InitialSyncRunner {
         db.execute('UPDATE initial_sync_batches SET uploaded_at=coalesce(uploaded_at,?) '
             'WHERE migration_id=? AND batch_id=?', [_now, id, b.batchId]);
         onProgress?.call(++done, batches.length);
+      }
+      // QA-31/RE-07B: promote staged batches in bounded chunks before final
+      // activation so large snapshots (10,000+ orders) never hit HTTP timeouts.
+      if (batches.isNotEmpty) {
+        final maxSteps = batches.length + 1;
+        var promotedDone = false;
+        for (var step = 0; step < maxSteps; step++) {
+          final p = await transport.promoteChunk(
+            migrationId: id,
+            expectedBatches: batches.length,
+            manifestSha256: plan.manifestSha256,
+          );
+          final ps = p['status'];
+          if (ps == 'ready_to_activate' || ps == 'already_active') {
+            promotedDone = true;
+            break;
+          }
+          if (ps == 'in_progress') continue;
+          _stop(id, 'promote_$ps');
+          return const InitialSyncProgress(InitialSyncOutcome.stopped,
+              message: 'Bulut verileri hazırlayamadı.');
+        }
+        if (!promotedDone) {
+          _stop(id, 'promote_stalled');
+          return const InitialSyncProgress(InitialSyncOutcome.stopped,
+              message: 'Bulut veri hazırlama adımı tamamlanamadı.');
+        }
       }
       final a = await transport.activate(
           migrationId: id, expectedBatches: batches.length, manifestSha256: plan.manifestSha256);

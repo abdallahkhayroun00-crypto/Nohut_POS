@@ -80,6 +80,41 @@ received; these merges do not certify complete Full Cloud or production release.
 - Original #39 uncommitted weekly-cache work remains preserved in its original
   worktree. No competing First Sync or migration implementation was introduced.
 
+### Gemini Full-Cloud V2.0 continuation (owner transfer, 2026-11-29)
+
+Following owner authorization after Claude/Codex usage limits, Gemini continued
+the remaining Full-Cloud V2.0 integration and release-audit items on isolated
+branch `gemini/full-cloud-v2-integration` (from `origin/main` `cf608e2`):
+
+- **Windows First Sync chunked promotion wiring (`QA-31`/`RE-07B`):** wired
+  `nohut_agent_promote_initial_sync_chunk` into `AgentInitialSyncTransport` and
+  `InitialSyncRunner._run` (bounded loop before `activate`, resumable after
+  mid-promotion network drop without re-uploading committed batches). Verified:
+  `17/17` targeted Flutter desktop tests PASS (`initial_sync_test`,
+  `initial_sync_transport_test`, `first_sync_ui_test`, `cloud_capabilities_test`).
+- **Codex `RE-05` (PWA deployment provenance):** updated `.github/workflows/pwa.yml`
+  to emit per-app `dist/$app/build-manifest.json` (`app`, `commit`, `builtAt`)
+  and pass explicit `--commit-hash "$GITHUB_SHA" --commit-message "Deploy $app from $GITHUB_SHA"`
+  instead of `--commit-dirty=true`.
+- **Codex `RE-06` (Windows uninstaller process ownership):** updated
+  `flutter_desktop/windows/installer/NohutFalafelPOS.iss` `CurUninstallStepChanged`
+  (preserving UTF-8 BOM) to verify `Win32_Process` via WMI (`Name = 'node.exe'`
+  and `CommandLine` containing `qr-publisher` + `server.mjs`) before terminating
+  the recorded PID, eliminating stale/reused PID risk.
+- **Open PR convergence on `main`:** retargeted **PR #52** (Trendyol Cloud Proxy,
+  `0af7203`, 8/8 proxy tests + backend/visibility CI green) and **PR #53** (Cloud
+  QR Publisher, `778bb27`, 13/13 suites / 123 checks + backend/visibility CI green)
+  to `main`. **PR #55** (Windows 4-digit opening PIN, `405c3b2`) remains independently
+  verified `NO BLOCKERS` (Pass 23) and awaits merge/conflict resolution on
+  `claude/project-thread-51u0i4`.
+- **Owner-only gates still respected (NOT executed):** production Supabase
+  migrations/Edge deploy (`nohut-supabase-edge-deploy-verify.yml`), live
+  restaurant data upload, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` /
+  `NOHUT_QR_PUBLISHER_ENABLED`, physical device/installer/APK upgrade acceptance
+  (owner will run after receiving 2 APKs + 1 Windows Setup.exe + PWA URLs), and
+  final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive
+  (2026-11-29, recorded in PR #60 comment `7255521495`).
+
 **Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
 applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
 visibility regressions under postgres and cloud_migrator NOSUPERUSER NOBYPASSRLS.
