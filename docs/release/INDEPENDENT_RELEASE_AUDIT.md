@@ -1,8 +1,9 @@
 # V2.0 Full Cloud independent release audit
 
 Status: in progress, synthetic tests only; no release or production approval.
-**Release blocker RE-07 is confirmed and unresolved.** Passing targeted suites
-and CI do not override this failed independent visibility regression.
+**Release blocker RE-07B (concurrent resync) is confirmed and unresolved.**
+The original sequential RE-07 passes after Gemini da66285. Passing existing
+suites does not override the separate failing concurrency regression.
 Owner assignment: #39 comment 7254206061. Audited candidate: PR #46
 `b6d641be3478b4e8a64283c95ed814c037f36d32`, including main `e44c639`.
 Codex branch: `codex/release-audit-v2`. Backend/First Sync remains Gemini's;
@@ -19,6 +20,7 @@ applications/authentication remain Claude's. Historical #39 WIP is untouched.
 | RE-05 | Provenance gap | PWA workflow uploads production `dist` separately from `dist-fixtures`; deploy uses `--commit-dirty=true` without explicit commit hash and publishes no per-app source manifest. | Coordinate source-manifest/deployment commit attribution with Claude; do not claim a deployed build matches a commit solely from a successful Pages deployment. |
 | RE-06 | Medium (installer process ownership) | Uninstaller reads a persisted `publisher.pid` and forcibly kills that PID with only an `IMAGENAME eq node.exe` filter. A stale/reused PID belonging to a different Node application meets that test. | Source finding, not a demonstrated physical incident. Coordinate lifecycle/ownership verification with Claude before changing his installer implementation. |
 | RE-07 | **High — release blocker** | Actual enrolled owner, `SET LOCAL ROLE authenticated`: after begin/upload/chunk-promotion but BEFORE activation, `nohut_qr_menu_view` returns `available=true` and the snapshot draft; migration is still `verifying`, `syncedAt=null`, `staleReason=no_sync`. | **Reproduced with both postgres and non-BYPASSRLS cloud_migrator ownership**, first at b6d641b/72 migrations and again at cb968db/73 migrations. Requested canonical fix from Gemini on #46 comment 7254562333; no competing migration implemented. |
+| RE-07B | **High — OPEN release blocker** | da66285: read pauses after its valid old-generation visibility decision; second connection commits one resync promotion chunk; actual authenticated workforce read resumes and returns NEW employee `Chunk Owner` while migration remains `verifying`. | Reproduced in fresh 75-migration DBs under both owners; reusable runner exits **1** in both. Canonical fix requested #46 comment 7254718762. Original sequential RE-07 now independently **passes**; the overall visibility hold remains. |
 
 RE-01/02 are workflow changes only. No business logic, Supabase migrations,
 public QR content or production credentials changed. Source metadata records
@@ -119,9 +121,54 @@ permission/prerequisite refusal or an unavailable response; it must fail if
 `available=true` before activation. Existing authorization is explicitly checked
 before running the test so a broken session setup cannot masquerade as the fix.
 
-Do not move this fixture into the claimed passing suite, remove the assertion,
-or mark the release ready while RE-07 is unresolved. Codex will independently
-rerun the exact regression after Gemini publishes the fix.
+Independent follow-up at **da66285**: all **75 migrations / 36 SQL suites** and
+this exact original sequential fixture **PASS under both ownership modes**.
+Actual before-activation QR response is `available=false`, with no draft stamp.
+This resolves the sequential defect; it does not resolve the race below.
+
+## RE-07B concurrent resync regression (OPEN)
+
+`scripts/release/concurrent-visibility.mjs` runs against a fresh migrated
+synthetic localhost database only. Install the pinned test dependency with
+`npm ci --prefix supabase/ci`. Set `NOHUT_SYNTHETIC_TEST=1`, `PGHOST=127.0.0.1`,
+`PGPORT`, `PGUSER` and a fresh `PGDATABASE=synthetic_release_visibility_<suffix>`
+containing the CI auth stub and canonical migrations, then run:
+
+```sh
+node scripts/release/concurrent-visibility.mjs
+```
+
+It constructs a valid prior active migration and a new uploading resync. The
+old verified employee is `Verified Old Generation`; the new staged employee
+is `Chunk Owner`. A disposable-DB scheduling wrapper calls the original
+visibility helper, preserves its decision/locks, then pauses the reader on an
+advisory barrier. A second connection promotes one of two batches. The actual
+`SET LOCAL ROLE authenticated` workforce RPC then resumes. The production
+migrations are not edited. The scheduling hook is restored afterwards; only
+synthetic fixture records remain for inspection.
+
+Observed under both **postgres** and **NOSUPERUSER NOBYPASSRLS cloud_migrator**:
+
+```text
+writerCommittedBeforeReadResumed=true, writerBlocked=false
+migrationStatus=verifying, employee.name=Chunk Owner
+FAIL RE-07B: concurrent read crossed a valid visibility decision into an unactivated generation
+REGRESSION EXIT 1
+```
+
+The check and subsequent payload SELECTs are separate statements in VOLATILE
+RPCs. A mid-call promotion can commit between them. Reads need a consistent
+verified-generation snapshot or a matching transaction-spanning reader/writer
+serialization protocol; a preliminary boolean gate is insufficient. Gemini
+owns the correction. The regression accepts prior verified data or the
+documented refusal, never newly promoted partial facts. The workflow
+`nohut-release-audit.yml` now runs BOTH the original sequential assertion and
+the concurrency regression under both owners, **without continue-on-error**.
+The concurrent check is expected to be red until the canonical fix lands.
+
+Do not remove/skip these assertions or certify the release on existing green
+CI. Canonical fix request: #46 comment **7254718762**. Codex will independently
+re-run the same test and full affected suites after the fix.
 
 ## Remaining release gates
 

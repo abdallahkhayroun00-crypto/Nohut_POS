@@ -52,6 +52,17 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 
 ### Independent release engineering (owner, 2026-11-29)
 
+**Current release hold: RE-07B concurrent resync (da66285).** Gemini's original
+RE-07 fix independently passes the exact sequential fixture plus all 75
+migrations/36 SQL suites under both owners. A new deterministic concurrent
+check still FAILS: an authenticated workforce read crosses its successful
+old-generation gate and returns a new employee after another connection commits
+one resync chunk; status remains `verifying`. Confirmed with postgres and
+non-BYPASSRLS owners; runner exits 1. Canonical fix requested #46 comment
+7254718762; no competing migration. `scripts/release/concurrent-visibility.mjs`
+and the two-owner CI visibility job preserve this failing acceptance gate.
+Original RE-07 history below is retained; it is superseded by this current status.
+
 **Release hold RE-07:** Codex independently reproduced authenticated client
 visibility of an unactivated snapshot after chunked promotion, with migration
 still `verifying`. This fails under both postgres and non-BYPASSRLS ownership

@@ -3,11 +3,13 @@ on:
   pull_request:
     paths:
       - 'scripts/release/**'
+      - 'supabase/migrations/**'
       - '.github/workflows/release.yml'
       - '.github/workflows/nohut-release-audit.yml'
   push:
     paths:
       - 'scripts/release/**'
+      - 'supabase/migrations/**'
       - '.github/workflows/release.yml'
       - '.github/workflows/nohut-release-audit.yml'
 permissions:
@@ -21,3 +23,58 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/release/verify-source.test.mjs
+  snapshot-visibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: [postgres, cloud_migrator]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NOHUT_SYNTHETIC_TEST: '1'
+      PGHOST: '127.0.0.1'
+      PGPORT: '5432'
+      PGPASSWORD: disposable-ci-only
+      PGUSER: ${{ matrix.owner }}
+      PGDATABASE: synthetic_release_visibility_${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix supabase/ci --no-audit --no-fund
+      - name: Create isolated database and apply canonical migrations
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create role cloud_migrator login nosuperuser nobypassrls password 'disposable-ci-only';
+          grant authenticated, anon, service_role to cloud_migrator;
+          SQL
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -c "create database $PGDATABASE owner $PGUSER"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$PGDATABASE" < supabase/ci/supabase_auth_stub.sql
+          for f in supabase/migrations/*.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U "$PGUSER" -d "$PGDATABASE" < "$f"
+          done
+      - name: Original pre-activation visibility regression
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U "$PGUSER" -d "$PGDATABASE" < scripts/release/fixtures/partial-import-visibility.sql
+      - name: Concurrent resync visibility regression (RE-07B)
+        run: node scripts/release/concurrent-visibility.mjs
