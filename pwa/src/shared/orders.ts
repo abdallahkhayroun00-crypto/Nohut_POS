@@ -127,7 +127,7 @@ export function openOrder(ctx: Ctx, order: Order) {
           onclick: async () => report(await ctx.send('action', orderAction(order.id, 'close', cmdCtx(ctx)))),
         })
       : null,
-    order.source === 'Gel-Al' && !order.deliveredAt
+    (order.source === 'Gel-Al' || order.source === 'Masa') && !order.deliveredAt
       ? actionButton(ctx, {
           label: 'Teslim Edildi',
           op: 'orders.release',

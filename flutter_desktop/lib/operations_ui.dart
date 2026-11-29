@@ -605,7 +605,7 @@ class OrderOperations extends StatelessWidget {
                 },
                 label: const Text('Kişi Paylarını Sıfırla'),
               ),
-              if (o['source'] == 'Gel-Al' &&
+              if ((o['source'] == 'Gel-Al' || o['source'] == 'Masa') &&
                   o['deliveredAt'] == null &&
                   o['serviceStatus'] != 'Teslim Edildi')
                 OutlinedButton.icon(
