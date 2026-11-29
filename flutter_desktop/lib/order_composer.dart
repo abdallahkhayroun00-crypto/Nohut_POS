@@ -32,7 +32,7 @@ class _OrderComposerState extends State<_OrderComposer> {
   // Every cart row is independent: two wraps may have different notes.
   final List<Json> draft = [];
   Json pickupCustomer = {};
-  String category = 'all', search = '', source = 'Masa', pickup = 'Tezgahtan';
+  String category = 'all', search = '', source = 'Masa', pickup = 'Tezgahtan', serviceMode = 'Paket';
   int? table;
   int? selectedEmployeeId;
   int nextLine = 0;
@@ -903,6 +903,19 @@ class _OrderComposerState extends State<_OrderComposer> {
                       ),
                     ),
                   if (source == 'Gel-Al' && !widget.adding)
+                    SizedBox(
+                      width: 150,
+                      child: DropdownButtonFormField<String>(
+                        key: const ValueKey('service-mode'),
+                        initialValue: serviceMode,
+                        decoration: const InputDecoration(labelText: 'Servis'),
+                        items: ['Paket', 'Yerinde']
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                            .toList(),
+                        onChanged: (v) => setState(() => serviceMode = v!),
+                      ),
+                    ),
+                  if (source == 'Gel-Al' && !widget.adding)
                     TextButton(
                       onPressed: editPickupCustomer,
                       child: Text(
@@ -1017,6 +1030,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                                         source: source,
                                         table: source == 'Masa' ? table : null,
                                         pickupChannel: pickup,
+                                        serviceMode: source == 'Gel-Al' ? serviceMode : 'Paket',
                                         customer: pickupCustomer,
                                         staffId: selectedEmployeeId,
                                         expectedTableOrderId:

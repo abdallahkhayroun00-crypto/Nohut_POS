@@ -337,6 +337,10 @@ Json newLocalOrder({
   required List<Json> productLines,
   int? table,
   String pickupChannel = 'Tezgahtan',
+  // Gel-Al only. 'Yerinde': eaten at the counter, so full payment is the
+  // handover (Teslim Edildi) and the slip closes by itself. 'Paket' keeps
+  // the manual Teslim Edildi step.
+  String serviceMode = 'Paket',
   String cashier = 'Kasa (PC)',
   int? staffId,
   // Gel-Al name / phone / promised time (and saved-customer id). Applied
@@ -358,6 +362,9 @@ Json newLocalOrder({
   if (!['Tezgahtan', 'Telefon'].contains(pickupChannel)) {
     throw const FormatException('Telefon siparişleri yalnızca Gel-Al');
   }
+  if (!['Paket', 'Yerinde'].contains(serviceMode)) {
+    throw const FormatException('Servis türü Paket veya Yerinde olmalı');
+  }
   final id = state['nextId'] as int;
   state['nextId'] = id + 1;
   final created = DateTime.now().toUtc().toIso8601String();
@@ -370,6 +377,7 @@ Json newLocalOrder({
     'closed': false,
     'serviceStatus': 'Hazırlanıyor',
     'pickupChannel': source == 'Gel-Al' ? pickupChannel : null,
+    'serviceMode': source == 'Gel-Al' ? serviceMode : null,
     'customer': <String, dynamic>{
       'name': '',
       'phone': '',

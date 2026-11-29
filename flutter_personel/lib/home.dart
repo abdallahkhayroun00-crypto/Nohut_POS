@@ -37,7 +37,7 @@ class _StaffHomeState extends State<StaffHome> {
   int tableNumber = 1;
   int? targetOrderId;
   int? selectedStaff;
-  String source = 'Masa', pickupChannel = 'Tezgahtan';
+  String source = 'Masa', pickupChannel = 'Tezgahtan', serviceMode = 'Paket';
   String query = '', category = 'Tümü';
   final List<CartEntry> cart = [];
   final name = TextEditingController();
@@ -403,6 +403,7 @@ class _StaffHomeState extends State<StaffHome> {
       if (targetOrderId != null && source == 'Masa')
         'orderId': targetOrderId,
       'pickupChannel': pickupChannel,
+      if (source == 'Gel-Al') 'serviceMode': serviceMode,
       if (source == 'Gel-Al')
         'customer': {
           'name': name.text.trim(),
@@ -776,6 +777,20 @@ class _StaffHomeState extends State<StaffHome> {
           ],
           onChanged: (s) => setState(() {
             pickupChannel = s ?? 'Tezgahtan';
+            _dirty();
+          }),
+        ),
+        const SizedBox(height: 9),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('service-mode'),
+          value: serviceMode,
+          decoration: const InputDecoration(labelText: 'Servis'),
+          items: const [
+            DropdownMenuItem(value: 'Paket', child: Text('Paket')),
+            DropdownMenuItem(value: 'Yerinde', child: Text('Yerinde (ödeme = teslim)')),
+          ],
+          onChanged: (s) => setState(() {
+            serviceMode = s ?? 'Paket';
             _dirty();
           }),
         ),

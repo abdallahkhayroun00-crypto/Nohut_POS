@@ -124,6 +124,9 @@ describe('order and payment commands use the Windows payload shapes', () => {
     const g = orderRequest({ source: 'Gel-Al', pickupChannel: 'Telefon', customer: { name: 'A', phone: '1', time: '13:00' } }, cart, ctx);
     expect(g.table).toBeNull();
     expect(g).toMatchObject({ pickupChannel: 'Telefon', customer: { name: 'A', time: '13:00' } });
+    expect(g.serviceMode).toBe('Paket');
+    expect(orderRequest({ source: 'Gel-Al', serviceMode: 'Yerinde' }, cart, ctx).serviceMode).toBe('Yerinde');
+    expect(r).not.toHaveProperty('serviceMode');
     expect(() => orderRequest({ source: 'Masa', table: 1 }, [], ctx)).toThrow('Sepet boş');
     expect(cartTotalCents(cart)).toBe(30000);
   });

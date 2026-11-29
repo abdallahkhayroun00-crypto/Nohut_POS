@@ -160,6 +160,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
         cashier: '${staff['name']}',
         staffId: staff['id'] as int,
         pickupChannel: '${payload['pickupChannel'] ?? 'Tezgahtan'}',
+        serviceMode: '${payload['serviceMode'] ?? 'Paket'}',
         customer: pickup,
       );
     }
