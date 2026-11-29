@@ -19,7 +19,7 @@ class FakeCloud implements FirstSyncTransport {
   final staged = <String, String>{}; // batch id -> sha
   final events = <String, int>{}; // entity type -> count
   int failStageAfter = -1, stageCalls = 0, activateCalls = 0;
-  bool loseBeginAck = false, approvalAvailable = true;
+  bool loseBeginAck = false, rejectBegin = false;
 
   @override
   Future<Map<String, Object?>> firstSyncStatus() async => {
@@ -28,9 +28,9 @@ class FakeCloud implements FirstSyncTransport {
       };
 
   @override
-  Future<Map<String, Object?>> firstSyncBegin(String approvalId, Map<String, Object?> m, String sha) async {
-    if (!approvalAvailable || approvalId.isEmpty) throw const SyncRejectedException('rpc_refused');
-    approvalAvailable = false; // single use
+  Future<Map<String, Object?>> firstSyncBegin(Map<String, Object?> m, String sha, String backup) async {
+    if (rejectBegin) throw const SyncRejectedException('rpc_refused');
+    expect(backup, matches(RegExp(r'^[0-9a-f]{64}$')));
     expect(sha, isNotEmpty);
     migration = 'm-1';
     manifest = m;
@@ -72,12 +72,9 @@ class FakeCloud implements FirstSyncTransport {
   }
 
   @override
-  Future<Map<String, Object?>> firstSyncActivate(String migrationId, String? approvalId, int limit) async {
+  Future<Map<String, Object?>> firstSyncActivate(String migrationId, int limit) async {
     activateCalls++;
-    if (status == 'verified_pending_activation') {
-      if (approvalId == null) throw const SyncRejectedException('rpc_refused');
-      status = 'catching_up';
-    }
+    if (status == 'verified_pending_activation') status = 'catching_up';
     if (activateCalls < 2) return {'status': 'applying', 'remaining': 1};
     status = 'active';
     return {'status': 'active'};
@@ -90,6 +87,8 @@ class FakeCloud implements FirstSyncTransport {
     return {'status': 'safely_aborted'};
   }
 }
+
+final _backup = 'b' * 64;
 
 void main() {
   late Directory dir;
@@ -178,14 +177,13 @@ void main() {
 
   test('full flow: start → upload → verify → activate; local outbox acknowledged; incremental resumes', () async {
     final r = runner();
-    final p = await r.start(startApproval: 'approval-start');
+    final p = await r.start(backupSha256: _backup);
     expect(p.phase, FirstSyncPhase.verified);
     expect(p.stagedBatches, p.totalBatches);
     expect(cloud.status, 'verified_pending_activation');
-    await expectLater(r.activate(), throwsA(isA<SyncRejectedException>()), reason: 'activation needs the owner approval');
-    final a = await r.activate(activationApproval: 'approval-activate');
+    final a = await r.activate();
     expect(a.phase, FirstSyncPhase.active);
-    expect(cloud.activateCalls, 2, reason: 'chunked apply resumes without a new approval');
+    expect(cloud.activateCalls, 2, reason: 'chunked apply resumes on the next call');
     expect(firstSyncComplete(probe), true);
     expect(pendingOutbox(probe), isEmpty, reason: 'events covered by the snapshot are acknowledged locally');
     expect(probe.select('SELECT COUNT(*) n FROM first_sync_batches').single['n'], 0);
@@ -199,13 +197,13 @@ void main() {
     expect(next, isNotEmpty);
     expect(next.first['revision'], snap.revision + 1);
     expect((next.first['seq'] as int), greaterThan(int.parse(syncStateValue(probe, 'first_sync_snapshot_seq') ?? '0')));
-    await expectLater(r.start(startApproval: 'x'), throwsA(isA<FirstSyncException>()), reason: 'cannot start twice');
+    await expectLater(r.start(backupSha256: _backup), throwsA(isA<FirstSyncException>()), reason: 'cannot start twice');
   });
 
   test('interrupted upload resumes the SAME snapshot (even after new commits)', () async {
     final r = runner();
     cloud.failStageAfter = 1;
-    await expectLater(r.start(startApproval: 'approval-start'), throwsA(isA<SyncNetworkException>()));
+    await expectLater(r.start(backupSha256: _backup), throwsA(isA<SyncNetworkException>()));
     expect(r.phase, FirstSyncPhase.uploading);
     final firstManifest = syncStateValue(probe, 'first_sync_manifest_sha');
     // Business continues; the snapshot must not change.
@@ -222,22 +220,22 @@ void main() {
     expect(cloud.staged.length, p.totalBatches);
   });
 
-  test('lost begin acknowledgement adopts the server migration; a vanished approval asks the owner again', () async {
+  test('lost begin acknowledgement adopts the server migration; a refused begin marks the attempt failed', () async {
     final r = runner();
     cloud.loseBeginAck = true;
-    await expectLater(r.start(startApproval: 'approval-start'), throwsA(isA<SyncNetworkException>()));
+    await expectLater(r.start(backupSha256: _backup), throwsA(isA<SyncNetworkException>()));
     expect(r.phase, FirstSyncPhase.beginning);
     final p = await runner().resume();
     expect(p.phase, FirstSyncPhase.verified);
     expect(r.migrationId, 'm-1');
-    // Second scenario: begin never reached the server.
+    // Second scenario: the cloud refuses begin (e.g. first sync already completed).
     final dir2 = Directory.systemTemp.createTempSync('nohut-firstsync2');
     final store2 = PosStore(databaseFile: '${dir2.path}/db.sqlite3');
     try {
       enableOutbox(store2.authDatabase);
-      final cloud2 = FakeCloud()..approvalAvailable = false;
+      final cloud2 = FakeCloud()..rejectBegin = true;
       final r2 = FirstSyncRunner(store2, cloud2, CloudIdentityMap(store2.authDatabase), batchEvents: 2);
-      await expectLater(r2.start(startApproval: 'gone'), throwsA(isA<FirstSyncException>()));
+      await expectLater(r2.start(backupSha256: _backup), throwsA(isA<FirstSyncException>()));
       expect(r2.phase, FirstSyncPhase.failed);
     } finally {
       store2.dispose();
@@ -248,7 +246,7 @@ void main() {
   test('manifest mismatch is reported and leaves the database untouched; abort clears local state', () async {
     final r = runner();
     cloud.events['employees'] = 5; // stale server staging → mismatch
-    final p = await r.start(startApproval: 'approval-start');
+    final p = await r.start(backupSha256: _backup);
     expect(p.phase, FirstSyncPhase.failed);
     expect(p.mismatch, isA<Map>());
     expect(firstSyncComplete(probe), false);
@@ -258,12 +256,19 @@ void main() {
     expect(pendingOutbox(probe), isNotEmpty, reason: 'nothing was acknowledged');
   });
 
+  test('run() does snapshot, upload, verify and activation without any human step', () async {
+    final p = await runner().run(backupSha256: _backup);
+    expect(p.phase, FirstSyncPhase.active);
+    expect(cloud.status, 'active');
+    await expectLater(runner().start(backupSha256: 'not-a-sha'), throwsA(isA<FirstSyncException>()), reason: 'a backup fingerprint is still required');
+  });
+
   test('refuses to run without the outbox or on a different authority', () async {
     probe.execute("UPDATE sync_state SET value='0' WHERE key='outbox_enabled'");
     await expectLater(buildFirstSyncSnapshot(store, ids), throwsA(isA<FirstSyncException>()));
     probe.execute("UPDATE sync_state SET value='1' WHERE key='outbox_enabled'");
     final wrong = FirstSyncRunner(store, cloud, ids, authorityEpoch: 'f' * 32);
-    await expectLater(wrong.start(startApproval: 'a'), throwsA(isA<FirstSyncException>()));
+    await expectLater(wrong.start(backupSha256: _backup), throwsA(isA<FirstSyncException>()));
   });
 }
 

@@ -191,9 +191,9 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport, FirstSy
   Future<Map<String, Object?>> firstSyncStatus() async => _object(await _rpc('nohut_agent_first_sync_status', {}));
 
   @override
-  Future<Map<String, Object?>> firstSyncBegin(String approvalId, Map<String, Object?> manifest, String manifestSha256) async =>
+  Future<Map<String, Object?>> firstSyncBegin(Map<String, Object?> manifest, String manifestSha256, String backupSha256) async =>
       _object(await _rpc('nohut_agent_first_sync_begin',
-          {'p_approval': approvalId, 'p_manifest': manifest, 'p_manifest_sha256': manifestSha256}));
+          {'p_manifest': manifest, 'p_manifest_sha256': manifestSha256, 'p_backup_sha256': backupSha256}));
 
   @override
   Future<Map<String, Object?>> firstSyncStage(String migrationId, FirstSyncBatch batch) async =>
@@ -207,9 +207,8 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport, FirstSy
       _object(await _rpc('nohut_agent_first_sync_finish', {'p_migration': migrationId}));
 
   @override
-  Future<Map<String, Object?>> firstSyncActivate(String migrationId, String? approvalId, int limit) async =>
-      _object(await _rpc('nohut_agent_first_sync_activate',
-          {'p_migration': migrationId, 'p_approval': approvalId, 'p_limit': limit}));
+  Future<Map<String, Object?>> firstSyncActivate(String migrationId, int limit) async =>
+      _object(await _rpc('nohut_agent_first_sync_activate', {'p_migration': migrationId, 'p_limit': limit}));
 
   @override
   Future<Map<String, Object?>> firstSyncAbort(String migrationId) async =>

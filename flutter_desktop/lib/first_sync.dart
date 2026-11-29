@@ -14,9 +14,11 @@
 /// * `snapshot_seq` = highest outbox seq whose revision is covered by the
 ///   snapshot; after the server activates, those events are acknowledged
 ///   locally and incremental sync continues at `snapshot_seq + 1`.
-/// * Two single-use owner approvals (start / activate) are obtained by the
-///   Windows owner session and handed in as ids; this class never sees a
-///   password, MFA code or provider token.
+/// * There is no login and no approval step in the Windows POS (owner
+///   decision 2026-11-29). The enrolled agent token scopes everything; a
+///   verified-backup SHA-256 must accompany `begin`, and the cloud only
+///   applies the snapshot after its staged counts equal the manifest.
+///   This class never sees a password or a provider token.
 library;
 
 import 'dart:async';
@@ -200,10 +202,10 @@ Future<FirstSyncSnapshot> buildFirstSyncSnapshot(
 /// production implementation; tests use a fake.
 abstract class FirstSyncTransport {
   Future<Map<String, Object?>> firstSyncStatus();
-  Future<Map<String, Object?>> firstSyncBegin(String approvalId, Map<String, Object?> manifest, String manifestSha256);
+  Future<Map<String, Object?>> firstSyncBegin(Map<String, Object?> manifest, String manifestSha256, String backupSha256);
   Future<Map<String, Object?>> firstSyncStage(String migrationId, FirstSyncBatch batch);
   Future<Map<String, Object?>> firstSyncFinish(String migrationId);
-  Future<Map<String, Object?>> firstSyncActivate(String migrationId, String? approvalId, int limit);
+  Future<Map<String, Object?>> firstSyncActivate(String migrationId, int limit);
   Future<Map<String, Object?>> firstSyncAbort(String migrationId);
 }
 
@@ -217,8 +219,8 @@ class FirstSyncProgress {
   final Object? mismatch;
 }
 
-/// Local, resumable driver. Not wired to any button yet: the wizard (Bulut &
-/// Senkronizasyon, Windows only) calls it with owner-obtained approvals.
+/// Local, resumable driver. Not wired to any button yet; the Windows-only
+/// Bulut & Senkronizasyon screen will call [run] and show [progress].
 class FirstSyncRunner {
   FirstSyncRunner(this.store, this.transport, this.ids, {this.authorityEpoch, this.activationChunk = 200, this.batchEvents = 200, this.batchBytes = 1500000, DateTime Function()? clock})
       : _clock = clock ?? (() => DateTime.now().toUtc()) {
@@ -251,9 +253,10 @@ class FirstSyncRunner {
     return FirstSyncProgress(phase, stagedBatches: staged, totalBatches: total, remaining: remaining, mismatch: mismatch);
   }
 
-  /// Builds and stores the snapshot, begins the migration with the owner's
-  /// `start` approval, uploads every batch and asks the server to verify.
-  Future<FirstSyncProgress> start({required String startApproval}) async {
+  /// Builds and stores the snapshot, begins the migration (with the verified
+  /// backup's SHA-256), uploads every batch and asks the server to verify.
+  Future<FirstSyncProgress> start({required String backupSha256}) async {
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(backupSha256)) throw const FirstSyncException('backup_fingerprint_required');
     final p = phase;
     if (p != FirstSyncPhase.none && p != FirstSyncPhase.failed && p != FirstSyncPhase.aborted) {
       throw FirstSyncException('already_started', p.name);
@@ -278,19 +281,20 @@ class FirstSyncRunner {
       setSyncState(_db, 'first_sync_manifest_sha', snapshot.manifestSha256);
       setSyncState(_db, 'first_sync_snapshot_seq', '${snapshot.seq}');
       _db.execute("DELETE FROM sync_state WHERE key='first_sync_migration'");
+      setSyncState(_db, 'first_sync_backup_sha', backupSha256);
       _setPhase(FirstSyncPhase.beginning);
       _db.execute('COMMIT');
     } catch (_) {
       _db.execute('ROLLBACK');
       rethrow;
     }
-    return _begin(startApproval);
+    return _begin();
   }
 
-  Future<FirstSyncProgress> _begin(String startApproval) async {
+  Future<FirstSyncProgress> _begin() async {
     Map<String, Object?> res;
     try {
-      res = await transport.firstSyncBegin(startApproval, _manifest, syncStateValue(_db, 'first_sync_manifest_sha')!);
+      res = await transport.firstSyncBegin(_manifest, syncStateValue(_db, 'first_sync_manifest_sha')!, syncStateValue(_db, 'first_sync_backup_sha')!);
     } on SyncNetworkException {
       rethrow; // phase stays `beginning`; resume() will ask the server what happened
     } on SyncRejectedException catch (e) {
@@ -322,8 +326,14 @@ class FirstSyncRunner {
     return progress(mismatch: fin['mismatch']);
   }
 
+  /// Everything in one go: snapshot → upload → verify → activate.
+  Future<FirstSyncProgress> run({required String backupSha256}) async {
+    final p = await start(backupSha256: backupSha256);
+    return p.phase == FirstSyncPhase.verified ? activate() : p;
+  }
+
   /// Continue after an interruption (app restart, network loss).
-  Future<FirstSyncProgress> resume({String? activationApproval}) async {
+  Future<FirstSyncProgress> resume() async {
     switch (phase) {
       case FirstSyncPhase.beginning:
         final st = await transport.firstSyncStatus();
@@ -334,29 +344,26 @@ class FirstSyncRunner {
           _setPhase(FirstSyncPhase.uploading);
           return _upload();
         }
-        // The begin call never reached the server (or it was aborted): the
-        // single-use approval may be gone, so the owner must approve again.
-        throw const FirstSyncException('approval_required');
+        // The begin call never reached the server: simply begin again.
+        return _begin();
       case FirstSyncPhase.uploading:
         return _upload();
       case FirstSyncPhase.verified:
       case FirstSyncPhase.activating:
-        return activate(activationApproval: activationApproval);
+        return activate();
       default:
         return progress();
     }
   }
 
-  /// Owner's second approval, then applies the staged snapshot in chunks.
-  Future<FirstSyncProgress> activate({String? activationApproval}) async {
+  /// Applies the verified, staged snapshot in chunks; resumable.
+  Future<FirstSyncProgress> activate() async {
     final p = phase;
     if (p != FirstSyncPhase.verified && p != FirstSyncPhase.activating) throw FirstSyncException('not_ready', p.name);
     final mid = migrationId!;
     _setPhase(FirstSyncPhase.activating);
-    var approval = activationApproval;
     while (true) {
-      final res = await transport.firstSyncActivate(mid, approval, activationChunk);
-      approval = null; // single use; later calls resume server-side
+      final res = await transport.firstSyncActivate(mid, activationChunk);
       if (res['status'] == 'active') break;
       if (res['status'] != 'applying') throw FirstSyncException('activate_refused', res['status']);
     }
@@ -383,7 +390,7 @@ class FirstSyncRunner {
 
   void _clearLocal(FirstSyncPhase p) {
     _db.execute('DELETE FROM first_sync_batches');
-    _db.execute("DELETE FROM sync_state WHERE key IN ('first_sync_migration','first_sync_manifest','first_sync_manifest_sha','first_sync_snapshot_seq')");
+    _db.execute("DELETE FROM sync_state WHERE key IN ('first_sync_migration','first_sync_manifest','first_sync_manifest_sha','first_sync_snapshot_seq','first_sync_backup_sha')");
     _setPhase(p);
   }
 }

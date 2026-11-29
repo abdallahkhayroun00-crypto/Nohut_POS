@@ -1,43 +1,25 @@
 -- PR-05B continuation (Claude, on top of ChatGPT's #39): FIRST SYNCHRONIZATION
--- control plane (spec §5, owner decision: owner-controlled initial migration).
+-- control plane (spec §5).
 --
--- Until now every test inserted a `sync_migrations` row already `active`;
--- nothing could drive the real lifecycle. This adds it, WITHOUT redefining
--- ingest_sync_transaction (ChatGPT keeps editing that function):
---
---   owner approval (Windows owner session + MFA + sync.initial.start +
---   verified-backup fingerprint)
---     → begin (manifest, bound by canonical hash)
---     → stage batches (STAGING TABLE ONLY — live tables untouched, so an
---       abort can never leave half a snapshot behind)
---     → finish upload: staged counts must equal the manifest, else `failed`
---     → second owner approval ("activate")
---     → apply staged events in bounded chunks through the SAME typed
---       appliers the incremental path uses
---     → checkpoint := (snapshot_seq, snapshot_revision), status `active`
---
--- Incremental ingest keeps requiring `active`; after activation it resumes at
--- seq snapshot_seq+1. All entrypoints are token-scoped (agent) or owner-JWT
--- scoped; client roles have no table access. Synthetic tests only.
+-- Owner decision 2026-11-29: there is NO login in the Windows POS and NO
+-- approval step for the first sync. The Windows agent (already enrolled with
+-- its scoped, revocable token) runs it by itself. What protects the data is
+-- technical, not human:
+--   * agent token scope (restaurant + authority epoch come from the token);
+--   * a verified-backup SHA-256 must be presented at `begin`;
+--   * the snapshot goes to a STAGING table only (live tables untouched, so an
+--     abort can never leave half a snapshot behind);
+--   * staged counts must equal the manifest, both ways, or the migration is
+--     `failed` and nothing is applied;
+--   * only then are staged entities applied, in bounded chunks, through the
+--     SAME typed appliers the incremental path uses;
+--   * checkpoint := (snapshot_seq, snapshot_revision), status `active`.
+-- ingest_sync_transaction is NOT redefined (ChatGPT keeps editing it);
+-- incremental ingest keeps requiring `active` and resumes at seq+1.
+-- KVKK gate (spec §12.2) is unchanged and lives outside SQL: this migration
+-- is not applied to the production project without the owner's legal
+-- confirmation. Synthetic tests only.
 begin;
-
-create table nohut_private.first_sync_approvals (
-  approval_id uuid primary key default gen_random_uuid(),
-  restaurant_id uuid not null,
-  authority_epoch uuid not null,
-  kind text not null check (kind in ('start', 'activate')),
-  migration_id uuid,
-  approved_by uuid not null references nohut_private.app_users,
-  backup_sha256 text check (backup_sha256 ~ '^[0-9a-f]{64}$'),
-  created_at timestamptz not null default clock_timestamp(),
-  expires_at timestamptz not null default clock_timestamp() + interval '30 minutes',
-  consumed_at timestamptz,
-  foreign key (restaurant_id, authority_epoch) references nohut_private.authority_epochs,
-  foreign key (restaurant_id, migration_id) references nohut_private.sync_migrations,
-  check ((kind = 'start' and backup_sha256 is not null and migration_id is null)
-      or (kind = 'activate' and migration_id is not null)),
-  check (expires_at > created_at)
-);
 
 create table nohut_private.first_sync_manifests (
   restaurant_id uuid not null,
@@ -77,7 +59,7 @@ create unique index one_open_migration_per_epoch
 do $$
 declare t text;
 begin
-  foreach t in array array['first_sync_approvals', 'first_sync_manifests', 'first_sync_staging'] loop
+  foreach t in array array['first_sync_manifests', 'first_sync_staging'] loop
     execute format('alter table nohut_private.%I enable row level security', t);
     execute format('alter table nohut_private.%I force row level security', t);
     execute format('create policy cloud_first_sync_owner on nohut_private.%I for all to %I using (true) with check (true)', t, current_user);
@@ -123,61 +105,18 @@ begin
   end case;
 end $$;
 
--- Owner approval. Identity comes from the verified Windows owner session
--- (the API wrapper supplies it from the JWT), never from client arguments.
-create function nohut_private.approve_first_sync(
-  p_owner uuid, p_session uuid, p_device uuid, p_aal text, p_version bigint,
-  p_epoch uuid, p_kind text, p_migration uuid, p_backup_sha256 text)
-returns uuid language plpgsql security invoker set search_path = pg_catalog, nohut_private as $$
-declare o nohut_private.app_users%rowtype; m nohut_private.sync_migrations%rowtype; id uuid;
-begin
-  o := nohut_private.require_owner(p_owner, p_aal);
-  if nohut_private.authorize(p_owner, p_session, p_device, 'windows', 'sync.initial.start', p_version) is distinct from 'ok' then
-    raise exception 'owner approval denied' using errcode = '42501';
-  end if;
-  perform 1 from nohut_private.authority_epochs a where a.restaurant_id = o.restaurant_id
-    and a.authority_epoch = p_epoch and a.retired_at is null for share;
-  if not found then raise exception 'authority not active' using errcode = '42501'; end if;
-  if p_kind = 'start' then
-    if p_backup_sha256 is null or p_backup_sha256 !~ '^[0-9a-f]{64}$' then
-      raise exception 'verified backup fingerprint required' using errcode = '22023';
-    end if;
-    if exists (select 1 from nohut_private.sync_migrations x where x.restaurant_id = o.restaurant_id
-               and x.authority_epoch = p_epoch and x.status in ('active')) then
-      raise exception 'first synchronization already completed' using errcode = '42501';
-    end if;
-    if exists (select 1 from nohut_private.sync_migrations x where x.restaurant_id = o.restaurant_id
-               and x.authority_epoch = p_epoch and x.status not in ('active', 'failed', 'safely_aborted')) then
-      raise exception 'a migration is already in progress' using errcode = '42501';
-    end if;
-    insert into nohut_private.first_sync_approvals(restaurant_id, authority_epoch, kind, approved_by, backup_sha256)
-      values (o.restaurant_id, p_epoch, 'start', p_owner, p_backup_sha256) returning approval_id into id;
-  elsif p_kind = 'activate' then
-    select * into m from nohut_private.sync_migrations x where x.restaurant_id = o.restaurant_id
-      and x.migration_id = p_migration and x.authority_epoch = p_epoch for share;
-    if not found or m.status <> 'verified_pending_activation' then
-      raise exception 'migration not ready for activation' using errcode = '42501';
-    end if;
-    insert into nohut_private.first_sync_approvals(restaurant_id, authority_epoch, kind, migration_id, approved_by)
-      values (o.restaurant_id, p_epoch, 'activate', p_migration, p_owner) returning approval_id into id;
-  else
-    raise exception 'invalid approval kind' using errcode = '22023';
-  end if;
-  insert into nohut_private.security_audit(restaurant_id, actor_user_id, action, detail)
-    values (o.restaurant_id, p_owner, 'first_sync_approved', jsonb_build_object('kind', p_kind, 'epoch', p_epoch));
-  return id;
-end $$;
-
 -- Manifest: {snapshot_revision, snapshot_seq, schema_version, counts{type:n}}
-create function nohut_private.first_sync_begin(p_token text, p_approval uuid, p_manifest jsonb, p_manifest_sha256 text)
+create function nohut_private.first_sync_begin(p_token text, p_manifest jsonb, p_manifest_sha256 text, p_backup_sha256 text)
 returns jsonb language plpgsql security invoker set search_path = pg_catalog, nohut_private as $$
-declare a nohut_private.windows_agents%rowtype; ap nohut_private.first_sync_approvals%rowtype; mid uuid := gen_random_uuid();
+declare a nohut_private.windows_agents%rowtype; mid uuid := gen_random_uuid();
 begin
   a := nohut_private.authenticate_windows_agent(p_token);
-  select * into ap from nohut_private.first_sync_approvals x where x.approval_id = p_approval
-    and x.restaurant_id = a.restaurant_id and x.authority_epoch = a.authority_epoch and x.kind = 'start' for update;
-  if not found or ap.consumed_at is not null or ap.expires_at <= clock_timestamp() then
-    raise exception 'owner approval missing or expired' using errcode = '42501';
+  if p_backup_sha256 is null or p_backup_sha256 !~ '^[0-9a-f]{64}$' then
+    raise exception 'verified backup fingerprint required' using errcode = '22023';
+  end if;
+  if exists (select 1 from nohut_private.sync_migrations x where x.restaurant_id = a.restaurant_id
+             and x.authority_epoch = a.authority_epoch and x.status = 'active') then
+    raise exception 'first synchronization already completed' using errcode = '42501';
   end if;
   if jsonb_typeof(p_manifest) is distinct from 'object'
      or jsonb_typeof(p_manifest->'counts') is distinct from 'object'
@@ -191,12 +130,19 @@ begin
   if p_manifest_sha256 is distinct from encode(sha256(convert_to(nohut_private.canonical_command_json(p_manifest), 'UTF8')), 'hex') then
     raise exception 'manifest fingerprint mismatch' using errcode = '22023';
   end if;
-  insert into nohut_private.sync_migrations(restaurant_id, migration_id, authority_epoch, snapshot_revision, snapshot_seq, schema_version, manifest_sha256, status)
-    values (a.restaurant_id, mid, a.authority_epoch, (p_manifest->>'snapshot_revision')::bigint, (p_manifest->>'snapshot_seq')::bigint,
-            (p_manifest->>'schema_version')::integer, p_manifest_sha256, 'backup_verified');
+  -- One unfinished migration per epoch (partial unique index) → a second
+  -- concurrent begin fails with unique_violation instead of racing.
+  begin
+    insert into nohut_private.sync_migrations(restaurant_id, migration_id, authority_epoch, snapshot_revision, snapshot_seq, schema_version, manifest_sha256, status)
+      values (a.restaurant_id, mid, a.authority_epoch, (p_manifest->>'snapshot_revision')::bigint, (p_manifest->>'snapshot_seq')::bigint,
+              (p_manifest->>'schema_version')::integer, p_manifest_sha256, 'backup_verified');
+  exception when unique_violation then
+    raise exception 'a migration is already in progress' using errcode = '42501';
+  end;
   insert into nohut_private.first_sync_manifests(restaurant_id, migration_id, manifest, backup_sha256)
-    values (a.restaurant_id, mid, p_manifest, ap.backup_sha256);
-  update nohut_private.first_sync_approvals set consumed_at = clock_timestamp() where approval_id = p_approval;
+    values (a.restaurant_id, mid, p_manifest, p_backup_sha256);
+  insert into nohut_private.security_audit(restaurant_id, actor_user_id, action, detail)
+    values (a.restaurant_id, null, 'first_sync_started', jsonb_build_object('migration', mid, 'agent', a.agent_id));
   return jsonb_build_object('status', 'backup_verified', 'migration_id', mid);
 end $$;
 
@@ -279,11 +225,11 @@ begin
   return jsonb_build_object('status', 'verified');
 end $$;
 
--- Needs a fresh owner "activate" approval for the first call; later calls
--- resume. Applies at most p_limit staged entities per call.
-create function nohut_private.first_sync_activate(p_token text, p_migration uuid, p_approval uuid, p_limit integer)
+-- Applies at most p_limit staged entities per call; resumable. Runs only
+-- after verification succeeded.
+create function nohut_private.first_sync_activate(p_token text, p_migration uuid, p_limit integer)
 returns jsonb language plpgsql security invoker set search_path = pg_catalog, nohut_private as $$
-declare a nohut_private.windows_agents%rowtype; m nohut_private.sync_migrations%rowtype; ap nohut_private.first_sync_approvals%rowtype;
+declare a nohut_private.windows_agents%rowtype; m nohut_private.sync_migrations%rowtype;
   s record; applied integer := 0; remaining integer; lim integer := least(greatest(coalesce(p_limit, 200), 1), 1000);
 begin
   a := nohut_private.authenticate_windows_agent(p_token);
@@ -292,13 +238,6 @@ begin
   if not found then raise exception 'unknown migration' using errcode = '42501'; end if;
   if m.status = 'active' then return jsonb_build_object('status', 'active', 'remaining', 0); end if;
   if m.status = 'verified_pending_activation' then
-    select * into ap from nohut_private.first_sync_approvals x where x.approval_id = p_approval
-      and x.restaurant_id = a.restaurant_id and x.authority_epoch = a.authority_epoch
-      and x.kind = 'activate' and x.migration_id = p_migration for update;
-    if not found or ap.consumed_at is not null or ap.expires_at <= clock_timestamp() then
-      raise exception 'owner approval missing or expired' using errcode = '42501';
-    end if;
-    update nohut_private.first_sync_approvals set consumed_at = clock_timestamp() where approval_id = p_approval;
     update nohut_private.sync_migrations set status = 'catching_up' where restaurant_id = a.restaurant_id and migration_id = p_migration;
   elsif m.status <> 'catching_up' then
     raise exception 'migration not ready for activation' using errcode = '42501';
@@ -323,9 +262,7 @@ begin
   if not found then raise exception 'checkpoint already advanced' using errcode = '42501'; end if;
   update nohut_private.sync_migrations set status = 'active' where restaurant_id = a.restaurant_id and migration_id = p_migration;
   insert into nohut_private.security_audit(restaurant_id, actor_user_id, action, detail)
-    select a.restaurant_id, ap2.approved_by, 'first_sync_activated', jsonb_build_object('migration', p_migration)
-    from nohut_private.first_sync_approvals ap2 where ap2.restaurant_id = a.restaurant_id
-      and ap2.migration_id = p_migration and ap2.kind = 'activate' limit 1;
+    values (a.restaurant_id, null, 'first_sync_activated', jsonb_build_object('migration', p_migration, 'agent', a.agent_id));
   return jsonb_build_object('status', 'active', 'applied', applied, 'remaining', 0,
     'acked_through_seq', m.snapshot_seq, 'acked_through_revision', m.snapshot_revision);
 end $$;
@@ -367,39 +304,27 @@ begin
 end $$;
 
 -- Public surface -----------------------------------------------------------
-create function public.nohut_first_sync_approve(p_device_id uuid, p_epoch uuid, p_kind text, p_migration uuid, p_backup_sha256 text)
-returns uuid language plpgsql security definer set search_path = '' as $$
-declare uid uuid := auth.uid(); v bigint;
-begin
-  select u.permission_version into v from nohut_private.app_users u where u.user_id = uid;
-  return nohut_private.approve_first_sync(uid, public.nohut_jwt_claim('session_id')::uuid, p_device_id, public.nohut_jwt_claim('aal'),
-    v, p_epoch, p_kind, p_migration, p_backup_sha256);
-end $$;
-create function public.nohut_agent_first_sync_begin(p_token text, p_approval uuid, p_manifest jsonb, p_manifest_sha256 text)
-returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_begin(p_token, p_approval, p_manifest, p_manifest_sha256) $$;
+create function public.nohut_agent_first_sync_begin(p_token text, p_manifest jsonb, p_manifest_sha256 text, p_backup_sha256 text)
+returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_begin(p_token, p_manifest, p_manifest_sha256, p_backup_sha256) $$;
 create function public.nohut_agent_first_sync_stage(p_token text, p_migration uuid, p_batch uuid, p_category text, p_events jsonb, p_batch_sha256 text)
 returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_stage(p_token, p_migration, p_batch, p_category, p_events, p_batch_sha256) $$;
 create function public.nohut_agent_first_sync_finish(p_token text, p_migration uuid)
 returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_finish_upload(p_token, p_migration) $$;
-create function public.nohut_agent_first_sync_activate(p_token text, p_migration uuid, p_approval uuid, p_limit integer)
-returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_activate(p_token, p_migration, p_approval, p_limit) $$;
+create function public.nohut_agent_first_sync_activate(p_token text, p_migration uuid, p_limit integer)
+returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_activate(p_token, p_migration, p_limit) $$;
 create function public.nohut_agent_first_sync_abort(p_token text, p_migration uuid)
 returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_abort(p_token, p_migration) $$;
 create function public.nohut_agent_first_sync_status(p_token text)
 returns jsonb language sql security definer set search_path = '' as $$ select nohut_private.first_sync_status(p_token) $$;
 
 do $$ declare f record; begin
-  for f in select p.oid::regprocedure as signature, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and (p.proname like 'nohut\_agent\_first\_sync\_%' or p.proname = 'nohut_first_sync_approve') loop
+  for f in select p.oid::regprocedure as signature from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname like 'nohut\_agent\_first\_sync\_%' loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f.signature);
-    if f.proname = 'nohut_first_sync_approve' then
-      execute format('grant execute on function %s to authenticated', f.signature);
-    else
-      execute format('grant execute on function %s to anon, authenticated', f.signature);
-    end if;
+    execute format('grant execute on function %s to anon, authenticated', f.signature);
   end loop;
   for f in select p.oid::regprocedure as signature from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'nohut_private' and p.proname in ('snapshot_event_rank', 'apply_snapshot_event', 'approve_first_sync',
+    where n.nspname = 'nohut_private' and p.proname in ('snapshot_event_rank', 'apply_snapshot_event',
       'first_sync_begin', 'first_sync_stage', 'first_sync_finish_upload', 'first_sync_activate', 'first_sync_abort', 'first_sync_status') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f.signature);
   end loop;
