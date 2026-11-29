@@ -147,6 +147,12 @@ class CloudLink {
     return {'revision': 0, 'state': s, 'serverId': 'cloud'};
   }
 
+  /// Read RPCs that check a permission version (payroll, sales, performance).
+  Future<Json> read(String fn, Json args) {
+    final v = info?.permissionVersion ?? 0;
+    return _rpc(fn, {'p_permission_version': v, ...args});
+  }
+
   Future<Json?> ownerOverview(String? day) async {
     final data = await _rpc('nohut_owner_overview', {'p_day': day});
     return data['status'] == 'ok' && data['overview'] is Map ? Map<String, dynamic>.from(data['overview'] as Map) : null;
