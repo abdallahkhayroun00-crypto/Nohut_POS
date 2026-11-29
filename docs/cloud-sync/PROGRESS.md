@@ -52,7 +52,15 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 
 ### Independent release engineering (owner, 2026-11-29)
 
-**Current release hold: RE-07B concurrent resync (da66285).** Gemini's original
+**Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
+applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
+visibility regressions under postgres and cloud_migrator NOSUPERUSER NOBYPASSRLS.
+All pass. Concurrent writer blocks until the authenticated reader finishes;
+reader sees `Verified Old Generation`, never a partial new snapshot. Canonical
+migration integrated unchanged into audit branch. Closure: #46 comment
+7255032902. This lifts these specific holds, not client/physical/privacy gates.
+
+**Historical RE-07B failure (da66285), resolved above.** Gemini's original
 RE-07 fix independently passes the exact sequential fixture plus all 75
 migrations/36 SQL suites under both owners. A new deterministic concurrent
 check still FAILS: an authenticated workforce read crosses its successful
@@ -63,7 +71,7 @@ non-BYPASSRLS owners; runner exits 1. Canonical fix requested #46 comment
 and the two-owner CI visibility job preserve this failing acceptance gate.
 Original RE-07 history below is retained; it is superseded by this current status.
 
-**Release hold RE-07:** Codex independently reproduced authenticated client
+**Historical RE-07 failure (resolved above):** Codex independently reproduced authenticated client
 visibility of an unactivated snapshot after chunked promotion, with migration
 still `verifying`. This fails under both postgres and non-BYPASSRLS ownership
 at b6d641b (72 migrations) and latest cb968db (73). Canonical fix requested from

@@ -1,9 +1,10 @@
 # V2.0 Full Cloud independent release audit
 
 Status: in progress, synthetic tests only; no release or production approval.
-**Release blocker RE-07B (concurrent resync) is confirmed and unresolved.**
-The original sequential RE-07 passes after Gemini da66285. Passing existing
-suites does not override the separate failing concurrency regression.
+**RE-07 and RE-07B are independently verified resolved at Gemini ad79d3e.**
+All 76 migrations / 36 SQL suites plus the unchanged sequential and concurrent
+visibility regressions pass under both postgres and non-BYPASSRLS ownership.
+This closes these specific defects, not all release/physical/deployment gates.
 Owner assignment: #39 comment 7254206061. Audited candidate: PR #46
 `b6d641be3478b4e8a64283c95ed814c037f36d32`, including main `e44c639`.
 Codex branch: `codex/release-audit-v2`. Backend/First Sync remains Gemini's;
@@ -19,8 +20,8 @@ applications/authentication remain Claude's. Historical #39 WIP is untouched.
 | RE-04 | Evidence gap | Release workflows require configured permanent Android signing, but source inspection alone does not establish the certificate identity on downloaded final APKs. Windows workflow has no Authenticode signing step. | Final APK certificate digests/`apksigner verify`, Windows signature status and Defender results must be recorded on exact artifact hashes. Do not claim signed Windows Setup or disable Defender. |
 | RE-05 | Provenance gap | PWA workflow uploads production `dist` separately from `dist-fixtures`; deploy uses `--commit-dirty=true` without explicit commit hash and publishes no per-app source manifest. | Coordinate source-manifest/deployment commit attribution with Claude; do not claim a deployed build matches a commit solely from a successful Pages deployment. |
 | RE-06 | Medium (installer process ownership) | Uninstaller reads a persisted `publisher.pid` and forcibly kills that PID with only an `IMAGENAME eq node.exe` filter. A stale/reused PID belonging to a different Node application meets that test. | Source finding, not a demonstrated physical incident. Coordinate lifecycle/ownership verification with Claude before changing his installer implementation. |
-| RE-07 | **High — release blocker** | Actual enrolled owner, `SET LOCAL ROLE authenticated`: after begin/upload/chunk-promotion but BEFORE activation, `nohut_qr_menu_view` returns `available=true` and the snapshot draft; migration is still `verifying`, `syncedAt=null`, `staleReason=no_sync`. | **Reproduced with both postgres and non-BYPASSRLS cloud_migrator ownership**, first at b6d641b/72 migrations and again at cb968db/73 migrations. Requested canonical fix from Gemini on #46 comment 7254562333; no competing migration implemented. |
-| RE-07B | **High — OPEN release blocker** | da66285: read pauses after its valid old-generation visibility decision; second connection commits one resync promotion chunk; actual authenticated workforce read resumes and returns NEW employee `Chunk Owner` while migration remains `verifying`. | Reproduced in fresh 75-migration DBs under both owners; reusable runner exits **1** in both. Canonical fix requested #46 comment 7254718762. Original sequential RE-07 now independently **passes**; the overall visibility hold remains. |
+| RE-07 | **High — release blocker** | Actual enrolled owner, `SET LOCAL ROLE authenticated`: after begin/upload/chunk-promotion but BEFORE activation, `nohut_qr_menu_view` returns `available=true` and the snapshot draft; migration is still `verifying`, `syncedAt=null`, `staleReason=no_sync`. | Independently verified RESOLVED at da66285 / final ad79d3e: exact sequential fixture passes under both owners. Historical failure retained here; see closure evidence below. |
+| RE-07B | **High — RESOLVED at ad79d3e** | da66285: read pauses after its valid old-generation visibility decision; second connection commits one resync promotion chunk; actual authenticated workforce read resumes and returns NEW employee `Chunk Owner` while migration remains `verifying`. | Independently verified: unchanged concurrent runner exits 0 under both owners; writerBlocked=true, reader sees Verified Old Generation. See closure below. |
 
 RE-01/02 are workflow changes only. No business logic, Supabase migrations,
 public QR content or production credentials changed. Source metadata records
@@ -126,7 +127,7 @@ this exact original sequential fixture **PASS under both ownership modes**.
 Actual before-activation QR response is `available=false`, with no draft stamp.
 This resolves the sequential defect; it does not resolve the race below.
 
-## RE-07B concurrent resync regression (OPEN)
+## RE-07B concurrent resync regression (historical failure, now resolved)
 
 `scripts/release/concurrent-visibility.mjs` runs against a fresh migrated
 synthetic localhost database only. Install the pinned test dependency with
@@ -164,11 +165,33 @@ owns the correction. The regression accepts prior verified data or the
 documented refusal, never newly promoted partial facts. The workflow
 `nohut-release-audit.yml` now runs BOTH the original sequential assertion and
 the concurrency regression under both owners, **without continue-on-error**.
-The concurrent check is expected to be red until the canonical fix lands.
+The check failed on da66285 as intended. The canonical ad79d3e fix now passes
+it unchanged; no assertion was removed or weakened.
 
-Do not remove/skip these assertions or certify the release on existing green
-CI. Canonical fix request: #46 comment **7254718762**. Codex will independently
-re-run the same test and full affected suites after the fix.
+Do not remove/skip these assertions. Canonical fix request: #46 comment
+**7254718762**. Independent closure evidence: #46 comment **7255032902**.
+
+## Verified closure at ad79d3e (2026-11-29)
+
+Gemini's `20261129024000_nohut_re07b_atomic_visibility_lock.sql` is integrated
+unchanged into this audit branch. Readers hold a per-restaurant shared
+transaction lock; promotion/activation/abort take the matching exclusive lock.
+Independent fresh PostgreSQL 16.6 databases under both owners show:
+
+```text
+76 migrations applied; all 36 SQL suites PASS
+Original sequential RE-07: available=false, no draft stamp, PASS
+writerCommittedBeforeReadResumed=false, writerBlocked=true
+migrationStatus=verifying, employee.name=Verified Old Generation
+PASS concurrent generation visibility; EXIT 0
+```
+
+The exact previously failing scheduling test now passes without modification.
+Historical failure descriptions and CI logs above remain evidence of the
+regression caught; they do not represent the current ad79d3e result. RE-07 and
+RE-07B holds are lifted. Exact integrated-head CI and independent review of
+this release-engineering PR remain required before merge; RE-05/06 client
+requests and physical/privacy/production gates remain separate outstanding work.
 
 ## Remaining release gates
 
