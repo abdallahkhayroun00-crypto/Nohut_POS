@@ -128,6 +128,7 @@ void main() {
             source: 'Gel-Al',
             productLines: productLines(),
           );
+          requestKitchenPrint(s, (s['printJobs'] as List).last as Map);
           // Simulate another phone committing while the printer is busy.
           store.replace(s, snap.revision);
         },
@@ -141,6 +142,8 @@ void main() {
           table: 1,
           productLines: productLines(),
         );
+        // Nothing prints by itself: release the slip like Fiş Yazdır does.
+        requestKitchenPrint(s, (s['printJobs'] as List).first as Map);
         store.replace(s, snap.revision);
         await printer.pump();
         expect(calls, 1);

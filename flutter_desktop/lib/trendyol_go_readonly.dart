@@ -291,6 +291,7 @@ String tgoKitchenTicket(Json order) {
     if (courier != null) 'Kurye: $courier',
     if (phone.isNotEmpty) 'Tel: $phone',
     if (address.isNotEmpty) 'Adres: $address',
+    if (address.isEmpty && !pickup) 'Adres: platform tarafından paylaşılmadı',
     for (final line in lines) ...[
       unit(line) > 0
           ? '${line['qty']} × ${line['name']} · '

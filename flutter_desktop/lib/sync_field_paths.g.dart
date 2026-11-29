@@ -637,6 +637,8 @@ const knownStateFieldPaths = <String>{
   'printJobs[].snapshot.order.source',
   'printJobs[].snapshot.order.table',
   'printJobs[].spooledAt',
+  'printJobs[].manualAt',
+  'printJobs[].requestedBy',
   'printJobs[].state',
   'printJobs[].text',
   'qrCampaigns',

@@ -394,11 +394,7 @@ void main() {
       expect(find.text('Yazıcı adı gerekli'), findsOneWidget);
       await enter(t, 'Windows termal yazıcısının tam adı', 'XP-237B');
       await tap(t, 'Kaydet');
-      expect(key.currentState!.data['settings']['autoPrint'], true);
-      expect(
-        key.currentState!.data['settings']['autoPrintEnabledAt'],
-        isNot('2000-01-01T00:00:00Z'),
-      );
+      expect(key.currentState!.data['settings']['autoPrint'], false, reason: 'printing is manual-only');
       // Unencrypted SQLite copies are gone (spec V5.1 §12.1); backups are
       // encrypted in Ayarlar → Yedekleme ve Geri Yükleme.
       expect(find.text('Tutarlı SQLite Yedeği Oluştur'), findsNothing);

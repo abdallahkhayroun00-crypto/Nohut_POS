@@ -84,6 +84,9 @@ void main() {
         expect(events, isNot(contains('05551234567')));
         expect(frozen, contains('Synthetic original item'));
         expect(frozen, contains('12:30'));
+        final requested = copyJson(store.read().data);
+        expect(requestKitchenPrint(requested, (requested['printJobs'] as List).single as Map), isTrue);
+        expect(store.replace(requested, store.read().revision).ok, true);
         var calls = 0;
         printer = ReceiptPrinter(
           store,
@@ -115,6 +118,7 @@ void main() {
         expect(jsonEncode(job()['syncReceipt']), frozen);
         final history = job()['syncPrintHistory'] as List;
         expect(history.map((e) => e['state']), [
+          'Yazdırılmadı',
           'Bekliyor',
           'Gönderiliyor',
           'Kontrol gerekli',
@@ -122,13 +126,13 @@ void main() {
           'Gönderiliyor',
           'Kuyruğa gönderildi',
         ]);
-        expect(history.map((e) => e['id']).toSet(), hasLength(6));
+        expect(history.map((e) => e['id']).toSet(), hasLength(7));
         final wire = serializeReceipt(
           Map<String, dynamic>.from(projectRow('printJobs', job()) as Map),
           CloudIdentityMap(db),
           '2026-11-27T12:00:00Z',
         );
-        expect(wire['event_count'], 6);
+        expect(wire['event_count'], 7);
         expect(
           (wire['rows'] as List).singleWhere(
             (r) => r['table'] == 'print_jobs',

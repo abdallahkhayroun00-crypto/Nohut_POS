@@ -1485,7 +1485,18 @@ class PrinterPanel extends StatelessWidget {
                   },
                   child: const Text('Önizle'),
                 ),
-                if (canRequeueLocalKitchen(state, j))
+                if (j['state'] == 'Yazdırılmadı' && j['kind'] != 'paymentReceipt')
+                  FilledButton.icon(
+                    key: ValueKey('print-job-${j['orderId']}-${j['batchId']}'),
+                    onPressed: () => edit((s) {
+                      final job = (s['printJobs'] as List).cast<Map>().firstWhere(
+                          (r) => r['orderId'] == j['orderId'] && r['batchId'] == j['batchId']);
+                      requestKitchenPrint(s, job, by: 'Kasa (PC)');
+                    }),
+                    icon: const Icon(Icons.print_outlined, size: 18),
+                    label: const Text('Fiş Yazdır'),
+                  ),
+                if (canRequeueLocalKitchen(state, j) && j['state'] != 'Yazdırılmadı')
                   OutlinedButton(
                     onPressed: () async {
                       if (!await confirmAction(
@@ -1513,6 +1524,7 @@ class PrinterPanel extends StatelessWidget {
                         job['createdAt'] = DateTime.now()
                             .toUtc()
                             .toIso8601String();
+                        job['manualAt'] = job['createdAt'];
                         job['error'] = '';
                       });
                     },
@@ -1624,26 +1636,8 @@ class _SettingsPanelState extends State<SettingsPanel> {
       info(
         'Platform açma/kapatma ve durum Platform Yönetimi sayfasındadır.',
       ),
-      SwitchListTile(
-        title: const Text('Otomatik Masa / Gel-Al Fişi'),
-        subtitle: const Text(
-          'Yazıcı adını bir kez kaydedin; eski işler kendiliğinden basılmaz.',
-        ),
-        value: state['settings']?['autoPrint'] == true,
-        onChanged: (enabled) => edit((s) {
-          final cfg =
-              s.putIfAbsent('settings', () => <String, dynamic>{}) as Map;
-          final wasEnabled = cfg['autoPrint'] == true;
-          cfg['autoPrint'] = enabled;
-          if (enabled && !wasEnabled)
-            cfg['autoPrintEnabledAt'] = DateTime.now()
-                .toUtc()
-                .toIso8601String();
-          cfg.putIfAbsent(
-            'autoPrintEnabledAt',
-            () => DateTime.now().toUtc().toIso8601String(),
-          );
-        }),
+      info(
+        'Fişler kendiliğinden yazdırılmaz: yalnızca “Fiş Yazdır” ile (ve Trendyol’da Kabul Et ile) çıkar.',
       ),
       OutlinedButton(
         onPressed: () async {
@@ -1660,15 +1654,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
               settings['printerName'] = v[0];
               settings['printerCount'] = 1;
               settings['printerMode'] = 'windows';
-              if (settings['autoPrint'] != true)
-                settings['autoPrintEnabledAt'] = DateTime.now()
-                    .toUtc()
-                    .toIso8601String();
-              settings['autoPrint'] = true;
-              settings.putIfAbsent(
-                'autoPrintEnabledAt',
-                () => DateTime.now().toUtc().toIso8601String(),
-              );
+              settings['autoPrint'] = false;
             });
           }
         },

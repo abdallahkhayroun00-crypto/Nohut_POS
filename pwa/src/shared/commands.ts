@@ -112,7 +112,7 @@ export function paymentAction(
 /** Other order actions exactly as Windows `submitStaffAction` accepts them. */
 export function orderAction(
   orderId: number,
-  action: 'move' | 'close' | 'status' | 'splitEqual',
+  action: 'move' | 'close' | 'status' | 'splitEqual' | 'printOrder',
   ctx: { requestId: string; expectedRevision: number; staffId: number | null },
   extra: { table?: number; count?: number } = {},
 ) {

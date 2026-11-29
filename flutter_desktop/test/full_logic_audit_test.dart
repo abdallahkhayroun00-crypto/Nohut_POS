@@ -150,6 +150,10 @@ void main() {
         productLines: [row()],
       );
       cancelLocalOrder(s, o['id'] as int, 'Vazgeçti');
+      // The cancellation notice prints only when someone asks (Fiş Yazdır).
+      for (final j in (s['printJobs'] as List).cast<Map>()) {
+        requestKitchenPrint(s, j);
+      }
       store.replace(s, 0);
       final texts = <String>[];
       final printer = ReceiptPrinter(

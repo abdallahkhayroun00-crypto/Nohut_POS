@@ -118,9 +118,10 @@ void queuePaymentReceipt(
   Json order, {
   required String requestId,
   String? receipt,
+  bool allowUnpaid = false,
 }) {
   requireLocal(order);
-  if (orderPaidCents(order) <= 0)
+  if (!allowUnpaid && orderPaidCents(order) <= 0)
     throw const FormatException('Önce ödeme kaydedin');
   final jobs = state['printJobs'] as List;
   if (jobs.whereType<Map>().any((j) => j['receiptRequestId'] == requestId))

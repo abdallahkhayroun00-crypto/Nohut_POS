@@ -372,7 +372,7 @@ void cancelLocalOrder(Json state, int id, String reason) {
   o['tableReleased'] = true;
   for (final job in (state['printJobs'] as List).whereType<Map>()) {
     if (job['orderId'] == id &&
-        job['state'] == 'Bekliyor' &&
+        (job['state'] == 'Bekliyor' || job['state'] == 'Yazdırılmadı') &&
         !correctionKitchenJob(state, job)) {
       job['state'] = 'İptal';
     }

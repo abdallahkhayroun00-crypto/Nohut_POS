@@ -136,6 +136,12 @@ export function openOrder(ctx: Ctx, order: Order) {
         })
       : null,
     actionButton(ctx, {
+      label: 'Fiş Yazdır',
+      op: 'receipts.print',
+      icon: 'receipt',
+      onclick: async () => report(await ctx.send('action', orderAction(order.id, 'printOrder', cmdCtx(ctx)))),
+    }),
+    actionButton(ctx, {
       label: 'Fiş',
       op: 'receipts.print',
       icon: 'receipt',

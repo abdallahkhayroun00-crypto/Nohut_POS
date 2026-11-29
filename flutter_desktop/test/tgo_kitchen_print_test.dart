@@ -125,10 +125,11 @@ void main() {
     );
   });
 
-  test('follows the Masa auto-print switch and payment-only policy', () async {
+  test('Kabul Et queues the ticket and it prints without any auto switch; payment-only policy still holds it', () async {
     await run({'printerName': 'XP-237B', 'autoPrint': false},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
-    expect(sent, isEmpty);
+    expect(sent, hasLength(1), reason: 'the owner pressed Kabul Et');
+    sent.clear();
     await run({'printerName': 'XP-237B', 'receiptPolicy': 'onPayment'},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
     expect(sent, isEmpty);
@@ -194,16 +195,18 @@ void main() {
     final go = tgoKitchenTicket(order({'deliveryType': 'GO', 'address': address}));
     expect(go, contains('Kurye: Trendyol GO Kuryesi'));
     expect(go, isNot(contains('Tel:')));
-    expect(go, isNot(contains('Adres:')));
+    expect(go, contains('Adres: platform tarafından paylaşılmadı'), reason: 'GO couriers: platform withholds it');
     final pickup = tgoKitchenTicket(order({'deliveryType': 'STORE', 'storePickupSelected': true, 'address': address}));
     expect(pickup, contains('· Gel-Al'));
     expect(pickup, isNot(contains('Kurye:')));
     expect(pickup, isNot(contains('Tel:')));
+    expect(pickup, isNot(contains('Adres:')));
     final masked = tgoKitchenTicket(order({'deliveryType': 'STORE',
       'address': {'phone': '0555***0000', 'address1': 'Atatürk Mah. ****'}}));
     expect(masked, contains('Kurye: Restoran Kuryesi'));
     expect(masked, isNot(contains('Tel:')));
-    expect(masked, isNot(contains('Adres:')));
+    expect(masked, contains('Adres: platform tarafından paylaşılmadı'));
+    expect(masked, isNot(contains('Atatürk')));
     final missing = tgoKitchenTicket(order({}));
     expect(missing, isNot(contains('Kurye:')), reason: 'unknown courier type is not invented');
     expect(missing, isNot(contains('Tel:')));
