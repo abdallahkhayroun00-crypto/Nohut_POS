@@ -584,3 +584,5 @@ PR #39: previous head 15316b1 all checks passed (PostgreSQL, auth and Windows bu
 | Financial QA | reused from #46 (1,200 orders, 0 kuruş) and #58 | |
 | Final Setup.exe + 2 signed APKs + 2 PWAs | not built; physical acceptance required | |
 Production note: Supabase must allow e-mail sign-up without confirmation for `*@users.nohut.invalid`; no production migration/deploy applied.
+
+- Yönetici read (`public.nohut_owner_overview`, `dashboard.view`): today's cash/card, orders, open accounts, online, hourly, employees; staff statistics, reviews, MonthView, sales history and notices are NOT derived yet (returned empty). PR: `claude/yonetici-reads`.
