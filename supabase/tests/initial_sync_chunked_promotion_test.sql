@@ -59,6 +59,38 @@ begin
   -- Idempotent repeat chunk call after active
   res := public.nohut_agent_promote_initial_sync_chunk(tok, mig1, 2, manifest, 1);
   assert res->>'status' = 'already_active';
+
+  -- QA-31C: Abort halfway through chunked promotion clears partial projections cleanly (ZERO half-promoted rows!)
+  declare
+    r2 uuid := 'c2000000-0000-4000-8000-000000000002';
+    ep2 uuid := 'c2000000-0000-4000-8000-000000000012';
+    mig2 uuid := 'c2000000-0000-4000-8000-000000000022';
+    tok2 text := repeat('6', 64);
+  begin
+    insert into nohut_private.restaurants(restaurant_id) values (r2);
+    insert into nohut_private.authority_epochs(restaurant_id, authority_epoch) values (r2, ep2);
+    insert into nohut_private.windows_agents(agent_id, restaurant_id, authority_epoch, windows_device_id, token_sha256, expires_at)
+    values (gen_random_uuid(), r2, ep2, gen_random_uuid(), sha256(convert_to(tok2, 'UTF8')), clock_timestamp() + interval '1 day');
+
+    res := public.nohut_agent_begin_initial_sync(tok2, mig2, 10, 10, manifest, true);
+    assert res->>'status' = 'accepted';
+    res := public.nohut_agent_upload_snapshot_batch(tok2, mig2, b1, 'employees', 1, h1, ev1);
+    assert res->>'status' = 'accepted';
+    res := public.nohut_agent_upload_snapshot_batch(tok2, mig2, b2, 'qrMenuState', 1, h2, ev2);
+    assert res->>'status' = 'accepted';
+
+    -- Promote only chunk 1 (employees lands in live table while status is still 'verifying')
+    res := public.nohut_agent_promote_initial_sync_chunk(tok2, mig2, 2, manifest, 1);
+    assert res->>'status' = 'in_progress';
+    assert (select count(*) from nohut_private.employees where restaurant_id = r2) = 1;
+
+    -- Abort mid-promotion -> MUST clear partial projections and purge staged batches
+    res := public.nohut_agent_abort_initial_sync(tok2, mig2, 'aborted_mid_promotion_test');
+    assert res->>'status' = 'safely_aborted';
+    assert (res->>'cleared_partial_projections')::boolean = true;
+    assert (select count(*) from nohut_private.employees where restaurant_id = r2) = 0, 'partial promoted employees must be cleared on abort';
+    assert (select count(*) from nohut_private.migration_staged_batches where restaurant_id = r2) = 0, 'staged batches must be purged on abort';
+  end;
 end $$;
 
 rollback;
