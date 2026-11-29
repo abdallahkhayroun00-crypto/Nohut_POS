@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/agent_provisioning.dart';
 import 'package:nohut_falafel_desktop/backup_container.dart';
 import 'package:nohut_falafel_desktop/backup_service.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
@@ -129,5 +130,38 @@ void main() {
     await t.tap(find.byKey(const ValueKey('first-sync-cancel')));
     await t.pumpAndSettle();
     expect(c.planOpen, isTrue, reason: 'cannot cancel in the cloud while offline; kept for resume');
+  });
+
+  testWidgets('one click: backup, snapshot, upload, activate with no other prompt', (t) async {
+    final c = controller();
+    await mount(t, c);
+    await t.tap(find.byKey(const ValueKey('first-sync-one-click')));
+    await t.pumpAndSettle();
+    expect(backups, 1);
+    expect(c.active, isTrue, reason: c.message);
+    expect(server.migrations.values.single['status'], 'active');
+    expect(find.byKey(const ValueKey('first-sync-one-click')), findsNothing);
+  });
+
+  testWidgets('not enrolled: one-time setup card shown, no one-click button; failure is honest', (t) async {
+    final c = controller(connected: false);
+    var calls = 0;
+    t.view.physicalSize = const Size(900, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: FirstSyncPanel(
+      controller: c,
+      provision: (b, e, p, o) async {
+        calls++;
+        throw const ProvisioningException('credentials_rejected');
+      })))));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agent-setup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('first-sync-one-click')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('setup-run')));
+    await t.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.text('Kullanıcı adı veya şifre hatalı.'), findsOneWidget);
   });
 }
