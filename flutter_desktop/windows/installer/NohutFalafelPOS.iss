@@ -116,13 +116,16 @@ var
   PidText: AnsiString;
   Pid: Integer;
   Locator, Services, Processes, Proc: Variant;
-  CmdLine, ProcName: String;
+  CmdLine, ProcName, OwnScript: String;
   I: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
   if not LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText) then Exit;
   Pid := StrToIntDef(Trim(String(PidText)), 0);
   if Pid <= 0 then Exit;
+  // Only this installation's own script counts: a stale pid file whose number
+  // Windows reused for any other Node app (or another install) is left alone.
+  OwnScript := Lowercase(ExpandConstant('{app}\QRPublisher\server.mjs'));
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Services := Locator.ConnectServer('.', 'root\cimv2');
@@ -133,9 +136,7 @@ begin
       ProcName := Lowercase(String(Proc.Name));
       if VarIsNull(Proc.CommandLine) then Continue;
       CmdLine := Lowercase(String(Proc.CommandLine));
-      if (ProcName = 'node.exe')
-        and (Pos('qr-publisher', CmdLine) > 0)
-        and (Pos('server.mjs', CmdLine) > 0) then
+      if (ProcName = 'node.exe') and (Pos(OwnScript, CmdLine) > 0) then
       begin
         Proc.Terminate(0);
       end;
