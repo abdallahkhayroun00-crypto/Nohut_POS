@@ -50,6 +50,79 @@ EVIDENCE:
 
 Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all client integration) and **Gemini/Antigravity** (backend, Supabase, security, QR publisher #49, Trendyol proxy #50, independent frontend QA #45). Codex and ChatGPT no longer hold active assignments; their branches (#39, #47/#48, #49, #50) and evidence are preserved. Cross-review: Claude reviews Gemini's backend, Gemini reviews Claude's frontend; nobody self-certifies release. Rows below that name Codex/ChatGPT for open work now mean Gemini. Shared 49-item checklist: #44 comment 7231119516.
 
+### Independent release engineering (owner, 2026-11-29)
+
+**Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
+applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
+visibility regressions under postgres and cloud_migrator NOSUPERUSER NOBYPASSRLS.
+All pass. Concurrent writer blocks until the authenticated reader finishes;
+reader sees `Verified Old Generation`, never a partial new snapshot. Canonical
+migration integrated unchanged into audit branch. Closure: #46 comment
+7255032902. This lifts these specific holds, not client/physical/privacy gates.
+
+**Historical RE-07B failure (da66285), resolved above.** Gemini's original
+RE-07 fix independently passes the exact sequential fixture plus all 75
+migrations/36 SQL suites under both owners. A new deterministic concurrent
+check still FAILS: an authenticated workforce read crosses its successful
+old-generation gate and returns a new employee after another connection commits
+one resync chunk; status remains `verifying`. Confirmed with postgres and
+non-BYPASSRLS owners; runner exits 1. Canonical fix requested #46 comment
+7254718762; no competing migration. `scripts/release/concurrent-visibility.mjs`
+and the two-owner CI visibility job preserve this failing acceptance gate.
+Original RE-07 history below is retained; it is superseded by this current status.
+
+**Historical RE-07 failure (resolved above):** Codex independently reproduced authenticated client
+visibility of an unactivated snapshot after chunked promotion, with migration
+still `verifying`. This fails under both postgres and non-BYPASSRLS ownership
+at b6d641b (72 migrations) and latest cb968db (73). Canonical fix requested from
+Gemini on #46 comment 7254562333. Standalone failing regression preserved in
+`scripts/release/fixtures/partial-import-visibility.sql`; no migration edits or
+parallel First Sync. Green existing CI is not evidence this release gate passes.
+
+Codex has returned **only as Independent Release Engineer**, per #39 comment
+7254206061. This supersedes the earlier unavailable status for release work,
+not the backend handover: Gemini #46 is the sole canonical backend/First Sync;
+Claude owns applications/auth/UI. No third First Sync or uncoordinated Gemini
+migration edits. Historical #39 local weekly-cache changes remain preserved and
+are not integrated into this release audit.
+
+- Branch `codex/release-audit-v2`, isolated worktree, audited base #46
+  `b6d641be3478b4e8a64283c95ed814c037f36d32` (includes main `e44c639`).
+- Claim: independent financial regression, SQLite upgrade/encrypted recovery,
+  command replay audit, CI/artifact/installer provenance, release instructions.
+  Gemini retains large-scale cloud parity/provisioning QA; Claude retains
+  installer/client implementation. Coordination: #46 comments 7254248738,
+  7254283449.
+- Local verification: **99 existing targeted tests pass** (money, collections,
+  group payments, payroll, encrypted backup/service, migration and remote
+  commands/operations); **2 new independent tests pass**, including 240 varied
+  exact-kuruş split/payment/refund cases and live uncheckpointed legacy WAL →
+  normalized SQLite → encrypted recovery preserving payment/refund facts,
+  command receipts and deleted-request protection. The recovered copy remains
+  fenced from cloud execution/sync. These are isolated filesystem profiles,
+  **not** physical second-account DPAPI or installer acceptance.
+- Release-source regression: **5 Node tests pass**. Proposed pipeline fixes
+  require an existing matching tag/commit and all product versions before
+  builds, retain source/version metadata alongside SHA256SUMS, and create only
+  a **draft** release pending Full Cloud acceptance. No tag/release/deployment
+  was created by local tests. Independent review and new CI remain pending.
+- Base #46 eight workflow runs independently observed green at b6d641b;
+  this is CI evidence, not approval of all backend or physical release gates.
+  See `docs/release/INDEPENDENT_RELEASE_AUDIT.md` for findings and remaining gates.
+- Artifact follow-up (2026-11-29): downloaded b6d641b Setup from CI 46250732369;
+  ZIP digest and bundled Setup checksum both match, actual PE version 2.0.0.14,
+  Authenticode **NotSigned**. Enabled Defender (signature 1.463.522.0) custom
+  scan found no threats / exit 0 for that file. Setup was not executed; this
+  does not close physical installation/behavioral-detection/incident gates.
+  #58 release-source CI 46252419892 and HTTP CI 46252419950 passed; Windows
+  46252419922 still pending at this checkpoint. RE-05/06 requested from Claude
+  on #55 comment 7254428751, not silently fixed in another agent's ownership.
+- Further security/session/scoped transport/ACK recovery regressions: 56 passed
+  (157 targeted Flutter passing in total), separate from the **failing RE-07**
+  visibility assertion. Latest canonical cb968db merged into this audit branch
+  only for re-verification, preserving Gemini's migration unchanged. PR #58
+  remains draft; no release/merge certification.
+
 ### Task board (§23)
 
 | # | Task | Owner | Status | Depends on | PR / evidence |
