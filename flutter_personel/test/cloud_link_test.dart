@@ -32,6 +32,11 @@ void main() {
             'has_pin': true, 'grants': ['tables.view'], 'employee_id': 5, 'permission_version': 3}}), 200);
         case 'nohut_staff_state':
           return http.Response(jsonEncode({'status': 'ok', 'state': {'employees': [{'id': 5, 'name': 'Deniz', 'active': true}]}}), 200);
+        case 'nohut_notifications_list':
+          return http.Response.bytes(utf8.encode(jsonEncode({'items': [
+            {'id': 'n1', 'category': 'payroll.due', 'title': 'Maaş günü', 'body': '3 kişi', 'createdAt': '2026-11-29T10:00:00Z', 'read': false},
+            {'id': 'n2', 'category': 'report.daily', 'title': 'Gün sonu', 'read': true},
+            {'category': 'x', 'title': 'no id'}]})), 200, headers: {'content-type': 'application/json; charset=utf-8'});
         case 'nohut_enqueue_command':
           return http.Response(jsonEncode({'status': 'accepted'}), 200);
       }
@@ -51,6 +56,10 @@ void main() {
     expect(api.sessionEmployeeId, 5);
     final boot = await api.bootstrap();
     expect((boot['state'] as Map)['orders'], isEmpty);
+    final feed = await api.notificationFeed();
+    expect(feed.map((e) => e['id']), ['n1', 'n2'], reason: 'items without an id are dropped');
+    expect(feed.first['title'], 'Maaş günü');
+    expect(feed.last['read'], true);
     final r = await api.submitOrder({'requestId': '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90', 'staffId': 5, 'lines': []});
     expect(r['pending'], true, reason: 'queued for Windows, not executed');
     final enq = seen.lastWhere((x) => x.url.pathSegments.last == 'nohut_enqueue_command');
