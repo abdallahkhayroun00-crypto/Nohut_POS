@@ -156,6 +156,7 @@ export class LoginBff {
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
+        case 'activate': return await this.activate(body, deviceId, client, ip);
         case 'logout': return await this.logout(request, deviceId);
         default: throw new BffError(404, 'not_found');
       }
@@ -190,6 +191,44 @@ export class LoginBff {
     const t = await this.passwordTokens(username, password, ip);
     const label = String(body.label ?? '').slice(0, 60);
     await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: label }, t.access_token);
+    const w = await this.whoami(t.access_token, deviceId, client);
+    return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
+  }
+
+  /** First activation (İlk Aktivasyon): the owner-issued 6-character code binds a
+   *  NEW provider account to an existing employee. The account is created with
+   *  the publishable key (self sign-up); it has no access until the database
+   *  accepts the code, and every failure is counted server-side. */
+  private async activate(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+    const username = String(body.username ?? '').trim().toLowerCase();
+    const password = String(body.password ?? '');
+    const code = String(body.code ?? '').trim().toUpperCase();
+    const pin = String(body.pin ?? '');
+    if (!USERNAME.test(username) || !/^[A-Z0-9]{6}$/.test(code)) throw new BffError(400, 'bad_request');
+    if (password.length < 10 || password.length > 128) throw new BffError(400, 'weak_password');
+    if (!/^[0-9]{5}$/.test(pin)) throw new BffError(400, 'weak_pin');
+    const key = `act|${ip}|${username}`;
+    if (this.throttle.blocked(key)) throw new BffError(429, 'too_many_attempts');
+    let t: Tokens;
+    try {
+      t = await this.auth('signup', { email: this.email(username), password });
+      if (typeof t?.access_token !== 'string' || typeof t?.refresh_token !== 'string') throw new BffError(503, 'signup_not_available');
+    } catch (e) {
+      if (e instanceof BffError && e.code === 'signup_not_available') throw e;
+      // Account exists (an earlier attempt lost its answer): the same password signs in.
+      t = await this.passwordTokens(username, password, ip);
+    }
+    const verdict = await this.rpc('nohut_activate_account', {
+      p_username: username, p_code: code, p_device_id: deviceId, p_client: client, p_pin: pin,
+      p_device_label: String(body.label ?? '').slice(0, 60),
+    }, t.access_token);
+    if (verdict?.status === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
+    if (verdict?.status !== 'activated') {
+      this.throttle.fail(key);
+      await this.auth('logout', {}, t.access_token).catch(() => undefined);
+      throw new BffError(403, 'invalid_activation');
+    }
+    this.throttle.clear(key);
     const w = await this.whoami(t.access_token, deviceId, client);
     return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }

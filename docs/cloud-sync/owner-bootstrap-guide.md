@@ -4,10 +4,11 @@ Zero secrets are stored in this document or in client binaries.
 
 ## 1. Initial Owner Cloud Bootstrap (One-Time, Existing Supabase Project)
 1. In **Supabase Dashboard → Authentication → Users**, create the single **Owner** email/password account and enroll **TOTP MFA** (`aal2`).
-2. Bind the Owner UUID in `nohut_private.app_users` (`is_owner = true`, `role_template = 'Yönetici'`, `pos_employee_id = 1`) and issue the single-use Windows installation approval ticket via SQL Editor (service-role / postgres session only — never put `service_role` in any client app).
-3. On the restaurant Windows PC, open **Ayarlar › Bulut & Senkronizasyon**, sign in with the Owner MFA session, and complete **Windows Agent Enrollment**:
-   - Stores the scoped Windows agent token inside current-user **DPAPI** (`%APPDATA%\NohutFalafel\cloud-agent.dpapi`).
-   - Subsequent **İlk Senkronizasyon** and live incremental sync use only this scoped DPAPI credential (no extra MFA prompt at sync click).
+2. Bind the Owner UUID in `nohut_private.app_users` (`is_owner = true`, `role_template = 'Yönetici'`, `pos_employee_id = 1`).
+3. In the SQL Editor (trusted channel) run `supabase/provisioning/issue_setup_bundle.sql`; it prints a single-use **setup bundle** (restaurant, authority epoch, bootstrap ticket). Never put `service_role` in any client app.
+4. On the restaurant Windows PC open **Ayarlar › Bulut & Senkronizasyon › Bulut kurulumu**, paste the bundle and enter the Owner e-mail, password and 6-digit TOTP **once**. The PC registers itself and stores only a scoped agent token in current-user **DPAPI** (`%APPDATA%\NohutFalafel\cloud-agent.dpapi`); the password, code and owner session are not kept.
+5. From then on **İlk Senkronizasyonu Başlat** is one click with no further prompt: encrypted backup (verified) → snapshot → upload → verify → activate → reconciliation (Mutabakat).
+6. Production requirement: the Supabase project must allow e-mail sign-up **without** e-mail confirmation for `*@users.nohut.invalid` accounts (activation creates the provider account); such an account has no access until the owner-issued 6-character code is accepted.
 
 ## 2. Employee & Manager Cloud Activation (`İlk Aktivasyon`, 6-Char Mixed Code)
 - **Format:** Exact **6 mixed alphanumeric characters** (letters + digits, no hyphen or spaces, e.g. `K7M2P9`, unambiguous alphabet excluding `0/O/1/I/L`).

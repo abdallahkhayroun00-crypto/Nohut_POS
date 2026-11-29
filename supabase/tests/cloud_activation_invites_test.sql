@@ -11,6 +11,7 @@ declare
   staff1 uuid := '22222222-2222-4222-8222-222222222222';
   mgr1 uuid := '33333333-3333-4333-8333-333333333333';
   dup_user uuid := '44444444-4444-4444-8444-444444444444';
+  fresh_user uuid := '66666666-6666-4666-8666-666666666666';
   dev_staff uuid := 'd1111111-1111-4111-8111-111111111111';
   sess_staff uuid := '51111111-1111-4111-8111-111111111111';
   dev_mgr uuid := 'd2222222-2222-4222-8222-222222222222';
@@ -26,9 +27,7 @@ declare
   err_caught boolean;
   i integer;
 begin
-  insert into nohut_private.restaurants(restaurant_id, display_name) values
-    (r1, 'Synthetic Test Shop 1'),
-    (r2, 'Synthetic Test Shop 2');
+  insert into nohut_private.restaurants(restaurant_id) values (r1), (r2);
 
   insert into nohut_private.app_users(user_id, restaurant_id, username, pos_employee_id, role_template, is_owner, active)
   values (owner1, r1, 'owner_one', 1, 'Yönetici', true, true);
@@ -63,15 +62,10 @@ begin
   if audit_hits <> 0 then raise exception 'plaintext activation code leaked in security_audit'; end if;
 
   -- 3. Cross-tenant activation must fail with generic invalid_activation.
-  err_caught := false;
-  begin
-    perform nohut_private.consume_cloud_activation_invite(
-      r2, 'ahmet_staff', code_staff, staff1, dev_staff, sess_staff, 'personel', '58291', 'Test Phone'
-    );
-  exception when insufficient_privilege then
-    err_caught := true;
-  end;
-  if not err_caught then raise exception 'cross-tenant activation must fail'; end if;
+  res := nohut_private.consume_cloud_activation_invite(
+    r2, 'ahmet_staff', code_staff, staff1, dev_staff, sess_staff, 'personel', '58291', 'Test Phone'
+  );
+  if res->>'status' <> 'invalid_activation' then raise exception 'cross-tenant activation must fail, got %', res; end if;
 
   -- 4. Case-insensitive activation on Personel succeeds, links pos_employee_id=10, and sets 5-digit PIN.
   res := nohut_private.consume_cloud_activation_invite(
@@ -82,15 +76,10 @@ begin
   end if;
 
   -- 5. Single-use replay must fail.
-  err_caught := false;
-  begin
-    perform nohut_private.consume_cloud_activation_invite(
-      r1, 'ahmet_staff', code_staff, dup_user, dev_staff, sess_staff, 'personel', '58291', 'Replay'
-    );
-  exception when insufficient_privilege then
-    err_caught := true;
-  end;
-  if not err_caught then raise exception 'replay of consumed invite must fail'; end if;
+  res := nohut_private.consume_cloud_activation_invite(
+    r1, 'ahmet_staff', code_staff, dup_user, dev_staff, sess_staff, 'personel', '58291', 'Replay'
+  );
+  if res->>'status' <> 'invalid_activation' then raise exception 'replay of consumed invite must fail, got %', res; end if;
 
   -- 6. Role isolation: Personel has tables.view on personel, DENIED finance.view on yonetici.
   auth_res := nohut_private.authorize(staff1, sess_staff, dev_staff, 'personel', 'tables.view', 1);
@@ -123,32 +112,51 @@ begin
   auth_res := nohut_private.authorize(mgr1, sess_mgr, dev_mgr, 'yonetici', 'finance.view', 1);
   if auth_res <> 'ok' then raise exception 'authorized manager must access finance.view without separate code, got %', auth_res; end if;
 
-  -- 9. 5 wrong attempts lock out the invite even when the right code is supplied on try 6.
+  -- 9. Failures are PERSISTED (returned, not raised): 5 wrong codes lock the invite; the
+  --    correct code is then refused even for a valid unlinked user; 10 failures in the
+  --    window trip the throttle. (A raised failure would roll back its own counters.)
   inv := public.nohut_issue_cloud_activation_invite('mehmet_lock', 30, 'Personel');
   for i in 1..5 loop
-    begin
-      perform nohut_private.consume_cloud_activation_invite(
-        r1, 'mehmet_lock', 'WRONG9', dup_user, dev_staff, sess_staff, 'personel', '58291', 'Brute'
-      );
-      raise exception 'wrong code should fail';
-    exception when insufficient_privilege then null;
-    end;
+    res := nohut_private.consume_cloud_activation_invite(
+      r1, 'mehmet_lock', 'WRONG9', fresh_user, dev_staff, sess_staff, 'personel', '58291', 'Brute');
+    if res->>'status' <> 'invalid_activation' then raise exception 'wrong code must be refused, got %', res; end if;
   end loop;
-  err_caught := false;
-  begin
+  if (select failed_attempts from nohut_private.cloud_activation_invites where invite_id = (inv->>'invite_id')::uuid) <> 5 then
+    raise exception 'failed attempts were not persisted';
+  end if;
+  if (select count(*) from nohut_private.cloud_activation_attempts where restaurant_id = r1 and username = 'mehmet_lock' and not succeeded) <> 5 then
+    raise exception 'attempt rows were not persisted';
+  end if;
+  res := nohut_private.consume_cloud_activation_invite(
+    r1, 'mehmet_lock', inv->>'code', fresh_user, dev_staff, sess_staff, 'personel', '58291', 'AfterLock');
+  if res->>'status' <> 'invalid_activation' then raise exception 'locked invite must refuse even the correct code, got %', res; end if;
+  if (select (e->>'status') from jsonb_array_elements(public.nohut_list_cloud_activation_invites()) e
+       where e->>'username' = 'mehmet_lock') <> 'expired' then
+    raise exception 'locked invite must be listed as expired/locked';
+  end if;
+  for i in 1..4 loop
     perform nohut_private.consume_cloud_activation_invite(
-      r1, 'mehmet_lock', inv->>'code', dup_user, dev_staff, sess_staff, 'personel', '58291', 'AfterLock'
-    );
-  exception when insufficient_privilege then
-    err_caught := true;
-  end;
-  if not err_caught then raise exception 'locked invite must refuse even correct code'; end if;
+      r1, 'mehmet_lock', 'WRONG9', fresh_user, dev_staff, sess_staff, 'personel', '58291', 'Brute');
+  end loop;
+  res := nohut_private.consume_cloud_activation_invite(
+    r1, 'mehmet_lock', inv->>'code', fresh_user, dev_staff, sess_staff, 'personel', '58291', 'Throttled');
+  if res->>'status' <> 'too_many_attempts' then raise exception '10 failures must throttle, got %', res; end if;
 
   -- 10. Listing invites never returns code_verifier or plaintext code.
   res := public.nohut_list_cloud_activation_invites();
   if res::text like '%code_verifier%' or res::text like '%' || code_mgr || '%' then
     raise exception 'invite list leaked verifier or plaintext code';
   end if;
+
+  -- 11. Public wrapper: identity from the JWT only; username resolves the restaurant.
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', owner1, 'aal', 'aal2')::text, true);
+  inv := public.nohut_issue_cloud_activation_invite('wrapper_user', 40, 'Personel');
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', fresh_user, 'aal', 'aal1',
+      'session_id', '77777777-7777-4777-8777-777777777777')::text, true);
+  res := public.nohut_activate_account('wrapper_user', 'ZZZZZ9', 'd3333333-3333-4333-8333-333333333333', 'personel', '58291', 'Tel');
+  if res->>'status' <> 'invalid_activation' then raise exception 'wrong code via wrapper, got %', res; end if;
+  res := public.nohut_activate_account('wrapper_user', inv->>'code', 'd3333333-3333-4333-8333-333333333333', 'personel', '58291', 'Tel');
+  if res->>'status' <> 'activated' or (res->>'pos_employee_id')::integer <> 40 then raise exception 'wrapper activation: %', res; end if;
 end $$;
 
 rollback;

@@ -82,12 +82,6 @@ List<String> _recentDailyReportDays(Map<String, dynamic> state, DateTime now) {
   for (final o in asMaps(state['orders'])) {
     collect(o['createdAt'] ?? o['updatedAt']);
   }
-  for (final s in asMaps(state['sales'])) {
-    collect(s['date'] ?? s['at'] ?? s['createdAt']);
-  }
-  for (final l in asMaps(state['ledger'])) {
-    collect(l['date'] ?? l['at'] ?? l['createdAt']);
-  }
   final sorted = days.toList()..sort((a, b) => b.compareTo(a));
   return sorted.take(30).toList();
 }

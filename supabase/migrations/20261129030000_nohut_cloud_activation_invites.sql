@@ -263,15 +263,18 @@ begin
      and a.username = uname
      and not a.succeeded
      and a.at > now() - interval '15 minutes';
+  -- Failures are RETURNED (never raised): a raised exception would roll back the
+  -- attempt rows and failed_attempts increments, so the lock and the throttle
+  -- would never engage.
   if recent_fails >= 10 then
-    raise exception 'too_many_attempts' using errcode = '42501';
+    return jsonb_build_object('status', 'too_many_attempts');
   end if;
 
   -- Accept 6-char mixed alphanumeric new codes AND legacy 8-char codes until expiry.
   if length(norm_code) not in (6, 8) or norm_code !~ '^[A-Z0-9]+$' then
     insert into nohut_private.cloud_activation_attempts(restaurant_id, username, succeeded)
     values (p_restaurant_id, uname, false);
-    raise exception 'invalid_activation' using errcode = '42501';
+    return jsonb_build_object('status', 'invalid_activation');
   end if;
 
   select * into inv
@@ -300,7 +303,7 @@ begin
       insert into nohut_private.security_audit(restaurant_id, action, detail)
       values (p_restaurant_id, 'cloud_invite.failed', jsonb_build_object('invite_id', inv.invite_id, 'username', uname));
     end if;
-    raise exception 'invalid_activation' using errcode = '42501';
+    return jsonb_build_object('status', 'invalid_activation');
   end if;
 
   -- Ensure stable (restaurant_id, pos_employee_id) linkage without duplicating employees.
@@ -438,5 +441,30 @@ revoke all on function public.nohut_list_cloud_activation_invites()
   from public, anon, authenticated, service_role;
 grant execute on function public.nohut_list_cloud_activation_invites()
   to authenticated;
+
+-- Public activation entry for Personel/Yönetici apps. Identity (the freshly created
+-- provider account) comes ONLY from the JWT; the restaurant is derived from the
+-- pending invite for the username and must be unambiguous. Failures are returned
+-- (never raised) so that attempt counters persist.
+create function public.nohut_activate_account(
+  p_username text, p_code text, p_device_id uuid, p_client text, p_pin text, p_device_label text default ''
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  sid uuid := nullif(public.nohut_jwt_claim('session_id'), '')::uuid;
+  uname text := lower(trim(coalesce(p_username, '')));
+  rid uuid;
+  n integer;
+begin
+  if uid is null or sid is null then raise exception 'invalid_activation' using errcode = '42501'; end if;
+  select count(distinct restaurant_id), min(restaurant_id::text)::uuid into n, rid
+    from nohut_private.cloud_activation_invites
+   where username = uname and consumed_at is null and revoked_at is null;
+  if n <> 1 then return jsonb_build_object('status', 'invalid_activation'); end if;
+  return nohut_private.consume_cloud_activation_invite(rid, uname, p_code, uid, p_device_id, sid, p_client, p_pin, coalesce(p_device_label, ''));
+end $$;
+revoke all on function public.nohut_activate_account(text, text, uuid, text, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.nohut_activate_account(text, text, uuid, text, text, text) to authenticated;
 
 commit;

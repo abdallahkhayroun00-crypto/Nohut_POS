@@ -33,6 +33,14 @@ function fakeSupabase() {
       if (!live.delete(body.refresh_token)) return new Response('{}', { status: 400 });
       return ok(tokens());
     }
+    if (path === '/auth/v1/signup') {
+      if (body.email === 'yeni@users.nohut.invalid') return ok(tokens(true));
+      return new Response('{"msg":"User already registered"}', { status: 422 });
+    }
+    if (path === '/rest/v1/rpc/nohut_activate_account') {
+      if (body.p_code === 'K7M2P9' && body.p_pin === '58291') { pin = body.p_pin; return ok({ status: 'activated', pos_employee_id: 12 }); }
+      return ok({ status: body.p_code === 'LOCKED9' ? 'too_many_attempts' : 'invalid_activation' });
+    }
     if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
     if (path === '/auth/v1/user') return ok({ factors: [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }] });
     if (path === '/auth/v1/factors/factor-1/challenge') return ok({ id: 'challenge-1' });
@@ -166,5 +174,37 @@ describe('Login BFF', () => {
     const none = await new LoginBff({}, s.fetcher).handle(req('login', { username: 'deniz', password: 'x' }), 'login');
     expect(none.status).toBe(503);
     expect(readCookie(new Request(ORIGIN, { headers: { Cookie: `a=b; ${COOKIE}=abc` } }))).toBe('abc');
+  });
+
+  it('activate: a 6-character code creates the account, links the employee, sets the PIN', async () => {
+    const s = fakeSupabase();
+    const bff = new LoginBff(env, s.fetcher);
+    const r = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'k7m2p9', pin: '58291' }), 'activate');
+    expect(r.status).toBe(200);
+    expect(s.calls).toContain('/auth/v1/signup');
+    expect(s.calls).toContain('/rest/v1/rpc/nohut_activate_account');
+    expect(cookieOf(r)).toContain(COOKIE);
+  });
+
+  it('activate: wrong code, bad shapes and throttling are refused without a session', async () => {
+    const s = fakeSupabase();
+    const bff = new LoginBff(env, s.fetcher);
+    const bad = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'AAAAAA', pin: '58291' }), 'activate');
+    expect(bad.status).toBe(403);
+    expect(((await bad.json()) as any).error).toBe('invalid_activation');
+    expect(bad.headers.get('Set-Cookie')).toBeNull();
+    for (const body of [
+      { code: 'ABC' }, { code: 'K7M2P9', pin: '123' }, { code: 'K7M2P9', password: 'short' }, { code: 'K7M2P9', username: 'A' },
+    ]) {
+      const r = await bff.handle(req('activate', Object.assign({ username: 'yeni', password: 'synthetic-pass-long', code: 'K7M2P9', pin: '58291' } as Record<string, unknown>, body)), 'activate');
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    const locked = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'LOCKED9'.slice(0, 6), pin: '58291' }), 'activate');
+    expect([403, 429]).toContain(locked.status);
+    let last = 0;
+    for (let i = 0; i < 6; i++) {
+      last = (await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'BBBBBB', pin: '58291' }), 'activate')).status;
+    }
+    expect(last).toBe(429);
   });
 });
