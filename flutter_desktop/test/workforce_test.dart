@@ -277,7 +277,7 @@ void main() {
       'action': 'plan_save', 'employeeId': mehmet, 'date': addDays(today, 1), 'start': '10:00', 'end': '12:00'});
     expect(p1, 422);
     final manager = await login('mudur', 'mudur-pass-1', 'yonetici');
-    final (t, tb) = await call('GET', '/api/work/team?client=yonetici', cookie: manager);
+    final (t, tb) = await call('GET', '/api/work/team?client=yonetici&weekStart=$yesterday', cookie: manager);
     expect(t, 200);
     expect((tb['team'] as List).firstWhere((r) => r['employeeId'] == ayse)['minutes'], 120);
     // Overlap returns a confirmable warning.

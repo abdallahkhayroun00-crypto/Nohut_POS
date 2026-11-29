@@ -523,10 +523,13 @@ class PosStore extends ChangeNotifier {
   void _recordRemoteReceipt(String requestId, Map<String, dynamic> result) {
     final context = _remoteContext;
     if (context == null) return;
-    if (context.$1 != requestId) throw StateError('Remote request identity mismatch');
+    // Finance manager writes namespace their command id with `fin_mgr_`.
+    if (context.$1 != requestId && 'fin_mgr_${context.$1}' != requestId) {
+      throw StateError('Remote request identity mismatch');
+    }
     _db.execute(
       'INSERT INTO remote_command_receipts(request_id,envelope_sha256,result) VALUES(?,?,?)',
-      [requestId, context.$2, jsonEncode(result)],
+      [context.$1, context.$2, jsonEncode(result)],
     );
   }
 

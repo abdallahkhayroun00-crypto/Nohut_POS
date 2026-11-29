@@ -28,6 +28,8 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as hash;
 
+import 'finance_sync_server.dart' show FinanceSyncServer, FinanceVersionConflict;
+import 'payroll.dart' show PayrollConflict;
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
@@ -92,6 +94,8 @@ const _routes = <String, _Route>{
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
   'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
+  // Owner records a payment made outside the POS (same rules as the LAN page).
+  'payroll_payment': _Route('payroll.manage', 'financeWrite'),
 };
 
 /// Action types that name a Windows-only section are recognised only to be
@@ -247,9 +251,17 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       'shiftCorrect' => correctShift(store, body),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
+      'financeWrite' => FinanceSyncServer.managerWrite(store, {
+          'requestId': body['requestId'], 'action': c.type,
+          'data': {...body}..remove('requestId')..remove('staffId'),
+          'actor': '${c.employee['name'] ?? 'Yönetici'} (Yönetici, bulut)'}),
       _ => submitStaffAction(store, body),
     }, guard: executionGuard);
     return RemoteCommandResult(CommandOutcome.confirmed, 'ok', Map<String, dynamic>.from(result));
+  } on FinanceVersionConflict {
+    return RemoteCommandResult(CommandOutcome.conflict, 'conflict', {'message': 'Ödeme bilgisi değişti; yenileyip tekrar deneyin', 'revision': store.read().revision});
+  } on PayrollConflict catch (e) {
+    return RemoteCommandResult(CommandOutcome.conflict, 'conflict', {'message': e.message, 'revision': store.read().revision});
   } on StaffConflict {
     return RemoteCommandResult(CommandOutcome.conflict, 'conflict', {'message': 'Veriler değişti; yenileyip tekrar deneyin', 'revision': store.read().revision});
   } on FormatException catch (e) {

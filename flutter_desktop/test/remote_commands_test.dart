@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/finance_logic.dart';
 import 'package:nohut_falafel_desktop/permission_catalogue.g.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
@@ -68,6 +69,48 @@ void main() {
 
   RemoteCommandResult run(Map<String, dynamic> e, {DateTime? now}) =>
       executeRemoteCommand(store, e, now: now ?? t0.add(const Duration(seconds: 5)));
+
+  group('owner payroll payment from Yönetici over the cloud', () {
+    Map<String, dynamic> pay({int cash = 50000, String paidOn = '2026-11-27'}) => {
+      'employeeId': 3, 'weekStart': '2026-11-23', 'paidOn': paidOn, 'method': 'Nakit',
+      'cashCents': cash, 'bankCents': 0, 'expectedPaidCents': null,
+    };
+    setUp(() {
+      final s = state();
+      s['employees'] = [
+        {'id': 2, 'name': 'Sahip', 'active': true},
+        {'id': 3, 'name': 'Personel Bir', 'active': true, 'payType': 'hourly', 'payRateCents': 20000},
+      ];
+      expect(store.replace(s, store.read().revision).ok, true);
+    });
+    List payments() => (financeBook(store.read().data)['payrollPayments'] as List?) ?? const [];
+    Map<String, dynamic> owner(Map<String, dynamic> p, {String id = 'cmd_pay_00000001'}) =>
+        envelope('payroll_payment', p, id: id, client: 'yonetici', owner: true, grants: const ['payroll.manage']);
+
+    test('is recorded once with the owner as the actor; a retry returns the same receipt', () {
+      final r = run(owner(pay()));
+      expect(r.outcome, CommandOutcome.confirmed);
+      expect(payments(), hasLength(1));
+      final again = run(owner(pay()));
+      expect(again.outcome, CommandOutcome.confirmed);
+      expect(payments(), hasLength(1), reason: 'same request id never records twice');
+    });
+
+    test('Personel can never record it, and a Yönetici without the grant is refused', () {
+      final staff = run(envelope('payroll_payment', pay(), client: 'personel', grants: const ['payroll.manage']));
+      expect(staff.outcome, CommandOutcome.rejected);
+      final noGrant = run(envelope('payroll_payment', pay(), client: 'yonetici', grants: const ['orders.create']));
+      expect(noGrant.outcome, CommandOutcome.rejected);
+      expect(noGrant.code, 'forbidden');
+      expect(payments(), isEmpty);
+    });
+
+    test('a future date or a bad amount is rejected without writing', () {
+      expect(run(owner(pay(paidOn: '2099-01-01'))).outcome, CommandOutcome.rejected);
+      expect(run(owner(pay(cash: 0), id: 'cmd_pay_00000002')).outcome, CommandOutcome.rejected);
+      expect(payments(), isEmpty);
+    });
+  });
 
   test('a permitted order is executed by the same handler and confirmed', () {
     final r = run(envelope('create_order', newOrder()));
