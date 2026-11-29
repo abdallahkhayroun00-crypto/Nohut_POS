@@ -10,11 +10,18 @@ import 'pos_api.dart';
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
 class OwnerApi extends NohutApi {
   final _ownerStorage = const FlutterSecureStorage();
-  ExpenseDraftStore? get finance => serverId == null ? null : ExpenseDraftStore.forServer(serverId!);
+  ExpenseDraftStore? get finance => (serverId ?? (cloudMode ? 'cloud' : null)) == null
+      ? null : ExpenseDraftStore.forServer(serverId ?? 'cloud');
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
+  bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
+  /// Signed in from anywhere through the cloud (read-only summary for now).
   @override
-  bool get paired => host != null && serverId != null && employeeId != null;
+  bool get cloudMode => cloud?.signedIn == true && !ownerLanPaired;
+  @override
+  bool get paired => ownerLanPaired || cloudMode;
+  @override
+  String? get sessionUser => cloudMode ? cloud!.info!.username : null;
   @override
   Future<void> restore() async {
     final raw = await _ownerStorage.read(key:'owner_pairing_v1');
@@ -60,17 +67,24 @@ class OwnerApi extends NohutApi {
   // by a staff username + PIN that would also register a Personel device.
   @override
   Future<void> login(String username,String pin) async {
-    throw const FormatException('Yönetim uygulaması Yönetim QR kodu ile bağlanır.');
+    final c = cloud;
+    if (c == null) throw const FormatException('Bulut bağlantısı yapılandırılmadı.');
+    await c.login(username, pin);
+    if (c.info?.isOwner != true) {
+      await c.logout();
+      throw const FormatException('Yönetim uygulaması yalnızca işletme sahibi içindir.');
+    }
   }
   @override
   Future<void> activate({required String username,required String code,required String pin}) async {
-    throw const FormatException('Yönetim uygulaması Yönetim QR kodu ile bağlanır.');
+    throw const FormatException('Yönetim hesabı Windows’ta oluşturulur; kullanıcı adı ve PIN ile girin.');
   }
   @override
   Future<void> saveEmployee(int id) async {
     if (id.toString()!=employeeId) throw const FormatException('Yönetici değiştirilemez.');
   }
-  Future<Json> request(Json payload) {
+  Future<Json> request(Json payload) async {
+    if (cloudMode) throw const FormatException('Bu bölüm için restoran Wi-Fi’si ve Windows gerekli. Bulutta şimdilik özet görünür.');
     final f = finance;
     if (f == null || !paired) throw const FormatException('Yönetim eşleştirmesi gerekli.');
     f.host=host;
@@ -98,6 +112,7 @@ class OwnerApi extends NohutApi {
   }
   @override
   Future<Json> bootstrap() async {
+    if (cloudMode) return cloud!.staffBootstrap();
     try { return await request({'operation':'ownerBootstrap'}); }
     catch (_) {
       if (await discover()) return request({'operation':'ownerBootstrap'});
@@ -153,11 +168,17 @@ class OwnerApi extends NohutApi {
     }
   }
   Future<Json?> cachedOverview(String day) async {
+    if(cloudMode) return null;
     if(!paired || !await finance!.configured()) return null;
     final raw=await _ownerStorage.read(key:'owner_view_' + serverId! + '_' + day);
     return raw==null?null:Map<String,dynamic>.from(jsonDecode(raw) as Map);
   }
   Future<Json> overview(String day) async {
+    if (cloudMode) {
+      final v = await cloud!.ownerOverview(day);
+      if (v == null) throw const FormatException('Bulut özeti şu an alınamadı.');
+      return v;
+    }
     final response=await request({'operation':'ownerOverview','day':day});
     final data=Map<String,dynamic>.from(response['view'] as Map);
     await _ownerStorage.write(key:'owner_view_' + serverId! + '_' + day,value:jsonEncode(data));
@@ -165,6 +186,7 @@ class OwnerApi extends NohutApi {
   }
   @override
   Future<void> forget() async {
+    if (cloud?.info != null) { try { await cloud!.logout(); } catch (_) {} }
     final id=serverId;
     if(id!=null) {
       await finance?.disconnect();

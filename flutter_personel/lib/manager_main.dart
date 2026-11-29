@@ -41,7 +41,10 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
     unawaited(_start());
   }
   Future<void> _start() async {
-    try { await controller.start(); }
+    try {
+      await api.enableCloud('yonetici');
+      await controller.start();
+    }
     catch (_) { /* Pairing screen remains available. */ }
     finally { if(mounted) setState(()=>ready=true); }
   }
@@ -75,11 +78,30 @@ class _OwnerPair extends StatefulWidget {
   State<_OwnerPair> createState()=>_OwnerPairState();
 }
 class _OwnerPairState extends State<_OwnerPair> {
-  final code=TextEditingController();
+  final code=TextEditingController(),user=TextEditingController(),pin=TextEditingController();
   bool busy=false,scanning=false;
   String? error;
   @override
-  void dispose(){code.dispose();super.dispose();}
+  void dispose(){code.dispose();user.dispose();pin.dispose();super.dispose();}
+  /// Username + 5-digit PIN through the cloud: works from any country.
+  Future<void> signIn() async {
+    if(busy)return;
+    if(user.text.trim().length<3 || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text)){
+      setState(()=>error='Kullanıcı adınızı ve 5 haneli PIN’inizi girin.');
+      return;
+    }
+    setState((){busy=true;error=null;});
+    try {
+      await widget.api.login(user.text,pin.text);
+      if(mounted) await widget.onPaired();
+    } on FormatException catch (e) {
+      if(mounted)setState(()=>error=e.message);
+    } catch (_) {
+      if(mounted)setState(()=>error='Bulut bağlantısı kurulamadı.');
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
   Future<void> pair(String raw) async {
     if(busy)return;
     setState((){busy=true;scanning=false;error=null;});
@@ -102,6 +124,24 @@ class _OwnerPairState extends State<_OwnerPair> {
         child:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,24),children:[
           const NohutBrandHeader(subtitle:'İşletme sahibi paneli'),
           const SizedBox(height:18),
+          if(widget.api.cloud!=null) Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('Her yerden giriş',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+            const SizedBox(height:4),
+            Text('Kullanıcı adı ve 5 haneli PIN. İnternet yeterli; restoran Wi-Fi’si gerekmez.',
+              style:TextStyle(color:nc.muted,fontSize:13)),
+            const SizedBox(height:12),
+            TextField(key:const ValueKey('owner-cloud-user'),controller:user,autocorrect:false,
+              textInputAction:TextInputAction.next,
+              decoration:const InputDecoration(labelText:'Kullanıcı adı',prefixIcon:Icon(Icons.person_outline))),
+            const SizedBox(height:10),
+            TextField(key:const ValueKey('owner-cloud-pin'),controller:pin,obscureText:true,maxLength:5,
+              keyboardType:TextInputType.number,onSubmitted:(_)=>signIn(),
+              decoration:const InputDecoration(labelText:'PIN (5 hane)',prefixIcon:Icon(Icons.lock_outline),counterText:'')),
+            FilledButton.icon(key:const ValueKey('owner-cloud-submit'),onPressed:busy?null:signIn,
+              icon:const Icon(Icons.login),label:const Text('Giriş Yap')),
+          ]))),
+          if(widget.api.cloud!=null) const SizedBox(height:12),
           Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Row(children:[
