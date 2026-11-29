@@ -25,7 +25,8 @@ test('production deploy workflow is strictly manual workflow_dispatch with expli
   assert.doesNotMatch(yml, /^\s+(push|pull_request|schedule):/m, 'must never auto-run on push/PR/schedule');
   assert.match(yml, /default:\s*preflight_dry_run/, 'default mode must be read-only preflight_dry_run');
   assert.match(yml, /APPLY_PRODUCTION_MIGRATIONS/, 'must require explicit APPLY_PRODUCTION_MIGRATIONS confirmation');
-  assert.match(yml, /supabase db push --dry-run/, 'must run dry-run during preflight');
+  assert.match(yml, /supabase db push --remote --dry-run/, 'must run remote dry-run during preflight');
+  assert.match(yml, /supabase db push --remote\b/, 'must target remote linked project on apply');
   assert.match(yml, /supabase migration list --linked/, 'must inspect and verify migration history');
   assert.match(yml, /::add-mask::\$\{SUPABASE_ACCESS_TOKEN\}/, 'must mask SUPABASE_ACCESS_TOKEN');
   assert.match(yml, /::add-mask::\$\{SUPABASE_DB_PASSWORD\}/, 'must mask SUPABASE_DB_PASSWORD');
