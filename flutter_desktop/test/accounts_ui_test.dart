@@ -29,6 +29,8 @@ void main() {
     await tester.pumpWidget(host(auth));
     expect(find.byKey(const ValueKey('user-ayse')), findsOneWidget);
     expect(find.textContaining('Personel · Ayşe · 1 cihaz'), findsOneWidget);
+    auth.setSetting('lan_login_required', '0');
+    await tester.pumpWidget(host(auth));
     expect(auth.lanLoginRequired, false);
     await tester.tap(find.byKey(const ValueKey('lan-login-required')));
     await tester.pump();
@@ -55,5 +57,54 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('user-ayse')), matching: find.byTooltip('İşlemler')));
     await tester.pumpAndSettle();
     expect(find.text('Aktivasyon kodu oluştur'), findsOneWidget);
+  });
+
+  test('suggested usernames are valid, ascii and unique', () {
+    final auth = LocalAuth(sqlite3.openInMemory(), iterations: 1000);
+    expect(auth.suggestUsername('Ayşe Yılmaz'), 'ayse');
+    expect(auth.suggestUsername('Çağrı'), 'cagri');
+    expect(auth.suggestUsername('Ayşe', {'ayse'}), 'ayse2');
+    expect(auth.suggestUsername('Al').length, greaterThanOrEqualTo(3));
+    expect(auth.suggestUsername('').length, greaterThanOrEqualTo(3));
+  });
+
+  testWidgets('accounts are created from existing staff, linked, each with a code', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final auth = LocalAuth(sqlite3.openInMemory(), iterations: 1000);
+    await tester.runAsync(() async {
+      await auth.createUser(username: 'sahip', password: 'owner-pass-1', role: 'Yönetici', isOwner: true);
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: AccountsPanel(auth: auth, employees: const [
+        {'id': 7, 'name': 'Ayşe Yılmaz', 'active': true},
+        {'id': 8, 'name': 'Mehmet', 'active': true},
+        {'id': 9, 'name': 'Eski Çalışan', 'active': false},
+      ])))));
+    await tester.tap(find.byKey(const ValueKey('accounts-from-employees')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('from-employee-7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('from-employee-9')), findsNothing);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('from-employees-create')));
+      await Future<void>.delayed(const Duration(seconds: 2));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('code-ayse')), findsOneWidget);
+    expect(find.byKey(const ValueKey('code-mehmet')), findsOneWidget);
+    final linked = {for (final u in auth.users()) u['username']: u['employeeId']};
+    expect(linked['ayse'], 7);
+    expect(linked['mehmet'], 8);
+    expect(auth.users().where((u) => u['activation'] != null).length, 2);
+    // Codes not used yet: phones keep the old picker until someone activates.
+    expect(auth.lanLoginRequired, false);
+  });
+
+  test('security events read as Turkish lines with the person named', () {
+    expect(auditLine({'at': '2026-11-28T19:37:11Z', 'action': 'user.create', 'target': 'u1'}, {'u1': 'mehmet'}),
+        endsWith('Hesap oluşturuldu · mehmet'));
+    expect(auditLine({'at': 'not a date', 'action': 'weird.new', 'target': null}, {}),
+        'not a date · weird.new');
   });
 }

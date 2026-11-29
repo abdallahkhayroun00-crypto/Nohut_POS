@@ -14,8 +14,8 @@ void main() {
     unit: 'Adet', priceCents: price, observedAt: at,
   );
 
-  test('four exact market locations are saved, with distinct Hakmar branches', () {
-    expect(nohutStorePlaces, hasLength(4));
+  test('five market locations are saved, with distinct Hakmar branches and Şok', () {
+    expect(nohutStorePlaces, hasLength(5));
     expect(nohutStorePlaces[0].id, 'a101');
     expect(nohutStorePlaces[0].address,
       'Kemalpaşa Mah. Bağlar Cad. No:82, Serdivan / Sakarya');
@@ -26,8 +26,11 @@ void main() {
       contains('Karadere Sk. No:9'));
     expect(nohutStorePlaces[3].address,
       contains('Döner Sk. No:29/A'));
+    expect(nohutStorePlaces[4].id, 'sok-1');
+    expect(nohutStorePlaces[4].address, contains('185. Sk. No:12/D'));
+    expect(marketBrandKey('ŞOK Mavi Durak'), 'sok');
     expect(nohutStorePlaces.map((e) => e.googleMapsFeatureId).toSet(),
-      hasLength(4));
+      hasLength(5));
     expect(nohutStorePlaces[0].latitude, 40.7647916);
     expect(nohutStorePlaces[0].longitude, 30.3604948);
     expect(nohutStorePlaces[1].latitude, 40.7634139);

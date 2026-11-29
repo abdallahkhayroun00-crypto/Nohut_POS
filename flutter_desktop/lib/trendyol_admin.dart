@@ -188,6 +188,25 @@ class TgoMealAdmin {
     );
   }
 
+  /// Official "Restoranın Çalışma Durumunu Güncellemesi":
+  /// `PUT /integrator/store/meal/suppliers/{supplierId}/stores/{storeId}/status`
+  /// with `{"status":"OPEN"|"CLOSED"}`. Needs an explicit operator
+  /// confirmation upstream; the result is verified by reading the store back.
+  Future<TgoAdminResult> updateStoreStatus({
+    required int storeId,
+    required bool open,
+  }) async {
+    _positive(storeId, 'storeId');
+    await _call(
+      'PUT', 'store/meal/suppliers/' + supplier + '/stores/' +
+      storeId.toString() + '/status',
+      {'status': open ? 'OPEN' : 'CLOSED'},
+    );
+    return const TgoAdminResult(
+      message: 'Platform restoran durumunu kabul etti. Okuma ile doğrulanacak.',
+    );
+  }
+
   Future<TgoAdminResult> updateProductStatus({
     required int storeId,
     required int productId,

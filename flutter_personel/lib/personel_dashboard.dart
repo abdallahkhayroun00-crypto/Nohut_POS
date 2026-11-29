@@ -5,8 +5,11 @@
 // Layout chosen by the owner (2026-11-27, option A "Özet kartı"): sans-serif,
 // one-line greeting, the week card with the next shift first, then compact
 // action tiles and the restaurant strip.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'performance_page.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -39,7 +42,7 @@ class PersonelDashboard extends StatefulWidget {
 }
 
 class _PersonelDashboardState extends State<PersonelDashboard> {
-  Json? week;
+  Json? week, perf;
   String? today;
   String? error;
   bool loading = false;
@@ -56,6 +59,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     if (!_canWork) return;
     setState(() { loading = true; error = null; });
     try {
+      // Own performance for today; a failure only hides the numbers.
+      unawaited(_loadPerformance());
       final (status, body) = await widget.api.work('GET', 'week');
       if (!mounted) return;
       if (status == 200 && body['week'] is Map) {
@@ -68,6 +73,48 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     } finally {
       if (mounted) setState(() => loading = false);
     }
+  }
+
+  Future<void> _loadPerformance() async {
+    try {
+      final (status, body) = await widget.api.work('GET', 'performance', query: {'range': 'day'});
+      if (mounted && status == 200 && body['performance'] is Map) {
+        setState(() => perf = Map<String, dynamic>.from(body['performance'] as Map));
+      }
+    } catch (_) {/* shown as a tap-through card without numbers */}
+  }
+
+  Widget _performanceCard(BuildContext context) {
+    final nc = context.nohut;
+    final d = perf;
+    int i(Object? v) => v is num ? v.toInt() : 0;
+    return Card(
+      key: const ValueKey('home-performance'),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => PerformancePage(api: widget.api))),
+        child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 12), child: Row(children: [
+          Container(width: 36, height: 36,
+            decoration: BoxDecoration(color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(10)),
+            child: Icon(Icons.insights_outlined, size: 20,
+              color: Theme.of(context).colorScheme.onSecondaryContainer)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Performansım · Bugün', style: TextStyle(fontFamily: 'Barlow', fontSize: 13,
+              fontWeight: FontWeight.w700, color: nc.muted)),
+            const SizedBox(height: 2),
+            Text(d == null ? 'Ayrıntıları görmek için dokunun'
+                : '${money(i(d['salesCents']))} · ${i(d['orders'])} sipariş',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontFamily: 'Barlow', fontSize: d == null ? 14 : 18,
+                fontWeight: FontWeight.w700, color: nc.heading)),
+          ])),
+          Icon(Icons.chevron_right, color: nc.muted),
+        ])),
+      ),
+    );
   }
 
   Json? get _nextPlan {
@@ -155,6 +202,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       Text('HIZLI İŞLEMLER', style: _label(context)),
       const SizedBox(height: 8),
       _tiles(context, width, [..._service, if (_canWork) ..._work]),
+      if (_canWork) ...[const SizedBox(height: 12), _performanceCard(context)],
       const SizedBox(height: 16),
       Text('RESTORAN', style: _label(context)),
       const SizedBox(height: 8),

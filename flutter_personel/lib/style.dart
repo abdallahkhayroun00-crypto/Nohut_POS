@@ -383,16 +383,25 @@ class NohutBrandHeader extends StatelessWidget {
             Text(compact ? 'Nohut' : 'Nohut Falafel', maxLines: 1,
               overflow: TextOverflow.ellipsis, style: TextStyle(
                 fontSize: compact ? 17 : 20, fontFamily: 'Bree', color: c.heading, height: 1.1)),
-            if (subtitle != null) Row(children: [
-              if (online != null) ...[
-                Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle,
-                    color: online! ? c.success : c.warning)),
-                const SizedBox(width: 5),
-              ],
-              Flexible(child: Text(subtitle!, maxLines: 1,
-                overflow: TextOverflow.ellipsis, style:
-                TextStyle(fontFamily: 'Barlow', fontSize: compact ? 11 : 12.5, color: c.muted, fontWeight: FontWeight.w600))),
-            ]),
+            if (subtitle != null) Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (online == false ? c.warning : c.success).withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(99)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (online != null) ...[
+                    Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle,
+                        color: online! ? c.success : c.warning)),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(child: Text(subtitle!, maxLines: 1,
+                    overflow: TextOverflow.ellipsis, style:
+                    TextStyle(fontFamily: 'Barlow', fontSize: compact ? 10.5 : 12, color: c.heading, fontWeight: FontWeight.w700))),
+                ]),
+              ),
+            ),
           ],
         )),
       ]);

@@ -43,6 +43,8 @@ String materialStoreFromBrand(String brand) {
       return 'A101';
     case 'hakmar':
       return 'Hakmar';
+    case 'sok':
+      return 'Şok';
     default:
       return 'Diğer';
   }
