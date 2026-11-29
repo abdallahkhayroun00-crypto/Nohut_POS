@@ -102,6 +102,7 @@ const cloudAllowedFieldPaths = <String>{
   'trendyolGoOrders[].courierNearby','trendyolGoOrders[].courierEtaFrom','trendyolGoOrders[].courierEtaTo',
   'printJobs','printJobs[].syncId','printJobs[].orderId','printJobs[].batchId','printJobs[].kind',
   'printJobs[].state','printJobs[].attempts','printJobs[].createdAt','printJobs[].spooledAt',
+  'printJobs[].manualAt','printJobs[].requestedBy',
   'printJobs[].receiptRequestId','printJobs[].syncReceipt','printJobs[].syncReceipt.schemaVersion',
   'printJobs[].syncReceipt.sourceFormat','printJobs[].syncReceipt.body','printJobs[].syncReceipt.privacy',
   'printJobs[].syncPrintHistory','printJobs[].syncPrintHistory[].id','printJobs[].syncPrintHistory[].ordinal',

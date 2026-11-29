@@ -264,8 +264,10 @@ Json prepareInternalItem(Json state, Json line) {
 
 void queueLocalKitchen(Json state, Json order, Map batch) {
   if (state['settings']?['receiptPolicy'] == 'onPayment') return;
+  // Owner decision 2026-11-29: nothing prints on its own. The ticket content is
+  // kept and printed only when someone presses Fiş Yazdır (see requestKitchenPrint).
   (state['printJobs'] as List).add({
-    'orderId': order['id'], 'batchId': batch['id'], 'state': 'Bekliyor',
+    'orderId': order['id'], 'batchId': batch['id'], 'state': 'Yazdırılmadı',
     'created': nowTime(), 'createdAt': DateTime.now().toUtc().toIso8601String(),
     // Immutable content: cancellation must not rewrite an accepted ticket.
     'snapshot': copyJson({
@@ -305,6 +307,21 @@ bool correctionKitchenJob(Json state, Map job) {
 }
 
 /// Cancelled originals and platform jobs must never be requeued as local food.
+/// Fiş Yazdır: the one way a stored order slip reaches the printer.
+/// Idempotent per click: a job already waiting or being sent is left alone,
+/// and an ambiguous earlier outcome needs the existing "check, then reprint" flow.
+bool requestKitchenPrint(Json state, Map job, {String? by}) {
+  if (job['kind'] == 'paymentReceipt') return false;
+  const printable = {'Yazdırılmadı', 'Kuyruğa gönderildi', 'Yazdırılamadı'};
+  if (!printable.contains(job['state'])) return false;
+  job['state'] = 'Bekliyor';
+  job['manualAt'] = DateTime.now().toUtc().toIso8601String();
+  job['createdAt'] = job['manualAt'];
+  job['error'] = '';
+  if (by != null) job['requestedBy'] = by;
+  return true;
+}
+
 bool canRequeueLocalKitchen(Json state, Map job) {
   final order = mutableOrder(state, job['orderId'] as int);
   return order != null &&

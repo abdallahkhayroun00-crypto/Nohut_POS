@@ -78,7 +78,7 @@ class LanAuthGate {
   /// Operation required by a staff phone action (server-side, never trusted
   /// from the client). Unknown actions map to `orders.edit`.
   static String operationForAction(Json payload) => switch ('${payload['action']}') {
-    'printProductPayment' => 'receipts.print',
+    'printProductPayment' || 'printOrder' => 'receipts.print',
     'move' => 'orders.move',
     'pay' || 'payProducts' || 'payMixed' => 'payments.take',
     'close' => 'orders.release',

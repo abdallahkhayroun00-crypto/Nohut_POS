@@ -66,7 +66,8 @@ class ReceiptPrinter {
       // Trendyol kitchen tickets follow the same rules as Masa / Gel-Al:
       // one printer, printed only while automatic kitchen tickets are on,
       // and never for tickets queued before automatic printing was enabled.
-      final kitchenOn = !paymentOnly && settings['autoPrint'] == true;
+      // Trendyol tickets are queued by the owner's Kabul Et click itself.
+      final kitchenOn = !paymentOnly;
       for (final order in mutableTgoOrders(next)) {
         if (order['kitchenPrintState'] != 'Bekliyor') continue;
         if (!kitchenOn) break;
@@ -100,20 +101,15 @@ class ReceiptPrinter {
         });
         return;
       }
-      // A Hesap Özeti is always requested by the cashier, so it prints even
-      // while automatic order slips are switched off.
-      final slipsOn = !paymentOnly && settings['autoPrint'] == true;
+      // Only a deliberate request prints: a Hesap Özeti (paymentReceipt) or an
+      // order slip someone released with Fiş Yazdır (`manualAt`). No job ever
+      // prints just because it was created, edited, paid, synced or replayed.
       Map? job;
       for (final candidate in (next['printJobs'] as List).cast<Map>()) {
         final o = mutableOrder(next, candidate['orderId'] as int);
-        if ((slipsOn || candidate['kind'] == 'paymentReceipt') &&
+        if ((candidate['kind'] == 'paymentReceipt' || candidate['manualAt'] is String) &&
             candidate['state'] == 'Bekliyor' &&
             candidate['createdAt'] is String &&
-            (settings['autoPrintEnabledAt'] == null ||
-                '${candidate['createdAt']}'.compareTo(
-                      '${settings['autoPrintEnabledAt']}',
-                    ) >=
-                    0) &&
             o != null &&
             (o['cancelled'] != true || correctionKitchenJob(next, candidate)) &&
             !isPlatform(o)) {

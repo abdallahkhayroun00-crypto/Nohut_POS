@@ -286,6 +286,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       settings['autoPrintEnabledAt'] = DateTime.now().toUtc().toIso8601String();
       settings['receiptPolicyVersion'] = 2;
     }
+    if (settings['manualPrintOnlyVersion'] != 1) {
+      // Owner decision 2026-11-29: printing only on request. Jobs that were
+      // still waiting from the automatic era are NOT printed on upgrade; they
+      // stay in the queue list as 'Yazdırılmadı' and wait for Fiş Yazdır.
+      settings['autoPrint'] = false;
+      settings['manualPrintOnlyVersion'] = 1;
+      for (final j in (migrated['printJobs'] as List? ?? const []).whereType<Map>()) {
+        if (j['state'] == 'Bekliyor' && j['kind'] != 'paymentReceipt' && j['manualAt'] == null) {
+          j['state'] = 'Yazdırılmadı';
+        }
+      }
+    }
     store.replace(migrated, initial.revision);
     onlineSound = OnlineOrderSoundPlayer();
     onlineAlarm = OnlineOrderAlarm(
@@ -508,11 +520,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if ('${printerSettings['printerName'] ?? ''}'.trim().isEmpty) {
         printerSettings['printerName'] = 'XP-237B';
       }
-      printerSettings.putIfAbsent('autoPrint', () => true);
-      printerSettings.putIfAbsent(
-        'autoPrintEnabledAt',
-        () => DateTime.now().toUtc().toIso8601String(),
-      );
+      printerSettings.putIfAbsent('autoPrint', () => false);
       seedPlatformMenu(next, asMaps(next['localMenu']));
       store.replace(next, snap.revision);
       receiptPrinter.start();

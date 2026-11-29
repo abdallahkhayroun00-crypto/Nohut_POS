@@ -149,9 +149,20 @@ void main() {
       }
       expect(sent, hasLength(1));
       expect(sent.single, startsWith('NOHUT FALAFEL · HESAP ÖZETİ'));
+      // Even with the old switch on, the order slip never prints by itself.
       final next = store.read().data;
       (next['settings'] as Map)['autoPrint'] = true;
       store.replace(next, store.read().revision);
+      for (var i = 0; i < 4; i++) {
+        await printer.pump();
+      }
+      expect(sent, hasLength(1), reason: 'no automatic order slip');
+      final released = store.read().data;
+      final job = (released['printJobs'] as List).cast<Map>()
+          .firstWhere((j) => j['kind'] != 'paymentReceipt');
+      expect(job['state'], 'Yazdırılmadı');
+      expect(requestKitchenPrint(released, job, by: 'test'), isTrue);
+      store.replace(released, store.read().revision);
       for (var i = 0; i < 4; i++) {
         await printer.pump();
       }

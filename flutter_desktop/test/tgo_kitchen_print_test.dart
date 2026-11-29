@@ -125,10 +125,11 @@ void main() {
     );
   });
 
-  test('follows the Masa auto-print switch and payment-only policy', () async {
+  test('Kabul Et queues the ticket and it prints without any auto switch; payment-only policy still holds it', () async {
     await run({'printerName': 'XP-237B', 'autoPrint': false},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
-    expect(sent, isEmpty);
+    expect(sent, hasLength(1), reason: 'the owner pressed Kabul Et');
+    sent.clear();
     await run({'printerName': 'XP-237B', 'receiptPolicy': 'onPayment'},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
     expect(sent, isEmpty);

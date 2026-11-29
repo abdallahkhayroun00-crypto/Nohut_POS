@@ -91,7 +91,7 @@ const _routes = <String, _Route>{
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
-  'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment'}, ttl: Duration(minutes: 5)),
+  'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
 };
 
 /// Action types that name a Windows-only section are recognised only to be
@@ -352,6 +352,7 @@ Json retryAmbiguousPrint(PosStore store, Json payload) {
         if (job == null) throw const FormatException('Fiş bulunamadı');
         if (job['state'] != 'Kontrol gerekli') throw const FormatException('Bu fiş için tekrar yazdırma gerekmiyor');
         job['state'] = 'Bekliyor';
+        job['manualAt'] = DateTime.now().toUtc().toIso8601String(); // a deliberate request
         return {'ok': true, 'target': payload['target']};
       case 'platform':
         final order = mutableTgoOrders(s).where((o) => tgoOrderKey(o) == payload['orderKey']).firstOrNull;

@@ -236,6 +236,7 @@ void main() {
     expect(LanAuthGate.operationForAction({'action': 'pay'}), 'payments.take');
     expect(LanAuthGate.operationForAction({'action': 'move'}), 'orders.move');
     expect(LanAuthGate.operationForAction({'action': 'printProductPayment'}), 'receipts.print');
+    expect(LanAuthGate.operationForAction({'action': 'printOrder'}), 'receipts.print');
     expect(LanAuthGate.operationForAction({'action': 'whatever'}), 'orders.edit');
     expect(LanAuthGate.tokenFrom(cookie: 'a=b; nohut_lan=xyz'), 'xyz');
     expect(LanAuthGate.tokenFrom(authorization: 'Bearer pairing-token'), isNull);

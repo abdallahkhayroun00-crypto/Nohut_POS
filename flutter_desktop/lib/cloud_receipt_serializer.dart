@@ -30,7 +30,7 @@ String _status(Object? value) => switch (value) {
   'Kuyruğa gönderildi' => 'spooled',
   'Kontrol gerekli' => 'ambiguous',
   'İptal' => 'cancelled',
-  'Atlandı' => 'skipped',
+  'Atlandı' || 'Yazdırılmadı' => 'skipped',
   _ => throw const FormatException('Unknown print state'),
 };
 int _attempts(Object? value) {

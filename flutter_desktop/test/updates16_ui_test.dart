@@ -106,7 +106,7 @@ void main() {
       expect(mutableOrder(db.read().data, 1200)!['table'], 4);
       // The old forced payment-only policy is migrated away once.
       expect(db.read().data['settings']['receiptPolicy'], isNull);
-      expect(db.read().data['settings']['autoPrint'], true);
+      expect(db.read().data['settings']['autoPrint'], false, reason: 'manual printing only');
       expect(db.read().data['settings']['receiptPolicyVersion'], 2);
       db.dispose();
       expect(t.takeException(), isNull);

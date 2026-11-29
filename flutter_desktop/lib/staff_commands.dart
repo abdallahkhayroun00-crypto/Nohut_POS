@@ -238,6 +238,13 @@ Json submitStaffAction(PosStore store, Json payload) {
       );
       return {'ok': true, 'orderId': orderId, 'action': 'printProductPayment'};
     }
+    if (payload['action'] == 'printOrder') {
+      // Fiş Yazdır from a phone: a Hesap Özeti of the order as it is now, before
+      // or after payment. It records no payment, closes nothing and is the only
+      // way a phone prints. The request id makes a lost answer safe to repeat.
+      queuePaymentReceipt(s, order, requestId: 'print_$requestId', allowUnpaid: true);
+      return {'ok': true, 'orderId': orderId, 'action': 'printOrder'};
+    }
     requireOpen(order);
     if (payload['guestId'] != null && payload['guestId'] is! int)
       throw const FormatException('Kişi geçersiz');
