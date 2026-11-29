@@ -1,6 +1,6 @@
 // İlk Aktivasyon (§24.2, W6 local): the person types the one-time code the
-// owner created in Windows › Kullanıcılar, chooses their own password and
-// this phone's 5-digit PIN. Windows checks everything; nothing is decided
+// owner created in Windows › Kullanıcılar, chooses their own 5-digit PIN
+// (no password, no QR). Windows checks everything; nothing is decided
 // on the phone.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,14 +27,13 @@ class ActivationPage extends StatefulWidget {
 
 class _ActivationPageState extends State<ActivationPage> {
   final user = TextEditingController(), code = TextEditingController();
-  final pass = TextEditingController(), pass2 = TextEditingController();
   final pin = TextEditingController(), pin2 = TextEditingController();
   String? error;
-  bool busy = false, showPass = false;
+  bool busy = false;
 
   @override
   void dispose() {
-    for (final c in [user, code, pass, pass2, pin, pin2]) {
+    for (final c in [user, code, pin, pin2]) {
       c.dispose();
     }
     super.dispose();
@@ -43,8 +42,6 @@ class _ActivationPageState extends State<ActivationPage> {
   String? _check() {
     if (user.text.trim().length < 3) return 'Kullanıcı adınızı girin.';
     if (code.text.length != 6) return 'Aktivasyon kodu 6 karakterdir.';
-    if (pass.text.length < 8) return 'Şifre en az 8 karakter olmalı.';
-    if (pass.text != pass2.text) return 'Şifreler aynı değil.';
     if (!RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) return 'PIN 5 rakam olmalı.';
     if (pin.text != pin2.text) return 'PIN’ler aynı değil.';
     return null;
@@ -60,7 +57,7 @@ class _ActivationPageState extends State<ActivationPage> {
     setState(() { busy = true; error = null; });
     try {
       await widget.api.activate(username: user.text, code: code.text,
-          password: pass.text, pin: pin.text);
+          pin: pin.text);
       HapticFeedback.lightImpact();
       if (mounted) Navigator.of(context).pop(true);
     } on FormatException catch (e) {
@@ -107,20 +104,7 @@ class _ActivationPageState extends State<ActivationPage> {
               prefixIcon: Icon(Icons.key_outlined))),
         ]),
         const SizedBox(height: 8),
-        _step(2, 'Şifreniz', 'En az 8 karakter. Yalnızca siz bileceksiniz.', [
-          TextField(key: const ValueKey('activation-password'), controller: pass, obscureText: !showPass,
-            autofillHints: const [AutofillHints.newPassword], textInputAction: TextInputAction.next,
-            decoration: InputDecoration(labelText: 'Yeni şifre', prefixIcon: const Icon(Icons.lock_outline),
-              suffixIcon: IconButton(tooltip: showPass ? 'Gizle' : 'Göster',
-                onPressed: () => setState(() => showPass = !showPass),
-                icon: Icon(showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined)))),
-          gap,
-          TextField(key: const ValueKey('activation-password2'), controller: pass2, obscureText: !showPass,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(labelText: 'Yeni şifre (tekrar)', prefixIcon: Icon(Icons.lock_outline))),
-        ]),
-        const SizedBox(height: 8),
-        _step(3, 'Bu telefonun PIN’i', '5 rakam. Uygulama kilitlenince şifre yerine bunu girersiniz.', [
+        _step(2, 'PIN’iniz', '5 rakam. Girişte ve uygulama kilitlenince kullanırsınız; kolay tahmin edilen PIN’ler kabul edilmez.', [
           Row(children: [
             Expanded(child: TextField(key: const ValueKey('activation-pin'), controller: pin, obscureText: true,
               keyboardType: TextInputType.number, maxLength: 5,

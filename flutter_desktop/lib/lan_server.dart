@@ -167,7 +167,9 @@ class PosLanServer extends ChangeNotifier {
           final ip = packet.address.address;
           if (!_privateIp(ip) && ip != '127.0.0.1') return;
           final message = utf8.decode(packet.data, allowMalformed: true);
-          if (message != 'NOHUT_DISCOVER_V1:${pairing.serverId}') return;
+          // A paired phone asks for its own serverId; a new phone (no QR any
+          // more) asks with `*` and lists the laptops that answer.
+          if (message != 'NOHUT_DISCOVER_V1:${pairing.serverId}' && message != 'NOHUT_DISCOVER_V1:*') return;
           final reply = utf8.encode(
               'NOHUT_HERE_V1:${pairing.serverId}:$port');
           _discovery?.send(reply, packet.address, packet.port);
@@ -660,7 +662,20 @@ class PosLanServer extends ChangeNotifier {
         final decoded = Map<String, dynamic>.from(payload);
         final Json result;
         if (resource == '/api/mobile/pair') {
-          result = pairing.pair(addr, decoded);
+          if (decoded['pin'] == null) {
+            // No QR, no pairing code: username + PIN already signed this person in.
+            final gate = authGate;
+            final session = gate?.guard(
+                token: _token(request), client: 'personel', operation: 'tables.view',
+                touch: false, forceRequired: true);
+            if (session == null || !session.allowed || session.context?.ok != true) {
+              _json(request.response, 401, {'error': 'auth_required'});
+              return;
+            }
+            result = pairing.pairWithSession(decoded);
+          } else {
+            result = pairing.pair(addr, decoded);
+          }
         } else {
           // A paired device is not a person. The same gate as the browser
           // app applies: with Bireysel giriş zorunlu an individual session

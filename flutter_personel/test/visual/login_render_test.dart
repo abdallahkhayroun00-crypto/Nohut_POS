@@ -36,14 +36,14 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(MaterialApp(theme: NohutStyle.theme,
         home: PairPage(controller: staffController(), onPaired: () {})));
-    await t.tap(find.text('Kamera yoksa adresi elle girin'));
+    await t.tap(find.text('Bulunamazsa adresi elle girin'));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('pair-address')), 'http://192.168.1.10:8787/personel');
+    await t.enterText(find.byKey(const ValueKey('pair-address')), 'http://192.168.1.10:8787');
     await t.pump();
     expect(find.byKey(const ValueKey('pair-found')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('pair-submit')));
     await t.pump();
-    expect(find.textContaining('6 haneli PIN'), findsOneWidget);
+    expect(find.textContaining('5 haneli PIN'), findsOneWidget);
   });
 
   for (final (label, mode) in [('phone', Brightness.light), ('phone-dark', Brightness.dark)]) {

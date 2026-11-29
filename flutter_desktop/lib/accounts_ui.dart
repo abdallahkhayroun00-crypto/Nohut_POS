@@ -125,12 +125,12 @@ class _AccountsPanelState extends State<AccountsPanel> {
             value: withCode,
             onChanged: (v) => set(() => withCode = v),
             title: const Text('Aktivasyon koduyla'),
-            subtitle: const Text('Kişi telefonunda kodu girip kendi şifresini ve PIN’ini belirler.')),
+            subtitle: const Text('Kişi telefonunda kodu girip kendi PIN’ini belirler (şifre yok).')),
           if (!withCode) ...[
             TextField(controller: pass, obscureText: true,
-                decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
+                decoration: const InputDecoration(labelText: 'PIN (5 rakam)')),
             TextField(controller: pass2, obscureText: true,
-                decoration: const InputDecoration(labelText: 'Şifre (tekrar)')),
+                decoration: const InputDecoration(labelText: 'PIN (tekrar)')),
           ],
           if (!owner) DropdownButtonFormField<String>(
             initialValue: role,
@@ -154,7 +154,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
           FilledButton(onPressed: () {
-            if (!withCode && pass.text != pass2.text) return set(() => error = 'Şifreler aynı değil.');
+            if (!withCode && pass.text != pass2.text) return set(() => error = 'PIN’ler aynı değil.');
             Navigator.pop(c, true);
           }, child: const Text('Oluştur')),
         ],
@@ -200,7 +200,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Her personel kayıtlı verisiyle (mesai, maaş, siparişler) bağlı kalır. '
           'Kullanıcı adlarını değiştirebilirsiniz. Herkese tek kullanımlık aktivasyon kodu verilir; '
-          'kişi kodla kendi şifresini ve PIN’ini belirler.'),
+          'kişi kodla kendi PIN’ini belirler.'),
         const SizedBox(height: 10),
         for (final e in pending)
           Padding(padding: const EdgeInsets.only(top: 8), child: TextField(
@@ -256,8 +256,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
 
   Future<void> _issueActivation(String userId, String username, {bool confirm = true}) async {
     if (confirm && !await _confirm('Aktivasyon kodu oluştur',
-        '$username için yeni bir tek seferlik kod oluşturulsun mu? Mevcut şifresi ve açık oturumları geçersiz olur; '
-        'kişi telefonunda kodu girip yeni şifresini ve PIN’ini belirler.')) {
+        '$username için yeni bir tek seferlik kod oluşturulsun mu? Mevcut PIN’i ve açık oturumları geçersiz olur; '
+        'kişi telefonunda kodu girip yeni PIN’ini belirler.')) {
       return;
     }
     ({String code, DateTime expiresAt})? issued;
@@ -289,9 +289,9 @@ class _AccountsPanelState extends State<AccountsPanel> {
   Future<void> _passwordDialog(Json user) async {
     final pass = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: Text('${user['username']} · şifre sıfırla'),
+      title: Text('${user['username']} · PIN belirle'),
       content: TextField(controller: pass, obscureText: true,
-          decoration: const InputDecoration(labelText: 'Yeni şifre (en az 8 karakter)')),
+          decoration: const InputDecoration(labelText: 'Yeni PIN (5 rakam)')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Kaydet')),
@@ -301,7 +301,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
     await _run(() async {
       await auth.resetPassword(user['userId'] as String, pass.text, actor: actor);
       auth.revokeSessions(user['userId'] as String, actor: actor);
-    }, 'Şifre değişti; açık oturumlar kapatıldı.');
+    }, 'PIN değişti; açık oturumlar kapatıldı.');
   }
 
   Future<void> _grantsDialog(Json user) async {
@@ -382,7 +382,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
       case 'password':
         return _passwordDialog(user);
       case 'pin':
-        return _run(() async => auth.resetPin(id, actor: actor), 'PIN sıfırlandı; sonraki kilitte şifre istenir.');
+        return _run(() async => auth.resetPin(id, actor: actor), 'Cihaz PIN’i sıfırlandı; sonraki kilitte kullanıcı adı ve PIN istenir.');
       case 'sessions':
         return _run(() async => auth.revokeSessions(id, actor: actor), 'Tüm oturumlar kapatıldı.');
       case 'devices':
@@ -451,7 +451,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
           contentPadding: EdgeInsets.zero,
           value: auth.lanLoginRequired,
           title: const Text('Bireysel giriş zorunlu'),
-          subtitle: const Text('Açıkken telefonlar ad seçerek değil, kendi kullanıcı adı ve şifresiyle girer. '
+          subtitle: const Text('Açıkken telefonlar ad seçerek değil, kendi kullanıcı adı ve PIN’iyle girer. '
               'Çalışan hesabı oluşturulunca otomatik açık gelir; buradan kapatabilirsiniz.'),
           onChanged: (v) async {
             if (v && users.length < 2 &&
@@ -523,8 +523,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
                 ],
                 if (u['isOwner'] != true && u['active'] == true)
                   const PopupMenuItem(value: 'activation', child: Text('Aktivasyon kodu oluştur')),
-                const PopupMenuItem(value: 'password', child: Text('Şifre sıfırla')),
-                const PopupMenuItem(value: 'pin', child: Text('PIN sıfırla')),
+                const PopupMenuItem(value: 'password', child: Text('PIN belirle (giriş)')),
+                const PopupMenuItem(value: 'pin', child: Text('Cihaz PIN’ini sıfırla')),
                 const PopupMenuItem(value: 'sessions', child: Text('Oturumları kapat')),
                 const PopupMenuItem(value: 'devices', child: Text('Cihazları kaldır')),
                 if (u['isOwner'] == true && u['mfa'] != true)

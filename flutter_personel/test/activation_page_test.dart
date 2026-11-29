@@ -75,15 +75,13 @@ void main() {
     Future<void> type(String key, String v) => t.enterText(find.byKey(ValueKey('activation-$key')), v);
     await type('username', 'ayse');
     await type('code', 'k7m2p9');
-    await type('password', 'kendi-sifrem');
-    await type('password2', 'baska-sifre');
     await type('pin', '48207');
-    await type('pin2', '48207');
+    await type('pin2', '48208');
     await t.tap(find.byKey(const ValueKey('activation-submit')));
     await t.pumpAndSettle();
-    expect(find.text('Şifreler aynı değil.'), findsOneWidget);
+    expect(find.text('PIN’ler aynı değil.'), findsOneWidget);
     expect(sent, isEmpty);
-    await type('password2', 'kendi-sifrem');
+    await type('pin2', '48207');
     await type('code', 'zzzz99');
     await t.tap(find.byKey(const ValueKey('activation-submit')));
     await t.pumpAndSettle();
@@ -93,6 +91,7 @@ void main() {
     await t.pumpAndSettle();
     expect(result, isTrue);
     expect(sent.last['pin'], '48207');
+    expect(sent.last['password'], '48207', reason: 'the PIN is the only secret; no password step');
     expect(sent.last['client'], 'personel');
     expect(api.signedIn, isTrue);
   });

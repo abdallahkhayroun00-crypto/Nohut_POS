@@ -182,6 +182,37 @@ void main() {
     expect(received, isEmpty);
   });
 
+  test('no QR, no password: username + PIN signs in and pairs the phone; nothing pairs without a session', () async {
+    final deniz = await auth.createUser(username: 'deniz', password: '58291', role: 'Personel', employeeId: 3);
+    expect(deniz, isNotEmpty);
+    expect(() => auth.createUser(username: 'weak', password: '12345', role: 'Personel'), throwsA(isA<LocalAuthException>()),
+        reason: 'a PIN that is easy to guess is refused');
+    auth.setSetting('lan_login_required', '1');
+    // No session: pairing without the 6-digit code is refused.
+    final (noSession, _, _) = await call('POST', '/api/mobile/pair', body: {'deviceName': 'Test Android'});
+    expect(noSession, 401);
+    // A wrong PIN does not sign in.
+    final (bad, _, _) = await call('POST', '/api/auth/login',
+        body: {'username': 'deniz', 'password': '00001', 'deviceId': device});
+    expect(bad, 401);
+    final (ok, _, setCookie) = await call('POST', '/api/auth/login',
+        body: {'username': 'deniz', 'password': '58291', 'deviceId': device, 'label': 'Android'});
+    expect(ok, 200);
+    final (ps, pb, _) = await call('POST', '/api/mobile/pair',
+        cookie: cookieOf(setCookie), body: {'deviceName': 'Test Android'});
+    expect(ps, 200, reason: '$pb');
+    expect((pb['token'] as String).length, greaterThan(32));
+    expect(pb['serverId'], server.pairing.serverId);
+    // The new device token opens the phone API.
+    auth.setSetting('lan_login_required', '0');
+    final (boot, _, _) = await call('GET', '/api/mobile/bootstrap', bearer: pb['token'] as String);
+    expect(boot, 200);
+    // The old 6-digit code still works (no QR needed to type it) and is single use.
+    final (cs, cb, _) = await call('POST', '/api/mobile/pair',
+        body: {'pin': server.pairing.pin, 'deviceName': 'Code Android'});
+    expect(cs, 200, reason: '$cb');
+  });
+
   test('Android bootstrap follows required login; staff session opens it', () async {
     auth.setSetting('lan_login_required', '0');
     final (_, pb, _) = await call('POST', '/api/mobile/pair',

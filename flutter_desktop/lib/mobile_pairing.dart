@@ -98,6 +98,15 @@ class MobilePairing extends ChangeNotifier {
     if (now.isAfter(pinExpires) || !_safeEqual(entered, pin)) {
       throw const FormatException('Eşleştirme kodu yanlış veya süresi doldu.');
     }
+    return _register(now, body, rotate: true);
+  }
+
+  /// Pairing without the 6-digit code or a QR: the caller already proved who
+  /// they are with username + PIN (a valid individual LAN session, checked by
+  /// the server before this is called). Each device still gets its own revocable token.
+  Json pairWithSession(Json body) => _register(DateTime.now(), body, rotate: false);
+
+  Json _register(DateTime now, Json body, {required bool rotate}) {
     final name = '${body['deviceName'] ?? 'Android Personel'}'.trim();
     if (name.isEmpty || name.length > 48) {
       throw const FormatException('Geçerli cihaz adı gerekli.');
@@ -118,7 +127,7 @@ class MobilePairing extends ChangeNotifier {
       next['mobileDevices'] = devices;
       if (store.replace(next, snapshot.revision).ok) {
         // PIN is single-use; a further client needs a fresh PIN from the PC.
-        rotatePin();
+        if (rotate) rotatePin();
         return {'ok': true, 'serverId': serverId, 'token': token,
             'deviceId': deviceId};
       }
