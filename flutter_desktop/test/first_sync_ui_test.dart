@@ -141,6 +141,9 @@ void main() {
     expect(c.active, isTrue, reason: c.message);
     expect(server.migrations.values.single['status'], 'active');
     expect(find.byKey(const ValueKey('first-sync-one-click')), findsNothing);
+    expect(c.reconciliation?.ok, isTrue, reason: c.reconciliation?.summary);
+    expect(find.byKey(const ValueKey('first-sync-reconciliation')), findsOneWidget);
+    expect(find.textContaining('Mutabakat tamam'), findsOneWidget);
   });
 
   testWidgets('not enrolled: one-time setup card shown, no one-click button; failure is honest', (t) async {

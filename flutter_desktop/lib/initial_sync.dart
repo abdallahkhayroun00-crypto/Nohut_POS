@@ -296,6 +296,16 @@ void createInitialSyncTables(Database db) {
       PRIMARY KEY(migration_id, batch_id)
     )
   ''');
+  db.execute('''
+    CREATE TABLE IF NOT EXISTS initial_sync_ledger(
+      migration_id TEXT NOT NULL,
+      batch_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      item_count INTEGER NOT NULL,
+      body_sha256 TEXT NOT NULL,
+      PRIMARY KEY(migration_id, batch_id)
+    )
+  ''');
 }
 
 class InitialSyncPlan {
@@ -514,7 +524,14 @@ class InitialSyncRunner {
         [status, error, finished ? 1 : 0, _now, id]);
     // QA-27: once finished, drop the staged copy of the data (it would
     // bloat the POS database and every backup); the plan row stays as audit.
-    if (finished) db.execute('DELETE FROM initial_sync_batches WHERE migration_id=?', [id]);
+    if (finished) {
+      // Keep only the tiny digest ledger (no payload) for post-activation reconciliation.
+      if (status == 'active') {
+        db.execute('INSERT OR IGNORE INTO initial_sync_ledger(migration_id,batch_id,category,item_count,body_sha256) '
+            'SELECT migration_id,batch_id,category,item_count,body_sha256 FROM initial_sync_batches WHERE migration_id=?', [id]);
+      }
+      db.execute('DELETE FROM initial_sync_batches WHERE migration_id=?', [id]);
+    }
   }
 
   static String _epochKey(Object? e) => '$e'.replaceAll('-', '').toLowerCase();
