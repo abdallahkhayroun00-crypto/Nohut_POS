@@ -188,7 +188,7 @@ jobs:
           rm -f "${BACKUP_FILE}"
 
           echo "Applying pending migrations to existing Supabase project..."
-          supabase db push --remote
+          supabase db push --remote --yes
 
           echo "Verifying remote migration history matches all local migrations..."
           LIST_OUT="$(supabase migration list --linked)"
