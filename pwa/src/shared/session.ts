@@ -45,13 +45,12 @@ const setFlag = (on: boolean) => {
 };
 
 export const authErrors: Record<string, string> = {
-  invalid_credentials: 'Kullanıcı adı veya şifre hatalı.',
+  invalid_credentials: 'Kullanıcı adı veya PIN hatalı.',
   invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
-  weak_password: 'Şifre en az 10 karakter olmalı.',
-  weak_pin: 'PIN 5 haneli olmalı.',
+  weak_pin: 'PIN 5 haneli rakam olmalı.',
   invalid_pin: 'PIN hatalı.',
-  password_required: 'PIN kilitlendi. Şifrenizle yeniden giriş yapın.',
+  password_required: 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   auth_required: 'Oturum bitti. Yeniden giriş yapın.',
   signup_not_available: 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   not_configured: 'Bulut bağlantısı yapılandırılmadı.',
@@ -93,12 +92,13 @@ export class SessionClient {
     }
   }
 
-  login(username: string, password: string) { return this.call('login', { username, password, label: label() }); }
-  activate(username: string, code: string, password: string, pin: string) {
-    return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), password, pin, label: label() });
+  /** First login on a phone or re-login: username + PIN. No password exists. */
+  login(username: string, pin: string) { return this.call('login', { username, pin, label: label() }); }
+  activate(username: string, code: string, pin: string) {
+    return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), pin, label: label() });
   }
   unlock(pin: string) { return this.call('unlock', { pin }); }
-  setPin(pin: string, password?: string) { return this.call('pin', { pin, ...(password ? { password } : {}) }, this.access); }
+  setPin(pin: string, currentPin?: string) { return this.call('pin', { pin, ...(currentPin ? { currentPin } : {}) }, this.access); }
   async logout() {
     await this.call('logout', {}, this.access);
     this.access = '';

@@ -63,6 +63,19 @@ export const setCookie = (refresh: string) =>
   `${COOKIE}=${encodeURIComponent(refresh)}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${COOKIE_MAX_AGE}`;
 export const clearCookie = () => `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
 
+/** The provider account still needs a password string; people never see or type
+ *  one. It is derived from the PIN (PBKDF2-SHA256, 100k rounds, salted with the
+ *  username), so "username + PIN" signs in on a new phone. A PIN is only 5-6
+ *  digits: the real protection is the lockout below and the provider's own rate
+ *  limit, not secrecy of the derived value. */
+export async function pinPassword(pin: string, username: string, domain = 'users.nohut.invalid'): Promise<string> {
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(`nohut-pin-v1|${pin}`), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', iterations: 100_000, salt: new TextEncoder().encode(`nohut-login|${username}|${domain}`) },
+    material, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 export function readCookie(request: Request): string | null {
   for (const part of (request.headers.get('Cookie') ?? '').split(';')) {
     const [k, ...v] = part.trim().split('=');
@@ -183,16 +196,24 @@ export class LoginBff {
     }
   }
 
-  /** Username + password. Registers this device, then returns the session. */
+  /** Username + PIN (first login on a phone, or re-login). Registers this
+   *  device and sets its daily PIN to the same value, then returns the session. */
   private async login(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const username = String(body.username ?? '').trim().toLowerCase();
-    const password = String(body.password ?? '');
-    if (!USERNAME.test(username) || password.length < 1 || password.length > 128) throw new BffError(401, 'invalid_credentials');
-    const t = await this.passwordTokens(username, password, ip);
+    const pin = String(body.pin ?? '');
+    if (!USERNAME.test(username) || !/^[0-9]{5,6}$/.test(pin)) throw new BffError(401, 'invalid_credentials');
+    const t = await this.passwordTokens(username, await this.derive(pin, username), ip);
     const label = String(body.label ?? '').slice(0, 60);
     await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: label }, t.access_token);
+    // The session came from a fresh sign-in, which is what the database wants
+    // before it accepts a device PIN.
+    await this.rpc('nohut_set_pin', { p_device_id: deviceId, p_pin: pin }, t.access_token);
     const w = await this.whoami(t.access_token, deviceId, client);
     return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
+  }
+
+  private derive(pin: string, username: string): Promise<string> {
+    return pinPassword(pin, username, (this.env.NOHUT_LOGIN_DOMAIN ?? 'users.nohut.invalid').trim().toLowerCase());
   }
 
   /** First activation (İlk Aktivasyon): the owner-issued 6-character code binds a
@@ -201,12 +222,11 @@ export class LoginBff {
    *  accepts the code, and every failure is counted server-side. */
   private async activate(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const username = String(body.username ?? '').trim().toLowerCase();
-    const password = String(body.password ?? '');
     const code = String(body.code ?? '').trim().toUpperCase();
     const pin = String(body.pin ?? '');
     if (!USERNAME.test(username) || !/^[A-Z0-9]{6}$/.test(code)) throw new BffError(400, 'bad_request');
-    if (password.length < 10 || password.length > 128) throw new BffError(400, 'weak_password');
     if (!/^[0-9]{5}$/.test(pin)) throw new BffError(400, 'weak_pin');
+    const password = await this.derive(pin, username);
     const key = `act|${ip}|${username}`;
     if (this.throttle.blocked(key)) throw new BffError(429, 'too_many_attempts');
     let t: Tokens;
@@ -255,29 +275,29 @@ export class LoginBff {
       this.throttle.fail(`pin|${ip}|${deviceId}`);
       return json(403, { error: 'invalid_pin' }, rotated);
     }
-    // 'locked' (5th wrong PIN cleared it) or 'no_pin': password sign-in again.
+    // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
     await this.auth('logout', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
   }
 
-  /** Set or replace this device's PIN. Replacing needs the password: the
-   *  BFF signs in again so the JWT carries a fresh `amr` password stamp,
-   *  which the database checks (migration 20261127211000). */
+  /** Set or replace the PIN. Replacing needs the CURRENT PIN: the BFF signs in
+   *  again with it (fresh `amr` stamp the database checks) and, because the PIN
+   *  is also the account credential, changes the provider password to match. */
   private async setPin(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
     if (access.length < 20) throw new BffError(401, 'auth_required');
     const pin = String(body.pin ?? '');
+    if (!/^[0-9]{5,6}$/.test(pin)) throw new BffError(400, 'weak_pin');
     let token = access, cookie: string | undefined;
-    if (body.password != null) {
+    if (body.currentPin != null) {
       const w = await this.whoami(access, deviceId, client);
-      // A wrong password keeps the session: 403 (like LAN), so the page stays
-      // on the PIN form instead of signing the person out (QA-19).
-      const t = await this.passwordTokens(String(w.username), String(body.password), ip).catch((e: unknown) => {
+      const username = String(w.username);
+      // A wrong current PIN keeps the session: 403, so the page stays on the form.
+      const t = await this.passwordTokens(username, await this.derive(String(body.currentPin), username), ip).catch((e: unknown) => {
         if (e instanceof BffError && e.status === 401) throw new BffError(403, 'invalid_credentials');
         throw e;
       });
-      // Binds the new session to this device. The device row already exists,
-      // so its label is kept (enroll_device: on conflict do nothing); no label is sent.
+      await this.auth('user', { password: await this.derive(pin, username) }, t.access_token, 'PUT');
       await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: null }, t.access_token);
       token = t.access_token;
       cookie = setCookie(t.refresh_token);

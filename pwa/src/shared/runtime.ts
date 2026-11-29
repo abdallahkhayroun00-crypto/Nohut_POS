@@ -59,20 +59,19 @@ function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed:
     let form: HTMLFormElement;
     if (mode === 'login') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
-      const p = field('password', 'Şifre', { type: 'password', autocomplete: 'current-password' });
+      const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '6', autocomplete: 'off' });
       form = h('form', { class: 'form' }, u, p, button);
-      form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value), button));
+      form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value.trim()), button));
     } else if (mode === 'activate') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const c = field('code', 'Aktivasyon kodu (6 karakter)', { maxlength: '7', autocapitalize: 'characters' });
-      const p = field('password', 'Yeni şifre (en az 10 karakter)', { type: 'password', autocomplete: 'new-password' });
-      const n = field('pin', 'Bu cihaz için 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
-      form = h('form', { class: 'form' }, u, c, p, n, button);
-      form.addEventListener('submit', submit(() => client.activate(u.value.trim(), c.value, p.value, n.value.trim()), button));
+      const n = field('pin', 'Seçeceğiniz 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, u, c, n, button);
+      form.addEventListener('submit', submit(() => client.activate(u.value.trim(), c.value, n.value.trim()), button));
     } else if (mode === 'unlock') {
       const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button,
-        h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Şifreyle giriş'));
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Kullanıcı adı ve PIN ile giriş'));
       form.addEventListener('submit', submit(() => client.unlock(n.value.trim()), button));
     } else {
       const n = field('pin', 'Yeni 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });

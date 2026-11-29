@@ -1,15 +1,17 @@
 // Login BFF (3B-2) against a synthetic Supabase stand-in: no network.
 import { describe, expect, it } from 'vitest';
-import { COOKIE, LoginBff, Throttle, readCookie } from '../functions/_lib/bff';
+import { COOKIE, LoginBff, Throttle, pinPassword, readCookie } from '../functions/_lib/bff';
 
 const ORIGIN = 'https://nohut-personel.pages.dev';
 const DEV = '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90';
+/** What the provider stores as `deniz`'s password: derived from PIN 58291, never typed. */
+const DENIZ_PASSWORD = await pinPassword('58291', 'deniz');
 const env = { SUPABASE_URL: 'https://synthetic-test.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_synthetic_000000' };
 
-/** Synthetic Supabase: one user `deniz` / `synthetic-pass-1`, PIN 58291. */
+/** Synthetic Supabase: one user `deniz`, PIN 58291 (password derived from it). */
 function fakeSupabase() {
   const calls: string[] = [];
-  let n = 0, pin: string | null = null, pinFailed = 0;
+  let n = 0, pin: string | null = null, pinFailed = 0, passwordChanged: string | null = null;
   const live = new Set<string>();
   const fresh = new Set<string>(); // access tokens that carry a recent password amr
   const tokens = (pw = false) => {
@@ -26,7 +28,7 @@ function fakeSupabase() {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     const bearer = String((init?.headers as Record<string, string>)?.Authorization ?? '').replace('Bearer ', '');
     if (path === '/auth/v1/token?grant_type=password') {
-      return body.email === 'deniz@users.nohut.invalid' && body.password === 'synthetic-pass-1'
+      return body.email === 'deniz@users.nohut.invalid' && body.password === DENIZ_PASSWORD
         ? ok(tokens(true)) : new Response('{"error":"invalid_grant"}', { status: 400 });
     }
     if (path === '/auth/v1/token?grant_type=refresh_token') {
@@ -42,6 +44,7 @@ function fakeSupabase() {
       return ok({ status: body.p_code === 'LOCKED9' ? 'too_many_attempts' : 'invalid_activation' });
     }
     if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
+    if (path === '/auth/v1/user' && init?.method === 'PUT') { passwordChanged = body.password; return ok({}); }
     if (path === '/auth/v1/user') return ok({ factors: [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }] });
     if (path === '/auth/v1/factors/factor-1/challenge') return ok({ id: 'challenge-1' });
     if (path === '/auth/v1/factors/factor-1/verify') return body.code === '123456' ? ok(tokens()) : new Response('{}', { status: 422 });
@@ -59,7 +62,7 @@ function fakeSupabase() {
     }
     return new Response('{}', { status: 404 });
   };
-  return { fetcher, calls };
+  return { fetcher, calls, passwordChanged: () => passwordChanged };
 }
 
 function req(action: string, body: Record<string, unknown>, opts: { cookie?: string; bearer?: string; origin?: string } = {}) {
@@ -74,7 +77,7 @@ describe('Login BFF', () => {
   it('login sets only an HttpOnly refresh cookie and returns the session', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const r = await bff.handle(req('login', { username: 'Deniz', password: 'synthetic-pass-1' }), 'login');
+    const r = await bff.handle(req('login', { username: 'Deniz', pin: '58291' }), 'login');
     expect(r.status).toBe(200);
     const sc = r.headers.get('Set-Cookie') ?? '';
     expect(sc).toContain(`${COOKIE}=refresh-synthetic-1`);
@@ -88,23 +91,40 @@ describe('Login BFF', () => {
     expect(s.calls).toContain('/rest/v1/rpc/nohut_register_device');
   });
 
-  it('refuses another origin, bad input and wrong passwords; throttles after 5', async () => {
+  it('refuses another origin, bad input and wrong PINs; locks after 5', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher, new Throttle(5));
-    expect((await bff.handle(req('login', { username: 'deniz', password: 'x' }, { origin: 'https://evil.example' }), 'login')).status).toBe(403);
-    expect((await bff.handle(req('login', { username: 'deniz', password: 'x', deviceId: 'not-a-uuid' }), 'login')).status).toBe(400);
+    expect((await bff.handle(req('login', { username: 'deniz', pin: '00000' }, { origin: 'https://evil.example' }), 'login')).status).toBe(403);
+    expect((await bff.handle(req('login', { username: 'deniz', pin: '00000', deviceId: 'not-a-uuid' }), 'login')).status).toBe(400);
     for (let i = 0; i < 5; i++) {
-      const r = await bff.handle(req('login', { username: 'deniz', password: 'wrong' }), 'login');
+      const r = await bff.handle(req('login', { username: 'deniz', pin: '00001' }), 'login');
       expect(((await r.json()) as any).error).toBe('invalid_credentials');
     }
-    const blocked = await bff.handle(req('login', { username: 'deniz', password: 'synthetic-pass-1' }), 'login');
+    const blocked = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
     expect(blocked.status).toBe(429);
+  });
+
+  it('no password anywhere: a password alone cannot sign in, and activation stores the PIN-derived credential', async () => {
+    const s = fakeSupabase();
+    const bff = new LoginBff(env, s.fetcher);
+    const pw = await bff.handle(req('login', { username: 'deniz', password: 'anything-long-enough' }), 'login');
+    expect(pw.status).toBe(401);
+    expect(s.calls).not.toContain('/auth/v1/token?grant_type=password');
+    const signups: string[] = [];
+    const spy = async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/v1/signup')) signups.push(JSON.parse(String(init?.body)).password);
+      return s.fetcher(url, init);
+    };
+    const act = await new LoginBff(env, spy).handle(req('activate', { username: 'yeni', code: 'k7m2p9', pin: '58291' }), 'activate');
+    expect(act.status).toBe(200);
+    expect(signups).toEqual([await pinPassword('58291', 'yeni')]);
+    expect(signups[0]).not.toContain('58291');
   });
 
   it('unlock: the access token is released only after the PIN is verified', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const login = await bff.handle(req('login', { username: 'deniz', password: 'synthetic-pass-1' }), 'login');
+    const login = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
     const access = ((await login.json()) as any).accessToken;
     expect((await bff.handle(req('pin', { pin: '58291' }, { bearer: access }), 'pin')).status).toBe(200);
     let cookie = cookieOf(login);
@@ -122,10 +142,10 @@ describe('Login BFF', () => {
     expect(replay.status).toBe(401);
   });
 
-  it('five wrong PINs: password sign-in needed and the cookie is cleared', async () => {
+  it('five wrong PINs: username + PIN sign-in needed and the cookie is cleared', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher, new Throttle(50));
-    const login = await bff.handle(req('login', { username: 'deniz', password: 'synthetic-pass-1' }), 'login');
+    const login = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
     const access = ((await login.json()) as any).accessToken;
     await bff.handle(req('pin', { pin: '58291' }, { bearer: access }), 'pin');
     let cookie = cookieOf(login), last: Response | undefined;
@@ -137,29 +157,27 @@ describe('Login BFF', () => {
     expect(last!.headers.get('Set-Cookie')).toContain('Max-Age=0');
   });
 
-  it('replacing a PIN needs the password (fresh sign-in), like Windows', async () => {
+  it('replacing a PIN needs the current PIN and moves the account credential with it', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const login = await bff.handle(req('login', { username: 'deniz', password: 'synthetic-pass-1' }), 'login');
-    const access = ((await login.json()) as any).accessToken;
-    expect((await bff.handle(req('pin', { pin: '58291' }, { bearer: access }), 'pin')).status).toBe(200);
-    // Later, with an access token from a refresh (no fresh password stamp):
+    const login = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
     const unlock = await bff.handle(req('unlock', { pin: '58291' }, { cookie: cookieOf(login) }), 'unlock');
     const later = ((await unlock.json()) as any).accessToken;
     const bare = await bff.handle(req('pin', { pin: '47302' }, { bearer: later }), 'pin');
     expect(((await bare.json()) as any).error).toBe('password_required');
-    const wrong = await bff.handle(req('pin', { pin: '47302', password: 'nope' }, { bearer: later }), 'pin');
+    const wrong = await bff.handle(req('pin', { pin: '47302', currentPin: '00001' }, { bearer: later }), 'pin');
     expect(wrong.status).toBe(403);
     expect(((await wrong.json()) as any).error).toBe('invalid_credentials');
-    const ok = await bff.handle(req('pin', { pin: '47302', password: 'synthetic-pass-1' }, { bearer: later }), 'pin');
+    const ok = await bff.handle(req('pin', { pin: '47302', currentPin: '58291' }, { bearer: later }), 'pin');
     expect(ok.status).toBe(200);
     expect(ok.headers.get('Set-Cookie')).toContain(COOKIE);
+    expect(s.passwordChanged()).toBe(await pinPassword('47302', 'deniz'));
   });
 
   it('owner TOTP raises the session; a wrong code is refused', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const login = await bff.handle(req('login', { username: 'deniz', password: 'synthetic-pass-1' }), 'login');
+    const login = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
     const access = ((await login.json()) as any).accessToken;
     expect(((await (await bff.handle(req('mfa', { code: '000000' }, { bearer: access }), 'mfa')).json()) as any).error).toBe('invalid_code');
     const ok = await bff.handle(req('mfa', { code: '123456' }, { bearer: access }), 'mfa');
@@ -171,7 +189,7 @@ describe('Login BFF', () => {
     const out = await new LoginBff(env, s.fetcher).handle(req('logout', {}, { bearer: 'access-token-synthetic-9' }), 'logout');
     expect(out.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect(s.calls).toContain('/rest/v1/rpc/nohut_logout');
-    const none = await new LoginBff({}, s.fetcher).handle(req('login', { username: 'deniz', password: 'x' }), 'login');
+    const none = await new LoginBff({}, s.fetcher).handle(req('login', { username: 'deniz', pin: '00000' }), 'login');
     expect(none.status).toBe(503);
     expect(readCookie(new Request(ORIGIN, { headers: { Cookie: `a=b; ${COOKIE}=abc` } }))).toBe('abc');
   });
@@ -179,7 +197,7 @@ describe('Login BFF', () => {
   it('activate: a 6-character code creates the account, links the employee, sets the PIN', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const r = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'k7m2p9', pin: '58291' }), 'activate');
+    const r = await bff.handle(req('activate', { username: 'yeni', code: 'k7m2p9', pin: '58291' }), 'activate');
     expect(r.status).toBe(200);
     expect(s.calls).toContain('/auth/v1/signup');
     expect(s.calls).toContain('/rest/v1/rpc/nohut_activate_account');
@@ -189,21 +207,21 @@ describe('Login BFF', () => {
   it('activate: wrong code, bad shapes and throttling are refused without a session', async () => {
     const s = fakeSupabase();
     const bff = new LoginBff(env, s.fetcher);
-    const bad = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'AAAAAA', pin: '58291' }), 'activate');
+    const bad = await bff.handle(req('activate', { username: 'yeni', code: 'AAAAAA', pin: '58291' }), 'activate');
     expect(bad.status).toBe(403);
     expect(((await bad.json()) as any).error).toBe('invalid_activation');
     expect(bad.headers.get('Set-Cookie')).toBeNull();
     for (const body of [
-      { code: 'ABC' }, { code: 'K7M2P9', pin: '123' }, { code: 'K7M2P9', password: 'short' }, { code: 'K7M2P9', username: 'A' },
+      { code: 'ABC' }, { code: 'K7M2P9', pin: '123' }, { code: 'K7M2P9', username: 'A' },
     ]) {
-      const r = await bff.handle(req('activate', Object.assign({ username: 'yeni', password: 'synthetic-pass-long', code: 'K7M2P9', pin: '58291' } as Record<string, unknown>, body)), 'activate');
+      const r = await bff.handle(req('activate', Object.assign({ username: 'yeni', code: 'K7M2P9', pin: '58291' } as Record<string, unknown>, body)), 'activate');
       expect(r.status, JSON.stringify(body)).toBe(400);
     }
-    const locked = await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'LOCKED9'.slice(0, 6), pin: '58291' }), 'activate');
+    const locked = await bff.handle(req('activate', { username: 'yeni', code: 'LOCKED9'.slice(0, 6), pin: '58291' }), 'activate');
     expect([403, 429]).toContain(locked.status);
     let last = 0;
     for (let i = 0; i < 6; i++) {
-      last = (await bff.handle(req('activate', { username: 'yeni', password: 'synthetic-pass-long', code: 'BBBBBB', pin: '58291' }), 'activate')).status;
+      last = (await bff.handle(req('activate', { username: 'yeni', code: 'BBBBBB', pin: '58291' }), 'activate')).status;
     }
     expect(last).toBe(429);
   });
