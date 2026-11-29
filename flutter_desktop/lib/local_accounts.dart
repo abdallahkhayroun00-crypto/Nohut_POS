@@ -247,9 +247,14 @@ class LocalAuth {
         [_now(), actor, action, target, jsonEncode(detail)]);
   }
 
+  /// The account secret is the person's 5-digit PIN (owner decision
+  /// 2026-11-29: username + PIN, no password). Accounts created earlier with a
+  /// longer password keep verifying; a long secret is still accepted here so
+  /// those accounts and automated tests keep working, but no screen asks for one.
   static void _checkPassword(String p) {
-    if (p.length < 8 || p.length > 128) {
-      throw const LocalAuthException('weak_password', 'Şifre en az 8 karakter olmalı.');
+    final isPin = RegExp(r'^[0-9]{5}$').hasMatch(p);
+    if (isPin ? _weakPin(p) : (p.length < 8 || p.length > 128)) {
+      throw const LocalAuthException('weak_password', 'PIN 5 haneli olmalı ve tahmin edilmesi kolay olmamalı.');
     }
   }
 
