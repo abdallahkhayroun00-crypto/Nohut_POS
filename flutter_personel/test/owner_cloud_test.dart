@@ -18,6 +18,8 @@ class _Mem implements SessionStore {
   Future<void> write(String key, String? value) async => value == null ? m.remove(key) : m[key] = value;
 }
 
+final enqueued = <Map<String, dynamic>>[];
+
 CloudLink link(bool owner) => CloudLink(
   config: CloudConfig(base: Uri.parse('https://nohut-yonetici.pages.dev'),
       supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
@@ -33,6 +35,9 @@ CloudLink link(bool owner) => CloudLink(
       case 'nohut_payroll_week':
         return http.Response(jsonEncode({'ok': true, 'weekStart': '2026-11-23', 'today': '2026-11-30', 'rows': [], 'payments': [],
             'echo': jsonDecode(r.body)}), 200);
+      case 'nohut_enqueue_command':
+        enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
+        return http.Response(jsonEncode({'status': 'accepted'}), 200);
       case 'nohut_platform_cards_view':
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
@@ -70,5 +75,28 @@ void main() {
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
     await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
+  });
+
+  test('payroll payment is queued for Windows with a stable cloud id; other writes refuse', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    enqueued.clear();
+    final api = OwnerApi();
+    await api.enableCloud('yonetici', link: link(true));
+    await api.login('omer', '47302');
+    Map<String, dynamic> req() => {'operation': 'managerWrite', 'requestId': 'apk0123456789abcdef01234567',
+      'action': 'payroll_payment', 'data': {'employeeId': 3, 'weekStart': '2026-11-23', 'paidOn': '2026-11-30',
+        'method': 'Nakit', 'kind': 'Ödeme', 'cashCents': 5000, 'bankCents': 0, 'expectedPaidCents': 0}};
+    final r1 = await api.request(req());
+    expect(r1['queued'], true);
+    await api.request(req());
+    expect(enqueued, hasLength(2));
+    final a = enqueued[0], b = enqueued[1];
+    expect(a['p_action'], 'payroll_payment');
+    expect(a['p_request_id'], b['p_request_id'], reason: 'a retry is the same command');
+    expect(a['p_request_id'], matches(RegExp(r'^[0-9a-f-]{36}$')));
+    expect((a['p_payload'] as Map)['cashCents'], 5000);
+    expect((a['p_payload'] as Map).containsKey('requestId'), false);
+    await expectLater(api.request({'operation': 'managerWrite', 'requestId': 'x', 'action': 'other_create', 'data': {}}),
+        throwsA(isA<FormatException>()));
   });
 }
