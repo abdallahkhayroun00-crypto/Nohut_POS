@@ -1,0 +1,232 @@
+// One-time Windows agent provisioning against a faithful fake Supabase
+// (GoTrue password + TOTP, bootstrap ticket, owner session, agent enrollment).
+// Synthetic data only; no real credentials.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as hash;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/agent_provisioning.dart';
+import 'package:nohut_falafel_desktop/supabase_agent_transport.dart';
+
+import 'support/synthetic_agent_secrets.dart';
+
+const restaurant = '10000000-0000-4000-8000-000000000001';
+const epoch = '20000000-0000-4000-8000-000000000002';
+const key = 'sb_publishable_synthetic_test_key_000000';
+const goodTicket = 'SyntheticTicket_0123456789abcd';
+
+String jwt(String aal) {
+  String b(Object o) => base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+  return '${b({'alg': 'none'})}.${b({'aal': aal, 'sub': 'u'})}.sig';
+}
+
+class FakeSupabase {
+  late HttpServer server;
+  final calls = <String>[];
+  final bodies = <String>[]; // everything the client sent (to prove no secret leaks)
+  bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
+  final consumedTickets = <String>{};
+  String? registeredDevice, enrolledTokenSha, loggedOut;
+  int enrollCalls = 0;
+
+  Future<void> start() async {
+    server = await HttpServer.bind('127.0.0.1', 0);
+    server.listen((req) async {
+      final text = await utf8.decoder.bind(req).join();
+      bodies.add(text);
+      final body = text.isEmpty ? <String, dynamic>{} : jsonDecode(text) as Map<String, dynamic>;
+      final path = req.uri.path;
+      calls.add('${req.method} $path');
+      Future<void> reply(int code, Object? json) async {
+        req.response.statusCode = code;
+        req.response.headers.contentType = ContentType.json;
+        if (json != null) req.response.write(jsonEncode(json));
+        await req.response.close();
+      }
+
+      final bearer = (req.headers.value('authorization') ?? '').replaceFirst('Bearer ', '');
+      final aal = bearer.contains('.') ? (jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(bearer.split('.')[1])))) as Map)['aal'] : null;
+      if (path == '/auth/v1/token') {
+        if (body['email'] == 'sahip@users.nohut.invalid' && body['password'] == 'dogru-sifre-123') {
+          return reply(200, {
+            'access_token': jwt('aal1'),
+            'refresh_token': 'rt-secret',
+            'user': {'factors': hasTotp ? [{'id': 'f1', 'factor_type': 'totp', 'status': 'verified'}] : []},
+          });
+        }
+        return reply(400, {'error': 'invalid_grant'});
+      }
+      if (path == '/auth/v1/factors/f1/challenge') return reply(200, {'id': 'c1'});
+      if (path == '/auth/v1/factors/f1/verify') {
+        if (body['code'] == '123456' && body['challenge_id'] == 'c1') return reply(200, {'access_token': jwt(aal1OnVerify ? 'aal1' : 'aal2')});
+        return reply(400, {'error': 'bad_code'});
+      }
+      if (path == '/auth/v1/logout') {
+        loggedOut = bearer;
+        return reply(204, null);
+      }
+      if (aal != 'aal2') return reply(403, {});
+      if (path == '/rest/v1/rpc/nohut_windows_owner_session') {
+        if (registeredDevice != body['p_device_id']) return reply(200, {'status': 'device_revoked'});
+        return reply(200, {
+          'status': 'ok', 'user_id': '30000000-0000-4000-8000-000000000003', 'session_id': '40000000-0000-4000-8000-000000000004',
+          'device_id': registeredDevice, 'restaurant_id': wrongRestaurant ? '99999999-0000-4000-8000-000000000009' : restaurant,
+          'aal': 'aal2', 'permission_version': 1,
+        });
+      }
+      if (path == '/rest/v1/rpc/nohut_register_windows_device') {
+        if (body['p_ticket'] != goodTicket || consumedTickets.contains(body['p_ticket'])) return reply(403, {'code': '42501'});
+        consumedTickets.add(body['p_ticket'] as String);
+        registeredDevice = body['p_device_id'] as String;
+        if (loseRegisterAck) {
+          loseRegisterAck = false;
+          return reply(503, null);
+        }
+        return reply(204, null);
+      }
+      if (path == '/rest/v1/rpc/nohut_enroll_agent') {
+        enrollCalls++;
+        enrolledTokenSha = body['p_token_sha256'] as String;
+        return reply(200, {
+          'status': 'enrolled', 'agent_id': '50000000-0000-4000-8000-000000000005', 'restaurant_id': restaurant,
+          'authority_epoch': epoch, 'windows_device_id': registeredDevice,
+          'expires_at': DateTime.now().toUtc().add(const Duration(days: 30)).toIso8601String(), 'schema_version': 1,
+        });
+      }
+      return reply(404, {});
+    });
+  }
+
+  String get url => 'http://127.0.0.1:${server.port}';
+  Future<void> stop() => server.close(force: true);
+}
+
+class MemState implements ProvisioningState {
+  String? id;
+  int saves = 0;
+  @override
+  Future<String?> deviceId() async => id;
+  @override
+  Future<void> saveDeviceId(String v) async {
+    saves++;
+    id = v;
+  }
+}
+
+void main() {
+  late FakeSupabase cloud;
+  late SyntheticAgentSecrets secrets;
+  late MemState state;
+
+  SetupBundle bundle({String ticket = goodTicket}) => SetupBundle.parse(
+        jsonEncode({'v': 1, 'restaurant': restaurant, 'epoch': epoch, 'ticket': ticket}),
+        defaultUrl: cloud.url,
+        defaultKey: key,
+        allowLoopbackHttpForTests: true,
+      );
+
+  AgentProvisioner provisioner() => AgentProvisioner(secrets: secrets, state: state, allowLoopbackHttpForTests: true, timeout: const Duration(seconds: 5));
+
+  Future<AgentCredentials> run({String password = 'dogru-sifre-123', String code = '123456', SetupBundle? b}) => provisioner().provision(
+        bundle: b ?? bundle(), email: 'sahip@users.nohut.invalid', password: password, totpCode: code);
+
+  setUp(() async {
+    cloud = FakeSupabase();
+    await cloud.start();
+    secrets = SyntheticAgentSecrets();
+    state = MemState();
+  });
+  tearDown(() => cloud.stop());
+
+  test('happy path: password + TOTP + ticket → scoped agent token stored; owner session signed out', () async {
+    final creds = await run();
+    expect(creds.restaurantId, restaurant);
+    expect(creds.authorityEpoch, epoch);
+    expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(creds.token), true);
+    // The server only ever saw the SHA-256 of the agent token.
+    expect(cloud.enrolledTokenSha, hash.sha256.convert(utf8.encode(creds.token)).toString());
+    expect(cloud.bodies.any((b) => b.contains(creds.token)), false);
+    expect(secrets.persisted!['token'], creds.token);
+    expect(cloud.loggedOut, isNotNull, reason: 'the owner session must be closed after setup');
+    expect(state.id, isNotNull);
+    expect(cloud.calls.where((c) => c.contains('factors') ).length, 2);
+  });
+
+  test('nothing sensitive is stored: no password, TOTP code, refresh token or owner JWT in the vault', () async {
+    await run();
+    final stored = jsonEncode(secrets.persisted);
+    for (final secret in ['dogru-sifre-123', '123456', 'rt-secret', jwt('aal1'), jwt('aal2'), goodTicket]) {
+      expect(stored.contains(secret), false, reason: 'vault must not contain $secret');
+    }
+    expect(jsonEncode(state.id).contains('dogru'), false);
+  });
+
+  test('wrong password, missing TOTP factor and wrong code are refused with distinct codes; nothing is stored', () async {
+    await expectLater(run(password: 'yanlis-sifre-1'), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'credentials_rejected')));
+    cloud.hasTotp = false;
+    await expectLater(run(), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_not_enrolled')));
+    cloud.hasTotp = true;
+    await expectLater(run(code: '000000'), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_rejected')));
+    await expectLater(run(code: '12'), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_rejected')));
+    cloud.aal1OnVerify = true; // a token that did not reach aal2 is never accepted
+    await expectLater(run(), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_rejected')));
+    expect(secrets.persisted, isNull);
+    expect(cloud.enrollCalls, 0);
+    expect(cloud.registeredDevice, isNull);
+  });
+
+  test('a used or wrong ticket cannot register a PC', () async {
+    await expectLater(run(b: bundle(ticket: 'WrongTicket_0123456789abcdef')), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'ticket_rejected')));
+    expect(cloud.enrollCalls, 0);
+    await run(); // consumes the good ticket
+    state = MemState(); // another PC tries the same ticket
+    await expectLater(run(), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'ticket_rejected')));
+  });
+
+  test('an owner of another restaurant is refused', () async {
+    cloud.wrongRestaurant = true;
+    await expectLater(run(), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'restaurant_mismatch')));
+    expect(cloud.enrollCalls, 0);
+    expect(secrets.persisted, isNull);
+  });
+
+  test('a lost registration acknowledgement is safe to retry with the same device id', () async {
+    cloud.loseRegisterAck = true;
+    await expectLater(run(), throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'network')));
+    final device = state.id;
+    expect(device, isNotNull);
+    final creds = await run(); // same ticket is consumed, but this PC is already registered
+    expect(state.id, device);
+    expect(creds.token.length, 64);
+    expect(cloud.enrollCalls, 1);
+  });
+
+  test('no connectivity is reported as a network problem', () async {
+    final b = bundle();
+    await cloud.stop();
+    await expectLater(
+        provisioner().provision(bundle: b, email: 'sahip@users.nohut.invalid', password: 'dogru-sifre-123', totpCode: '123456'),
+        throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'network')));
+    cloud = FakeSupabase()..server = await HttpServer.bind('127.0.0.1', 0); // so tearDown has a server to close
+  });
+
+  group('setup bundle', () {
+    test('requires https in production and valid ids', () {
+      String b({String url = 'https://abcdefgh.supabase.co', String ticket = goodTicket, String r = restaurant}) =>
+          jsonEncode({'v': 1, 'url': url, 'key': key, 'restaurant': r, 'epoch': epoch, 'ticket': ticket});
+      expect(SetupBundle.parse(b()).url.host, 'abcdefgh.supabase.co');
+      for (final bad in [b(url: 'http://abcdefgh.supabase.co'), b(url: 'https://u:p@x.supabase.co'), b(ticket: 'short'), b(r: 'not-a-uuid'), 'not json', '{"v":2}']) {
+        expect(() => SetupBundle.parse(bad), throwsA(isA<ProvisioningException>()), reason: bad);
+      }
+      // A privileged key must never be accepted as the project key.
+      expect(() => SetupBundle.parse(jsonEncode({'v': 1, 'url': 'https://abcdefgh.supabase.co', 'key': 'sb_secret_abcdefghijklmnopqrstuvwxyz', 'restaurant': restaurant, 'epoch': epoch, 'ticket': goodTicket})),
+          throwsA(isA<ProvisioningException>()));
+    });
+    test('Turkish messages exist for every refusal code', () {
+      for (final c in ['bundle_invalid', 'credentials_rejected', 'mfa_not_enrolled', 'mfa_rejected', 'not_owner_or_mfa', 'ticket_rejected', 'restaurant_mismatch', 'network']) {
+        expect(provisioningMessage(ProvisioningException(c)), isNot(contains('Kurulum tamamlanamadı')), reason: c);
+      }
+    });
+  });
+}
