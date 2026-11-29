@@ -466,6 +466,11 @@ class QrPublisherSupervisor {
     final node = (before.node ?? await findNode())?.split(' · ').last;
     if (node == null) return diagnose();
     final token = await client.localAccessCode();
+    final repaired = client.lastRepair;
+    if (repaired != null) {
+      client.lastRepair = null;
+      await _writeStatus('starting', repaired);
+    }
     if (before.issue == PublisherIssue.outdated && !await _stopOld(local, token)) {
       return diagnose();
     }

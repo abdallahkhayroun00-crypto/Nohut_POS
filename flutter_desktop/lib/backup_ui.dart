@@ -43,8 +43,16 @@ class _BackupPanelState extends State<BackupPanel> {
     _refreshKey();
   }
 
+  String? keyProblem;
+
   Future<void> _refreshKey() async {
-    final key = await service.keyStore.load();
+    String? key;
+    try {
+      key = await service.keyStore.load();
+    } catch (e) {
+      keyProblem = 'Kurtarma anahtarı okunamadı (${e.runtimeType}).';
+    }
+    keyProblem = service.keyStore.loadError ?? keyProblem;
     if (mounted) setState(() => hasKey = key != null);
   }
 
@@ -282,14 +290,30 @@ class _BackupPanelState extends State<BackupPanel> {
             child: Text(lastError,
                 style: TextStyle(color: theme.colorScheme.error)),
           ),
+        if (!hasKey)
+          Card(
+            key: const ValueKey('backup-key-notice'),
+            color: keyProblem != null ? theme.colorScheme.errorContainer : theme.colorScheme.tertiaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(keyProblem != null
+                  ? '$keyProblem Mevcut yedekleriniz eski anahtarla şifrelidir. Anahtarı kaydettiğiniz yerden '
+                    '"Anahtarı Gir" ile girin; dosya silinmez, yanına ayrılır. Yeni anahtar oluşturursanız eski yedekler açılamaz.'
+                  : 'Yedek almak için önce bir kurtarma anahtarı oluşturun (veya mevcut anahtarınızı girin). '
+                    'Anahtar olmadan yedek alınamaz.'),
+            ),
+          ),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(
-            onPressed: busy || !hasKey
-                ? null
-                : () => _run(() async {
+            key: const ValueKey('backup-run-now'),
+            onPressed: busy ? null : () => _run(() async {
+                    if (!hasKey) {
+                      _say(keyProblem ?? 'Önce kurtarma anahtarı oluşturun veya girin.');
+                      return;
+                    }
                     final r = await service.runNow();
-                    _say(r.message);
+                    _say(r.ok ? r.message : 'Yedek alınamadı: ${r.message}');
                   }),
             icon: const Icon(Icons.backup_outlined),
             label: const Text('Şimdi Yedekle'),
@@ -306,6 +330,14 @@ class _BackupPanelState extends State<BackupPanel> {
             ),
           ],
         ]),
+        if (busy)
+          const Padding(padding: EdgeInsets.only(top: 8), child: Text('Çalışıyor…')),
+        if (message.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(message, key: const ValueKey('backup-message'),
+                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+          ),
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -386,11 +418,6 @@ class _BackupPanelState extends State<BackupPanel> {
               ),
           ],
         ),
-        if (message.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(message, style: theme.textTheme.bodySmall),
-          ),
       ],
     );
   }

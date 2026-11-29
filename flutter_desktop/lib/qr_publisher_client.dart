@@ -25,9 +25,15 @@ class QrPublisherNoAnswer extends FormatException {
 /// QR publishing credentials are scoped to this Windows user via DPAPI.
 /// GitHub App private keys never enter the POS or its SQLite order database.
 class QrPublisherClient {
-  QrPublisherClient(this.databasePath, {this.testToken});
+  QrPublisherClient(this.databasePath, {this.testToken, WindowsVault? vaultOverride})
+      : _vaultOverride = vaultOverride;
   final String databasePath;
   final String? testToken;
+  final WindowsVault? _vaultOverride;
+
+  /// Set when the last local access code could not be read and was replaced
+  /// (the unreadable file was kept beside it). Shown once by the service.
+  String? lastRepair;
 
   /// The employee LAN panel owns :8787; publisher uses its own localhost port.
   static const String defaultLocalEndpoint = 'http://127.0.0.1:18787';
@@ -50,7 +56,7 @@ class QrPublisherClient {
     Platform.environment['APPDATA'] ?? paths.dirname(databasePath),
     'NohutFalafel','qr-publisher-credentials.dpapi',
   ));
-  WindowsVault get vault => WindowsVault(credentialFile);
+  WindowsVault get vault => _vaultOverride ?? WindowsVault(credentialFile);
 
   static Uri checkEndpoint(String value) {
     final url=Uri.tryParse(value.trim());
@@ -73,7 +79,21 @@ class QrPublisherClient {
   /// Windows user's DPAPI vault; created once with a secure random source.
   Future<String> localAccessCode() async {
     if (testToken != null) return testToken!;
-    final saved = (await vault.load())?['token'];
+    Object? saved;
+    try {
+      saved = (await vault.load())?['token'];
+    } on FormatException catch (e) {
+      // The file exists but this Windows user cannot open it (other profile,
+      // reinstalled Windows, damaged file). The local code only links POS to
+      // its own localhost publisher, so a fresh one is safe; the old file is
+      // kept beside it, never deleted. The GitHub key is a separate file.
+      final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
+      final moved = vault.setAside('unreadable-$stamp');
+      lastRepair = moved == null
+          ? 'Yerel yayınlama kodu okunamadı (${e.message}).'
+          : 'Yerel yayınlama kodu okunamadı (${e.message}); dosya yanına ayrıldı, yeni kod üretildi.';
+      saved = null;
+    }
     if (saved is String && saved.length >= 32) return saved;
     final r = Random.secure();
     final code = base64Url.encode(List<int>.generate(48, (_) => r.nextInt(256))).replaceAll('=', '');

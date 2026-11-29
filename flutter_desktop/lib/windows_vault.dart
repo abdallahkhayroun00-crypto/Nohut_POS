@@ -33,6 +33,15 @@ typedef _DpapiDart =
       Pointer<_DataBlob>,
     );
 
+/// A DPAPI failure that says which operation failed and the Win32 error
+/// (never any secret). Still a [FormatException] so older callers keep working.
+class VaultException extends FormatException {
+  VaultException(this.operation, this.win32)
+      : super('Windows güvenli kasa ${operation == 'decrypt' ? 'açma' : 'yazma'} işlemi başarısız (Win32 $win32).');
+  final String operation;
+  final int win32;
+}
+
 Uint8List _protectForCurrentUser(List<int> data, {required bool decrypt}) {
   if (!Platform.isWindows) {
     throw const FormatException('Windows güvenli kasa gerekli.');
@@ -57,7 +66,11 @@ Uint8List _protectForCurrentUser(List<int> data, {required bool decrypt}) {
       ..bytes = source;
     // Current user scope, with system prompts disabled.
     if (transform(input, nullptr, nullptr, nullptr, nullptr, 1, output) == 0) {
-      throw const FormatException('Windows güvenli kasa işlemi başarısız.');
+      var code = 0;
+      try {
+        code = kernel32.lookupFunction<Uint32 Function(), int Function()>('GetLastError')();
+      } catch (_) {}
+      throw VaultException(decrypt ? 'decrypt' : 'encrypt', code);
     }
     return Uint8List.fromList(output.ref.bytes.asTypedList(output.ref.length));
   } finally {

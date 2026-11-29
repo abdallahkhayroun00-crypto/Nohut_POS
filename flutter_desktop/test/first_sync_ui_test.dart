@@ -167,4 +167,42 @@ void main() {
     expect(calls, 1);
     expect(find.text('Kullanıcı adı veya şifre hatalı.'), findsOneWidget);
   });
+
+  group('Dondur never fails silently', () {
+    test('freeze without a preview prepares and freezes in one click', () async {
+      final c = controller();
+      await c.freeze();
+      expect(c.planOpen, isTrue);
+      expect(c.message, contains('donduruldu'));
+    });
+
+    test('a POS change after the preview: one bounded retry on a fresh snapshot', () async {
+      final c = controller();
+      await c.prepare();
+      final s = buildSyntheticState(31);
+      store.replace(s, store.read().revision);
+      await c.freeze();
+      expect(c.planOpen, isTrue);
+      expect(c.message, contains('donduruldu'));
+    });
+
+    test('a second click never replaces the frozen plan', () async {
+      final c = controller();
+      await c.freeze();
+      final id = c.plan!.migrationId;
+      await c.freeze();
+      expect(c.plan!.migrationId, id);
+      expect(c.message, contains('zaten donduruldu'));
+    });
+
+    test('an unexpected error is shown, not swallowed', () async {
+      final c = FirstSyncController(db: db, store: store,
+          backup: () async => throw StateError('boom'), transport: () async => server);
+      await c.freeze();
+      await c.start();
+      expect(c.message, contains('Beklenmeyen hata'));
+      expect(c.message, isNot(contains('boom')), reason: 'no internal data in the message');
+      expect(c.busy, isFalse);
+    });
+  });
 }
