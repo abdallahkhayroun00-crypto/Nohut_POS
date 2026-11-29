@@ -192,9 +192,10 @@ PASS concurrent generation visibility; EXIT 0
 The exact previously failing scheduling test now passes without modification.
 Historical failure descriptions and CI logs above remain evidence of the
 regression caught; they do not represent the current ad79d3e result. RE-07 and
-RE-07B holds are lifted. Exact integrated-head CI and independent review of
-this release-engineering PR remain required before merge; RE-05/06 client
-requests and physical/privacy/production gates remain separate outstanding work.
+RE-07B holds are lifted. The integration checkpoint below records subsequent
+exact-head CI and owner-authorized merges, including the still-pending extra
+peer-review request. RE-05/06 client requests and physical/privacy/production
+gates remain separate outstanding work.
 
 ## Integrated checkpoint and APK artifacts
 
