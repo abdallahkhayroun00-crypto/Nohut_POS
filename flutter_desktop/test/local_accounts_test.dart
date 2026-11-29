@@ -253,7 +253,9 @@ void main() {
     await expectLater(auth.issueActivation(owner), throwsA(isA<LocalAuthException>()));
     final old = await auth.login(username: 'deniz', password: 'sentetik-sifre-2', deviceId: dev1, client: 'personel');
     final issued = await auth.issueActivation(staff, actor: owner);
-    expect(issued.code, matches(RegExp(r'^[A-Z0-9]{4}-[A-Z0-9]{4}$')));
+    expect(issued.code, matches(RegExp(r'^[A-Z0-9]{6}$')));
+    expect(issued.code, matches(RegExp(r'[A-Z]')));
+    expect(issued.code, matches(RegExp(r'[0-9]')));
     expect(issued.expiresAt, now.add(LocalAuth.activationLifetime));
     // Issuing is a reset: old password and sessions stop working.
     expect(auth.check(old.token, 'personel').ok, isFalse);

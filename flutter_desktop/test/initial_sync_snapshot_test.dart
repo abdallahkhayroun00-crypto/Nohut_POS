@@ -43,7 +43,12 @@ void main() {
     expect(build.rejected.keys, ['trendyolGoOrders']);
     expect(build.rejected['trendyolGoOrders'], hasLength((snap.data['trendyolGoOrders'] as List).length));
     expect(build.skipped, isEmpty);
-    expect(build.categories.map((c) => c.name), containsAll(['employees', 'typed_order', 'workforceSummaries']));
+    expect(build.categories.map((c) => c.name),
+        containsAll(['employees', 'typed_order', 'workforceSummaries', 'dailyReports']));
+    final dailyPayload = build.categories.singleWhere((c) => c.name == 'dailyReports').events.single['payload'] as Map;
+    expect(dailyPayload['reports'], isA<List>());
+    expect('$dailyPayload', isNot(contains('staffHours')));
+    expect('$dailyPayload', isNot(contains('workingHours')));
     expect(build.categories.singleWhere((c) => c.name == 'typed_order').events,
         hasLength((snap.data['orders'] as List).length));
     final plan = planInitialSync(db, snapshotRevision: snap.revision, categories: build.categories);

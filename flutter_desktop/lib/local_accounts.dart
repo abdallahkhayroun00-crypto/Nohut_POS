@@ -452,13 +452,26 @@ class LocalAuth {
   static String normalizeActivationCode(String raw) =>
       raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
+  String _generateSixCharMixedCode() {
+    for (var attempt = 0; attempt < 64; attempt++) {
+      final candidate = List.generate(
+        6,
+        (_) => _codeAlphabet[_random.nextInt(_codeAlphabet.length)],
+      ).join();
+      if (RegExp(r'[A-Z]').hasMatch(candidate) && RegExp(r'[0-9]').hasMatch(candidate)) {
+        return candidate;
+      }
+    }
+    throw const LocalAuthException('activation_code_generation_failed');
+  }
+
   Future<({String code, DateTime expiresAt})> issueActivation(String userId, {String? actor}) async {
     final u = _user(userId) ?? (throw const LocalAuthException('unknown_user'));
     if (u['is_owner'] == 1) {
       throw const LocalAuthException('owner_activation', 'İşletme sahibi hesabı Windows’ta şifreyle açılır.');
     }
     if (u['active'] != 1) throw const LocalAuthException('inactive', 'Hesap devre dışı.');
-    final raw = List.generate(8, (_) => _codeAlphabet[_random.nextInt(_codeAlphabet.length)]).join();
+    final raw = _generateSixCharMixedCode();
     final expires = _clock().toUtc().add(activationLifetime);
     final codeHash = await _hash(raw);
     final unusable = await _hash(_randomB64(24));
@@ -469,7 +482,7 @@ class LocalAuth {
     revokeSessions(userId, actor: actor);
     _bump(userId);
     _audit('user.activation_issued', actor: actor, target: userId);
-    return (code: '${raw.substring(0, 4)}-${raw.substring(4)}', expiresAt: expires);
+    return (code: raw, expiresAt: expires);
   }
 
   /// Pending activation for the Kullanıcılar list (never the code).

@@ -107,13 +107,16 @@ branch `gemini/full-cloud-v2-integration` (from `origin/main` `cf608e2`):
   to `main`. **PR #55** (Windows 4-digit opening PIN, `405c3b2`) remains independently
   verified `NO BLOCKERS` (Pass 23) and awaits merge/conflict resolution on
   `claude/project-thread-51u0i4`.
-- **Owner-only gates still respected (NOT executed):** production Supabase
-  migrations/Edge deploy (`nohut-supabase-edge-deploy-verify.yml`), live
-  restaurant data upload, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` /
-  `NOHUT_QR_PUBLISHER_ENABLED`, physical device/installer/APK upgrade acceptance
-  (owner will run after receiving 2 APKs + 1 Windows Setup.exe + PWA URLs), and
-  final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive
-  (2026-11-29, recorded in PR #60 comment `7255521495`).
+- **Owner-authorized Supabase production deployment completed (2026-11-29):**
+  - Pre-migration schema backup verified (`3,178 bytes`, `sha256: 0ba5f4a5c40876dc90ae031d28ec5148767c20900d1c741100b2583d2157b62d`).
+  - **76/76 migrations** applied & verified on existing project (`Run 46263670508`).
+  - **3 agent-token Edge Functions** deployed disabled-by-default (`cloud-capabilities`, `trendyol-proxy`, `qr-publisher`, `Run 46264034097`); `qr-publisher-check` V4 preserved untouched with Gateway JWT verification ON.
+  - Same-commit (`40f2aab`, incl. PR #52/#53/#55/#60/#62) candidate builds all GREEN: Windows Setup (`46263431342`), Personel APK (`46263439385`), Yönetici APK (`46263441666`), PWAs (`46263443713`).
+- **6-Char Mixed Alphanumeric Cloud Activation + Snapshot Producers (`gemini/v2-cloud-activation-and-producers`):**
+  - Added migration `20261129030000_nohut_cloud_activation_invites.sql` + synthetic SQL suite `cloud_activation_invites_test.sql` (exact 6-char mixed alphanumeric CSPRNG codes, verifier-only bcrypt storage, bound to `(restaurant_id, pos_employee_id)`, Personel + Yönetici support, no separate Finans activation code, single-use, 72h expiry, 5-attempt lockout, 15-min sliding-window throttle, legacy 8-char compatibility until expiry).
+  - Updated `local_accounts.dart`, `staff.html`, and `flutter_personel/lib/activation_page.dart` to exact 6-char mixed alphanumeric format (no hyphen/spaces); verified zero redundant Finans activation code prompts exist in `flutter_desktop`, `flutter_yonetim`, `pwa`, or `yonetici.html`.
+  - Added `dailyReports` (strictly excluding `staffHours`/`workingHours`) and `notifications` producers to `initial_sync_snapshot.dart` + zero-secret `docs/cloud-sync/owner-bootstrap-guide.md`.
+- **Remaining Owner-only / physical gates:** live restaurant data First Sync, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` / `NOHUT_QR_PUBLISHER_ENABLED`, rotating temporary broad `SUPABASE_ACCESS_TOKEN`, physical Windows/Android/iPhone acceptance, and final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive (`PR #60 comment 7255521495`).
 
 **Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
 applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
