@@ -120,9 +120,9 @@ jobs:
           supabase migration list --linked | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-          echo "#### Dry-Run Output (\`supabase db push --dry-run\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "#### Dry-Run Output (\`supabase db push --remote --dry-run\`)" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          supabase db push --dry-run | tee -a "$GITHUB_STEP_SUMMARY"
+          supabase db push --remote --dry-run | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
           cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
@@ -175,7 +175,7 @@ jobs:
             --password "${SUPABASE_DB_PASSWORD}"
 
           echo "Applying pending migrations to existing Supabase project..."
-          supabase db push
+          supabase db push --remote
 
           echo "Verifying remote migration history matches all local migrations..."
           LIST_OUT="$(supabase migration list --linked)"
@@ -186,7 +186,7 @@ jobs:
           for f in $(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | sort); do
             LOCAL_TOTAL=$((LOCAL_TOTAL + 1))
             ver="$(basename "$f" | cut -d'_' -f1)"
-            if ! echo "$LIST_OUT" | grep -Eq "${ver}[[:space:]]*\|[[:space:]]*${ver}"; then
+            if ! echo "$LIST_OUT" | grep -Eq '`?'"${ver}"'`?[[:space:]]*\|[[:space:]]*`?'"${ver}"'`?'; then
               echo "ERROR: Migration version ${ver} (${f}) not confirmed as applied on remote!"
               MISSING_REMOTE=$((MISSING_REMOTE + 1))
             fi
