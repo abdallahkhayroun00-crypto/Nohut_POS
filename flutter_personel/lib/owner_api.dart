@@ -106,6 +106,10 @@ class OwnerApi extends NohutApi {
       case 'ownerSales':
         fn = 'nohut_sales_analytics_view';
         args = {if (range() != null) 'p_range': range()};
+      case 'ownerPlatforms':
+        // Read only: Aç/Kapat is a live provider write and stays on the Windows channel.
+        fn = 'nohut_platform_cards_view';
+        args = {};
       case 'ownerTeamPerformance':
         fn = 'nohut_team_performance_view';
         args = {if (range() != null) 'p_range': range()};
@@ -113,6 +117,7 @@ class OwnerApi extends NohutApi {
         throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
     }
     final r = await c.read(fn, args);
+    if (op == 'ownerPlatforms') return {'ok': true, 'cards': r['cards'] ?? const [], 'canToggle': false};
     final status = r['status'];
     if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
     if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
