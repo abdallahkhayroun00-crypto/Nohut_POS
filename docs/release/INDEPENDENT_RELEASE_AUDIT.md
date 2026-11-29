@@ -1,6 +1,8 @@
 # V2.0 Full Cloud independent release audit
 
 Status: in progress, synthetic tests only; no release or production approval.
+**Release blocker RE-07 is confirmed and unresolved.** Passing targeted suites
+and CI do not override this failed independent visibility regression.
 Owner assignment: #39 comment 7254206061. Audited candidate: PR #46
 `b6d641be3478b4e8a64283c95ed814c037f36d32`, including main `e44c639`.
 Codex branch: `codex/release-audit-v2`. Backend/First Sync remains Gemini's;
@@ -16,6 +18,7 @@ applications/authentication remain Claude's. Historical #39 WIP is untouched.
 | RE-04 | Evidence gap | Release workflows require configured permanent Android signing, but source inspection alone does not establish the certificate identity on downloaded final APKs. Windows workflow has no Authenticode signing step. | Final APK certificate digests/`apksigner verify`, Windows signature status and Defender results must be recorded on exact artifact hashes. Do not claim signed Windows Setup or disable Defender. |
 | RE-05 | Provenance gap | PWA workflow uploads production `dist` separately from `dist-fixtures`; deploy uses `--commit-dirty=true` without explicit commit hash and publishes no per-app source manifest. | Coordinate source-manifest/deployment commit attribution with Claude; do not claim a deployed build matches a commit solely from a successful Pages deployment. |
 | RE-06 | Medium (installer process ownership) | Uninstaller reads a persisted `publisher.pid` and forcibly kills that PID with only an `IMAGENAME eq node.exe` filter. A stale/reused PID belonging to a different Node application meets that test. | Source finding, not a demonstrated physical incident. Coordinate lifecycle/ownership verification with Claude before changing his installer implementation. |
+| RE-07 | **High — release blocker** | Actual enrolled owner, `SET LOCAL ROLE authenticated`: after begin/upload/chunk-promotion but BEFORE activation, `nohut_qr_menu_view` returns `available=true` and the snapshot draft; migration is still `verifying`, `syncedAt=null`, `staleReason=no_sync`. | **Reproduced with both postgres and non-BYPASSRLS cloud_migrator ownership**, first at b6d641b/72 migrations and again at cb968db/73 migrations. Requested canonical fix from Gemini on #46 comment 7254562333; no competing migration implemented. |
 
 RE-01/02 are workflow changes only. No business logic, Supabase migrations,
 public QR content or production credentials changed. Source metadata records
@@ -36,6 +39,15 @@ PWA `2.0.0`; native/desktop build numbers need not be equal.
   One real SQLite WAL upgrade and authenticated encrypted backup/recovery
   preserves historical batches/payments/refunds and command/deletion receipts;
   recovery retains the cloud reconciliation fence. No external I/O.
+- Six additional auth/transport/recovery suites: **56 passed** (`local_accounts`,
+  `lan_auth_gate`, `windows_agent_setup`, `supabase_agent_transport`, `sync_worker`,
+  `sync_outbox_hardening`). Total targeted Flutter tests: **157 passed**.
+- **RE-07 regression: FAILED as expected on the affected candidate**, not counted
+  among the passing tests. `scripts/release/fixtures/partial-import-visibility.sql`
+  preserves the failing security assertion, genuine authenticated-role call,
+  synthetic-only database guard and rollback. This standalone release audit
+  fixture is separate from the existing foundation suite; green existing SQL
+  CI does not cover or resolve the finding.
 - Base CI observed successful: Windows 46250732369, Android Personel
   46250732371, Android Yönetici 46250732367, PWA 46250732378, auth 46250732390,
   PostgreSQL 46250732411, HTTP integration 46250732383, capabilities 46250732415.
@@ -74,6 +86,42 @@ actual HTTP/PostgreSQL **46252419950 passed**; Windows build **46252419922**
 was still running when this evidence was recorded. Backend stress result
 cb968db and its subsequent SQL changes belong to Gemini's report, not to this
 downloaded b6d641b artifact.
+
+## RE-07 reproduction and required re-verification
+
+Create a **new disposable localhost database** named
+`synthetic_release_visibility_audit` with the CI auth stub and all canonical
+migrations applied under the tested migration owner. Never use a hosted or
+restaurant database. In that isolated database run:
+
+```sh
+psql --dbname=synthetic_release_visibility_audit --set=ON_ERROR_STOP=1 --file=scripts/release/fixtures/partial-import-visibility.sql
+```
+
+Observed on PostgreSQL 16.6 for both ownership modes at cb968db:
+
+```text
+73 migrations applied
+BEFORE ACTIVATION available=true, stamp=0123456789abcdef,
+syncMeta={stale:true, syncedAt:null, staleReason:no_sync, sourceRevision:10}
+P0004 RE-07: authenticated client can read an unactivated snapshot
+```
+
+The failure is **premature same-tenant projection visibility**, not evidence of
+cross-tenant leakage. A stale badge is insufficient to isolate staged imports.
+Chunk RPCs commit changes in live tables across calls, while current authorized
+read RPCs return those facts before final activation. Gemini owns the correction:
+preserve isolated generations and atomically expose verified data; review all
+read/capability/command paths, middle-chunk reads, failure/abort after partial
+promotion, resync preserving the previous verified generation, simultaneous
+readers and lost activation acknowledgement. The fixture accepts a proper
+permission/prerequisite refusal or an unavailable response; it must fail if
+`available=true` before activation. Existing authorization is explicitly checked
+before running the test so a broken session setup cannot masquerade as the fix.
+
+Do not move this fixture into the claimed passing suite, remove the assertion,
+or mark the release ready while RE-07 is unresolved. Codex will independently
+rerun the exact regression after Gemini publishes the fix.
 
 ## Remaining release gates
 

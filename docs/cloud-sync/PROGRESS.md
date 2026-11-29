@@ -52,6 +52,14 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 
 ### Independent release engineering (owner, 2026-11-29)
 
+**Release hold RE-07:** Codex independently reproduced authenticated client
+visibility of an unactivated snapshot after chunked promotion, with migration
+still `verifying`. This fails under both postgres and non-BYPASSRLS ownership
+at b6d641b (72 migrations) and latest cb968db (73). Canonical fix requested from
+Gemini on #46 comment 7254562333. Standalone failing regression preserved in
+`scripts/release/fixtures/partial-import-visibility.sql`; no migration edits or
+parallel First Sync. Green existing CI is not evidence this release gate passes.
+
 Codex has returned **only as Independent Release Engineer**, per #39 comment
 7254206061. This supersedes the earlier unavailable status for release work,
 not the backend handover: Gemini #46 is the sole canonical backend/First Sync;
@@ -90,6 +98,11 @@ are not integrated into this release audit.
   #58 release-source CI 46252419892 and HTTP CI 46252419950 passed; Windows
   46252419922 still pending at this checkpoint. RE-05/06 requested from Claude
   on #55 comment 7254428751, not silently fixed in another agent's ownership.
+- Further security/session/scoped transport/ACK recovery regressions: 56 passed
+  (157 targeted Flutter passing in total), separate from the **failing RE-07**
+  visibility assertion. Latest canonical cb968db merged into this audit branch
+  only for re-verification, preserving Gemini's migration unchanged. PR #58
+  remains draft; no release/merge certification.
 
 ### Task board (§23)
 
