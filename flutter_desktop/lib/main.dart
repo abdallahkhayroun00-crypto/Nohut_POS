@@ -65,6 +65,7 @@ import 'lan_auth_gate.dart';
 import 'accounts_ui.dart';
 import 'notification_events.dart';
 import 'notifications_ui.dart';
+import 'agent_setup_ui.dart';
 import 'first_sync_ui.dart';
 import 'platform_management.dart';
 import 'platform_management_ui.dart';
@@ -3638,7 +3639,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     staffPanel: _staff(db),
     wifiPanel: _wifi(db),
     backupPanel: BackupPanel(service: backups, restore: restorer),
-    cloudPanel: FirstSyncPanel(controller: firstSync),
+    cloudPanel: FirstSyncPanel(controller: firstSync, provision: defaultTargetPlatform == TargetPlatform.windows ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null),
     notificationHistory: NotificationHistoryPanel(store: store),
     accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.requirePin) PinChangeCard(lock: windowsPin),

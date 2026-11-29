@@ -95,7 +95,7 @@ class WindowsPinLock {
     final failed = (int.tryParse(_get(_failedKey) ?? '') ?? 0) + 1;
     _put(_failedKey, '$failed');
     if (failed >= 5) {
-      final minutes = min(30, 1 << (failed - 5));
+      final minutes = min(30, 1 << min(5, failed - 5));
       _put(_untilKey, _clock().toUtc().add(Duration(minutes: minutes)).toIso8601String());
       auth.db.execute('INSERT INTO auth_audit(at,actor,action,target,detail) VALUES(?,?,?,?,?)',
           [_clock().toUtc().toIso8601String(), null, 'windows_pin.locked', 'windows', jsonEncode({'failed': failed})]);
