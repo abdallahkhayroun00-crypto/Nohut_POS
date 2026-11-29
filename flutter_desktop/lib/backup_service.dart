@@ -26,6 +26,9 @@ import 'windows_vault.dart';
 
 /// Where this PC keeps the Recovery Key for automatic backups.
 abstract class RecoveryKeyStore {
+  /// Why the stored key could not be read (null when it is fine or simply
+  /// absent). Lets the UI tell "no key yet" from "key file unreadable".
+  String? get loadError => null;
   Future<String?> load();
   Future<void> save(String key);
   Future<void> clear();
@@ -37,18 +40,34 @@ class DpapiRecoveryKeyStore implements RecoveryKeyStore {
         paths.dirname(databasePath), 'backup-recovery-key.dpapi')));
   final WindowsVault vault;
 
+  String? _loadError;
+  @override
+  String? get loadError => _loadError;
+
   @override
   Future<String?> load() async {
     try {
-      return (await vault.load())?['recoveryKey'] as String?;
-    } catch (_) {
+      final key = (await vault.load())?['recoveryKey'] as String?;
+      _loadError = null;
+      return key;
+    } catch (e) {
+      // The file exists but Windows could not decrypt it (other profile,
+      // reinstalled Windows, damaged file). Never treat it as "no key".
+      _loadError = vault.file.existsSync()
+          ? 'Windows güvenli kasa anahtar dosyasını açamadı (${e.runtimeType}).'
+          : null;
       return null;
     }
   }
 
   @override
-  Future<void> save(String key) =>
-      vault.save({'recoveryKey': RecoveryKey.normalize(key)});
+  Future<void> save(String key) async {
+    // An unreadable key file may be the only trace of the key that encrypted
+    // existing backups: keep it beside the new one, never overwrite it.
+    if (_loadError != null) await setAsideUnreadable(vault.file);
+    await vault.save({'recoveryKey': RecoveryKey.normalize(key)});
+    _loadError = null;
+  }
 
   @override
   Future<void> clear() async {
@@ -56,8 +75,18 @@ class DpapiRecoveryKeyStore implements RecoveryKeyStore {
   }
 }
 
+/// Renames an unreadable credential file to `<name>.unreadable-<utc stamp>`
+/// (never deletes it). Returns the new file, or null when none existed.
+Future<File?> setAsideUnreadable(File file, {DateTime? now}) async {
+  if (!await file.exists()) return null;
+  final stamp = (now ?? DateTime.now().toUtc()).toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
+  return file.rename('${file.path}.unreadable-$stamp');
+}
+
 class MemoryRecoveryKeyStore implements RecoveryKeyStore {
   String? value;
+  @override
+  String? get loadError => null;
   @override
   Future<String?> load() async => value;
   @override
@@ -179,9 +208,11 @@ class BackupService {
     try {
       final key = await keyStore.load();
       if (key == null) {
-        return _fail(started, reason,
-            'Kurtarma anahtarı bu bilgisayarda yok. Önce anahtarı oluşturun '
-            'veya girin.');
+        final unreadable = keyStore.loadError;
+        return _fail(started, reason, unreadable != null
+            ? '$unreadable Anahtarı "Var Olan Anahtarı Gir" ile girin; dosya silinmez.'
+            : 'Kurtarma anahtarı bu bilgisayarda yok. Önce anahtarı oluşturun '
+              'veya girin.');
       }
       final captured = captureIntegrationSecrets(trendyolVault);
       final result = await container.create(store, Directory(folder),
