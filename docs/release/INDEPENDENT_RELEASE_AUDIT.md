@@ -1,6 +1,9 @@
 # V2.0 Full Cloud independent release audit
 
 Status: in progress, synthetic tests only; no release or production approval.
+Code integration complete for #46 (`3602f527`) and #58 (`db987bde`), with exact-head
+CI successful. Additional #58 peer review remains pending; physical/client/
+privacy/production gates remain open. See the shared progress checkpoint.
 **RE-07 and RE-07B are independently verified resolved at Gemini ad79d3e.**
 All 76 migrations / 36 SQL suites plus the unchanged sequential and concurrent
 visibility regressions pass under both postgres and non-BYPASSRLS ownership.
@@ -189,9 +192,36 @@ PASS concurrent generation visibility; EXIT 0
 The exact previously failing scheduling test now passes without modification.
 Historical failure descriptions and CI logs above remain evidence of the
 regression caught; they do not represent the current ad79d3e result. RE-07 and
-RE-07B holds are lifted. Exact integrated-head CI and independent review of
-this release-engineering PR remain required before merge; RE-05/06 client
-requests and physical/privacy/production gates remain separate outstanding work.
+RE-07B holds are lifted. The integration checkpoint below records subsequent
+exact-head CI and owner-authorized merges, including the still-pending extra
+peer-review request. RE-05/06 client requests and physical/privacy/production
+gates remain separate outstanding work.
+
+## Integrated checkpoint and APK artifacts
+
+The owner authorized integration after the unchanged tests and required CI
+passed. #46 merged at `3602f527bde3aeac560acdcce764d94e825b000c`; #58 at
+`db987bde75a0556d4c4dd7453f81385448c8d52c`. The extra peer-review request was
+not received before integration and is not claimed as completed. This is not
+blanket approval of Full Cloud release or production activation.
+
+Downloaded exact ad79d3e APK artifacts: Personel **15308118916** (run
+46256353663), Yönetici **15308346291** (run 46256353666). ZIP SHA256 values
+match GitHub artifact metadata. Checksum-verified official Android build-tools
+36.0.0 `apksigner verify --verbose --print-certs` succeeds for both: APK Signature
+Scheme v2, one signer, shared certificate SHA256
+`a7b06f4737632c49e6c764ad81227d32cfde808ec3b2075daa06356fbd98f009`.
+
+| App | Package | Version / code | APK SHA256 |
+|---|---|---|---|
+| Personel | com.nohutfalafel.nohut_personel | 2.0.0 / 2 | fbf29a723c440d0b2d447b530ecc32e9e6f3107c285a2ac89818a5733d85dd7d |
+| Yönetici | com.nohutfalafel.nohut_yonetim | 2.0.0 / 2 | 883760b85bb4c5583c2c647f1b9ccc96ffe0c950478923183a23d97506b9c3bf |
+
+No APK was installed/executed, no private key accessed, no application signed
+by this audit. Signature validity and matching these two artifacts do not
+prove in-place upgrade against the owner's actual installed certificate.
+Physical upgrade/certificate comparison remains required. Evidence also in
+#58 comment **7255157757**. No live credentials/data/transactions were used.
 
 ## Remaining release gates
 

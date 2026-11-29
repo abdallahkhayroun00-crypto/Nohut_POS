@@ -52,6 +52,34 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 
 ### Independent release engineering (owner, 2026-11-29)
 
+**Merged code checkpoint (2026-11-29):** canonical backend **#46 merged** at
+`3602f527bde3aeac560acdcce764d94e825b000c`; release engineering **#58 merged** at
+`db987bde75a0556d4c4dd7453f81385448c8d52c`, under the owner's explicit integration
+authorization. Exact #46 ad79d3e had all 8 workflows successful; exact #58
+50ec2c0 had Windows 46256730553, HTTP 46256730621 and release-audit
+46256730502 successful (including both-owner sequential/concurrent gates).
+Additional peer-review request for #58 remains pending and is not recorded as
+received; these merges do not certify complete Full Cloud or production release.
+
+- **Implemented/tested/merged:** source-bound draft release safeguards,
+  financial/WAL/encrypted recovery regression, mandatory RE-07/RE-07B gates.
+- **Independently verified:** 76 migrations/36 SQL suites and both unchanged
+  visibility tests under postgres + NOSUPERUSER NOBYPASSRLS ownership; earlier
+  157 targeted Flutter + 5 Node tests; actual Setup hash/version/Defender scan.
+- **Actual Android artifact verification:** ad79d3e Personel and Yönetici APKs
+  both pass official apksigner verification (v2, one signer), same certificate
+  SHA256 `a7b06f4737632c49e6c764ad81227d32cfde808ec3b2075daa06356fbd98f009`;
+  distinct package IDs, versionName 2.0.0 / versionCode 2. Artifact ZIP digests
+  match GitHub metadata. Evidence: #58 comment 7255157757. Installed-device
+  certificate comparison/upgrade is not yet physically verified.
+- **Not authorized by these merges:** production Supabase migrations, real
+  restaurant data transfer, live provider/financial actions, final stable tag.
+  No manual Edge deploy workflow was triggered. Existing PWA main-branch CI is
+  separate from backend/data activation. Physical/privacy/configuration/visual
+  gates, client wiring, Claude RE-05/06 requests and other PR reviews remain open.
+- Original #39 uncommitted weekly-cache work remains preserved in its original
+  worktree. No competing First Sync or migration implementation was introduced.
+
 **Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
 applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
 visibility regressions under postgres and cloud_migrator NOSUPERUSER NOBYPASSRLS.
