@@ -18,6 +18,7 @@ import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'agent_setup_ui.dart';
 import 'backup_service.dart';
+import 'first_sync_reconcile.dart';
 import 'initial_sync.dart';
 import 'initial_sync_snapshot.dart';
 import 'initial_sync_transport.dart';
@@ -94,6 +95,7 @@ class FirstSyncController extends ChangeNotifier {
   InitialSyncPlan? plan;
   bool busy = false, connected = false;
   String message = '';
+  ReconciliationReport? reconciliation;
   int uploaded = 0, total = 0;
 
   bool get planOpen => plan != null && (plan!.status == 'planned' || plan!.status == 'uploading');
@@ -181,6 +183,28 @@ class FirstSyncController extends ChangeNotifier {
       InitialSyncOutcome.active => 'İlk senkronizasyon tamamlandı. Değişiklikler artık buluta gidiyor.',
       _ => p.message,
     };
+    if (p.outcome == InitialSyncOutcome.active) await _reconcile(t);
+  });
+
+  Future<void> _reconcile(InitialSyncTransport t) async {
+    final id = currentInitialSyncPlan(db)?.migrationId;
+    if (id == null) return;
+    try {
+      reconciliation = reconcileFirstSync(db, id, await t.status(migrationId: id));
+    } on Object {
+      reconciliation = null;
+      message = '$message Mutabakat şimdi okunamadı; "Mutabakatı kontrol et" ile tekrar deneyin.';
+    }
+  }
+
+  /// Read-only check, also usable later (e.g. after a restore).
+  Future<void> reconcileNow() => _guard(() async {
+    final t = await transport();
+    if (t == null) {
+      message = 'Bulut bağlantısı yok.';
+      return;
+    }
+    await _reconcile(t);
   });
 
   /// One click: prepare → freeze → backup → upload → activate. Resumes an
@@ -368,6 +392,14 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
           ],
         ]),
       if (c.busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+      if (c.reconciliation != null)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.reconciliation!.summary,
+          key: const ValueKey('first-sync-reconciliation'),
+          style: TextStyle(fontWeight: FontWeight.w700, color: c.reconciliation!.ok ? scheme.primary : scheme.error))),
+      if (c.active)
+        Align(alignment: Alignment.centerLeft, child: TextButton(
+          key: const ValueKey('first-sync-reconcile'),
+          onPressed: c.busy ? null : c.reconcileNow, child: const Text('Mutabakatı kontrol et'))),
       if (c.message.isNotEmpty)
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.message,
           key: const ValueKey('first-sync-message'),
