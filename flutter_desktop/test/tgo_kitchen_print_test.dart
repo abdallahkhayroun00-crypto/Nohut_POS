@@ -195,16 +195,18 @@ void main() {
     final go = tgoKitchenTicket(order({'deliveryType': 'GO', 'address': address}));
     expect(go, contains('Kurye: Trendyol GO Kuryesi'));
     expect(go, isNot(contains('Tel:')));
-    expect(go, isNot(contains('Adres:')));
+    expect(go, contains('Adres: platform tarafından paylaşılmadı'), reason: 'GO couriers: platform withholds it');
     final pickup = tgoKitchenTicket(order({'deliveryType': 'STORE', 'storePickupSelected': true, 'address': address}));
     expect(pickup, contains('· Gel-Al'));
     expect(pickup, isNot(contains('Kurye:')));
     expect(pickup, isNot(contains('Tel:')));
+    expect(pickup, isNot(contains('Adres:')));
     final masked = tgoKitchenTicket(order({'deliveryType': 'STORE',
       'address': {'phone': '0555***0000', 'address1': 'Atatürk Mah. ****'}}));
     expect(masked, contains('Kurye: Restoran Kuryesi'));
     expect(masked, isNot(contains('Tel:')));
-    expect(masked, isNot(contains('Adres:')));
+    expect(masked, contains('Adres: platform tarafından paylaşılmadı'));
+    expect(masked, isNot(contains('Atatürk')));
     final missing = tgoKitchenTicket(order({}));
     expect(missing, isNot(contains('Kurye:')), reason: 'unknown courier type is not invented');
     expect(missing, isNot(contains('Tel:')));

@@ -115,7 +115,7 @@ void main() {
       }
       expect(RegExp('^Kurye:', multiLine: true).allMatches(ticket).length,
           name == 'gel-al' ? 0 : 1, reason: 'printed once, never duplicated');
-      expect(ticket.contains('Adres:'), name == 'store');
+      expect(ticket.contains('Adres:'), name != 'gel-al');
       final before = (await t.runAsync(() => renderReceipt(_previous(ticket))))!;
       final after = (await t.runAsync(() => renderReceipt(ticket)))!;
       expect(after.width, before.width, reason: 'same 48 mm print width');
