@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'first_sync.dart';
 import 'remote_commands.dart';
 import 'sync_worker.dart';
 import 'windows_vault.dart';
@@ -37,7 +38,7 @@ class AgentTransportException extends SyncRejectedException {
   String toString() => 'Cloud agent: $code';
 }
 
-class SupabaseAgentTransport implements SyncTransport, CommandTransport {
+class SupabaseAgentTransport implements SyncTransport, CommandTransport, FirstSyncTransport {
   SupabaseAgentTransport(this.credentials, {HttpClient? client, DateTime Function()? clock,
     this.timeout = const Duration(seconds: 20), bool allowLoopbackHttpForTests = false})
     : _client = client ?? HttpClient(), _clock = clock ?? (() => DateTime.now().toUtc()) {
@@ -179,6 +180,40 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
       _requireAck(await _rpc('nohut_agent_report_receipt', {
         'p_request': requestId, 'p_envelope_sha256': fingerprint, 'p_result': result,
       }));
+
+  // First synchronization (server: 20261127171500_nohut_first_sync.sql).
+  Map<String, Object?> _object(Object? r) {
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return Map<String, Object?>.from(r);
+  }
+
+  @override
+  Future<Map<String, Object?>> firstSyncStatus() async => _object(await _rpc('nohut_agent_first_sync_status', {}));
+
+  @override
+  Future<Map<String, Object?>> firstSyncBegin(String approvalId, Map<String, Object?> manifest, String manifestSha256) async =>
+      _object(await _rpc('nohut_agent_first_sync_begin',
+          {'p_approval': approvalId, 'p_manifest': manifest, 'p_manifest_sha256': manifestSha256}));
+
+  @override
+  Future<Map<String, Object?>> firstSyncStage(String migrationId, FirstSyncBatch batch) async =>
+      _object(await _rpc('nohut_agent_first_sync_stage', {
+        'p_migration': migrationId, 'p_batch': batch.batchId, 'p_category': batch.category,
+        'p_events': batch.events, 'p_batch_sha256': batch.sha256,
+      }));
+
+  @override
+  Future<Map<String, Object?>> firstSyncFinish(String migrationId) async =>
+      _object(await _rpc('nohut_agent_first_sync_finish', {'p_migration': migrationId}));
+
+  @override
+  Future<Map<String, Object?>> firstSyncActivate(String migrationId, String? approvalId, int limit) async =>
+      _object(await _rpc('nohut_agent_first_sync_activate',
+          {'p_migration': migrationId, 'p_approval': approvalId, 'p_limit': limit}));
+
+  @override
+  Future<Map<String, Object?>> firstSyncAbort(String migrationId) async =>
+      _object(await _rpc('nohut_agent_first_sync_abort', {'p_migration': migrationId}));
 
   void close() => _client.close(force: true);
 }
