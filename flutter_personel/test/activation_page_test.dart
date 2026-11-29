@@ -18,7 +18,7 @@ NohutApi activationApi(List<Map> sent) {
       case '/api/auth/activate':
         final body = jsonDecode(r.body) as Map;
         sent.add(body);
-        if (body['code'] != 'ABCD-EFGH') {
+        if (body['code'] != 'K7M2P9') {
           return http.Response(jsonEncode({'error': 'invalid_activation'}), 403,
               headers: {'content-type': 'application/json'});
         }
@@ -41,12 +41,12 @@ void main() {
     await loadNohutFonts();
   });
 
-  test('code formatter: upper case, XXXX-XXXX, 8 characters', () {
+  test('code formatter: upper case, 6 alphanumeric characters, no hyphen', () {
     final f = ActivationCodeFormatter();
     String fmt(String s) => f.formatEditUpdate(TextEditingValue.empty, TextEditingValue(text: s)).text;
-    expect(fmt('abcd efgh'), 'ABCD-EFGH');
+    expect(fmt('k7m 2p9'), 'K7M2P9');
     expect(fmt('abc'), 'ABC');
-    expect(fmt('abcdefghijk'), 'ABCD-EFGH');
+    expect(fmt('k7m2p9extra'), 'K7M2P9');
   });
 
   for (final mode in [Brightness.light, Brightness.dark]) {
@@ -74,7 +74,7 @@ void main() {
     await t.pumpAndSettle();
     Future<void> type(String key, String v) => t.enterText(find.byKey(ValueKey('activation-$key')), v);
     await type('username', 'ayse');
-    await type('code', 'abcd-efgh');
+    await type('code', 'k7m2p9');
     await type('password', 'kendi-sifrem');
     await type('password2', 'baska-sifre');
     await type('pin', '48207');
@@ -84,11 +84,11 @@ void main() {
     expect(find.text('Şifreler aynı değil.'), findsOneWidget);
     expect(sent, isEmpty);
     await type('password2', 'kendi-sifrem');
-    await type('code', 'zzzz-zzzz');
+    await type('code', 'zzzz99');
     await t.tap(find.byKey(const ValueKey('activation-submit')));
     await t.pumpAndSettle();
     expect(find.textContaining('aktivasyon kodu hatalı'), findsOneWidget);
-    await type('code', 'abcdefgh');
+    await type('code', 'k7m2p9');
     await t.tap(find.byKey(const ValueKey('activation-submit')));
     await t.pumpAndSettle();
     expect(result, isTrue);

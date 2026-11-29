@@ -1,0 +1,109 @@
+// Browser side of the login BFF (/api/auth/*). The refresh token never reaches
+// this code (HttpOnly cookie); the short-lived access token lives in memory only.
+// Only a random device id and a "this browser has a session" flag are kept in
+// localStorage (per-viewer convenience; the page works without it).
+import type { Client } from './permissions';
+
+export interface SessionInfo {
+  status: string;
+  username?: string;
+  role?: string;
+  is_owner?: boolean;
+  has_pin?: boolean;
+  grants?: string[];
+  employee_id?: number;
+  permission_version?: number;
+}
+
+export type AuthResult =
+  | { ok: true; session: SessionInfo; accessToken: string; expiresIn: number }
+  | { ok: false; error: string; status: number };
+
+const DEVICE_KEY = 'nohut.device';
+const FLAG_KEY = 'nohut.hasSession';
+
+function store(): Storage | null {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+export function deviceId(): string {
+  const s = store();
+  try {
+    const have = s?.getItem(DEVICE_KEY);
+    if (have && /^[0-9a-f-]{36}$/.test(have)) return have;
+  } catch { /* fall through */ }
+  const id = crypto.randomUUID();
+  try { s?.setItem(DEVICE_KEY, id); } catch { /* memory only */ }
+  return id;
+}
+
+export const hasStoredSession = (): boolean => {
+  try { return store()?.getItem(FLAG_KEY) === '1'; } catch { return false; }
+};
+const setFlag = (on: boolean) => {
+  try { on ? store()?.setItem(FLAG_KEY, '1') : store()?.removeItem(FLAG_KEY); } catch { /* ignore */ }
+};
+
+export const authErrors: Record<string, string> = {
+  invalid_credentials: 'Kullanıcı adı veya şifre hatalı.',
+  invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
+  too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
+  weak_password: 'Şifre en az 10 karakter olmalı.',
+  weak_pin: 'PIN 5 haneli olmalı.',
+  invalid_pin: 'PIN hatalı.',
+  password_required: 'PIN kilitlendi. Şifrenizle yeniden giriş yapın.',
+  auth_required: 'Oturum bitti. Yeniden giriş yapın.',
+  signup_not_available: 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
+  not_configured: 'Bulut bağlantısı yapılandırılmadı.',
+  bad_request: 'Girilen bilgiler geçersiz.',
+  unavailable: 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
+};
+export const authMessage = (code: string) => authErrors[code] ?? 'İşlem tamamlanamadı.';
+
+export class SessionClient {
+  private access = '';
+  constructor(private client: Client, private fetcher: typeof fetch = (...a) => fetch(...a), private base = '/api/auth') {}
+
+  get accessToken() { return this.access; }
+
+  private async call(action: string, body: Record<string, unknown>, bearer = ''): Promise<AuthResult> {
+    try {
+      const res = await this.fetcher(`${this.base}/${action}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        body: JSON.stringify({ deviceId: deviceId(), client: this.client, ...body }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (!res.ok) {
+        if (data.error === 'session_revoked' || data.error === 'device_revoked' || data.error === 'password_required' || data.error === 'auth_required') {
+          this.access = '';
+          setFlag(false);
+        }
+        return { ok: false, error: String(data.error ?? 'unavailable'), status: res.status };
+      }
+      if (typeof data.accessToken === 'string') {
+        this.access = data.accessToken;
+        setFlag(true);
+        return { ok: true, session: data.session as SessionInfo, accessToken: data.accessToken, expiresIn: Number(data.expiresIn ?? 3600) };
+      }
+      return { ok: true, session: (data.session ?? { status: 'ok' }) as SessionInfo, accessToken: this.access, expiresIn: 0 };
+    } catch {
+      return { ok: false, error: 'unavailable', status: 0 };
+    }
+  }
+
+  login(username: string, password: string) { return this.call('login', { username, password, label: label() }); }
+  activate(username: string, code: string, password: string, pin: string) {
+    return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), password, pin, label: label() });
+  }
+  unlock(pin: string) { return this.call('unlock', { pin }); }
+  setPin(pin: string, password?: string) { return this.call('pin', { pin, ...(password ? { password } : {}) }, this.access); }
+  async logout() {
+    await this.call('logout', {}, this.access);
+    this.access = '';
+    setFlag(false);
+  }
+}
+
+const label = () => (/iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '') ? 'iPhone' : 'Tarayıcı');

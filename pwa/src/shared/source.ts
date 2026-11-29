@@ -7,23 +7,34 @@
 import type { CloudState } from './cloud';
 import { probe, readConfig } from './cloud';
 import { type CommandChannel, offlineChannel } from './commands';
+import { ReadRefused, type ReadSession, readSnapshot } from './cloud-read';
 import type { Snapshot } from './model';
 
 export type LoadState =
   | { kind: 'ready'; snapshot: Snapshot; fixtures: boolean }
-  | { kind: 'signedOut'; cloud: CloudState };
+  | { kind: 'signedOut'; cloud: CloudState }
+  /** Signed in, but the cloud read projection is not available yet (honest state, never invented data). */
+  | { kind: 'awaitingData'; cloud: CloudState };
 
 export interface DataSource {
-  load(): Promise<LoadState>;
+  load(session?: ReadSession | null): Promise<LoadState>;
   commands: CommandChannel;
 }
 
 export function cloudSource(env: Record<string, string | undefined>): DataSource {
   return {
     commands: offlineChannel,
-    async load() {
-      // No session store yet (Phase 3): always signed out.
-      return { kind: 'signedOut', cloud: await probe(readConfig(env)) };
+    async load(session = null) {
+      const config = readConfig(env);
+      const cloud = await probe(config);
+      if (!session) return { kind: 'signedOut', cloud };
+      if (!config) return { kind: 'awaitingData', cloud };
+      try {
+        return { kind: 'ready', snapshot: await readSnapshot(config, session), fixtures: false };
+      } catch (e) {
+        if (e instanceof ReadRefused && e.code === 'auth_required') return { kind: 'signedOut', cloud };
+        return { kind: 'awaitingData', cloud };
+      }
     },
   };
 }

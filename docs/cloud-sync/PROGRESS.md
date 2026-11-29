@@ -107,13 +107,16 @@ branch `gemini/full-cloud-v2-integration` (from `origin/main` `cf608e2`):
   to `main`. **PR #55** (Windows 4-digit opening PIN, `405c3b2`) remains independently
   verified `NO BLOCKERS` (Pass 23) and awaits merge/conflict resolution on
   `claude/project-thread-51u0i4`.
-- **Owner-only gates still respected (NOT executed):** production Supabase
-  migrations/Edge deploy (`nohut-supabase-edge-deploy-verify.yml`), live
-  restaurant data upload, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` /
-  `NOHUT_QR_PUBLISHER_ENABLED`, physical device/installer/APK upgrade acceptance
-  (owner will run after receiving 2 APKs + 1 Windows Setup.exe + PWA URLs), and
-  final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive
-  (2026-11-29, recorded in PR #60 comment `7255521495`).
+- **Owner-authorized Supabase production deployment completed (2026-11-29):**
+  - Pre-migration schema backup verified (`3,178 bytes`, `sha256: 0ba5f4a5c40876dc90ae031d28ec5148767c20900d1c741100b2583d2157b62d`).
+  - **76/76 migrations** applied & verified on existing project (`Run 46263670508`).
+  - **3 agent-token Edge Functions** deployed disabled-by-default (`cloud-capabilities`, `trendyol-proxy`, `qr-publisher`, `Run 46264034097`); `qr-publisher-check` V4 preserved untouched with Gateway JWT verification ON.
+  - Same-commit (`40f2aab`, incl. PR #52/#53/#55/#60/#62) candidate builds all GREEN: Windows Setup (`46263431342`), Personel APK (`46263439385`), Yönetici APK (`46263441666`), PWAs (`46263443713`).
+- **6-Char Mixed Alphanumeric Cloud Activation + Snapshot Producers (`gemini/v2-cloud-activation-and-producers`):**
+  - Added migration `20261129030000_nohut_cloud_activation_invites.sql` + synthetic SQL suite `cloud_activation_invites_test.sql` (exact 6-char mixed alphanumeric CSPRNG codes, verifier-only bcrypt storage, bound to `(restaurant_id, pos_employee_id)`, Personel + Yönetici support, no separate Finans activation code, single-use, 72h expiry, 5-attempt lockout, 15-min sliding-window throttle, legacy 8-char compatibility until expiry).
+  - Updated `local_accounts.dart`, `staff.html`, and `flutter_personel/lib/activation_page.dart` to exact 6-char mixed alphanumeric format (no hyphen/spaces); verified zero redundant Finans activation code prompts exist in `flutter_desktop`, `flutter_yonetim`, `pwa`, or `yonetici.html`.
+  - Added `dailyReports` (strictly excluding `staffHours`/`workingHours`) and `notifications` producers to `initial_sync_snapshot.dart` + zero-secret `docs/cloud-sync/owner-bootstrap-guide.md`.
+- **Remaining Owner-only / physical gates:** live restaurant data First Sync, enabling `NOHUT_TRENDYOL_PROXY_ENABLED` / `NOHUT_QR_PUBLISHER_ENABLED`, rotating temporary broad `SUPABASE_ACCESS_TOKEN`, physical Windows/Android/iPhone acceptance, and final stable `v2.0.0` tag. **KVKK gate skipped** per explicit owner directive (`PR #60 comment 7255521495`).
 
 **Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
 applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
@@ -564,3 +567,20 @@ PR #39: previous head 15316b1 all checks passed (PostgreSQL, auth and Windows bu
 - LAN staff app header: two rows, 195 → 114 px at phone width (65145bd).
 - Owner requirement 17:21: no per-PC secrets (GitHub App key for QR, Trendyol GO, Yemeksepeti, Migros). Windows client `cloud_capabilities.dart` (7bedb7c) hides the `.pem` and key prompts only when the #46 `cloud-capabilities` endpoint reports the capability true; fail-closed otherwise. QR publish and Trendyol polling still use the local path until verified cutover. Cutover blocker: whether #53 wires image uploads (asset publication throws `asset_publication_disabled` otherwise).
 - Reviews posted: #52 (no blockers, read-only), #53 (partial: token, publish and dispatcher files only).
+
+## Claude — sole lead for remaining V2.0 (owner directive 2026-11-29)
+| Item | State | Evidence |
+|---|---|---|
+| Windows agent provisioning + setup card + one-click first sync | merged, CI green, not physically verified | #65 |
+| Windows 4-digit PIN | merged, CI green, not physically verified | #55 |
+| Post-activation reconciliation (Mutabakat) | PR open | #67 |
+| Activation invites (6 chars, Personel+Yönetici) — Gemini #66 continued on one branch | PR open; fixed: failed attempts were rolled back by RAISE (lock/throttle never engaged), `display_name` test error, registry-drift failure; added `public.nohut_activate_account`, BFF `/api/auth/activate` | #68 |
+| PWA sign-in gate (Giriş / İlk Aktivasyon / PIN) | in #68; production still shows "awaiting data" after sign-in | `pwa/src/shared/session.ts` |
+| Cloud read projections for apps | **StaffState read implemented** (`public.nohut_staff_state`: open Masa/Gel-Al orders, menu, employees; JWT identity, `tables.view`/`menu.view`, no contact data; SQL test + PWA `cloud-read.ts` + tests; in #68). **Not done:** online/platform orders, notices, OwnerOverview, MonthView, sales (Yönetici dashboard) | `supabase/migrations/20261129040000_nohut_app_staff_state.sql` |
+| Android Personel/Yönetici cloud login/activation parity | not started (local activation page exists, 6 chars) | |
+| iPhone status label, Finans/iPhone UI checks | not started | |
+| PWA deploy source binding (RE-05), installer uninstall tests (RE-06) | RE-05 `--commit-hash` and RE-06 WMI check already on main; no new tests | |
+| 10,000-order stress test | **owner-deferred, not verified** | owner correction 7256422174 |
+| Financial QA | reused from #46 (1,200 orders, 0 kuruş) and #58 | |
+| Final Setup.exe + 2 signed APKs + 2 PWAs | not built; physical acceptance required | |
+Production note: Supabase must allow e-mail sign-up without confirmation for `*@users.nohut.invalid`; no production migration/deploy applied.

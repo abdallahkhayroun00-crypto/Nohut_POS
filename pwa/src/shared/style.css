@@ -331,3 +331,6 @@ small.due,.due{color:var(--bad)} small.paid,.paid{color:var(--good)}
 .gate-logo{width:76px;height:76px;border-radius:18px;background:#fff;padding:5px;border:1px solid var(--line)}
 .gate-card h1{margin:10px 0 18px;font-size:1.5rem}
 .gate-card .form{text-align:left}
+
+.gate-tabs{display:flex;gap:6px;margin:0 0 12px}.gate-tabs .tab{flex:1;padding:9px 6px;border-radius:10px;border:1px solid var(--line);background:transparent;font-weight:700}.gate-tabs .tab.on{background:var(--brand,#1b5e3a);color:#fff}
+.form-error{min-height:1.2em;margin:8px 0 0;color:#b3261e;font-size:.9rem;text-align:left}

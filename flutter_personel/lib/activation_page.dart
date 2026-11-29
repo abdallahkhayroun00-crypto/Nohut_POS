@@ -8,13 +8,12 @@ import 'package:flutter/services.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
-/// Formats input as XXXX-XXXX from the code alphabet (no 0/O/1/I/L).
+/// Formats input as 6 uppercase alphanumeric characters (no hyphen/spaces).
 class ActivationCodeFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final raw = newValue.text.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    final clipped = raw.length > 8 ? raw.substring(0, 8) : raw;
-    final text = clipped.length > 4 ? '${clipped.substring(0, 4)}-${clipped.substring(4)}' : clipped;
+    final text = raw.length > 6 ? raw.substring(0, 6) : raw;
     return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
   }
 }
@@ -43,7 +42,7 @@ class _ActivationPageState extends State<ActivationPage> {
 
   String? _check() {
     if (user.text.trim().length < 3) return 'Kullanıcı adınızı girin.';
-    if (code.text.replaceAll('-', '').length != 8) return 'Aktivasyon kodu 8 karakterdir.';
+    if (code.text.length != 6) return 'Aktivasyon kodu 6 karakterdir.';
     if (pass.text.length < 8) return 'Şifre en az 8 karakter olmalı.';
     if (pass.text != pass2.text) return 'Şifreler aynı değil.';
     if (!RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) return 'PIN 5 rakam olmalı.';
@@ -104,7 +103,7 @@ class _ActivationPageState extends State<ActivationPage> {
             textCapitalization: TextCapitalization.characters, textInputAction: TextInputAction.next,
             inputFormatters: [ActivationCodeFormatter()],
             style: const TextStyle(letterSpacing: 3, fontWeight: FontWeight.w700),
-            decoration: const InputDecoration(labelText: 'Aktivasyon kodu', hintText: 'ABCD-EFGH',
+            decoration: const InputDecoration(labelText: 'Aktivasyon kodu', hintText: 'K7M2P9',
               prefixIcon: Icon(Icons.key_outlined))),
         ]),
         const SizedBox(height: 8),
