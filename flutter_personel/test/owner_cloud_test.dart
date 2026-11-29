@@ -30,6 +30,11 @@ CloudLink link(bool owner) => CloudLink(
           'has_pin': true, 'grants': [], 'permission_version': 1}}), 200);
       case 'logout':
         return http.Response('{}', 200);
+      case 'nohut_payroll_week':
+        return http.Response(jsonEncode({'ok': true, 'weekStart': '2026-11-23', 'today': '2026-11-30', 'rows': [], 'payments': [],
+            'echo': jsonDecode(r.body)}), 200);
+      case 'nohut_sales_analytics_view':
+        return http.Response(jsonEncode({'status': 'ok', 'sales': null}), 200);
       case 'nohut_owner_overview':
         return http.Response(jsonEncode({'status': 'ok', 'overview': {'day': '2026-11-29', 'cashCents': 1000, 'cardCents': 2500, 'orderCount': 3}}), 200);
     }
@@ -51,7 +56,13 @@ void main() {
     expect(api.cloudMode, true);
     final v = await api.overview('2026-11-29');
     expect(v['cashCents'], 1000);
-    await expectLater(api.request({'operation': 'ownerPayroll'}), throwsA(isA<FormatException>()
+    final pay = await api.request({'operation': 'ownerPayroll', 'weekStart': '2026-11-23'});
+    expect(pay['weekStart'], '2026-11-23');
+    expect((pay['echo'] as Map)['p_week_start'], '2026-11-23');
+    expect((pay['echo'] as Map)['p_permission_version'], 1);
+    final sales = await api.request({'operation': 'ownerSales', 'range': 'week'});
+    expect(sales['message'], contains('henüz veri yok'));
+    await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
   });
 }

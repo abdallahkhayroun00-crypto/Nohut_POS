@@ -84,11 +84,42 @@ class OwnerApi extends NohutApi {
     if (id.toString()!=employeeId) throw const FormatException('Yönetici değiştirilemez.');
   }
   Future<Json> request(Json payload) async {
-    if (cloudMode) throw const FormatException('Bu bölüm için restoran Wi-Fi’si ve Windows gerekli. Bulutta şimdilik özet görünür.');
+    if (cloudMode) return _cloudRequest(payload);
     final f = finance;
     if (f == null || !paired) throw const FormatException('Yönetim eşleştirmesi gerekli.');
     f.host=host;
     return f.managerRequest(payload);
+  }
+  /// Owner operations that already have an authorised cloud read. The rest
+  /// still need Windows and say so.
+  Future<Json> _cloudRequest(Json payload) async {
+    final c = cloud!;
+    final op = '${payload['operation']}';
+    String? range() { final r = '${payload['range'] ?? ''}'; return r.isEmpty ? null : r; }
+    Json args;
+    String fn;
+    switch (op) {
+      case 'ownerPayroll':
+        fn = 'nohut_payroll_week';
+        final w = '${payload['weekStart'] ?? ''}';
+        args = {if (w.isNotEmpty) 'p_week_start': w};
+      case 'ownerSales':
+        fn = 'nohut_sales_analytics_view';
+        args = {if (range() != null) 'p_range': range()};
+      case 'ownerTeamPerformance':
+        fn = 'nohut_team_performance_view';
+        args = {if (range() != null) 'p_range': range()};
+      default:
+        throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
+    }
+    final r = await c.read(fn, args);
+    final status = r['status'];
+    if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+    if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
+    if (r['sales'] == null && op == 'ownerSales' || r['team'] == null && op == 'ownerTeamPerformance') {
+      return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
+    }
+    return r;
   }
   /// Menü Yönetimi over the paired owner channel (owner: every edit).
   @override
