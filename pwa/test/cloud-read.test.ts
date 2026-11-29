@@ -33,4 +33,15 @@ describe('cloud read', () => {
     expect(seen!.get('Authorization')).toBe('Bearer access-synthetic-1');
   });
   it('tolerates garbage', () => { expect(toStaffState(null).orders).toEqual([]); });
+
+  it('Yönetici also reads the overview; a refusal just omits it', async () => {
+    const ov = { day: '2026-11-29', cashCents: 6000, cardCents: 4000, orderCount: 2, hourly: Array.from({ length: 24 }, (_, i) => (i === 9 ? 2 : 0)), orders: [{ id: 1, source: 'Masa', createdAt: 'x', totalCents: 10000 }] };
+    const f = (async (u: string) => new Response(JSON.stringify(u.endsWith('nohut_owner_overview') ? { status: 'ok', overview: ov } : { status: 'ok', state: {} }))) as unknown as typeof fetch;
+    const y = { ...sess, client: 'yonetici' as const };
+    const snap = await readSnapshot(cfg, y, f);
+    expect(snap.overview?.cashCents).toBe(6000);
+    expect(snap.overview?.hourly[9]).toBe(2);
+    const g = (async (u: string) => new Response(JSON.stringify(u.endsWith('nohut_owner_overview') ? { status: 'forbidden' } : { status: 'ok', state: {} }))) as unknown as typeof fetch;
+    expect((await readSnapshot(cfg, y, g)).overview).toBeUndefined();
+  });
 });
