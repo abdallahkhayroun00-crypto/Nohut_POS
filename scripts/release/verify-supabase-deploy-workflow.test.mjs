@@ -31,6 +31,8 @@ test('production deploy workflow is strictly manual workflow_dispatch with expli
   assert.match(yml, /::add-mask::\$\{SUPABASE_ACCESS_TOKEN\}/, 'must mask SUPABASE_ACCESS_TOKEN');
   assert.match(yml, /::add-mask::\$\{SUPABASE_DB_PASSWORD\}/, 'must mask SUPABASE_DB_PASSWORD');
   assert.match(yml, /::add-mask::\$\{NOHUT_VERIFY_AGENT_TOKEN\}/, 'must mask NOHUT_VERIFY_AGENT_TOKEN');
+  assert.match(yml, /supabase db dump --linked --file/, 'must create and verify pre-migration backup before apply');
+  assert.match(yml, /for fn in cloud-capabilities trendyol-proxy qr-publisher;/, 'must not deploy qr-publisher-check with --no-verify-jwt');
   assert.doesNotMatch(yml, /supabase\s+projects\s+create/i, 'must never create a new Supabase project');
   assert.doesNotMatch(yml, /NOHUT_TRENDYOL_PROXY_ENABLED\s*=\s*true/i, 'must never enable Trendyol proxy flag');
   assert.doesNotMatch(yml, /NOHUT_QR_PUBLISHER_ENABLED\s*=\s*true/i, 'must never enable QR publisher flag');

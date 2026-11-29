@@ -70,6 +70,7 @@ import 'platform_management.dart';
 import 'platform_management_ui.dart';
 import 'test_build.dart';
 import 'test_build_seed.dart';
+import 'windows_pin_lock.dart';
 
 part 'order_composer.dart';
 
@@ -83,7 +84,7 @@ void main() {
     installTestBuildGuards();
     prepareTestBuildStore();
   }
-  runApp(const NohutFalafelApp());
+  runApp(NohutFalafelApp(requirePin: !nohutTestBuild));
 }
 
 class Product {
@@ -135,7 +136,10 @@ class NohutFalafelApp extends StatelessWidget {
     this.databaseFile,
     this.startServer = true,
     this.inposGateway,
+    this.requirePin = false,
   });
+  /// The real app asks for the 4-digit Windows PIN once per start; tests do not.
+  final bool requirePin;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
@@ -155,6 +159,7 @@ class NohutFalafelApp extends StatelessWidget {
       databaseFile: databaseFile,
       startServer: startServer,
       inposGateway: inposGateway,
+      requirePin: requirePin,
     ),
   );
 }
@@ -165,7 +170,9 @@ class ManagerDesktop extends StatefulWidget {
     this.databaseFile,
     this.startServer = true,
     this.inposGateway,
+    this.requirePin = false,
   });
+  final bool requirePin;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
@@ -1652,7 +1659,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => widget.requirePin
+      ? WindowsPinGate(lock: windowsPin, child: _desk(context))
+      : _desk(context);
+
+  late final WindowsPinLock windowsPin = WindowsPinLock(localAuth);
+
+  Widget _desk(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([store, lan, tgo, onlineAlarm]),
     builder: (ctx, _) {
       final data = store.read().data;
@@ -3627,8 +3640,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     backupPanel: BackupPanel(service: backups, restore: restorer),
     cloudPanel: FirstSyncPanel(controller: firstSync),
     notificationHistory: NotificationHistoryPanel(store: store),
-    accountsPanel: AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
-        yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.requirePin) PinChangeCard(lock: windowsPin),
+      AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
+          yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    ]),
   );
 
   Widget _notice(String text) => Container(
