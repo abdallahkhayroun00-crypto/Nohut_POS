@@ -459,6 +459,7 @@ List<pw.Widget> _materials(Json state, String day) {
                 'BİM' => PdfColor.fromInt(0xffca283c),
                 'A101' => PdfColor.fromInt(0xff1686b5),
                 'Hakmar' => PdfColor.fromInt(0xff268052),
+                'Şok' => PdfColor.fromInt(0xffc98a00),
                 _ => _muted,
               }, bold: true),
               pw.SizedBox(height: 5),

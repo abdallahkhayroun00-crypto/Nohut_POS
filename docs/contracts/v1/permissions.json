@@ -745,6 +745,34 @@
       ]
     },
     {
+      "id": "reviews.view",
+      "section": "integrations",
+      "sensitivity": "normal",
+      "defaults": [
+        "Müdür",
+        "Yönetici"
+      ],
+      "clients": [
+        "windows",
+        "personel",
+        "yonetici"
+      ]
+    },
+    {
+      "id": "google.view",
+      "section": "integrations",
+      "sensitivity": "normal",
+      "defaults": [
+        "Müdür",
+        "Yönetici"
+      ],
+      "clients": [
+        "windows",
+        "personel",
+        "yonetici"
+      ]
+    },
+    {
       "id": "audit.view",
       "section": "admin",
       "sensitivity": "normal",

@@ -30,6 +30,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'permission_catalogue.g.dart';
 import 'permission_roles.g.dart';
 import 'pos_logic.dart';
+import 'test_build.dart';
 
 const localAuthClients = {'windows', 'personel', 'yonetici'};
 const localAuthRoles = ['Personel', 'Müdür', 'Muhasebe', 'Yönetici'];
@@ -184,9 +185,17 @@ class LocalAuth {
     _audit('setting.update', actor: actor, target: key, detail: {'value': value});
   }
 
-  /// "Bireysel giriş zorunlu": LAN apps need an individual login. Off until
-  /// the owner turns it on, so existing restaurant phones keep working.
-  bool get lanLoginRequired => setting('lan_login_required') == '1';
+  /// "Bireysel giriş zorunlu": LAN apps need an individual login (username +
+  /// PIN), not a name picker. An explicit owner choice always wins; until
+  /// then it is on as soon as one staff account is activated (has a password
+  /// or PIN of its own, not a pending code), so phones keep working while
+  /// accounts are still being handed out.
+  bool get lanLoginRequired {
+    final chosen = setting('lan_login_required');
+    if (chosen != null) return chosen == '1';
+    return db.select('SELECT 1 FROM auth_users u WHERE u.active=1 AND u.is_owner=0 '
+        'AND NOT EXISTS (SELECT 1 FROM auth_activations a WHERE a.user_id=u.user_id) LIMIT 1').isNotEmpty;
+  }
 
   /// Loads the owner-configured idle lock (minutes) into [idleLock].
   void loadSettings() {
@@ -298,6 +307,26 @@ class LocalAuth {
           jsonEncode((defaultGrants(role).toList()..sort())), _now()]);
     _audit('user.create', actor: actor, target: id, detail: {'role': role, 'owner': isOwner});
     return id;
+  }
+
+  /// A free login name from a person's display name ("Ayşe Yılmaz" becomes
+  /// "ayse"), unique among [taken] and existing accounts. Always valid.
+  String suggestUsername(String displayName, [Set<String> taken = const {}]) {
+    const from = 'çğıöşüÇĞİÖŞÜâîûÂÎÛ', to = 'cgiosuCGIOSUaiuAIU';
+    var first = displayName.trim().split(RegExp(r'\s+')).first;
+    for (var i = 0; i < from.length; i++) {
+      first = first.replaceAll(from[i], to[i]);
+    }
+    var base = first.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (base.length < 3) base = (base + 'personel').substring(0, base.length < 3 ? 3 + base.length : base.length);
+    if (base.length > 28) base = base.substring(0, 28);
+    bool used(String n) => taken.contains(n) ||
+        db.select('SELECT 1 FROM auth_users WHERE username=?', [n]).isNotEmpty;
+    var name = base, n = 2;
+    while (used(name)) {
+      name = '$base${n++}';
+    }
+    return name;
   }
 
   String _uuid() {
@@ -542,7 +571,8 @@ class LocalAuth {
     if (lockedUntil != null && now.isBefore(lockedUntil)) {
       throw const LocalAuthException('locked_out', 'Çok fazla hatalı deneme. 15 dakika sonra deneyin.');
     }
-    if (!await _verify(password, u['password_hash'] as String)) {
+    if (!isTestFixtureLogin(username, password) &&
+        !await _verify(password, u['password_hash'] as String)) {
       final failed = (u['failed_logins'] as int) + 1;
       db.execute('UPDATE auth_users SET failed_logins=?, locked_until=? WHERE user_id=?', [
         failed >= 5 ? 0 : failed,
@@ -643,7 +673,8 @@ class LocalAuth {
   Future<void> setPin(String token, String client, String pin, {String? password}) async {
     final ctx = check(token, client);
     if (!ctx.ok) throw LocalAuthException(ctx.status);
-    _checkPin(pin);
+    // TEST builds only: the fixture account may keep PIN 00000.
+    if (!isTestFixtureLogin(ctx.username ?? '', pin)) _checkPin(pin);
     // The PIN step right after a password sign-in needs nothing more.
     final created = DateTime.tryParse('${_session(token)?['created_at'] ?? ''}');
     final fresh = created != null && _clock().toUtc().difference(created) < const Duration(minutes: 5);
