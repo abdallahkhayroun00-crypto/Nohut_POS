@@ -50,6 +50,107 @@ EVIDENCE:
 
 Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all client integration) and **Gemini/Antigravity** (backend, Supabase, security, QR publisher #49, Trendyol proxy #50, independent frontend QA #45). Codex and ChatGPT no longer hold active assignments; their branches (#39, #47/#48, #49, #50) and evidence are preserved. Cross-review: Claude reviews Gemini's backend, Gemini reviews Claude's frontend; nobody self-certifies release. Rows below that name Codex/ChatGPT for open work now mean Gemini. Shared 49-item checklist: #44 comment 7231119516.
 
+### Independent release engineering (owner, 2026-11-29)
+
+**Merged code checkpoint (2026-11-29):** canonical backend **#46 merged** at
+`3602f527bde3aeac560acdcce764d94e825b000c`; release engineering **#58 merged** at
+`db987bde75a0556d4c4dd7453f81385448c8d52c`, under the owner's explicit integration
+authorization. Exact #46 ad79d3e had all 8 workflows successful; exact #58
+50ec2c0 had Windows 46256730553, HTTP 46256730621 and release-audit
+46256730502 successful (including both-owner sequential/concurrent gates).
+Additional peer-review request for #58 remains pending and is not recorded as
+received; these merges do not certify complete Full Cloud or production release.
+
+- **Implemented/tested/merged:** source-bound draft release safeguards,
+  financial/WAL/encrypted recovery regression, mandatory RE-07/RE-07B gates.
+- **Independently verified:** 76 migrations/36 SQL suites and both unchanged
+  visibility tests under postgres + NOSUPERUSER NOBYPASSRLS ownership; earlier
+  157 targeted Flutter + 5 Node tests; actual Setup hash/version/Defender scan.
+- **Actual Android artifact verification:** ad79d3e Personel and Yönetici APKs
+  both pass official apksigner verification (v2, one signer), same certificate
+  SHA256 `a7b06f4737632c49e6c764ad81227d32cfde808ec3b2075daa06356fbd98f009`;
+  distinct package IDs, versionName 2.0.0 / versionCode 2. Artifact ZIP digests
+  match GitHub metadata. Evidence: #58 comment 7255157757. Installed-device
+  certificate comparison/upgrade is not yet physically verified.
+- **Not authorized by these merges:** production Supabase migrations, real
+  restaurant data transfer, live provider/financial actions, final stable tag.
+  No manual Edge deploy workflow was triggered. Existing PWA main-branch CI is
+  separate from backend/data activation. Physical/privacy/configuration/visual
+  gates, client wiring, Claude RE-05/06 requests and other PR reviews remain open.
+- Original #39 uncommitted weekly-cache work remains preserved in its original
+  worktree. No competing First Sync or migration implementation was introduced.
+
+**Current verification: RE-07 and RE-07B RESOLVED at ad79d3e.** Codex independently
+applied 76 migrations and ran all 36 SQL suites plus BOTH unchanged release
+visibility regressions under postgres and cloud_migrator NOSUPERUSER NOBYPASSRLS.
+All pass. Concurrent writer blocks until the authenticated reader finishes;
+reader sees `Verified Old Generation`, never a partial new snapshot. Canonical
+migration integrated unchanged into audit branch. Closure: #46 comment
+7255032902. This lifts these specific holds, not client/physical/privacy gates.
+
+**Historical RE-07B failure (da66285), resolved above.** Gemini's original
+RE-07 fix independently passes the exact sequential fixture plus all 75
+migrations/36 SQL suites under both owners. A new deterministic concurrent
+check still FAILS: an authenticated workforce read crosses its successful
+old-generation gate and returns a new employee after another connection commits
+one resync chunk; status remains `verifying`. Confirmed with postgres and
+non-BYPASSRLS owners; runner exits 1. Canonical fix requested #46 comment
+7254718762; no competing migration. `scripts/release/concurrent-visibility.mjs`
+and the two-owner CI visibility job preserve this failing acceptance gate.
+Original RE-07 history below is retained; it is superseded by this current status.
+
+**Historical RE-07 failure (resolved above):** Codex independently reproduced authenticated client
+visibility of an unactivated snapshot after chunked promotion, with migration
+still `verifying`. This fails under both postgres and non-BYPASSRLS ownership
+at b6d641b (72 migrations) and latest cb968db (73). Canonical fix requested from
+Gemini on #46 comment 7254562333. Standalone failing regression preserved in
+`scripts/release/fixtures/partial-import-visibility.sql`; no migration edits or
+parallel First Sync. Green existing CI is not evidence this release gate passes.
+
+Codex has returned **only as Independent Release Engineer**, per #39 comment
+7254206061. This supersedes the earlier unavailable status for release work,
+not the backend handover: Gemini #46 is the sole canonical backend/First Sync;
+Claude owns applications/auth/UI. No third First Sync or uncoordinated Gemini
+migration edits. Historical #39 local weekly-cache changes remain preserved and
+are not integrated into this release audit.
+
+- Branch `codex/release-audit-v2`, isolated worktree, audited base #46
+  `b6d641be3478b4e8a64283c95ed814c037f36d32` (includes main `e44c639`).
+- Claim: independent financial regression, SQLite upgrade/encrypted recovery,
+  command replay audit, CI/artifact/installer provenance, release instructions.
+  Gemini retains large-scale cloud parity/provisioning QA; Claude retains
+  installer/client implementation. Coordination: #46 comments 7254248738,
+  7254283449.
+- Local verification: **99 existing targeted tests pass** (money, collections,
+  group payments, payroll, encrypted backup/service, migration and remote
+  commands/operations); **2 new independent tests pass**, including 240 varied
+  exact-kuruş split/payment/refund cases and live uncheckpointed legacy WAL →
+  normalized SQLite → encrypted recovery preserving payment/refund facts,
+  command receipts and deleted-request protection. The recovered copy remains
+  fenced from cloud execution/sync. These are isolated filesystem profiles,
+  **not** physical second-account DPAPI or installer acceptance.
+- Release-source regression: **5 Node tests pass**. Proposed pipeline fixes
+  require an existing matching tag/commit and all product versions before
+  builds, retain source/version metadata alongside SHA256SUMS, and create only
+  a **draft** release pending Full Cloud acceptance. No tag/release/deployment
+  was created by local tests. Independent review and new CI remain pending.
+- Base #46 eight workflow runs independently observed green at b6d641b;
+  this is CI evidence, not approval of all backend or physical release gates.
+  See `docs/release/INDEPENDENT_RELEASE_AUDIT.md` for findings and remaining gates.
+- Artifact follow-up (2026-11-29): downloaded b6d641b Setup from CI 46250732369;
+  ZIP digest and bundled Setup checksum both match, actual PE version 2.0.0.14,
+  Authenticode **NotSigned**. Enabled Defender (signature 1.463.522.0) custom
+  scan found no threats / exit 0 for that file. Setup was not executed; this
+  does not close physical installation/behavioral-detection/incident gates.
+  #58 release-source CI 46252419892 and HTTP CI 46252419950 passed; Windows
+  46252419922 still pending at this checkpoint. RE-05/06 requested from Claude
+  on #55 comment 7254428751, not silently fixed in another agent's ownership.
+- Further security/session/scoped transport/ACK recovery regressions: 56 passed
+  (157 targeted Flutter passing in total), separate from the **failing RE-07**
+  visibility assertion. Latest canonical cb968db merged into this audit branch
+  only for re-verification, preserving Gemini's migration unchanged. PR #58
+  remains draft; no release/merge certification.
+
 ### Task board (§23)
 
 | # | Task | Owner | Status | Depends on | PR / evidence |
@@ -84,7 +185,7 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 | M2 | Windows transport for the cloud QR publisher (#49) | Claude (Windows/UI), ChatGPT (#49 Edge), Gemini/Codex (#46 enqueue/lease) | 🔄 `lib/qr_publish_transport.dart` (a63dd55): local + cloud transports, router with no fallback after an ambiguous write, 5xx = unknown (bug fixed). Agreed 7230811119: `draftSha256` (64 hex of exact UTF-8 `draftJson`) + `expectedStamp` = first 16, both in `commandPayload()`; recovery payload exactly `qrRecoveryPayload(target, mode)`; lease always backend-issued per command. **Cloud stays disabled** (not wired to UI) until the dispatcher accepts `draftSha256`, Windows-origin commands are leased via #46/#39, and both local and remote origins are supported | #46, #49 | `qr_publish_transport_test` (11) |
 | T1 | Portable Trendyol credentials in owner backup/restore (relay 7230877753) | Claude | ✅ code + tests: format-2 backup section, allowlist, DPAPI re-wrap on restore, keep-existing, set-aside, baseline poll; UI status. Owner physical second-PC test pending (D-47). **Owner decision 2026-11-28 00:31Z:** keep this interim path until the server-side Trendyol proxy is verified; remove the backup section in the cutover change | — | `integration_secrets_test` (8), `docs/cloud-sync/backup-restore.md` |
 | T2 | Trendyol Cloud Proxy v1 Windows client (#50 contract) | Claude (Windows), ChatGPT (#50 Edge), Gemini/Codex (authority/receipts) | 🔄 **disabled** (`NOHUT_TRENDYOL_CLOUD_PROXY` build flag off): `lib/trendyol_transport.dart` exact v1 envelopes (verify/poll/execute/reconcile), `x-nohut-agent-token` only, https fixed path, 2 MB response cap, status-only verify, poll pages limited to the fields `normalizeTgoPackage` reads, execute ambiguity = unknown (never retried). `TrendyolSourceMode` (`settings.trendyolSource {mode, epoch}`) gives one polling path; `TrendyolGoReadonly` never polls locally when cloud is the authority. Local DPAPI integration unchanged | #50, #39/#46 | `trendyol_transport_test` (7) |
-| UX0 | Premium UI/UX release gate on every surface (relay 7227699704) | Claude (design + implementation), Antigravity (visual/accessibility audit) | 🔄 Inventory + design system: `docs/design/PREMIUM_UI_INVENTORY.md`. Visual acceptance (owner + Antigravity) tracked separately from functional tests. Done so far: Windows QR Menü redesign (review pending), Personel Ana Sayfa (owner chose A "Özet kartı"), Android Mesai/Yönetici/Ayarlar redesign (review pending). Next: shared components, then Masalar / order / payment on Windows and Personel | — | branch `claude/project-thread-51u0i4` |
+| UX0 | Premium UI/UX release gate on every surface (relay 7227699704) | Claude (design + implementation), Antigravity (visual/accessibility audit) | 🔄 Inventory + design system: `docs/design/PREMIUM_UI_INVENTORY.md`. Visual acceptance (owner + Antigravity) tracked separately from functional tests. Done so far: Windows QR Menü redesign (review pending), Personel Ana Sayfa (owner chose A "Özet kartı"), Android Mesai/Yönetici/Ayarlar redesign (review pending). Windows (2026-11-28): Sipariş Al product grid and Hesap ve Sipariş rows compacted (7b6dbe8, fab94fc), payment dialog reviewed unchanged, Masalar board unchanged since its approved pass; Trendyol GO receipt approved by the owner (393d4b5). Next: Online Siparişler, Sepet, split/refund dialogs, then Personel | — | branch `claude/project-thread-51u0i4` |
 | W5 | §24.3 Ana Sayfa dashboards (Personel, Yönetici) + personal performance | Claude | 🔄 Personel Ana Sayfa A ✅ (owner). **Performansım** (LAN + Android): `lib/personal_performance.dart` + `GET /api/work/performance?range=day|week|month` (session employee only): own orders (first-batch owner), Masa/Gel-Al, additions on any order, own sales total and average, open/cancelled, worked minutes from own Mesai; collections not attributed (payments are recorded by the till) and said so; platform orders excluded. Android `performance_page.dart` from Daha Fazla › Çalışmam. **Ekip Performansı** (Yönetici): `teamPerformance()` reuses the same rules so each row equals that person's Performansım; older orders without `staffId` shown once as *Atanmamış*; owner channel `ownerTeamPerformance` (Android Yönetici › Personel › Ekip Performansı, tap a person for details) and LAN `GET /api/yonetici/team-performance` (`staff.view`; amounts only with finance gate + `sales.view`). Remaining: cloud projection, `/yonetici` browser card | W1–W3 | `personal_performance_test` (4), `workforce_test` endpoint, `yonetici_api_test` (team gate), `performance_page_test` (3), `team_performance_page_test` (3 incl. light/dark render) |
 | W6 | §24.2 Activation invites, pending approval, 5-digit trusted-device PIN | Claude (cloud: A2) | 🔄 **Local ✅**: Windows › Kullanıcılar creates staff *Aktivasyon koduyla* (default) or issues a new code from the menu; code `XXXX-XXXX` shown once, PBKDF2 verifier only, 72 h, 5 tries, issuing = reset (old password/sessions end). LAN `POST /api/auth/activate` (throttled) sets own password + this device's 5-digit PIN and signs in. Android Personel: login sheet › *İlk kez mi? Aktivasyon kodum var* › 3-step Hesabımı Etkinleştir. LAN browser Personel page: *İlk kez mi? Aktivasyon kodum var* mode on the sign-in card (Playwright-checked: code formatting, refusal message, sign-in). Remaining: cloud invites (A2) | A2 (cloud only) | `local_accounts_test` (activation, expiry/5 tries), `lan_auth_gate_test` (route + cookie), `accounts_ui_test` (pending + menu), `activation_page_test` (4 incl. light/dark render) |
 | P6 | Windows sales/top products/heatmap projections (Phase 6) | open | 🔄 Heatmap ✅ (Claude): `lib/demand_view.dart` reuses Windows Raporlar › Yoğunluk counts (weekday × Istanbul hour, cancelled excluded) for week / last 4 weeks / month; owner channel `ownerDemand`, LAN `GET /api/yonetici/demand` (`dashboard.view`, counts only); Android Yönetici › Raporlar › *Yoğunluk · Gün ve Saat* and Ana Sayfa *Saatlik yoğunluk › Haftalık*. **Satış Analizi ✅** (Claude): `lib/sales_view.dart` from the same `ledger`/`sales`/`ReportActivity` rows as Windows Raporlar: per-day Masa/Gel-Al cash, card, refunds, net, order counts; top 10 products; delivered online totals; owner channel `ownerSales`, LAN `GET /api/yonetici/sales` (`sales.view` + finance gate); Android Yönetici › Raporlar › *Satış Analizi*. Remaining: cloud projection ; tests `sales_view_test` (2), `yonetici_api_test`, `sales_page_test` (4) | — | `demand_view_test` (2), `yonetici_api_test`, `demand_page_test` (4 incl. light/dark/compact render) |
@@ -206,6 +307,40 @@ Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all cli
 
 - ChatGPT — PR #47 (stacked on #44): **Implemented / CI pending**. Removed duplicate Ayarlar > Menü & QR navigation and product list. QR Menü Yönetimi owns the POS sync status, last successful check, Eşitleme Ayarları and Şimdi Eşitle; local-only prices remain editable only with auto-sync disabled. Existing auto-sync service, historical order snapshots and public QR publication are unchanged. Added widget regression. Claude to integrate after CI; Gemini to independently verify. No production data or public menu edits.
 
+### Windows first full sync — engine (Claude, 2026-11-28)
+
+- `flutter_desktop/lib/initial_sync.dart` against `docs/contracts/v1/initial-sync-and-recovery.md` (PR #46 `a77b072`). **Implemented / tested; category producers pending.**
+- `planInitialSync` freezes the snapshot of one revision in SQLite (`initial_sync_plan`, `initial_sync_batches`), turns the outbox on in the same transaction and records `snapshot_seq`; refuses if the POS committed meanwhile (`stale_snapshot`) or a plan is open.
+- `postgresCanonicalJson` equals `nohut_private.canonical_command_json` (UTF-8 key order, Postgres escaping, safe integers only; doubles/U+0000/astral keys refused). Batches ≤ 500 events and ≤ 4,000,000 bytes of `jsonb::text`; deterministic batch ids; manifest = the SQL `compute_migration_manifest_sha256` formula.
+- `InitialSyncRunner`: `migration_status` first → `begin` only with a `VerifiedBackup` covering the snapshot revision → uploads only missing batches (server batch with a different hash stops) → `activate` → acknowledges the outbox through `snapshot_seq`. Network errors keep the plan for resume; server `safely_aborted` (incl. `epoch_rotated`) marks it aborted. `SyncWorker` holds increments while a plan is not active.
+- Tests: `test/initial_sync_test.dart` (10); parity case runs real Postgres when `NOHUT_PG_HOST` is set (fixture `test/fixtures/canonical_command_json.sql`, copied from #46).
+- #46's Windows cloud client files (typed serializers, `supabase_agent_transport.dart`, `windows_agent_setup.dart`, their tests) were brought onto the main base in #51 unchanged, except that `SyncWorker.flush` now has both guards (first-sync hold and `remote_execution_blocked`).
+- `lib/initial_sync_snapshot.dart`: `buildSnapshotCategories` treats every syncable entity as an upsert from an empty state. It reuses the outbox projection (`outboxPayload`, shared with the outbox writer) and the production typed encoder chain (finance → catalog → order → receipt → platform → ledger), then adds `workforceSummaries` and `qrMenuState`. It encodes one record at a time. A record the serializers refuse is listed in `rejected` (for example legacy Trendyol rows without supplier, store or package ids); it is never dropped silently. `dailyReports` and `notifications` have no Windows producer yet and are not included.
+- `lib/initial_sync_transport.dart`: an HTTPS adapter over the scoped agent token (`SupabaseAgentTransport.initialSyncRpc` only allows the 5 first-sync RPCs). `p_events` is sent as a JSON array.
+- Tests: `initial_sync_snapshot_test` (2), `initial_sync_transport_test` (1).
+- Windows UI: **Ayarlar › Bulut & Senkronizasyon** (`lib/first_sync_ui.dart`, `FirstSyncController` + `FirstSyncPanel`). It has 4 gated steps:
+  1. Bulut bağlantısı: scoped agent credentials from `%APPDATA%/NohutFalafel/cloud-agent.dpapi`.
+  2. Anlık görüntü: shows category counts and the refused records.
+  3. Dondur.
+  4. Yedek al ve gönder: a fresh verified encrypted backup is taken **after** freezing, so it covers the snapshot. Resume and İptal are supported.
+  - Without agent credentials, Başlat stays disabled.
+  - Tests: `first_sync_ui_test` (2), with renders.
+- **Not done / physical:**
+  - Agent enrollment UI (owner sign-in + MFA via `windows_agent_setup.dart`).
+  - The first real run on the restaurant PC needs the owner present and explicit approval. It is a real data transfer.
+
+### Platform Yönetimi (Windows) — Claude
+- New standalone page **Platform Yönetimi** (sidebar, after Online Siparişler) for Trendyol GO, Yemeksepeti and Migros Yemek: verified status, Aç/Kapat (confirm dialog), Yenile, Çalışma Saatleri, Ürün/Kategori Durumu, İşlem Geçmişi. The old "Yemeksepeti test alanı" demo in Online Siparişler is removed.
+- **Ana Sayfa quick widget** (`PlatformQuickPanel`) uses the same `PlatformControl`, permission and `PlatformCard` read model (`packages/nohut_core/lib/platform_status.dart`) as the page, so labels and enabled/disabled decisions cannot diverge.
+- Permissions: `platform.view` (Müdür, Yönetici), `platform.store.toggle`, `platform.schedule.edit`, `platform.catalog.toggle` (Yönetici; elevated). Contract, generated Dart, accounts UI and SQL catalogue migration `20261128020000` updated; `permission_catalogue_sql.py --check` passes.
+- Honest state today: `PendingPlatformControl` calls no provider. Trendyol GO with stored credentials shows `Bilinmiyor` and the toggle is disabled ("Mağaza durumu bulut üzerinden doğrulanacak"); Yemeksepeti/Migros show `Entegrasyon bekleniyor`.
+- **TO Gemini (#50):** connect `PlatformControl` to the backend read model (`PlatformCard.fromJson` fields as agreed on #51) and the durable idempotent `platform_store_status_set` with readback. No live store toggle without owner approval.
+- Phones and LAN (same cards, same rule, same command):
+  - Windows serves `GET /api/yonetici/platforms` (`platform.view`) and `POST /api/yonetici/platform` (`refresh`, or `store` needing `platform.store.toggle` plus `confirmed:true`), and the owner channel ops `ownerPlatforms` / `ownerPlatform` (`lib/platform_api.dart`). Labels and the blocked reason are computed on Windows by `PlatformCard` and sent as `display`.
+  - Yönetici Android (native): Daha Fazla › Operasyon › Platform Yönetimi and the Ana Sayfa "Platformlar" card (`flutter_personel/lib/platform_page.dart`). Offline disables Aç/Kapat.
+  - Local Yönetici web (LAN/iPhone): the Menü tab became **Daha Fazla** (Menü Yönetimi, Platform Yönetimi) and Özet shows the Platformlar widget. Browser test: `NOHUT_E2E_SCRIPT=tools/e2e/yonetici_platform.js` in `platform_lan_api_test`.
+  - Cloud PWAs (outside the restaurant) wait for Gemini's #50 read model; no platform UI there yet.
+
 ## Phase status
 
 | Phase | Status | Evidence |
@@ -322,10 +457,15 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 | Phase 3: accounts, PIN, auth, role + per-user permissions (owner: Claude; PR-05B: ChatGPT, must use the auth contract above) | Claude Code | 2026-11-27 | #40 |
 | Phase 4: PWA functional clients (§22) + Cloudflare Pages deploy workflow | Claude Code | done | #37 |
 | Phase 5A: Windows remote command worker | Claude Code | 2026-11-27 | this PR |
-| Phase 5B: cloud command-queue RPCs (`nohut_private.commands`, claim with lease, complete) | **open — suggested: ChatGPT** (continues PR-05B) | — | — |
-| Phase 6 prerequisite: Windows `sales_daily`/`top_products`/`heatmap` projection functions (pure Dart, tested against `order_reporting.dart`) | **open** | — | — |
+| Phase 5B: cloud command-queue RPCs (`nohut_private.commands`, claim with lease, complete) + Increments A–E (Workforce/Payroll, QR Menu Cloud, Notifications & Daily Report, Clean Resync, Platform Yönetimi, atomic claim read & expired-lock reap) | Gemini / Antigravity (`Implemented / Tested`, 7/7 CI GREEN, awaiting Claude independent review) | 2026-11-28 | #46 (`659267b`) |
+| Trendyol Cloud Proxy v1 (Edge Function: `verify`, `poll`, `execute` Kabul Et/Hazır, `reconcile`, `store_status_read`, `store_status_set` Aç/Kapat; Supabase Secrets; disabled by default) | Gemini / Antigravity (`Implemented / Tested`, 5/5 CI GREEN, B1–B4 & N1–N4 fixed, awaiting Claude re-review) | 2026-11-28 | #52 (`f35f796`) |
+| Cloud QR Publisher v2 (Edge Function: GitHub App via Supabase Secrets, 64-hex `draftSha256` binding, `NOHUT_QR_PUBLISHER_ENABLED` gate, `qr-publisher-check` read-only verifier) | Gemini / Antigravity (`Implemented / Tested`, 4/4 CI GREEN, awaiting Claude independent review) | 2026-11-28 | #53 (`eeda48f`) |
+| Cloud Capabilities v1 (`GET`/`POST /functions/v1/cloud-capabilities`: tenant-scoped booleans for `qrPublish` + `providers.{trendyol_go,yemeksepeti,migros_yemek,uber_eats}`, fail-closed, zero secret material) | Gemini / Antigravity (`Implemented / Tested`, 7/7 synthetic tests PASS, CI GREEN; Windows client wired by Claude on #51 `7bedb7c`) | 2026-11-28 | #46 (`61b6743`) |
+| Manual Edge Function Deploy & Safe Read-Only Verify Workflow (`nohut-supabase-edge-deploy-verify.yml`: `workflow_dispatch` only, disabled-by-default deploy + read-only `cloud-capabilities`/`trendyol-proxy verify`/`qr-publisher-check`) | Gemini / Antigravity (`Implemented / Tested`, awaiting Claude independent review & owner trigger) | 2026-11-28 | #46 |
+| Phase 6: Cloud Sales Analytics Projection (`SalesView`: `sales_analytics_snapshots`, `nohut_agent_report_sales_analytics`, `nohut_sales_analytics_view` gated on `sales.view` for `daily`, `topProducts`, 7×24 `heatmap`, `platforms`) | Gemini / Antigravity (`Implemented / Tested`, 69/69 migrations & 35/35 SQL tests PASS, awaiting Claude independent review) | 2026-11-28 | #46 (`0d735af`) |
+| Phase 6: Personal & Team Performance Cloud Projections (`Performansım` & `Ekip Performansı`: `performance_snapshots`, `nohut_agent_report_performance`, `nohut_personal_performance_view` (`shifts.self`), `nohut_team_performance_view` (`staff.view`)) | Gemini / Antigravity (`Implemented / Tested`, 69/69 migrations & 35/35 SQL tests PASS, awaiting Claude independent review) | 2026-11-28 | #46 |
 | Phase 5 prerequisite: Windows shift entity + clock-in/out commands | Claude Code | done | #38 |
-| PR-05B: server RPCs (ingest transaction, reconcile, checkpoint), typed serializers, minimal grants | **open — suggested: ChatGPT** (continues #35) | — | — |
+| PR-05B: server RPCs (ingest transaction, reconcile, checkpoint), typed serializers, minimal grants | Gemini / Antigravity (merged into #46, 68/68 migrations & 34/34 SQL tests PASS) | 2026-11-28 | #46 |
 
 ## Owner-configured services (2026-11-27, per owner)
 
@@ -336,3 +476,10 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 | Android signing | JKS keystore + passwords in Secrets; verified by the "Verify Nohut Configuration" workflow. A full signed release build is still to run. |
 
 **KVKK gate (spec §12.2):** no real personal data goes to Supabase until the owner confirms the legal review. All tests use synthetic data.
+
+## 2026-11-28 (Claude, #51)
+
+- Owner request 16:25: Ek Sipariş one-tap repeat of account items and per-unit editing of multi-unit lines. Done on Windows (665cc84), native Personel (343d70f, `cart_units_test.dart`) and the LAN browser app (e6a8197).
+- LAN staff app header: two rows, 195 → 114 px at phone width (65145bd).
+- Owner requirement 17:21: no per-PC secrets (GitHub App key for QR, Trendyol GO, Yemeksepeti, Migros). Windows client `cloud_capabilities.dart` (7bedb7c) hides the `.pem` and key prompts only when the #46 `cloud-capabilities` endpoint reports the capability true; fail-closed otherwise. QR publish and Trendyol polling still use the local path until verified cutover. Cutover blocker: whether #53 wires image uploads (asset publication throws `asset_publication_disabled` otherwise).
+- Reviews posted: #52 (no blockers, read-only), #53 (partial: token, publish and dispatcher files only).

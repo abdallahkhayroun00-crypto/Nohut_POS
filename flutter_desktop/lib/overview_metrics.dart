@@ -99,6 +99,53 @@ String shiftDay(String day, int days) {
   return (cashCents: cash, cardCents: card, refundCents: refunds);
 }
 
+/// Why Performans (sales opened on [day]) and Nakit + Kart (money received on
+/// [day]) can differ. By construction
+/// `sales - unpaid - paidLater + otherReceipts == cash + card`.
+class DayReconciliation {
+  const DayReconciliation({required this.salesCents, required this.unpaidCents,
+    required this.paidLaterCents, required this.otherReceiptsCents,
+    required this.collectedCents, required this.refundCents});
+  final int salesCents, unpaidCents, paidLaterCents, otherReceiptsCents,
+      collectedCents, refundCents;
+  /// Normally 0. Non-zero means money and sales disagree for a reason that is
+  /// not one of the named lines (for example an order edited after payment).
+  int get residualCents =>
+      collectedCents - (salesCents - unpaidCents - paidLaterCents + otherReceiptsCents);
+}
+
+DayReconciliation dayReconciliation(Json state, String day) {
+  final ids = <int>{};
+  var sales = 0, unpaid = 0;
+  for (final o in asMaps(state['orders'])) {
+    if (!['Masa', 'Gel-Al'].contains(o['source']) || o['cancelled'] == true ||
+        o['demoRemoteStatus'] != null || !onIstanbulDay(o['createdAt'], day)) {
+      continue;
+    }
+    ids.add(o['id'] as int);
+    sales += orderTotalCents(o);
+    unpaid += orderDueCents(o);
+  }
+  var other = 0, later = 0, refunds = 0;
+  for (final e in ledger(state)) {
+    if (e.source != 'Masa' && e.source != 'Gel-Al') continue;
+    if (e.method != 'Nakit' && e.method != 'Kart') continue;
+    final instant = DateTime.tryParse(e.stamp);
+    if (instant == null) continue;
+    final onDay = istanbulDay(instant) == day;
+    if (ids.contains(e.orderId)) {
+      if (!onDay && istanbulDay(instant).compareTo(day) > 0) later += e.amount;
+    } else if (onDay) {
+      other += e.amount;
+    }
+    if (onDay && e.amount < 0) refunds += -e.amount;
+  }
+  final c = dayCollections(state, day);
+  return DayReconciliation(salesCents: sales, unpaidCents: unpaid,
+    paidLaterCents: later, otherReceiptsCents: other,
+    collectedCents: c.cashCents + c.cardCents, refundCents: refunds);
+}
+
 class ProductSales {
   const ProductSales(this.name, this.quantity, this.cents);
   final String name;

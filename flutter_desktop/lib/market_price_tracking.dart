@@ -298,6 +298,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
       case 'bim': return const Color(0xffD52D35);
       case 'a101': return const Color(0xff1674C6);
       case 'hakmar': return const Color(0xff26894C);
+      case 'sok': return const Color(0xffC98A00);
       default: return NohutBrand.green;
     }
   }
