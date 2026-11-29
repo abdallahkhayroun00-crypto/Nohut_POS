@@ -84,8 +84,12 @@ jobs:
           if (!$native) { throw 'RAW spooler C# code missing' }
           Add-Type -TypeDefinition $native
       - name: Compile Windows desktop release
+        shell: pwsh
         working-directory: flutter_desktop
-        run: flutter build windows --release
+        env:
+          NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
       - name: Bundle the Visual C++ runtime
         shell: pwsh
         run: |

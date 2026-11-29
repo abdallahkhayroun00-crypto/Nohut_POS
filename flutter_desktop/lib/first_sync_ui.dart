@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as paths;
 import 'package:sqlite3/sqlite3.dart' show Database;
 
+import 'agent_setup_ui.dart';
 import 'backup_service.dart';
 import 'initial_sync.dart';
 import 'initial_sync_snapshot.dart';
@@ -182,6 +183,21 @@ class FirstSyncController extends ChangeNotifier {
     };
   });
 
+  /// One click: prepare → freeze → backup → upload → activate. Resumes an
+  /// open plan; never re-prepares over an existing frozen plan.
+  Future<void> oneClick() async {
+    if (busy || active) return;
+    await checkConnection();
+    if (!connected) return;
+    if (!planOpen) {
+      await prepare();
+      if (build == null) return;
+      await freeze();
+      if (!planOpen) return;
+    }
+    await start();
+  }
+
   Future<void> cancel() => _guard(() async {
     final t = await transport();
     if (t == null) {
@@ -196,8 +212,10 @@ class FirstSyncController extends ChangeNotifier {
 }
 
 class FirstSyncPanel extends StatefulWidget {
-  const FirstSyncPanel({super.key, required this.controller});
+  const FirstSyncPanel({super.key, required this.controller, this.provision});
   final FirstSyncController controller;
+  /// Null hides the one-time setup card (tests / non-Windows).
+  final ProvisionAction? provision;
   @override
   State<FirstSyncPanel> createState() => _FirstSyncPanelState();
 }
@@ -283,6 +301,21 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
     final frozen = c.planOpen || c.active;
     final scheme = Theme.of(context).colorScheme;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (!c.connected && widget.provision != null)
+        AgentSetupCard(provision: widget.provision!, onDone: c.checkConnection),
+      if (c.connected && !c.active)
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Tek tuşla ilk senkronizasyon', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(height: 4),
+          const Text('Şifreli yedek otomatik alınıp doğrulanır; veriler hazırlanır, gönderilir, doğrulanır ve etkinleştirilir. '
+              'Yarıda kalırsa buradan devam edilir.'),
+          const SizedBox(height: 10),
+          FilledButton.icon(key: const ValueKey('first-sync-one-click'),
+            onPressed: c.busy ? null : c.oneClick,
+            icon: const Icon(Icons.cloud_sync_outlined),
+            label: Text(c.plan?.status == 'uploading' ? 'Devam Et' : 'İlk Senkronizasyonu Başlat')),
+        ]))),
       _step(1, 'Bulut bağlantısı',
         c.connected ? 'Bu bilgisayar buluta kayıtlı.' : 'Önce bu bilgisayarı sahibin hesabıyla buluta kaydedin.',
         done: c.connected, current: !c.connected),
