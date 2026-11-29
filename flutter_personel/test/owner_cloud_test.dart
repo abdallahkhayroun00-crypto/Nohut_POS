@@ -33,6 +33,8 @@ CloudLink link(bool owner) => CloudLink(
       case 'nohut_payroll_week':
         return http.Response(jsonEncode({'ok': true, 'weekStart': '2026-11-23', 'today': '2026-11-30', 'rows': [], 'payments': [],
             'echo': jsonDecode(r.body)}), 200);
+      case 'nohut_platform_cards_view':
+        return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
         return http.Response(jsonEncode({'status': 'ok', 'sales': null}), 200);
       case 'nohut_owner_overview':
@@ -62,6 +64,10 @@ void main() {
     expect((pay['echo'] as Map)['p_permission_version'], 1);
     final sales = await api.request({'operation': 'ownerSales', 'range': 'week'});
     expect(sales['message'], contains('henüz veri yok'));
+    final cards = await api.request({'operation': 'ownerPlatforms'});
+    expect(cards['canToggle'], false, reason: 'live provider writes never go through the cloud read');
+    expect((cards['cards'] as List), hasLength(1));
+    await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
     await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
   });
