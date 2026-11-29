@@ -11,19 +11,21 @@ import type { Snapshot } from './model';
 
 export type LoadState =
   | { kind: 'ready'; snapshot: Snapshot; fixtures: boolean }
-  | { kind: 'signedOut'; cloud: CloudState };
+  | { kind: 'signedOut'; cloud: CloudState }
+  /** Signed in, but the cloud read projection is not available yet (honest state, never invented data). */
+  | { kind: 'awaitingData'; cloud: CloudState };
 
 export interface DataSource {
-  load(): Promise<LoadState>;
+  load(signedIn?: boolean): Promise<LoadState>;
   commands: CommandChannel;
 }
 
 export function cloudSource(env: Record<string, string | undefined>): DataSource {
   return {
     commands: offlineChannel,
-    async load() {
-      // No session store yet (Phase 3): always signed out.
-      return { kind: 'signedOut', cloud: await probe(readConfig(env)) };
+    async load(signedIn = false) {
+      const cloud = await probe(readConfig(env));
+      return signedIn ? { kind: 'awaitingData', cloud } : { kind: 'signedOut', cloud };
     },
   };
 }

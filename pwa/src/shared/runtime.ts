@@ -4,6 +4,7 @@ import { cloudLabels } from './cloud';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
+import { SessionClient, authMessage, hasStoredSession, type AuthResult } from './session';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -23,30 +24,78 @@ export function parseRoute(hash: string, home: string): { route: string; params:
   return { route: route || home, params: new URLSearchParams(query ?? '') };
 }
 
-function signIn(app: AppDef, cloud: CloudState): HTMLElement {
-  return h(
-    'div',
-    { class: 'gate' },
-    h(
-      'div',
-      { class: 'gate-card' },
+type GateMode = 'login' | 'activate' | 'unlock' | 'pin';
+
+/** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
+function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void): HTMLElement {
+  const card = h('div', { class: 'gate-card' });
+  const message = h('p', { class: 'form-error', role: 'alert' });
+  let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
+  const say = (t: string) => { message.textContent = t; };
+  const field = (name: string, label: string, attrs: Record<string, string> = {}) =>
+    h('input', { name, placeholder: label, 'aria-label': label, autocomplete: 'off', ...attrs });
+
+  const submit = (fn: () => Promise<AuthResult>, button: HTMLButtonElement) => async (e: Event) => {
+    e.preventDefault();
+    say('');
+    button.disabled = true;
+    const r = await fn();
+    button.disabled = false;
+    if (!r.ok) {
+      say(authMessage(r.error));
+      if (r.error === 'password_required' || r.error === 'auth_required') { mode = 'login'; draw(); say(authMessage(r.error)); }
+      return;
+    }
+    if (r.session.has_pin === false) { pending = r; mode = 'pin'; draw(); return; }
+    onAuthed(r);
+  };
+  let pending: Extract<AuthResult, { ok: true }> | null = null;
+
+  const draw = () => {
+    const tabs = mode === 'login' || mode === 'activate' ? h('div', { class: 'tabs gate-tabs' },
+      h('button', { class: `tab ${mode === 'login' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Giriş'),
+      h('button', { class: `tab ${mode === 'activate' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'activate'; draw(); } }, 'İlk Aktivasyon')) : null;
+    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
+    let form: HTMLFormElement;
+    if (mode === 'login') {
+      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
+      const p = field('password', 'Şifre', { type: 'password', autocomplete: 'current-password' });
+      form = h('form', { class: 'form' }, u, p, button);
+      form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value), button));
+    } else if (mode === 'activate') {
+      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
+      const c = field('code', 'Aktivasyon kodu (6 karakter)', { maxlength: '7', autocapitalize: 'characters' });
+      const p = field('password', 'Yeni şifre (en az 10 karakter)', { type: 'password', autocomplete: 'new-password' });
+      const n = field('pin', 'Bu cihaz için 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, u, c, p, n, button);
+      form.addEventListener('submit', submit(() => client.activate(u.value.trim(), c.value, p.value, n.value.trim()), button));
+    } else if (mode === 'unlock') {
+      const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, n, button,
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Şifreyle giriş'));
+      form.addEventListener('submit', submit(() => client.unlock(n.value.trim()), button));
+    } else {
+      const n = field('pin', 'Yeni 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, n, button);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        say('');
+        const r = await client.setPin(n.value.trim());
+        if (!r.ok) return say(authMessage(r.error));
+        if (pending) onAuthed({ ...pending, session: { ...pending.session, has_pin: true } });
+      });
+    }
+    card.replaceChildren(
       h('img', { class: 'gate-logo', src: '/icons/icon-192.png', alt: 'Nohut Falafel' }),
       h('h1', {}, app.name),
-      h(
-        'form',
-        { class: 'form', onsubmit: (e: Event) => e.preventDefault() },
-        h('input', { autocomplete: 'username', placeholder: 'Kullanıcı adı', disabled: true, 'aria-label': 'Kullanıcı adı' }),
-        h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Şifre', disabled: true, 'aria-label': 'Şifre' }),
-        h('button', { class: 'btn primary wide', type: 'submit', disabled: true }, 'Giriş Yap'),
-      ),
-      h(
-        'p',
-        { class: 'muted small' },
-        'Hesapla giriş, restoranın bulut bağlantısı ve hesap sistemi kasadan etkinleştirildiğinde açılır.',
-      ),
+      ...(tabs ? [tabs] : []),
+      form,
+      message,
       h('p', { class: `chip ${cloud === 'reachable' ? 'ok' : 'off'} inline` }, h('span', { class: 'dot' }), `Bulut: ${cloudLabels[cloud]}`),
-    ),
-  );
+    );
+  };
+  draw();
+  return h('div', { class: 'gate' }, card);
 }
 
 export async function run(app: AppDef) {
@@ -58,6 +107,8 @@ export async function run(app: AppDef) {
   const source: DataSource = await createSource(app.client === 'yonetici' ? 'yonetici' : 'personel');
   let snapshot: Snapshot | null = null;
   let fixtures = false;
+  let authed = false;
+  const session = new SessionClient(app.client);
 
   const render = () => {
     if (!snapshot) return;
@@ -83,10 +134,23 @@ export async function run(app: AppDef) {
   };
 
   const load = async () => {
-    const state = await source.load();
+    const state = await source.load(authed);
     if (state.kind === 'signedOut') {
       snapshot = null;
-      root.replaceChildren(signIn(app, state.cloud));
+      root.replaceChildren(signIn(app, state.cloud, session, () => {
+        authed = true;
+        void load();
+      }));
+      return;
+    }
+    if (state.kind === 'awaitingData') {
+      snapshot = null;
+      root.replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'gate-card' },
+        h('img', { class: 'gate-logo', src: '/icons/icon-192.png', alt: 'Nohut Falafel' }),
+        h('h1', {}, app.name),
+        h('p', { class: 'muted' }, 'Giriş yapıldı. Canlı veriler, restoranın İlk Senkronizasyonu tamamlandıktan sonra burada görünür.'),
+        h('p', { class: `chip ${state.cloud === 'reachable' ? 'ok' : 'off'} inline` }, h('span', { class: 'dot' }), `Bulut: ${cloudLabels[state.cloud]}`),
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: async () => { await session.logout(); authed = false; void load(); } }, 'Çıkış'))));
       return;
     }
     snapshot = state.snapshot;
