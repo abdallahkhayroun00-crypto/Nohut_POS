@@ -279,6 +279,16 @@ void main() {
           .having((x) => x.outcome, 'outcome', InitialSyncOutcome.active));
     });
 
+    test('first sync never removes local data: Windows stays the source of truth', () async {
+      final before = jsonEncode(store.read().data);
+      final revision = store.read().revision;
+      plan();
+      final r = await runner.run(backup: backup);
+      expect(r.outcome, InitialSyncOutcome.active);
+      expect(jsonEncode(store.read().data), before, reason: 'no business row is changed or removed');
+      expect(store.read().revision, revision, reason: 'the sync itself writes no POS revision');
+    });
+
     test('a cut connection resumes and uploads only the missing batches', () async {
       final events = [for (var i = 0; i < 1100; i++) snapshotEvent('typed_order', '$i', {'n': i})];
       final snap = store.read();
