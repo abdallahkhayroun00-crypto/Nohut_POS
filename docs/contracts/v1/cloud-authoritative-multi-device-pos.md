@@ -1,6 +1,6 @@
 # Cloud-authoritative multi-device POS — owner decision 2026-11-30
 
-Status: approved direction, contract draft; implementation and cutover pending.
+Status: approved direction; isolated table/cash reference executor implemented; CI and production cutover pending.
 Supersedes the Windows-primary dependency in the previous architecture and #97
 remote-client target. Does not authorize deleting or replacing production data,
 rotating the current epoch, transferring real credentials through chat, changing
@@ -95,3 +95,8 @@ and no-fallback guards are reusable; do not enable provider mutations before
 durable cloud execution and single-authority cutover. #96 successful first sync
 is migration evidence, not proof of complete canonical cloud migration.
 No production changes in this contract PR.
+
+## First implementation increment
+`supabase/review/cloud-v7/table-cash-executor.sql` is review-only SQL, not a migration or a public API. It implements a server-side table order open (one catalog item per request), add line, move table, partial/full cash record, and close only at zero due. Prices are read from a synthetic catalog; integer kurus; per-tenant lock and unique open-table constraint; Istanbul daily sequence; current permission lookup, optimistic version, atomic cash row and immutable request receipt (identical retries return original result; changed actor/payload refused). No Windows process participates. The private invoker function receives trusted actor inputs from a future verified session adapter; no public/anon/authenticated access. Synthetic tests cover denied grants, cross-tenant access, stale writes, overpayment, occupied table, exact retries and two simultaneous DB sessions. CI workflow `nohut-cloud-v7-review.yml` is disposable PostgreSQL 16; results must be verified before claiming success.
+
+This is deliberately a small reference slice, NOT existing production schema integration. Coarse tenant serialization is a conservative initial choice; it needs load tests. Catalog modifiers, discounts, mixed/card/guest payments, pickup, refunds, terminal evidence, full business rules, authenticated RPC integration, append-only enforcement for privileged writers, migration/import, offline sync and physical UI still need work. No production schema changes, secrets, transactions or data transfer. Existing Windows production remains unchanged.
