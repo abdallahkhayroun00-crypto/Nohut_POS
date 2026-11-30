@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test supabase/functions/trendyol-proxy/shared-windows-config.test.mjs supabase/functions/trendyol-proxy/google-shared-config.test.mjs
+      - run: node --test supabase/functions/trendyol-proxy/shared-windows-config.test.mjs supabase/functions/trendyol-proxy/google-shared-config.test.mjs supabase/functions/trendyol-proxy/shared-owner-auth.test.mjs
 
   owner-guard:
     runs-on: ubuntu-latest
