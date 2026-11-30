@@ -110,30 +110,33 @@ class TablesSummaryStrip extends StatelessWidget {
             SizedBox(
               width: width,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: const [BoxShadow(
+                    color: Color(0x14123B2D), blurRadius: 14, offset: Offset(0, 4))],
                 ),
                 child: Row(children: [
                   Container(
-                    width: 38, height: 38,
+                    width: 40, height: 40,
                     decoration: BoxDecoration(
-                      color: NohutBrand.green.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10)),
-                    child: Icon(icon, size: 20, color: NohutBrand.green),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xff1D5A45), Color(0xff0F3427)],
+                        begin: Alignment.topLeft, end: Alignment.bottomRight),
+                      borderRadius: BorderRadius.circular(13)),
+                    child: Icon(icon, size: 20, color: NohutBrand.gold),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(label, style: const TextStyle(fontSize: 12,
+                        Text(label, style: const TextStyle(fontSize: 12.5,
                           color: NohutBrand.muted, fontWeight: FontWeight.w600)),
                         Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 19,
-                            fontWeight: FontWeight.w800)),
+                          style: const TextStyle(fontSize: 24,
+                            fontWeight: FontWeight.w800, color: NohutBrand.green)),
                         Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5,
                             color: NohutBrand.muted)),
@@ -195,10 +198,12 @@ class OpenOrdersPanel extends StatelessWidget {
         fontSize: 12.5)),
     );
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xffF4F6F2),
-        borderRadius: BorderRadius.circular(16),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: const [BoxShadow(
+          color: Color(0x14123B2D), blurRadius: 14, offset: Offset(0, 4))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -267,17 +272,19 @@ class _OpenOrderCard extends StatelessWidget {
     final minutes = openMinutes(order, now);
     final long = minutes >= 90;
     final due = orderDueCents(order);
+    final stripe = long
+        ? const Color(0xffC8372D)
+        : due == 0 ? const Color(0xff5E9CB0) : const Color(0xffD9A24E);
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
+      color: const Color(0xffF8FAF7),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
         onTap: onOpen,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          padding: const EdgeInsets.fromLTRB(10, 12, 2, 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _border)),
+            border: Border(left: BorderSide(color: stripe, width: 5))),
           child: Row(
             children: [
               Expanded(

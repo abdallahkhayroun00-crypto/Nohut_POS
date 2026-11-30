@@ -1850,7 +1850,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       padding: const EdgeInsets.only(bottom: 3),
       child: Tooltip(
         message: item.$3,
-        child: ListTile(
+        child: Material(
+         type: MaterialType.transparency,
+         child: ListTile(
           key: ValueKey('navigation-${item.$1}'),
           dense: true,
           visualDensity: const VisualDensity(vertical: -1),
@@ -1884,6 +1886,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             }
             _switch(item.$1);
           },
+         ),
         ),
       ),
     );

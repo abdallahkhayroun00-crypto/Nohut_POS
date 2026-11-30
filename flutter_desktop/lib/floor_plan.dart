@@ -80,10 +80,15 @@ class RestaurantFloorPlan extends StatelessWidget {
     ).where((o) => o != null).length;
     return Card(
       margin: EdgeInsets.zero,
-      color: const Color(0xfffefefb),
-      elevation: 0,
+      color: Colors.white,
+      elevation: 1.5,
+      shadowColor: const Color(0x14123B2D),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide.none,
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -251,16 +256,18 @@ class RestaurantFloorPlan extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: fill,
-                borderRadius: BorderRadius.circular(small ? 10 : 16),
+                borderRadius: BorderRadius.circular(small ? 12 : 22),
                 border: Border.all(
-                  color: selected == n && !editing ? NohutBrand.green : accent,
-                  width: selected == n ? 3 : 1.6,
+                  color: selected == n && !editing
+                      ? NohutBrand.green
+                      : accent.withValues(alpha: 0.55),
+                  width: selected == n ? 3 : 1.2,
                 ),
-                boxShadow: const [
+                boxShadow: [
                   BoxShadow(
-                    color: Color(0x1A0c4229),
-                    blurRadius: 12,
-                    offset: Offset(0, 5),
+                    color: accent.withValues(alpha: 0.28),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
                   ),
                 ],
               ),
@@ -363,9 +370,19 @@ class _FloorPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final floor = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, 0, size.width, size.height), const Radius.circular(22));
+    canvas.drawRRect(floor, Paint()..color = const Color(0xffF7F3E8));
+    final dot = Paint()..color = const Color(0xffE6DEC8);
+    for (var x = 20.0; x < size.width; x += 28) {
+      for (var y = 20.0; y < size.height; y += 28) {
+        canvas.drawCircle(Offset(x, y), 1.1, dot);
+      }
+    }
     final wall = Paint()
-      ..color = const Color(0xffdf968c)
-      ..strokeWidth = 3;
+      ..color = const Color(0xffD9A094)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
     canvas.drawLine(
       Offset(0, size.height * .333),
       Offset(size.width * .118, size.height * .333),
@@ -376,13 +393,12 @@ class _FloorPainter extends CustomPainter {
       Offset(size.width, size.height * .333),
       wall,
     );
-    final chairOuter = Paint()..color = const Color(0xffddb25a);
-    final chairInner = Paint()..color = const Color(0xffffe5a2);
+    final chairOuter = Paint()..color = const Color(0xffD8CDB4);
+    final chairInner = Paint()..color = const Color(0xffEFE7D3);
     void chair(double x, double y) {
       final p = Offset(size.width * x, size.height * y);
-      canvas.drawCircle(p, 10, chairOuter);
-      canvas.drawCircle(p, 7, chairInner);
-      canvas.drawCircle(p, 3.3, chairOuter);
+      canvas.drawCircle(p, 9, chairOuter);
+      canvas.drawCircle(p, 6.2, chairInner);
     }
 
     for (final n in tables.keys) {
@@ -401,17 +417,6 @@ class _FloorPainter extends CustomPainter {
         chair(r.left + r.width * .76, r.bottom + .024);
       }
     }
-    final dash = Paint()
-      ..color = const Color(0xffdbe4d8)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(13, 13, size.width - 26, size.height - 26),
-        const Radius.circular(13),
-      ),
-      dash,
-    );
   }
 
   @override
