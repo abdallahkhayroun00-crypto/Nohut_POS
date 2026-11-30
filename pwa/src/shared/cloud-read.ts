@@ -93,9 +93,11 @@ export function toOwnWorkWeek(raw: any, employeeId: number): Snapshot['ownWorkWe
       time(x.end) && typeof x.dayOff === 'boolean' && typeof x.endsNextDay === 'boolean' && x.cancelled === false)) return undefined;
   return {
     weekStart: raw.weekStart, today: raw.today, stale: raw.syncMeta?.stale !== false,
-    work: w.work.map((x: any) => ({ id: x.id, start: x.start, end: x.end ?? undefined, breakMinutes: x.breakMinutes, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined })),
+    work: w.work.map((x: any) => ({ id: x.id, start: x.start, end: x.end ?? undefined, breakMinutes: x.breakMinutes, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
+      note: typeof x.note === 'string' ? x.note : undefined, source: typeof x.source === 'string' ? x.source : undefined })),
     plans: w.plans.map((x: any) => ({ id: x.id, date: x.date, start: x.start, end: x.end,
-      dayOff: x.dayOff, endsNextDay: x.endsNextDay, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined })),
+      dayOff: x.dayOff, endsNextDay: x.endsNextDay, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
+      note: typeof x.note === 'string' ? x.note : undefined })),
   };
 }
 
