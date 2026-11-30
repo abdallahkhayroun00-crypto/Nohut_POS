@@ -202,6 +202,12 @@ class AgentProvisioner {
     }
   }
 
+  /// Bind only an existing authorized Windows device to the fresh MFA session.
+  Future<void> bindIntegrationSession({required AgentCredentials agent,required String deviceId,required String access}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_integration_bind'),'POST',headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},body:{'p_device_id':deviceId,'p_agent_token':agent.token});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
   /// Runs the whole one-time setup. Throws [ProvisioningException] with a
   /// stable code; nothing sensitive is ever included in an exception.
   Future<AgentCredentials> provision({
