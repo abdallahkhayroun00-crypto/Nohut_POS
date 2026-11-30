@@ -2,8 +2,98 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/main.dart' as cashier;
 import 'package:nohut_falafel_desktop/remote_windows_app.dart';
+import 'package:nohut_falafel_desktop/remote_windows_auth.dart';
+
+class FakeRemoteAuth implements RemoteWindowsAuth {
+  RemoteLoginResult next = const RemoteLoginResult(RemoteLoginStatus.refused);
+  int logins = 0, ownerChecks = 0, approvals = 0, cancels = 0;
+  @override
+  Future<RemoteLoginResult> login(String identifier, String pin) async {
+    logins++;
+    return next;
+  }
+  @override
+  Future<RemoteLoginResult> verifyOwner(String password, String totp) async {
+    ownerChecks++;
+    return next;
+  }
+  @override
+  Future<RemoteLoginResult> checkDeviceApproval() async {
+    approvals++;
+    return next;
+  }
+  @override
+  Future<void> cancel() async { cancels++; }
+}
+
+Future<void> enterLogin(WidgetTester tester) async {
+  await tester.enterText(find.byKey(const ValueKey('remote-identifier')), 'synthetic@example.invalid');
+  await tester.enterText(find.byKey(const ValueKey('remote-pin')), '12345');
+  await tester.tap(find.byKey(const ValueKey('remote-submit')));
+  await tester.pumpAndSettle();
+}
 
 void main() {
+  test('only exact five-digit PIN and six-digit TOTP are accepted', () {
+    expect(validRemotePin('12345'), isTrue);
+    expect(validRemotePin('123456'), isFalse);
+    expect(validRemotePin('1234a'), isFalse);
+    expect(validRemoteTotp('123456'), isTrue);
+    expect(validRemoteTotp('12345'), isFalse);
+    expect(validRemoteIdentifier('omer1'), isTrue);
+    expect(validRemoteIdentifier(''), isFalse);
+  });
+
+  testWidgets('trusted-device login only opens dashboard after verified success', (tester) async {
+    final auth = FakeRemoteAuth();
+    await tester.pumpWidget(RemoteWindowsApp(auth: auth,
+      authenticatedBuilder: (_) => const Text('Synthetic dashboard')));
+    await enterLogin(tester);
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    expect(find.text('Giriş doğrulanamadı.'), findsOneWidget);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await enterLogin(tester);
+    expect(find.text('Synthetic dashboard'), findsOneWidget);
+    await tester.tap(find.text('Çıkış Yap'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    expect(auth.cancels, 1);
+  });
+
+  testWidgets('new owner device requires password and TOTP before dashboard', (tester) async {
+    final auth = FakeRemoteAuth()..next = const RemoteLoginResult(
+      RemoteLoginStatus.verificationRequired, verification: RemoteVerificationKind.ownerTotp);
+    await tester.pumpWidget(RemoteWindowsApp(auth: auth,
+      authenticatedBuilder: (_) => const Text('Synthetic dashboard')));
+    await enterLogin(tester);
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    expect(find.byKey(const ValueKey('remote-pin')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('remote-password')), 'synthetic-password');
+    await tester.enterText(find.byKey(const ValueKey('remote-totp')), '123456');
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await tester.tap(find.byKey(const ValueKey('remote-submit')));
+    await tester.pumpAndSettle();
+    expect(auth.ownerChecks, 1);
+    expect(find.text('Synthetic dashboard'), findsOneWidget);
+  });
+
+  testWidgets('device approval never opens dashboard before server approval', (tester) async {
+    final auth = FakeRemoteAuth()..next = const RemoteLoginResult(
+      RemoteLoginStatus.verificationRequired, verification: RemoteVerificationKind.deviceApproval);
+    await tester.pumpWidget(RemoteWindowsApp(auth: auth,
+      authenticatedBuilder: (_) => const Text('Synthetic dashboard')));
+    await enterLogin(tester);
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('remote-submit')));
+    await tester.pumpAndSettle();
+    expect(auth.approvals, 1);
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await tester.tap(find.byKey(const ValueKey('remote-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic dashboard'), findsOneWidget);
+  });
+
   test('legacy startup is unchanged; remote flags select isolated entry', () {
     expect(isRemoteWindowsLaunch([]), isFalse);
     expect(isRemoteWindowsLaunch(['--remote']), isTrue);
