@@ -15,7 +15,7 @@ function fixture({response=identity,guard=true,revokeOnSave=false}={}){
  };
  sql.begin=async f=>f(sql);
  const handler=createOwnerImportHandler({projectUrl:'https://synthetic.supabase.co',publishableKey:'synthetic-public',sql,cipher:{seal:async()=>({iv:'fake',ciphertext:'fake'})},provider:'google-business',enabled:true,createClient:()=>({getStores:async()=>({ok:true,matched:{id:'456'}})}),fetchImpl:async(url,opts)=>{
- rpcs++;assert.equal(url.href,'https://synthetic.supabase.co/rest/v1/rpc/nohut_windows_owner_session');assert.equal(opts.redirect,'error');assert.deepEqual(JSON.parse(opts.body),{p_device_id:device});return Response.json(response);
+ rpcs++;assert.equal(url.href,'https://synthetic.supabase.co/rest/v1/rpc/nohut_shared_integration_bind');assert.equal(opts.redirect,'error');assert.deepEqual(JSON.parse(opts.body),{p_device_id:device,p_agent_token:'a'.repeat(64)});return Response.json(response);
  }});
  return {handler,stats:()=>({writes,reads,checks,rpcs})};
 }
