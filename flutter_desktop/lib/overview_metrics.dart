@@ -254,3 +254,48 @@ String turkishLongDate(String day) {
   if (d == null) return day;
   return '${d.day} ${_months[d.month - 1]} ${d.year}, ${_weekdays[d.weekday - 1]}';
 }
+
+/// Something the owner should look at now, most urgent first.
+class AttentionItem {
+  const AttentionItem(this.level, this.title, this.detail, this.target);
+  /// 'alert' (act now), 'warn' (soon) or 'info'.
+  final String level;
+  final String title, detail, target;
+}
+
+/// A table or pickup open this long is worth a look.
+const attentionOpenMinutes = 90;
+
+List<AttentionItem> attentionItems(Json state, String day, DateTime now) {
+  final live = liveOperations(state, day);
+  final items = <AttentionItem>[];
+  if (live.onlineNew > 0) {
+    items.add(AttentionItem('alert', '${live.onlineNew} yeni online sipariş bekliyor',
+      'Kabul edilmeyen siparişler zaman aşımına uğrayabilir.', 'online'));
+  }
+  for (final o in asMaps(state['orders'])) {
+    final source = o['source'];
+    if (source != 'Masa' && source != 'Gel-Al') continue;
+    if (o['cancelled'] == true || o['closed'] == true) continue;
+    final label = source == 'Masa' ? 'Masa ${o['table']}' : 'Gel-Al #${o['number'] ?? o['id']}';
+    if (o['terminalPending'] != null) {
+      items.add(AttentionItem('alert', '$label: terminal sonucu bekleniyor',
+        'Yeniden ödeme başlatmadan önce sonucu sorgulayın.', 'tables'));
+      continue;
+    }
+    final created = DateTime.tryParse('${o['createdAt']}');
+    if (created == null) continue;
+    final minutes = now.difference(created).inMinutes;
+    if (minutes >= attentionOpenMinutes && orderDueCents(o) > 0) {
+      items.add(AttentionItem('warn', '$label ${minutes ~/ 60} sa ${minutes % 60} dk açık',
+        'Kalan ${formatTry(orderDueCents(o))}', 'tables'));
+    }
+  }
+  if (live.cancelledToday >= 3) {
+    items.add(AttentionItem('warn', 'Bugün ${live.cancelledToday} iptal',
+      'Alışılmışın üstünde; iptal nedenlerine bakın.', 'reports'));
+  }
+  const order = {'alert': 0, 'warn': 1, 'info': 2};
+  items.sort((a, b) => order[a.level]!.compareTo(order[b.level]!));
+  return items;
+}

@@ -127,4 +127,18 @@ void main() {
     expect(peak?.orders, 2);
     expect(peakHour(emptyPosState(), day), isNull);
   });
+
+  test('attention list: new online orders first, long-open tables next', () {
+    final late = DateTime.parse(at(day, 15)); // table 3 opened 13:20 -> 100 min
+    final items = attentionItems(state(), day, late);
+    expect(items.first.level, 'alert');
+    expect(items.first.title, contains('yeni online'));
+    final warn = items.where((i) => i.level == 'warn').single;
+    expect(warn.title, contains('Masa'));
+    expect(warn.target, 'tables');
+    // Soon after opening, only the online order needs attention.
+    final early = DateTime.parse(at(day, 13, 40));
+    expect(attentionItems(state(), day, early).map((i) => i.level), ['alert']);
+    expect(attentionItems(emptyPosState(), day, late), isEmpty);
+  });
 }

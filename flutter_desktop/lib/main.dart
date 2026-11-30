@@ -1677,80 +1677,129 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   late final WindowsPinLock windowsPin = WindowsPinLock(localAuth);
 
+  static const _navGroups = <(String, List<String>)>[
+    ('ÇALIŞMA ALANI', ['dashboard', 'tables', 'online', 'open-accounts']),
+    ('YÖNETİM', ['platform', 'reviews', 'google', 'qr-menu', 'reports', 'finance', 'market-prices']),
+    ('SİSTEM', ['settings']),
+  ];
+
   Widget _desk(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([store, lan, tgo, onlineAlarm]),
     builder: (ctx, _) {
       final data = store.read().data;
       final width = MediaQuery.sizeOf(context).width;
       final condensed = width < 1050;
+      final title = sections.firstWhere((s) => s.$1 == page).$3;
+      final now = DateTime.now();
+      const months = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+      const days = ['Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'];
+      final dateLine = '${now.day} ${months[now.month - 1]} ${now.year} · ${days[now.weekday - 1]}';
       return Scaffold(
+        backgroundColor: NohutBrand.cream,
         drawer: condensed ? Drawer(child: _sidebar(false)) : null,
-        body: Row(
-          children: [
-            if (!condensed) SizedBox(width: 248, child: _sidebar(false)),
-            Expanded(
-              child: Column(
-                children: [
-                  Container(
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(bottom: BorderSide(color: Color(0xffE3EBE5))),
-                    ),
-                    height: 80,
-                    padding: const EdgeInsets.symmetric(horizontal: 27),
-                    child: Row(
-                      children: [
-                        if (condensed)
-                          Builder(
-                            builder: (ctx) => IconButton(
-                              tooltip: 'Menüyü aç',
-                              onPressed: () => Scaffold.of(ctx).openDrawer(),
-                              icon: const Icon(Icons.menu),
-                            ),
-                          ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                sections.firstWhere((s) => s.$1 == page).$3,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 28,
-                                  fontFamily: NohutBrand.headingFont,
-                                  color: NohutBrand.green,
-                                  fontWeight: FontWeight.w400,
+        body: Padding(
+          padding: EdgeInsets.fromLTRB(condensed ? 0 : 14, condensed ? 0 : 14, 0, condensed ? 0 : 14),
+          child: Row(
+            children: [
+              if (!condensed)
+                SizedBox(
+                  width: 262,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: _sidebar(false),
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(condensed ? 16 : 30, condensed ? 14 : 4, condensed ? 16 : 30, 0),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 84),
+                        child: Row(
+                          children: [
+                            if (condensed)
+                              Builder(
+                                builder: (ctx) => IconButton(
+                                  tooltip: 'Menüyü aç',
+                                  onPressed: () => Scaffold.of(ctx).openDrawer(),
+                                  icon: const Icon(Icons.menu),
                                 ),
                               ),
-                            ],
-                          ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 32,
+                                      height: 1.1,
+                                      fontFamily: NohutBrand.headingFont,
+                                      color: NohutBrand.green,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    dateLine,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: NohutBrand.muted,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: lan.running ? const Color(0xffE2F1E7) : const Color(0xffFDEFD9),
+                                borderRadius: BorderRadius.circular(40),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    lan.running ? Icons.wifi_tethering : Icons.wifi_off,
+                                    size: 18,
+                                    color: lan.running ? emerald : const Color(0xffC47A12),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    lan.running ? 'Personel bağlı' : 'Bağlantı kapalı',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: lan.running ? emerald : const Color(0xffC47A12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: [Color(0xff1E5A45), NohutBrand.greenDeep],
+                                ),
+                              ),
+                              child: const Text(
+                                'PC',
+                                style: TextStyle(color: NohutBrand.gold, fontSize: 13, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
                         ),
-                        Icon(
-                          lan.running ? Icons.wifi_tethering : Icons.wifi_off,
-                          color: lan.running ? emerald : Colors.orange,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          lan.running ? 'Personel bağlı' : 'Bağlantı kapalı',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: lan.running ? emerald : Colors.orange,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        const CircleAvatar(
-                          backgroundColor: dark,
-                          child: Text(
-                            'PC',
-                            style: TextStyle(color: Colors.white, fontSize: 12),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
                   if (latestNotice != null)
                     MaterialBanner(
@@ -1773,173 +1822,164 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         ),
                       ],
                     ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: width < 800 ? 12 : 26,
-                        vertical: 22,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1500),
-                        child: _page(data),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: width < 800 ? 14 : 30,
+                          vertical: 10,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1500),
+                          child: _page(data),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     },
   );
 
-  Widget _sidebar(bool condensed) => Material(
-    color: dark,
-    child: DecoratedBox(
-     decoration: const BoxDecoration(
-       gradient: LinearGradient(
-         begin: Alignment.topCenter, end: Alignment.bottomCenter,
-         colors: [Color(0xff164A39), NohutBrand.greenDeep]),
-     ),
-     child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: const BoxDecoration(
-                  color: NohutBrand.cream,
-                  shape: BoxShape.circle,
-                ),
-                child: Image.asset(
-                  'assets/brand/nohut-logo.webp',
-                  width: 46,
-                  height: 46,
-                  semanticLabel: 'Nohut Falafel',
-                ),
-              ),
-              if (!condensed) ...[
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Nohut Falafel',
-                        style: TextStyle(
-                          fontFamily: NohutBrand.headingFont,
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                      Text(
-                        'İŞLETME PANELİ',
-                        style: TextStyle(
-                          color: Color(0xffb4cebc),
-                          fontSize: 9,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+  Widget _navItem((String, IconData, String) item) {
+    final active = page == item.$1;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Tooltip(
+        message: item.$3,
+        child: ListTile(
+          key: ValueKey('navigation-${item.$1}'),
+          dense: true,
+          visualDensity: const VisualDensity(vertical: -1),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          leading: Icon(item.$2, size: 21,
+            color: active ? NohutBrand.green : const Color(0xffb7cfbf)),
+          title: Text(
+            item.$3,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: active ? NohutBrand.green : const Color(0xffe3eee6),
+              fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+              fontSize: 13.5,
+            ),
+          ),
+          trailing: active
+              ? Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: NohutBrand.gold, shape: BoxShape.circle),
+                )
+              : null,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          tileColor: active ? NohutBrand.cream : Colors.transparent,
+          hoverColor: const Color(0x14FFFFFF),
+          onTap: () {
+            if (MediaQuery.sizeOf(context).width < 1050) {
+              Navigator.of(context).pop();
+            }
+            _switch(item.$1);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebar(bool condensed) {
+    final byKey = {for (final s in sections) s.$1: s};
+    final used = <String>{};
+    final children = <Widget>[];
+    for (final g in _navGroups) {
+      final items = [for (final k in g.$2) if (byKey[k] != null) byKey[k]!];
+      if (items.isEmpty) continue;
+      used.addAll(g.$2);
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 5),
+        child: Text(
+          g.$1,
+          style: const TextStyle(
+            color: Color(0xff7fa28d),
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.4,
           ),
         ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            children: [
-              for (final item in sections)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Tooltip(
-                    message: item.$3,
-                    child: Stack(
-                      alignment: Alignment.centerLeft,
+      ));
+      children.addAll(items.map(_navItem));
+    }
+    // Any section not in a group still shows up.
+    children.addAll([for (final s in sections) if (!used.contains(s.$1)) _navItem(s)]);
+    return Material(
+      color: dark,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff1A5240), NohutBrand.greenDeep],
+          ),
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: NohutBrand.cream,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: NohutBrand.gold, width: 2),
+                    ),
+                    child: Image.asset(
+                      'assets/brand/nohut-logo.webp',
+                      width: 44,
+                      height: 44,
+                      semanticLabel: 'Nohut Falafel',
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ListTile(
-                          key: ValueKey('navigation-${item.$1}'),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: condensed ? 15 : 14,
+                        Text(
+                          'Nohut Falafel',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: NohutBrand.headingFont,
+                            color: Colors.white,
+                            fontSize: 17,
                           ),
-                          dense: true,
-                          leading: Icon(
-                            item.$2,
-                            size: 22,
-                            color: page == item.$1
-                                ? NohutBrand.gold
-                                : const Color(0xffbfd4c4),
-                          ),
-                          title: condensed
-                              ? null
-                              : Text(
-                                  item.$3,
-                                  style: TextStyle(
-                                    color: page == item.$1
-                                        ? Colors.white
-                                        : const Color(0xffdbe8de),
-                                    fontWeight: page == item.$1
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          tileColor: page == item.$1
-                              ? const Color(0x24FFFFFF)
-                              : Colors.transparent,
-                          hoverColor: const Color(0x14FFFFFF),
-                          onTap: () {
-                            if (MediaQuery.sizeOf(context).width < 1050) {
-                              Navigator.of(context).pop();
-                            }
-                            _switch(item.$1);
-                          },
                         ),
-                        if (page == item.$1)
-                          Positioned(
-                            left: 0,
-                            child: Container(
-                              width: 4,
-                              height: 24,
-                              decoration: const BoxDecoration(
-                                color: NohutBrand.gold,
-                                borderRadius: BorderRadius.horizontal(
-                                  right: Radius.circular(4)),
-                              ),
-                            ),
-                          ),
+                        SizedBox(height: 2),
+                        Text(
+                          'İşletme paneli',
+                          style: TextStyle(color: Color(0xff9dbfaa), fontSize: 11.5),
+                        ),
                       ],
                     ),
                   ),
-                ),
-            ],
-          ),
-        ),
-        if (!condensed)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 0, 18, 24),
-            child: Text(
-              'Nohut Falafel · Afiyet olsun',
-              style: TextStyle(
-                color: Color(0xffa4c4af),
-                fontSize: 10,
-                height: 1.5,
+                ],
               ),
             ),
-          ),
-      ],
-    ),
-    ),
-  );
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: children,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _page(Json db) {
     switch (page) {
@@ -2115,24 +2155,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Widget _dashboard(Json db) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _sectionTitle(
-        'Bugün',
-        turkishLongDate(businessDay),
-        action: FilledButton.icon(
-          onPressed: () => _composer(),
-          icon: const Icon(Icons.add),
-          label: const Text('Sipariş Al'),
-        ),
-      ),
       OverviewPanel(
         state: db,
         businessDay: businessDay,
         onlineWarning: _onlineDataWarning,
         onNavigate: _switch,
+        onNewOrder: () => _composer(),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 22),
       PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
-      const SizedBox(height: 16),
+      const SizedBox(height: 22),
       StaffPerformanceChart(state: db, day: businessDay),
     ],
   );
