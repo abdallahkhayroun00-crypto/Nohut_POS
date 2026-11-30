@@ -225,6 +225,15 @@ class AgentProvisioner {
     if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
   }
 
+  Future<bool> verifySecondaryIntegration({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof,required bool google}) async {
+    final res=await _json(url.replace(path:google?'/functions/v1/google-shared-config':'/functions/v1/trendyol-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'verify'});
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured'] is! bool)throw const ProvisioningException('not_owner_or_mfa');
+    return res['configured']==true;
+  }
+
   /// Runs the whole one-time setup. Throws [ProvisioningException] with a
   /// stable code; nothing sensitive is ever included in an exception.
   Future<AgentCredentials> provision({
