@@ -26,3 +26,31 @@ begin
 exception when insufficient_privilege then return false;
 end $$;
 revoke all on function nohut_private.shared_integration_owner_guard(text,uuid,uuid,uuid,uuid,bigint) from public,anon,authenticated,service_role;
+
+-- Review-only RPC candidate: bind a fresh MFA session to an already
+-- registered current-authority Windows device. No enrollment or rotation.
+-- The real Auth gateway supplies auth.uid() and verified JWT claims.
+-- No execute grant until separately approved deployment.
+create function public.nohut_shared_integration_bind(p_device_id uuid,p_agent_token text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid:=auth.uid(); sid uuid; a nohut_private.windows_agents%rowtype;
+begin
+ if u is null or public.nohut_jwt_claim('aal') is distinct from 'aal2'
+ or public.nohut_jwt_claim('role') is distinct from 'authenticated'
+ then raise exception 'denied' using errcode='42501'; end if;
+ sid:=nullif(public.nohut_jwt_claim('session_id'),'')::uuid;
+ if sid is null or p_device_id is null then raise exception 'denied' using errcode='42501'; end if;
+ a:=nohut_private.authenticate_windows_agent(p_agent_token);
+ if a.windows_device_id is distinct from p_device_id then raise exception 'denied' using errcode='42501'; end if;
+ perform 1 from nohut_private.app_users x where x.user_id=u and x.restaurant_id=a.restaurant_id and x.active and x.is_owner for share;
+ if not found then raise exception 'denied' using errcode='42501'; end if;
+ perform 1 from nohut_private.devices x where x.device_id=p_device_id and x.user_id=u and x.client='windows' and x.revoked_at is null for share;
+ if not found then raise exception 'denied' using errcode='42501'; end if;
+ perform 1 from auth.sessions x where x.id=sid and x.user_id=u and (x.not_after is null or x.not_after>clock_timestamp()) for share;
+ if not found then raise exception 'denied' using errcode='42501'; end if;
+ insert into nohut_private.sessions(session_id,user_id,device_id) values(sid,u,p_device_id) on conflict(session_id) do nothing;
+ if not exists(select 1 from nohut_private.sessions x where x.session_id=sid and x.user_id=u and x.device_id=p_device_id and x.revoked_at is null)
+ then raise exception 'denied' using errcode='42501'; end if;
+ return jsonb_build_object('status','ok');
+end $$;
+revoke all on function public.nohut_shared_integration_bind(uuid,text) from public,anon,authenticated,service_role;
