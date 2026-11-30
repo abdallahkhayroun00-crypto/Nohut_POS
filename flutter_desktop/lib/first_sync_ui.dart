@@ -148,6 +148,11 @@ class FirstSyncController extends ChangeNotifier {
       message = 'Anlık görüntü zaten donduruldu; yeniden dondurulmaz.';
       return;
     }
+    final t = await transport();
+    if (t != null && blocksNewInitialSync(await t.status())) {
+      message = initialSyncConflictMessage;
+      return;
+    }
     var b = build, rev = builtRevision;
     if (b == null || rev == null) {
       // The preview was lost (e.g. a failed attempt): prepare again, then freeze that exact snapshot.
