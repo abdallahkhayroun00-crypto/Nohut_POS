@@ -113,6 +113,33 @@ describe('manual Mesai owner rule', () => {
     ctx.can = () => false;
     expect(personel.screen('mesai', new URLSearchParams(), ctx)!.body.textContent).not.toContain('Mesai Ekle');
   });
+  it('prefills the exact own note and local overnight times; missing or stale versions cannot edit', async () => {
+    const ctx = await ctxOf('personel');
+    ctx.snap.session.employeeId = 2;
+    ctx.can = (op) => op === 'shifts.self';
+    ctx.snap.ownWorkWeek = { today: '2026-12-01', weekStart: '2026-11-30', stale: false,
+      work: [{ id: 'w1', source: 'manual', note: 'Original note', start: '2026-11-30T20:00:00Z',
+        end: '2026-12-01T02:00:00Z', updatedAt: '2026-12-01T02:05:00.123456Z', breakMinutes: 0 },
+        { id: 'legacy', start: '2026-11-30T07:00:00Z', end: '2026-11-30T12:00:00Z', breakMinutes: 0 }],
+      plans: [{ id: 'p1', date: '2026-12-02', start: '05:00', end: '23:00', note: 'Plan note',
+        updatedAt: '2026-12-01T02:06:00Z', dayOff: false, endsNextDay: false }] };
+    const body = personel.screen('mesai', new URLSearchParams(), ctx)!.body;
+    const buttons = Array.from(body.querySelectorAll('button'));
+    expect(buttons.filter(b => b.textContent === 'Mesai Düzenle')).toHaveLength(1);
+    buttons.find(b => b.textContent === 'Mesai Düzenle')!.click();
+    let dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe('2026-11-30');
+    expect(Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="time"]')).map(x=>x.value)).toEqual(['23:00','05:00']);
+    expect(dialog.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Original note');
+    expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    dialog.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click();
+    buttons.find(b => b.textContent === 'Vardiya Düzenle')!.click();
+    dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Plan note');
+    dialog.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click();
+    ctx.snap.ownWorkWeek.stale = true;
+    expect(personel.screen('mesai', new URLSearchParams(), ctx)!.body.textContent).not.toContain('Düzenle');
+  });
   it('shows own history only and exposes no clock-in/out or approval action', async () => {
     const ctx = await ctxOf('personel');
     const me = ctx.snap.session.employeeId!;
