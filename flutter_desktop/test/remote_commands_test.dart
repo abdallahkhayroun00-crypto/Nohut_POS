@@ -70,6 +70,49 @@ void main() {
   RemoteCommandResult run(Map<String, dynamic> e, {DateTime? now}) =>
       executeRemoteCommand(store, e, now: now ?? t0.add(const Duration(seconds: 5)));
 
+  group('manual workforce cloud candidate', () {
+    setUp(() {
+      final s = state();
+      s['employees'] = [
+        {'id': 2, 'name': 'Synthetic A', 'active': true},
+        {'id': 3, 'name': 'Synthetic B', 'active': true},
+      ];
+      expect(store.replace(s, store.read().revision).ok, true);
+    });
+    Map<String, dynamic> work() => {
+      'action': 'work_save', 'date': '2026-11-26', 'start': '05:00', 'end': '23:00',
+    };
+    Map<String, dynamic> plan() => {
+      'action': 'plan_save', 'date': '2026-11-28', 'start': '05:00', 'end': '23:00',
+    };
+    Map<String, dynamic> cmd(String type, Map<String, dynamic> payload,
+      {String id = 'cmd_manual_0001', int employeeId = 2}) =>
+      envelope(type, payload, id: id, employeeId: employeeId, grants: const ['shifts.self']);
+
+    test('manual work commits once, replay returns receipt, only actor owns it', () {
+      final e = cmd('work_save', work());
+      expect(run(e).outcome, CommandOutcome.confirmed);
+      final row = asMaps(store.read().data['shifts']).single;
+      expect(row['employeeId'], 2);
+      expect(row['breakMinutes'], 0);
+      expect(row['source'], 'manual');
+      expect(run(e, now: t0.add(const Duration(hours: 1))).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shifts']), hasLength(1));
+      expect(run(cmd('work_save', {...work(), 'id': row['id'], 'expectedUpdatedAt': row['updatedAt']},
+        id: 'cmd_manual_0002', employeeId: 3)).outcome, CommandOutcome.conflict);
+    });
+
+    test('plan is not attendance; forged actor and absent grant are refused', () {
+      expect(run(cmd('plan_save', {...plan(), 'employeeId': 3})).outcome, CommandOutcome.rejected);
+      expect(run(envelope('work_save', work())).code, 'forbidden');
+      expect(run(cmd('plan_save', plan(), id: 'cmd_plan_0001')).outcome, CommandOutcome.confirmed);
+      final p = asMaps(store.read().data['shiftPlans']).single;
+      expect(p['employeeId'], 2);
+      expect(p['breakMinutes'], 0);
+      expect(asMaps(store.read().data['shifts']), isEmpty);
+    });
+  });
+
   group('owner payroll payment from Yönetici over the cloud', () {
     Map<String, dynamic> pay({int cash = 50000, String paidOn = '2026-11-27'}) => {
       'employeeId': 3, 'weekStart': '2026-11-23', 'paidOn': paidOn, 'method': 'Nakit',
