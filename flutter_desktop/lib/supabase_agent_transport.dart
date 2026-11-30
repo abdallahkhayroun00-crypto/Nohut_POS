@@ -67,12 +67,11 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     }
   }
 
-  /// First-sync steps whose server timeout is raised (migration
-  /// 20261130100000); the client waits a little longer than the server.
+  /// Promotion carries a function-level 15s statement_timeout (migration
+  /// 20261130135930, hoisted by PostgREST); the client waits a little longer
+  /// so a call that commits near the limit is not reported as lost.
   static const _longRpcs = {
-    'nohut_agent_promote_initial_sync_chunk': Duration(seconds: 130),
-    'nohut_agent_activate_initial_sync': Duration(seconds: 130),
-    'nohut_agent_upload_snapshot_batch': Duration(seconds: 70),
+    'nohut_agent_promote_initial_sync_chunk': Duration(seconds: 25),
   };
 
   Future<Object?> _rpc(String method, Map<String, Object?> args) async {
