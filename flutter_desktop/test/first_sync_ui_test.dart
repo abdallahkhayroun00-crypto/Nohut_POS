@@ -116,6 +116,21 @@ void main() {
     await shot(t, 'first-sync-4-active');
   });
 
+  testWidgets('orphaned remote migration refuses a replacement freeze', (t) async {
+    await server.begin(migrationId: 'remote-plan', snapshotRevision: 1, snapshotSeq: 0,
+        manifestSha256: '0' * 64, backupVerified: true);
+    server.calls.clear();
+    final c = controller();
+    await mount(t, c);
+    await t.tap(find.byKey(const ValueKey('first-sync-one-click')));
+    await t.pumpAndSettle();
+    expect(c.planOpen, isFalse);
+    expect(backups, 0);
+    expect(c.message, contains('Bulutta farklı bir ilk senkronizasyon'));
+    expect(server.calls.every((x) => x == 'status'), isTrue);
+    expect(server.migrations['remote-plan']!['status'], 'uploading');
+  });
+
   testWidgets('not enrolled: honest message, no send button path', (t) async {
     final c = controller(connected: false);
     await mount(t, c);
