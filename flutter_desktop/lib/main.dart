@@ -2237,9 +2237,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     // No fill by default: the dialog is white, and ListTiles inside need
     // their Material ancestor to stay visible.
     BoxDecoration panel([Color? color]) => BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: border),
+      color: color ?? const Color(0xffF8FAF7),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: border.withValues(alpha: 0.6)),
     );
 
     Widget wide(Widget button) => SizedBox(width: double.infinity, child: button);
@@ -2369,7 +2369,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(formatTry(due), style: TextStyle(
-              fontSize: 34, fontWeight: FontWeight.w900,
+              fontSize: 40, fontWeight: FontWeight.w800,
               color: due > 0 ? NohutBrand.ink : const Color(0xff2C6E86))),
           ),
           const SizedBox(height: 8),
