@@ -28,6 +28,7 @@ Future<int> confirmSavedIntegrationImport(BuildContext context,{
      try {
        return await provisioner.withOwnerMfa<int>(url:agent.url,publishableKey:agent.publishableKey,
         email:email,password:password,totpCode:totp,action:(access) async {
+          await provisioner.bindIntegrationSession(agent:agent,deviceId:device,access:access);
           final importer=google
            ?TrendyolSavedConfigImport.google(agent:agent,databaseFile:databaseFile,ownerAccess:() async=>access,deviceId:device)
            :TrendyolSavedConfigImport.fromVault(agent:agent,vault:trendyolVault,ownerAccess:() async=>access,deviceId:device);
