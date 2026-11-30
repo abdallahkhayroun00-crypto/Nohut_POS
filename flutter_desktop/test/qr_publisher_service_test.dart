@@ -90,6 +90,12 @@ QrPublisherSupervisor sup(FakeHost h, {String endpoint = 'http://127.0.0.1:18787
 class IsolatedHost extends PublisherHost {
   IsolatedHost(this.root);
   final String root;
+  String? credentialFile;
+  @override Future<int?> launch(String exe, List<String> args,
+      {Map<String, String>? environment, String? workingDirectory}) =>
+      super.launch(exe, args, environment: {...?environment,
+        if (credentialFile != null) 'QR_PUBLISH_CREDENTIAL_FILE': credentialFile!,
+      }, workingDirectory: workingDirectory);
   @override bool get isWindows => true;
   @override String get executableDir => p.join(root, 'POS');
   @override Map<String, String> get env => {
@@ -283,6 +289,9 @@ void main() {
     final chosen = p.join(root, 'User', 'Desktop', 'nohut.pem');
     File(chosen)..createSync(recursive: true)..writeAsStringSync('${gen.stdout}');
     final host = IsolatedHost(root);
+    final credential = File(p.join(root, 'synthetic-credential.dpapi'))
+      ..writeAsStringSync('synthetic encrypted record');
+    host.credentialFile = credential.path;
     final s = QrPublisherSupervisor(endpoint: 'http://127.0.0.1:18919',
         client: QrPublisherClient('db', testToken: 'w' * 48), host: host);
     expect((await s.diagnose()).issue, PublisherIssue.keyMissing);
@@ -296,7 +305,18 @@ void main() {
     }
     expect((await s.diagnose()).issue, PublisherIssue.stopped);
     expect((await s.ensureRunning()).ok, isTrue, reason: 'auto start reuses the protected key');
-    await host.shutdown(Uri.parse('http://127.0.0.1:18919/'), 'w' * 48);
+    final base = Uri.parse('http://127.0.0.1:18919/');
+    expect(await host.authenticated(base, 'z' * 48), isFalse);
+    expect(await host.authenticated(base, 'w' * 48), isTrue);
+    credential.deleteSync();
+    for (var i = 0; i < 40 && await host.portOpen(base); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    expect(await host.portOpen(base), isFalse,
+        reason: 'deleted encrypted record drains and closes the publisher');
+    credential.writeAsStringSync('replacement synthetic encrypted record');
+    expect((await s.ensureRunning()).ok, isTrue);
+    await host.shutdown(base, 'w' * 48);
   }, skip: (Platform.isWindows && Platform.environment['GITHUB_ACTIONS'] == 'true') ||
           Platform.environment['NOHUT_PUBLISHER_LIFECYCLE'] == '1'
       ? false : 'Windows CI only (or NOHUT_PUBLISHER_LIFECYCLE=1)', timeout: const Timeout(Duration(minutes: 2)));
