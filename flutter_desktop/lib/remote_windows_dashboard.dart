@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 
 import 'remote_windows_supabase.dart';
 import 'remote_windows_report.dart';
+import 'remote_windows_payroll.dart';
 
 /// First owner-only read surface. A successful cloud fetch does not prove
 /// the primary is online or its projections current.
 class RemoteWindowsDashboard extends StatefulWidget {
   RemoteWindowsDashboard({super.key, required RemoteWindowsSupabase api})
-      : loadOverview = api.overview, loadTeam = api.teamPerformance, loadSales = api.salesAnalytics;
-  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview, this.loadTeam, this.loadSales});
+      : loadOverview = api.overview, loadTeam = api.teamPerformance, loadSales = api.salesAnalytics, loadPayroll = api.payrollWeek;
+  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview, this.loadTeam, this.loadSales, this.loadPayroll});
   final Future<RemoteJson> Function() loadOverview;
   final Future<RemoteJson> Function(String)? loadTeam, loadSales;
+  final Future<RemoteJson> Function(String?)? loadPayroll;
   @override
   State<RemoteWindowsDashboard> createState() => _RemoteWindowsDashboardState();
 }
@@ -159,6 +161,10 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
             const SizedBox(height: 16),
             const Text('Personel listesi', style: TextStyle(fontWeight: FontWeight.bold)),
             _employees(d['employees']),
+            if (widget.loadPayroll != null)
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => RemoteWindowsPayroll(load: widget.loadPayroll!))),
+                child: const Text('Haftalık Maaş Ödemeleri')),
             if (widget.loadTeam != null)
               OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => RemoteWindowsReport(team: true, load: widget.loadTeam!))),
