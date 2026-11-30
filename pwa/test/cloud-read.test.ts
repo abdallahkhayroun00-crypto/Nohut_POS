@@ -32,7 +32,7 @@ describe('cloud read', () => {
     expect(seen!.get('apikey')).toBe(cfg.publishableKey);
     expect(seen!.get('Authorization')).toBe('Bearer access-synthetic-1');
   });
-  it('reads only the linked employee week using current permission version and drops private fields', async () => {
+  it('reads only the linked employee week using current permission version and preserves own notes but drops payroll fields', async () => {
     const user = { ...sess, info: { ...sess.info, grants: ['shifts.self'], permission_version: 7 } };
     const reply = { today: '2026-11-30', weekStart: '2026-11-30', syncMeta: { stale: true },
       week: { employee: { id: 5 }, work: [{ id: 'w1', start: '2026-11-30T07:00:00Z',
@@ -51,7 +51,8 @@ describe('cloud read', () => {
     expect(result.ownWorkWeek?.work).toHaveLength(1);
     expect(result.ownWorkWeek?.plans[0]?.end).toBe('23:00');
     expect(result.ownWorkWeek?.stale).toBe(true);
-    expect(JSON.stringify(result.ownWorkWeek)).not.toMatch(/private|earnedCents/);
+    expect(result.ownWorkWeek?.work[0]?.note).toBe('private');
+    expect(JSON.stringify(result.ownWorkWeek)).not.toMatch(/earnedCents/);
     reply.week.employee.id = 99;
     expect((await readSnapshot(cfg, user, f)).ownWorkWeek).toBeUndefined();
   });
