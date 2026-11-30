@@ -57,6 +57,12 @@ class TrendyolSavedConfigImport {
       throw const SavedConfigFailure('invalid_configuration');
     }
   }
+  /// Existing Windows vault, not an export or another credential entry form.
+  factory TrendyolSavedConfigImport.fromVault({required AgentCredentials agent,
+    required TgoWindowsVault vault, required OwnerAccess ownerAccess,
+    required String deviceId, SharedConfigSend? send}) => TrendyolSavedConfigImport(
+      agent:agent,readSaved:vault.load,ownerAccess:ownerAccess,deviceId:deviceId,send:send);
+
   final AgentCredentials agent;
   final SavedConfigRead readSaved;
   final OwnerAccess ownerAccess;
