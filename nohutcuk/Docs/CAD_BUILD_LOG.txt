@@ -1,4 +1,4 @@
-/opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.
   warn(f"{f.__name__} will be removed in the next release.", FutureWarning)
 01_head_front_bezel             volume=  61127.7 mm3, triangles=  2576, watertight=True, bodies=1
 02_head_rear_housing            volume=  83195.5 mm3, triangles=  2596, watertight=True, bodies=1
