@@ -595,3 +595,5 @@ Production note: Supabase must allow e-mail sign-up without confirmation for `*@
 
 - Yönetici read (`public.nohut_owner_overview`, `dashboard.view`): today's cash/card, orders, open accounts, online, hourly, employees; staff statistics, reviews, MonthView, sales history and notices are NOT derived yet (returned empty). PR: `claude/yonetici-reads`.
 - Android cloud sign-in client (`flutter_personel/lib/cloud_session.dart`: Giriş / İlk Aktivasyon 6 chars / PIN unlock over the same login BFF, cookie in a `SessionStore`, 5 tests). **Not yet wired into the app screens or the data path** (the apps are still LAN-paired); no device test. PR: `claude/android-cloud-session`.
+
+- 2026-11-30 — Owner requested ChatGPT to take over all remaining work directly. ChatGPT #100: harden in-flight incremental sync against recovery fence, authority change and worker disposal; recheck before each group and after HTTP before local ACK. Retain uncertain receipts for reconciliation. Three synthetic cases authored; CI pending. No live mutations or deployment. Existing peer-review and physical release gates remain, not waived.
