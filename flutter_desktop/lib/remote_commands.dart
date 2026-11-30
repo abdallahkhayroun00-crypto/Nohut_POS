@@ -209,6 +209,16 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   final body = Map<String, dynamic>.from(payload)
     ..['requestId'] = requestId
     ..['staffId'] = employeeId;
+  // PostgreSQL may render UTC with an offset and six fractional digits.
+  // Normalize only after hash verification; never round away microseconds.
+  if ((route.kind == 'manualWork' || route.kind == 'manualPlan') && body['id'] != null) {
+    final stamp = body['expectedUpdatedAt'] as String;
+    final version = DateTime.tryParse(stamp);
+    if (version == null || !version.isUtc) {
+      return reject('invalid_request', 'Kayıt sürümü geçersiz');
+    }
+    body['expectedUpdatedAt'] = version.toUtc().toIso8601String();
+  }
   // Cloud custom prices use exact kuruş. Convert only inside Windows after
   // checking the immutable cloud payload; LAN's existing TL API is unchanged.
   if (route.kind == 'order' && body['lines'] is List) {
