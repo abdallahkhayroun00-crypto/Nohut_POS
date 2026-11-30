@@ -24,7 +24,7 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
  @override
  void dispose(){for(final c in [email,password,totp,ticket,approval]){c.dispose();}super.dispose();}
  WindowsVault get secondaryVault=>WindowsVault(File('${widget.agentFile.path}.secondary.dpapi'));
- Future<void> run(bool primary) async {
+ Future<void> run(bool primary,{bool? verifyGoogle}) async {
   if(busy)return;
   final e=email.text.trim(),p=password.text,t=totp.text.trim(),tk=ticket.text.trim(),code=approval.text.trim();
   password.clear();totp.clear();ticket.clear();
@@ -40,6 +40,13 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
     await client.withOwnerMfa<void>(url:agent.url,publishableKey:agent.publishableKey,email:e,password:p,totpCode:t,
      action:(access)=>client.approveSecondaryIntegrationDevice(agent:agent,primaryDevice:device,access:access,secondaryDevice:parsed.deviceId,fingerprint:parsed.fingerprint));
     if(mounted)setState(()=>message='Ek cihaz onaylandı.');
+   }else if(verifyGoogle!=null){
+    if(!secondaryVault.exists)throw const ProvisioningException('not_owner_or_mfa');
+    final id=SecondaryIntegrationIdentity.loadOrCreate(secondaryVault);
+    final url=Uri.parse(nohutSupabaseUrl);
+    final ok=await client.withOwnerMfa<bool>(url:url,publishableKey:nohutSupabasePublishableKey,email:e,password:p,totpCode:t,
+      action:(access)=>client.verifySecondaryIntegration(url:url,publishableKey:nohutSupabasePublishableKey,access:access,deviceId:id.deviceId,proof:id.proof,google:verifyGoogle));
+    if(mounted)setState(()=>message=ok?'Bulut bağlantısı doğrulandı.':'Bulutta kayıtlı bağlantı yok.');
    }else{
     // Never enroll a secondary as the primary cashier.
     if(await AgentCredentials.load(vault)!=null)throw const ProvisioningException('not_owner_or_mfa');
@@ -65,6 +72,8 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
  SelectableText(identity!.approvalCode),
  TextButton(onPressed:()=>Clipboard.setData(ClipboardData(text:identity!.approvalCode)),child:const Text('Onay kodunu kopyala')),
  ],
+ OutlinedButton(onPressed:busy?null:()=>run(false,verifyGoogle:false),child:const Text('Trendyol · Bulut bağlantısını doğrula')),
+ OutlinedButton(onPressed:busy?null:()=>run(false,verifyGoogle:true),child:const Text('Google · Bulut bağlantısını doğrula')),
  const Divider(),
  field(approval,'Ek cihaz onay kodu'),
  OutlinedButton(onPressed:busy?null:()=>run(true),child:const Text('Ana Windows · Ek cihazı onayla')),
