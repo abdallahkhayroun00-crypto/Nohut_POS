@@ -44,6 +44,8 @@ jobs:
           # Review-only SQL: disposable CI database, never a production migration.
           psql_ci < supabase/review/manual-work-duration/remove-16h-cap.sql
           psql_ci < supabase/review/manual-work-duration/remove-16h-cap.test.sql
+          psql_ci < supabase/review/manual-work-duration/manual-work-commands.sql
+          psql_ci < supabase/review/manual-work-duration/manual-work-commands.test.sql
           psql_ci < supabase/functions/qr-publisher/sql/receipt-storage.review.sql
           psql_ci < supabase/functions/qr-publisher/sql/runtime-role.review.sql
           psql_ci < supabase/functions/qr-publisher/sql/receipt-storage.review.test.sql
@@ -68,6 +70,8 @@ jobs:
           done
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/remove-16h-cap.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/remove-16h-cap.test.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/manual-work-commands.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/manual-work-commands.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/receipt-storage.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/runtime-role.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/receipt-storage.review.test.sql
