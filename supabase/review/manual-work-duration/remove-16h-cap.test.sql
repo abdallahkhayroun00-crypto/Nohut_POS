@@ -25,5 +25,10 @@ begin
     exception when invalid_parameter_value then null;
     end;
   end loop;
+  perform nohut_private.apply_shift_projection(r,4,'[{"id":"mw_long_0","employeeId":2,"employeeName":"Synthetic staff","start":"2026-11-26T02:00:00Z","end":"2026-11-26T20:00:00Z","source":"manual","breakMinutes":0,"note":"","createdAt":"2026-11-27T10:00:00Z","updatedAt":"2026-11-27T10:00:00Z","corrections":[]}]'::jsonb);
+  if not exists(select 1 from nohut_private.shifts where restaurant_id=r and shift_id='mw_long_0'
+    and ended_at-started_at=interval '18 hours' and break_minutes=0 and source='manual') then
+    raise exception '18-hour manual attendance lost';
+  end if;
 end $$;
 rollback;
