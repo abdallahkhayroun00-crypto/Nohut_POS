@@ -67,6 +67,7 @@ import 'notification_events.dart';
 import 'notifications_ui.dart';
 import 'agent_setup_ui.dart';
 import 'shared_integration_owner_ui.dart';
+import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'platform_management.dart';
 import 'platform_management_ui.dart';
@@ -3644,6 +3645,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     store: store,
     qrSync: qrSync,
     tgoIntegration: tgo,
+    secondaryIntegrationPanel: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? SecondaryIntegrationPanel(agentFile: FirstSyncController.agentVaultFile(store.filePath)) : null,
     importSavedTrendyolConfig: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? () => confirmSavedIntegrationImport(context, agentFile: FirstSyncController.agentVaultFile(store.filePath), databaseFile: store.filePath, trendyolVault: tgo.vault, google: false) : null,
     importSavedGoogleConfig: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? () => confirmSavedIntegrationImport(context, agentFile: FirstSyncController.agentVaultFile(store.filePath), databaseFile: store.filePath, trendyolVault: tgo.vault, google: true) : null,
     onTestOnlineSound: (platform) => unawaited(
