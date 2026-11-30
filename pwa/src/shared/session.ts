@@ -54,6 +54,7 @@ export const authErrors: Record<string, string> = {
   invalid_pin: 'PIN hatalı.',
   password_required: 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   auth_required: 'Oturum bitti. Yeniden giriş yapın.',
+  inactive: 'Hesabınız devre dışı. İşletme sahibine başvurun.',
   signup_not_available: 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   not_configured: 'Bulut bağlantısı yapılandırılmadı.',
   bad_request: 'Girilen bilgiler geçersiz.',
@@ -77,7 +78,7 @@ export class SessionClient {
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
       if (!res.ok) {
-        if (data.error === 'session_revoked' || data.error === 'device_revoked' || data.error === 'password_required' || data.error === 'auth_required') {
+        if (data.error === 'session_revoked' || data.error === 'device_revoked' || data.error === 'password_required' || data.error === 'auth_required' || data.error === 'inactive') {
           this.access = '';
           setFlag(false);
         }
