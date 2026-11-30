@@ -104,36 +104,7 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
           FilledButton(onPressed: () {
             final value = code.text.trim();
-            if (RegExp(r'^[0-9]{6}
-    Widget field(String key, String label, TextEditingController c, {bool secret = false, int lines = 1}) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TextField(key: ValueKey(key), controller: c, obscureText: secret, minLines: lines, maxLines: lines,
-        enableSuggestions: false, autocorrect: false, decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())));
-    return Card(key: const ValueKey('agent-setup'), child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Bulut kurulumu (yalnızca bir kez)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-      const SizedBox(height: 4),
-      const Text('İşletme sahibi bu bilgisayarı buluta bir kez yetkilendirir. Şifre ve doğrulama kodu saklanmaz; '
-          'sonrasında senkronizasyon tek tuşla, ek giriş istemeden çalışır.'),
-      const SizedBox(height: 12),
-      field('setup-bundle', 'Kurulum paketi', bundle, lines: 3),
-      field('setup-email', 'Sahip e-postası', email),
-      field('setup-password', 'Şifre', password, secret: true),
-      if (nohutSupabaseUrl.isNotEmpty && nohutSupabasePublishableKey.isNotEmpty)
-        OutlinedButton.icon(key: const ValueKey('setup-enroll-cloud-mfa'),
-          onPressed: busy ? null : _enrollCloudMfa,
-          icon: const Icon(Icons.security), label: const Text('Bulut doğrulamasını kur')),
-      if (mfaStatus.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(mfaStatus)),
-      field('setup-totp', 'Doğrulama kodu (6 hane)', totp),
-      if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
-        child: Text(error, key: const ValueKey('setup-error'), style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700))),
-      FilledButton.icon(key: const ValueKey('setup-run'), onPressed: busy ? null : _run,
-        icon: const Icon(Icons.verified_user_outlined), label: Text(busy ? 'Kuruluyor…' : 'Bu bilgisayarı yetkilendir')),
-    ])));
-  }
-}
-).hasMatch(value)) Navigator.pop(dialogContext, value);
+            if (RegExp(r'^[0-9]{6}$').hasMatch(value)) Navigator.pop(dialogContext, value);
           }, child: const Text('Doğrula')),
         ],
       ));
@@ -187,6 +158,12 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
       field('setup-bundle', 'Kurulum paketi', bundle, lines: 3),
       field('setup-email', 'Sahip e-postası', email),
       field('setup-password', 'Şifre', password, secret: true),
+      if (nohutSupabaseUrl.isNotEmpty && nohutSupabasePublishableKey.isNotEmpty)
+        OutlinedButton.icon(key: const ValueKey('setup-enroll-cloud-mfa'),
+          onPressed: busy ? null : _enrollCloudMfa,
+          icon: const Icon(Icons.security), label: const Text('Bulut doğrulamasını kur')),
+      if (mfaStatus.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(mfaStatus)),
       field('setup-totp', 'Doğrulama kodu (6 hane)', totp),
       if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
         child: Text(error, key: const ValueKey('setup-error'), style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700))),
