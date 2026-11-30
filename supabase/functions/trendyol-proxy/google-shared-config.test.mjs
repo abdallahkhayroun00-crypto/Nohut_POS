@@ -29,3 +29,21 @@ test('wrong Google location or revoked grant cannot be verified',async()=>{
  const revoked=createGoogleVerifier(input,{fetchImpl:async()=>new Response('',{status:401})});
  assert.deepEqual(await revoked.getStores(),{ok:false});
 });
+
+test('Google owner saves once and another trusted Windows sees metadata only',async()=>{
+ const rows=new Map();
+ let actor={restaurantId:tenant,userId:'owner',client:'windows',trusted:true,owner:true,aal:'aal2'};
+ const cipher=await createConfigCipher(new Uint8Array(32).fill(7),webcrypto,'google-business');
+ const handler=createSharedWindowsConfigHandler({provider:'google-business',enabled:true,cipher,authorize:async()=>actor,
+ storage:{read:async t=>rows.get(t),compareAndSet:async(t,rev,row)=>{if((rows.get(t)?.revision??0)!==rev)return false;rows.set(t,row);return true;}},
+ createClient:()=>({getStores:async()=>({ok:true,matched:{id:'456'}})})});
+ const call=body=>handler(new Request('https://example.invalid',{method:'POST',body:JSON.stringify({version:1,...body})}));
+ let r=await call({action:'save',expectedRevision:0,config:input});assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{version:1,status:'ok',configured:true,revision:1});
+ assert.ok(!JSON.stringify(rows.get(tenant)).includes('fake-refresh'));
+ actor={...actor,userId:'other-windows',owner:false,aal:'aal1'};
+ r=await call({action:'verify'});assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{version:1,status:'ok',configured:true,revision:1});
+ assert.equal((await call({action:'save',expectedRevision:1,config:input})).status,403);
+ actor={...actor,client:'personel'};assert.equal((await call({action:'status'})).status,403);
+});
