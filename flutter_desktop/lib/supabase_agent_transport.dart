@@ -82,7 +82,29 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
           throw const SyncNetworkException('Cloud temporarily unavailable');
         }
         if (response.statusCode != 200) {
-          await response.drain<void>();
+          // PostgREST uses HTTP 403 for SQLSTATE 42501, including a migration
+          // collision. Only translate this exact known refusal; do not expose
+          // server messages, SQL details or arbitrary response bodies.
+          if (method == 'nohut_agent_begin_initial_sync' && response.statusCode == 403) {
+            final bytes = <int>[];
+            await for (final chunk in response) {
+              if (bytes.length + chunk.length > 16384) {
+                throw const AgentTransportException('authentication_denied');
+              }
+              bytes.addAll(chunk);
+            }
+            try {
+              final error = jsonDecode(utf8.decode(bytes));
+              if (error is Map && error['code'] == '42501' &&
+                  error['message'] == 'migration already in progress or active for epoch') {
+                throw const AgentTransportException('remote_migration_conflict');
+              }
+            } on FormatException {
+              // Non-JSON errors retain the generic authentication refusal.
+            }
+          } else {
+            await response.drain<void>();
+          }
           throw AgentTransportException(response.statusCode == 401 || response.statusCode == 403
               ? 'authentication_denied' : 'rpc_refused');
         }
