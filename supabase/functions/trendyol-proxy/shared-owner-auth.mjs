@@ -1,0 +1,51 @@
+// REVIEW ONLY: owner import authorization for the currently registered
+// Windows authority. No deployment entrypoint or credential export.
+// Supabase's authenticated RPC verifies the JWT; never decode it as proof.
+import {createSharedWindowsConfigHandler,createPgConfigStorage,createPgGoogleConfigStorage} from './shared-windows-config.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,provider,createClient,enabled=false,fetchImpl=fetch}){
+ const url=new URL(projectUrl);
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!url.hostname.endsWith('.supabase.co'))throw Error('invalid_origin');
+ if(!['trendyol','google-business'].includes(provider))throw Error('invalid_provider');
+ const storageFor=provider==='trendyol'?createPgConfigStorage:createPgGoogleConfigStorage;
+ return async req=>{
+  if(!enabled)return new Response(JSON.stringify({version:1,status:'disabled'}),{status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+  const bearer=req.headers.get('Authorization')||'';
+  const token=req.headers.get('x-nohut-agent-token')||'';
+  const device=req.headers.get('x-nohut-device-id')||'';
+  let verified=null;
+  async function guard(tx,s){
+   const rows=await tx`select nohut_private.shared_integration_owner_guard(${token},${device}::uuid,${s.user_id}::uuid,${s.session_id}::uuid,${s.restaurant_id}::uuid,${s.permission_version}::bigint) as ok`;
+   return rows[0]?.ok===true;
+  }
+  const authorize=async()=>{
+   verified=null;
+   if(!/^Bearer [A-Za-z0-9_.-]{20,8192}$/.test(bearer)||!(/^[a-f0-9]{64}$/).test(token)||!uuid.test(device))return null;
+   const res=await fetchImpl(new URL('/rest/v1/rpc/nohut_windows_owner_session',url),{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{apikey:publishableKey,Authorization:bearer,'Content-Type':'application/json'},
+    body:JSON.stringify({p_device_id:device})});
+   if(!res.ok)return null;
+   const s=await res.json();
+   if(s?.status!=='ok'||s.aal!=='aal2'||s.device_id!==device||
+    ![s.user_id,s.session_id,s.restaurant_id].every(x=>typeof x==='string'&&uuid.test(x))||
+    !Number.isSafeInteger(s.permission_version)||s.permission_version<1)return null;
+   if(!await sql.begin(tx=>guard(tx,s)))return null;
+   verified=s;
+   return {restaurantId:s.restaurant_id,userId:s.user_id,client:'windows',trusted:true,owner:true,aal:'aal2'};
+  };
+  const storage={
+   read:tenant=>sql.begin(async tx=>{
+    const s=verified;
+    if(!s||s.restaurant_id.toLowerCase()!==tenant||!await guard(tx,s))throw Error('denied');
+    return storageFor(tx).read(tenant);
+   }),
+   compareAndSet:(tenant,rev,row)=>sql.begin(async tx=>{
+    const s=verified;
+    if(!s||s.restaurant_id.toLowerCase()!==tenant||!await guard(tx,s))throw Error('denied');
+    return storageFor(tx).compareAndSet(tenant,rev,row);
+   })
+  };
+  return createSharedWindowsConfigHandler({authorize,storage,cipher,provider,createClient,enabled:true})(req);
+ };
+}
