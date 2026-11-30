@@ -50,6 +50,12 @@ EVIDENCE:
 
 Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all client integration) and **Gemini/Antigravity** (backend, Supabase, security, QR publisher #49, Trendyol proxy #50, independent frontend QA #45). Codex and ChatGPT no longer hold active assignments; their branches (#39, #47/#48, #49, #50) and evidence are preserved. Cross-review: Claude reviews Gemini's backend, Gemini reviews Claude's frontend; nobody self-certifies release. Rows below that name Codex/ChatGPT for open work now mean Gemini. Shared 49-item checklist: #44 comment 7231119516.
 
+### Owner bootstrap physical blocker (#91, 2026-11-30)
+
+Owner-requested narrow ChatGPT increment (claim: Windows cloud MFA enrollment only; independent review by Claude/Gemini/Codex). Existing provider user can enroll its own TOTP using the build-configured Supabase endpoint in **Bulut kurulumu → Bulut doğrulamasını kur** before requesting the single-use setup bundle. Local TOTP remains independent. No new account, role grant, device, production data transfer or migration is performed by enrollment. Synthetic regression covers existing factor, cancellation, invalid code and same-provider enrollment then agent provisioning; CI/physical validation pending.
+
+Remaining dependency: cloud username/PIN currently derives provider credentials from ASCII usernames, which is incompatible with the existing provider email/password and a local owner name beginning with a Turkish non-ASCII letter. Preserve local identity; explicit collision-safe cloud alias or a jointly reviewed unified authentication design is needed across Android/PWA/Windows. No duplicate owner, no PIN/password/TOTP export, no change to production accounts. Verify actual local employee binding before assigning any owner privileges or issuing the ticket. #88 first-sync upload remains gated.
+
 ### Independent release engineering (owner, 2026-11-29)
 
 **Merged code checkpoint (2026-11-29):** canonical backend **#46 merged** at
