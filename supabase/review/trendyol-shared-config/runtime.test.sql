@@ -8,8 +8,8 @@ insert into nohut_private.devices(device_id,user_id,client,pin_verifier)
  values('73000000-0000-4000-8000-000000000001','72000000-0000-4000-8000-000000000001','windows','synthetic-only');
 insert into auth.sessions(id,user_id,not_after)
  values('74000000-0000-4000-8000-000000000001','72000000-0000-4000-8000-000000000001',null);
-insert into nohut_private.sessions(session_id,user_id,device_id)
- values('74000000-0000-4000-8000-000000000001','72000000-0000-4000-8000-000000000001','73000000-0000-4000-8000-000000000001');
+insert into nohut_private.integration_owner_sessions(session_id,user_id,device_id,expires_at)
+ values('74000000-0000-4000-8000-000000000001','72000000-0000-4000-8000-000000000001','73000000-0000-4000-8000-000000000001',now()+interval '10 minutes');
 insert into nohut_private.authority_epochs(restaurant_id,authority_epoch,created_at)
  values('71000000-0000-4000-8000-000000000001','78000000-0000-4000-8000-000000000001',now());
 insert into nohut_private.windows_agents(agent_id,restaurant_id,authority_epoch,windows_device_id,token_sha256,created_at,expires_at)
