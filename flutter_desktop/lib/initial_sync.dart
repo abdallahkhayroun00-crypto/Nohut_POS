@@ -376,6 +376,29 @@ String _uuid4() {
       '${h.substring(16, 20)}-${h.substring(20)}';
 }
 
+/// Bind the never-activated local first-sync authority to the authenticated
+/// cloud epoch. Must be called inside the freeze transaction, only after
+/// a remote preflight confirms no unresolved migration/checkpoint.
+/// Preserve all outbox rows and historical plan records. The new snapshot
+/// covers the existing sequence prefix; only successful activation acks it.
+void _bindFirstSyncAuthority(Database db, String cloudEpoch) {
+  final key = cloudEpoch.replaceAll('-', '').toLowerCase();
+  if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(key)) {
+    throw const InitialSyncException('invalid_cloud_authority', 'Bulut yetki dönemi doğrulanamadı.');
+  }
+  final local = syncStateValue(db, 'authority_epoch');
+  if (local?.replaceAll('-', '').toLowerCase() == key) return;
+  if (syncStateValue(db, 'initial_sync_state') == 'active' ||
+      db.select("SELECT 1 FROM initial_sync_plan WHERE status != 'aborted' LIMIT 1").isNotEmpty ||
+      db.select('SELECT 1 FROM sync_outbox WHERE acked_at IS NOT NULL OR sent_at IS NOT NULL LIMIT 1').isNotEmpty ||
+      (int.tryParse(syncStateValue(db, 'last_acked_seq') ?? '0') ?? -1) != 0 ||
+      (int.tryParse(syncStateValue(db, 'last_acked_revision') ?? '0') ?? -1) != 0) {
+    throw const InitialSyncException('authority_recovery_required',
+        'Yerel yetki dönemi farklı ve önceki senkronizasyon geçmişi var. Destek ile doğrulayın.');
+  }
+  setSyncState(db, 'authority_epoch', key);
+}
+
 /// Freezes the snapshot of [snapshotRevision]. [categories] must be built
 /// from that revision's state; if the POS committed since, this refuses
 /// (build again). Turns the outbox on in the same transaction so every
@@ -385,6 +408,7 @@ InitialSyncPlan planInitialSync(Database db, {
   required List<SnapshotCategory> categories,
   DateTime Function()? clock,
   String? migrationId,
+  String? cloudAuthorityEpoch,
 }) {
   createInitialSyncTables(db);
   final now = (clock ?? () => DateTime.now().toUtc())().toIso8601String();
@@ -404,6 +428,7 @@ InitialSyncPlan planInitialSync(Database db, {
       throw const InitialSyncException('stale_snapshot',
           'Veriler bu sırada değişti. Anlık görüntü yeniden alınmalı.');
     }
+    if (cloudAuthorityEpoch != null) _bindFirstSyncAuthority(db, cloudAuthorityEpoch);
     enableOutbox(db);
     final epoch = syncStateValue(db, 'authority_epoch')!;
     final seq = db.select('SELECT coalesce(max(seq),0) AS s FROM sync_outbox')
@@ -607,6 +632,12 @@ class InitialSyncRunner {
               message: 'Başlamadan önce bu verileri içeren doğrulanmış bir yedek gerekli.');
         }
         final latest = await transport.status();
+        final cloudEpoch = latest['authority_epoch'];
+        if (cloudEpoch != null && _epochKey(cloudEpoch) != _epochKey(plan.authorityEpoch)) {
+          _stop(id, 'authority_mismatch_before_begin');
+          return const InitialSyncProgress(InitialSyncOutcome.stopped,
+              message: 'Yerel planın yetki dönemi bulutla eşleşmiyor. Destek ile doğrulayın; iptal etmeyin.');
+        }
         if (blocksNewInitialSync(latest, localMigrationId: id)) {
           _stop(id, 'remote_migration_conflict');
           return const InitialSyncProgress(InitialSyncOutcome.stopped,
@@ -636,9 +667,9 @@ class InitialSyncRunner {
       final serverEpoch = server['authority_epoch'];
       if (server['exists'] == true && serverEpoch != null &&
           _epochKey(serverEpoch) != _epochKey(plan.authorityEpoch)) {
-        _setPlan(id, 'aborted', error: 'epoch_rotated', finished: true);
+        _stop(id, 'remote_authority_mismatch');
         return const InitialSyncProgress(InitialSyncOutcome.stopped,
-            message: 'Yetki dönemi değişti. Yeni bir anlık görüntü ile yeniden başlatın.');
+            message: 'Bulut ve yerel planın yetki dönemi farklı. Mevcut planı destek ile doğrulayın; iptal etmeyin.');
       }
       if (server['manifest_sha256'] != null && server['manifest_sha256'] != plan.manifestSha256) {
         _stop(id, 'manifest_mismatch');
