@@ -1,6 +1,7 @@
 /// Windows-only continuous sync lifecycle. No new authority, reset,
 /// snapshot or production credential is created by this service.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -9,6 +10,8 @@ import 'cloud_finance_serializer.dart';
 import 'initial_sync_snapshot.dart' show encodeTyped;
 import 'sync_outbox.dart';
 import 'sync_worker.dart';
+import 'supabase_agent_transport.dart';
+import 'windows_vault.dart';
 
 /// Reuse precisely the first-sync encoder and stable source identities.
 /// Fail closed if a local-only/unsupported event reaches the transport.
@@ -48,6 +51,24 @@ class IncrementalTypedTransport implements SyncTransport {
   }
 }
 
+/// Read the existing DPAPI agent vault on each attempted transaction, so a
+/// deliberate credential recovery does not require a second worker. No secrets
+/// are printed or copied into UI state.
+class VaultIncrementalTransport implements SyncTransport {
+  VaultIncrementalTransport(this.vault);
+  final WindowsVault vault;
+  @override
+  Future<IngestResult> ingest(SyncTransaction tx) async {
+    final AgentCredentials? credentials;
+    try { credentials = await AgentCredentials.load(vault); }
+    catch (_) { throw const SyncNetworkException('Bulut kasası okunamadı'); }
+    if (credentials == null) throw const SyncNetworkException('Bulut cihazı bağlı değil');
+    final transport = SupabaseAgentTransport(credentials);
+    try { return await transport.ingest(tx); }
+    finally { transport.close(); }
+  }
+}
+
 /// One dedicated WAL connection, single flight, restart recovery and retry
 /// ticks. Keep the connection alive until an in-flight flush finishes.
 class IncrementalSyncRuntime extends ChangeNotifier {
@@ -57,6 +78,14 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     DateTime Function()? clock,
     this.ownsDatabase = true,
   }) : worker = SyncWorker(db, IncrementalTypedTransport(db, transport), clock: clock);
+
+  static IncrementalSyncRuntime open(String databasePath, File vaultFile) {
+    final db = sqlite3.open(databasePath, mode: OpenMode.readWrite);
+    try {
+      db.execute('PRAGMA busy_timeout=15000');
+      return IncrementalSyncRuntime(db, VaultIncrementalTransport(WindowsVault(vaultFile)));
+    } catch (_) { db.dispose(); rethrow; }
+  }
 
   final Database db;
   final SyncWorker worker;
