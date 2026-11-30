@@ -42,6 +42,19 @@ describe('manual editor queue adapter', () => {
     expect(send).toHaveBeenCalledWith('manualWork', {...manualPayload('work_save', draft), requestId: id});
     expect(status).toHaveBeenCalledWith(id);
   });
+  it('rechecks the same pending request without sending again', async () => {
+    const send = vi.fn(async () => ({state: 'pending' as const, requestId: id, message: 'pending'}));
+    const status = vi.fn()
+      .mockResolvedValueOnce({state: 'pending', requestId: id, message: 'pending'})
+      .mockResolvedValueOnce({state: 'confirmed', requestId: 'wrong-id', message: 'wrong'})
+      .mockResolvedValueOnce({state: 'confirmed', requestId: id, message: 'saved'});
+    const submit = manualCommandSubmit('work_save', {send, status}, () => id);
+    expect((await submit(manualPayload('work_save', draft))).state).toBe('pending');
+    expect((await submit.checkStatus()).state).toBe('pending');
+    expect((await submit.checkStatus()).state).toBe('confirmed');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(status.mock.calls).toEqual([[id],[id],[id]]);
+  });
   it('unknown status or lost ACK cannot create another request', async () => {
     const send = vi.fn(async () => { throw new Error('network'); });
     const submit = manualCommandSubmit('plan_save', {send}, () => id);
