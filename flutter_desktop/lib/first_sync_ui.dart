@@ -57,6 +57,7 @@ class FirstSyncController extends ChangeNotifier {
     required this.backup,
     required this.transport,
     DateTime Function()? clock,
+    this.requireCloudAuthority = false,
   }) : _clock = clock ?? (() => DateTime.now().toUtc()) {
     createInitialSyncTables(db);
     plan = currentInitialSyncPlan(db);
@@ -69,6 +70,7 @@ class FirstSyncController extends ChangeNotifier {
       FirstSyncController(
         db: store.authDatabase,
         store: store,
+        requireCloudAuthority: true,
         backup: () => backups.runNow(reason: 'first_sync'),
         transport: () async {
           if (!Platform.isWindows) return null;
@@ -89,9 +91,11 @@ class FirstSyncController extends ChangeNotifier {
   /// Null while no Windows agent is enrolled.
   final Future<InitialSyncTransport?> Function() transport;
   final DateTime Function() _clock;
+  final bool requireCloudAuthority;
 
   SnapshotBuild? build;
   int? builtRevision;
+  String? builtAuthorityEpoch;
   InitialSyncPlan? plan;
   bool busy = false, connected = false;
   String message = '';
@@ -131,12 +135,13 @@ class FirstSyncController extends ChangeNotifier {
   /// Step 2: identities, then a snapshot of the current revision.
   Future<void> prepare() => _guard(() async => _prepareNow());
 
-  void _prepareNow() {
+  void _prepareNow({String? cloudEpoch}) {
     store.prepareCloudOrderIdentities();
     final snap = store.read();
+    builtAuthorityEpoch = cloudEpoch ?? syncStateValue(db, 'authority_epoch') ?? 'unplanned';
     build = buildSnapshotCategories(db, state: snap.data, revision: snap.revision,
         sourceUpdatedAt: snap.updatedAt,
-        authorityEpoch: syncStateValue(db, 'authority_epoch') ?? 'unplanned',
+        authorityEpoch: builtAuthorityEpoch!,
         now: _clock());
     builtRevision = snap.revision;
     message = '';
@@ -148,25 +153,51 @@ class FirstSyncController extends ChangeNotifier {
       message = 'Anlık görüntü zaten donduruldu; yeniden dondurulmaz.';
       return;
     }
+    final t = await transport();
+    String? cloudEpoch;
+    if (t != null) {
+      final remote = await t.status();
+      if (blocksNewInitialSync(remote)) {
+        message = initialSyncConflictMessage;
+        return;
+      }
+      final value = remote['authority_epoch'];
+      if (value is String) {
+        cloudEpoch = value.replaceAll('-', '').toLowerCase();
+        if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(cloudEpoch)) {
+          throw const InitialSyncException('invalid_cloud_authority', 'Bulut yetki dönemi doğrulanamadı.');
+        }
+        if (remote['checkpoint'] != null &&
+            syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() != cloudEpoch) {
+          throw const InitialSyncException('authority_recovery_required', 'Bulut senkronizasyon geçmişi var. Destek ile doğrulayın.');
+        }
+      } else if (requireCloudAuthority) {
+        throw const InitialSyncException('missing_cloud_authority', 'Bulut yetki dönemi okunamadı.');
+      }
+    } else if (requireCloudAuthority) {
+      throw const InitialSyncException('cloud_connection_required', 'Bulut bağlantısı olmadan plan dondurulamaz.');
+    }
     var b = build, rev = builtRevision;
-    if (b == null || rev == null) {
+    if (b == null || rev == null || (cloudEpoch != null && builtAuthorityEpoch != cloudEpoch)) {
       // The preview was lost (e.g. a failed attempt): prepare again, then freeze that exact snapshot.
-      _prepareNow();
+      _prepareNow(cloudEpoch: cloudEpoch);
       b = build;
       rev = builtRevision;
       if (b == null || rev == null) return;
     }
     try {
-      planInitialSync(db, snapshotRevision: rev, categories: b.categories, clock: _clock);
+      planInitialSync(db, snapshotRevision: rev, categories: b.categories, clock: _clock,
+          cloudAuthorityEpoch: cloudEpoch);
     } on InitialSyncException catch (e) {
       if (e.code != 'stale_snapshot') rethrow;
       // The POS changed since the preview. One bounded retry on a fresh snapshot, never over a frozen plan.
       build = null;
       builtRevision = null;
-      _prepareNow();
+      _prepareNow(cloudEpoch: cloudEpoch);
       final b2 = build, rev2 = builtRevision;
       if (b2 == null || rev2 == null) return;
-      planInitialSync(db, snapshotRevision: rev2, categories: b2.categories, clock: _clock);
+      planInitialSync(db, snapshotRevision: rev2, categories: b2.categories, clock: _clock,
+          cloudAuthorityEpoch: cloudEpoch);
     }
     message = 'Anlık görüntü donduruldu. Şimdi yedek alıp başlatabilirsiniz.';
   });

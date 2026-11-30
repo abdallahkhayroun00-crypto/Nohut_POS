@@ -24,7 +24,8 @@ class AgentInitialSyncTransport implements InitialSyncTransport {
     } on SyncNetworkException catch (e) {
       throw InitialSyncNetworkException(e.message);
     } on AgentTransportException catch (e) {
-      throw InitialSyncException(e.code, 'Bulut isteği reddetti ($method: ${e.code}).');
+      throw InitialSyncException(e.code, e.code == 'remote_migration_conflict'
+          ? initialSyncConflictMessage : 'Bulut isteği reddetti ($method: ${e.code}).');
     }
     if (r is! Map) throw InitialSyncException('invalid_response', 'Bulut yanıtı okunamadı ($method).');
     return Map<String, Object?>.from(r);
