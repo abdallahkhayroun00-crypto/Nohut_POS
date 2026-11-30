@@ -450,6 +450,8 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 
 ## Claims (edit when you start or finish)
 
+- 2026-11-30 — OWNER CORRECTION: Trendyol scope is shared API configuration for authorized Windows 1/2/3 only. No autonomous cloud polling/dispatch worker; review-only queue deferred, keep disabled. Prefer protected server credentials and on-demand authorized Windows proxy; no plaintext secret sync or automatic production credential transfer. Existing Windows polling/actions unchanged; exclusive polling/dispatch coordination still required. Core V7 POS remains independent of Windows.
+
 - 2026-11-30 — ChatGPT: owner corrected Kart to manual recording (no bank integration prerequisite); V7 review CI 46463264270 passed. V7 #99 seventh increment: private Trendyol known-package enqueue, existing online.act permission, disabled provider gate, exclusive legacy interlock, one durable dispatch permit and readback-only unknown reconciliation. Synthetic tests added; CI pending. Worker, polling/HTTP projection, secret provisioning and verified exclusive cutover remain; no real provider calls. #98 stays verification-only.
 
 - 2026-11-30 — ChatGPT: V7 #99 sixth increment: private canonical mixed/card/guest payment recording candidate, single-use verified evidence, order/cash interlock, guest reconciliation and atomic receipt; synthetic tests only, CI pending. Prior table lifecycle 5/5 green. Real terminal evidence issuer, reservation/fencing, guest setup/close, full cash session and receipt/refund parity remain. No live writes or card charge.
