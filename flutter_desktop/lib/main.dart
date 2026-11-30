@@ -67,6 +67,8 @@ import 'notification_events.dart';
 import 'notifications_ui.dart';
 import 'agent_setup_ui.dart';
 import 'first_sync_ui.dart';
+import 'incremental_sync_runtime.dart';
+import 'incremental_sync_status.dart';
 import 'platform_management.dart';
 import 'platform_management_ui.dart';
 import 'test_build.dart';
@@ -186,6 +188,8 @@ class ManagerDesktop extends StatefulWidget {
 class _ManagerDesktopState extends State<ManagerDesktop> {
   late final PosStore store;
   late final BackupService backups;
+  IncrementalSyncRuntime? _incrementalSync;
+  bool _incrementalStartupFailed = false;
   FirstSyncController? _firstSync;
   FirstSyncController get firstSync => _firstSync ??= FirstSyncController.forStore(store, backups);
 
@@ -400,6 +404,17 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (widget.startServer) _scheduleMarketPopup();
     if (widget.startServer && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
+      if (!nohutTestBuild) {
+        try {
+          final runtime = IncrementalSyncRuntime.open(store.filePath,
+            FirstSyncController.agentVaultFile(store.filePath));
+          _incrementalSync = runtime;
+          store.addListener(runtime.notifyCommitted);
+          runtime.start();
+        } catch (_) {
+          _incrementalStartupFailed = true;
+        }
+      }
       // Bring the local QR publisher up quietly (no prompts, no PowerShell
       // window); QR Menü Yönetimi explains anything it cannot fix itself.
       unawaited(QrPublisherSupervisor(
@@ -548,6 +563,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     qrSync.dispose();
     receiptPrinter.dispose();
     lan.dispose();
+    final runtime = _incrementalSync;
+    if (runtime != null) {
+      store.removeListener(runtime.notifyCommitted);
+      runtime.dispose();
+    }
     store.removeListener(_staffActivity);
     store.dispose();
     super.dispose();
@@ -3650,7 +3670,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     staffPanel: _staff(db),
     wifiPanel: _wifi(db),
     backupPanel: BackupPanel(service: backups, restore: restorer),
-    cloudPanel: FirstSyncPanel(controller: firstSync, provision: defaultTargetPlatform == TargetPlatform.windows ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null),
+    cloudPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_incrementalSync != null) IncrementalSyncStatusCard(runtime: _incrementalSync!),
+      if (_incrementalStartupFailed) const Text('Sürekli senkronizasyon başlatılamadı. Yerel kayıtlar korunuyor.'),
+      FirstSyncPanel(controller: firstSync, provision: defaultTargetPlatform == TargetPlatform.windows ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null),
+    ]),
     notificationHistory: NotificationHistoryPanel(store: store),
     accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.requirePin) PinChangeCard(lock: windowsPin),
