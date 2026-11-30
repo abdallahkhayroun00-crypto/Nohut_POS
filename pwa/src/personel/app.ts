@@ -8,7 +8,8 @@ import type { Order } from '../shared/model';
 import { composer, openOrder, openReceipt, tableNumbers } from '../shared/orders';
 import { profileScreen } from '../shared/profile';
 import type { AppDef } from '../shared/runtime';
-import { type Ctx, actionButton, empty, h, ic, kpi, report, section, segmented } from '../shared/ui';
+import { manualEditor, type ManualKind, type ManualDraft } from './manual-work-editor';
+import { type Ctx, actionButton, empty, h, ic, kpi, openSheet, report, section, segmented } from '../shared/ui';
 
 const cart: CartLine[] = [];
 let cartKey = '';
@@ -241,24 +242,35 @@ function online(ctx: Ctx) {
 
 function mesai(ctx: Ctx) {
   const week = ctx.snap.ownWorkWeek;
-  if (week) {
+  if (week && ctx.snap.session.employeeId != null && ctx.can('shifts.self')) {
+    // Review-only UI: no production write channel until verified cutover.
+    // Existing notes are not returned by the sanitized read model, so do
+    // not enable an edit that could overwrite a private historical note.
+    const open = (kind: ManualKind, draft: ManualDraft) =>
+      openSheet(kind === 'work_save' ? 'Mesai' : 'Vardiya', manualEditor(kind, draft));
+    const add = (kind: ManualKind) =>
+      open(kind, { date: week.today, start: '', end: '' });
     return h('div', {},
       h('div', { class: 'card' },
         h('strong', {}, 'Manuel Mesai'),
         h('p', {}, 'Hafta: ' + week.weekStart),
         h('p', { class: 'muted' }, week.stale ? 'Veri güncelliği doğrulanmadı.' : 'Senkronize hafta kaydı.'),
-        h('p', { class: 'muted' }, 'Elle düzenleme bu sürümde henüz kullanılamıyor.')),
-      section('Mesai Geçmişim', week.work.length
-        ? h('div', { class: 'list' }, ...week.work.map(w => h('div', { class: 'list-row static' },
-          h('span', { class: 'grow' }, h('strong', {}, new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(new Date(w.start))),
-            h('small', {}, hhmm(w.start), ' – ', w.end ? hhmm(w.end) : 'Bitiş kaydı yok'),
-            w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null))))
-        : empty('Bu hafta gösterilecek mesai kaydı yok.', 'clock')),
-      section('Vardiyalarım', week.plans.length
-        ? h('div', { class: 'list' }, ...week.plans.map(p => h('div', { class: 'list-row static' },
-          h('span', { class: 'grow' }, h('strong', {}, p.date),
-            h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))))))
-        : empty('Bu hafta gösterilecek vardiya yok.', 'clock')),
+        h('p', { class: 'muted' }, 'Uzaktan kayıt henüz etkin değil.')),
+      section('Mesai Geçmişim',
+        h('button', { type: 'button', class: 'btn', onclick: () => add('work_save') }, 'Mesai Ekle'),
+        week.work.length
+          ? h('div', { class: 'list' }, ...week.work.map(w => h('div', { class: 'list-row static' },
+            h('span', { class: 'grow' }, h('strong', {}, new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(new Date(w.start))),
+              h('small', {}, hhmm(w.start), ' – ', w.end ? hhmm(w.end) : 'Bitiş kaydı yok'),
+              w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null))))
+          : empty('Bu hafta gösterilecek mesai kaydı yok.', 'clock')),
+      section('Vardiyalarım',
+        h('button', { type: 'button', class: 'btn', onclick: () => add('plan_save') }, 'Vardiya Ekle'),
+        week.plans.length
+          ? h('div', { class: 'list' }, ...week.plans.map(p => h('div', { class: 'list-row static' },
+            h('span', { class: 'grow' }, h('strong', {}, p.date),
+              h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))))))
+          : empty('Bu hafta gösterilecek vardiya yok.', 'clock')),
     );
   }
   const me = ctx.snap.session.employeeId;
