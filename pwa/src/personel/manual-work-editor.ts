@@ -1,6 +1,6 @@
 // Review candidate: no live command channel until the release gates pass.
 import { h } from '../shared/ui';
-import type { CommandResult } from '../shared/commands';
+import { newRequestId, type CommandChannel, type CommandResult } from '../shared/commands';
 
 export type ManualKind = 'work_save' | 'plan_save';
 export interface ManualDraft {
@@ -30,6 +30,34 @@ export function manualPayload(kind: ManualKind, d: ManualDraft) {
     action: kind, date: d.date, start: off ? '' : d.start, end: off ? '' : d.end, note,
     ...(kind === 'plan_save' ? { dayOff: off } : {}),
     ...(d.id !== undefined ? { id: d.id, expectedUpdatedAt: d.expectedUpdatedAt } : {}),
+  };
+}
+
+/** One request per save. Check only that request if the enqueue ACK is lost.
+ * Do not recreate a request on pending, missing status or network failure.
+ * The caller supplies an authenticated, release-gated channel.
+ */
+export function manualCommandSubmit(kind: ManualKind, channel: CommandChannel,
+  makeId: () => string = newRequestId) {
+  let active: string | undefined;
+  return async (payload: ReturnType<typeof manualPayload>): Promise<CommandResult> => {
+    if (active) return { state: 'pending', requestId: active, message: 'Önceki kayıt doğrulanmayı bekliyor.' };
+    if (payload.action !== kind) return { state: 'rejected', message: 'Kayıt türü geçersiz' };
+    const id = makeId();
+    active = id;
+    try {
+      const result = await channel.send(kind === 'work_save' ? 'manualWork' : 'manualPlan', { ...payload, requestId: id });
+      if (result.state === 'unavailable' || result.state === 'rejected') { active = undefined; return result; }
+      if (result.requestId !== id) return { state: 'pending', requestId: id, message: 'Kayıt kimliği doğrulanamadı.' };
+      if (result.state === 'confirmed') return result;
+      if (channel.status) {
+        const checked = await channel.status(id);
+        if (checked.requestId === id && checked.state === 'confirmed') return checked;
+      }
+      return { state: 'pending', requestId: id, message: 'Kayıt sonucu henüz doğrulanmadı.' };
+    } catch {
+      return { state: 'pending', requestId: id, message: 'Kayıt sonucu belirsiz; tekrar göndermeden önce kontrol edin.' };
+    }
   };
 }
 
