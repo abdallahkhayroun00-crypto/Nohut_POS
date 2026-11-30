@@ -8,6 +8,8 @@ import 'dart:io';
 
 import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
+import 'windows_vault.dart';
+import 'package:path/path.dart' as paths;
 
 typedef SavedConfigRead = Future<TgoCredentials?> Function();
 typedef SharedConfigSend = Future<({int status, String body})> Function(
@@ -46,6 +48,7 @@ class TrendyolSavedConfigImport {
     required this.agent, required this.readSaved,
     required this.ownerAccess, required this.deviceId,
     SharedConfigSend? send,
+    this.readGoogle,
   }):_send=send??_httpsSend {
     final base=agent.url;
     // Existing verified cloud agent origin, never a caller-provided URL.
@@ -63,6 +66,13 @@ class TrendyolSavedConfigImport {
     required String deviceId, SharedConfigSend? send}) => TrendyolSavedConfigImport(
       agent:agent,readSaved:vault.load,ownerAccess:ownerAccess,deviceId:deviceId,send:send);
 
+  factory TrendyolSavedConfigImport.google({required AgentCredentials agent,
+    required String databaseFile, required OwnerAccess ownerAccess,
+    required String deviceId, SharedConfigSend? send}) => TrendyolSavedConfigImport(
+      agent:agent,readSaved:() async => null,ownerAccess:ownerAccess,deviceId:deviceId,send:send,
+      readGoogle:WindowsVault(File(paths.join(paths.dirname(databaseFile),'google-business.dpapi'))).load);
+
+  final Future<Map<String,dynamic>?> Function()? readGoogle;
   final AgentCredentials agent;
   final SavedConfigRead readSaved;
   final OwnerAccess ownerAccess;
@@ -72,7 +82,7 @@ class TrendyolSavedConfigImport {
 
   Future<Map<String,dynamic>> _call(String token,Map<String,Object?> body) async {
     try {
-      final result=await _send(agent.url.replace(path:'/functions/v1/trendyol-shared-config'),
+      final result=await _send(agent.url.replace(path:readGoogle==null?'/functions/v1/trendyol-shared-config':'/functions/v1/google-shared-config'),
         {'apikey':agent.publishableKey,'Authorization':'Bearer $token',
         'x-nohut-agent-token':agent.token,'x-nohut-device-id':deviceId,
         'Content-Type':'application/json'},jsonEncode({'version':1,...body}));
@@ -96,11 +106,24 @@ class TrendyolSavedConfigImport {
     if(_busy) throw const SavedConfigFailure('busy');
     _busy=true;
     try {
-      final TgoCredentials? saved;
-      try { saved=await readSaved(); } catch (_) {
+      Map<String,Object?> config;
+      try {
+        final google=readGoogle;
+        if(google!=null){
+          final saved=await google();
+          const keys=['clientId','clientSecret','refresh','account','location'];
+          if(saved==null||keys.any((k)=>saved[k] is! String||(saved[k] as String).isEmpty)) {
+            throw const SavedConfigFailure('local_config_missing');
+          }
+          config={for(final k in keys) k:saved[k]};
+        }else{
+          final saved=await readSaved();
+          if(saved==null||!saved.valid) throw const SavedConfigFailure('local_config_missing');
+          config={'supplierId':saved.supplierId,'apiKey':saved.apiKey,'apiSecret':saved.apiSecret,'executorUser':saved.email};
+        }
+      } on SavedConfigFailure { rethrow; } catch (_) {
         throw const SavedConfigFailure('local_vault_unreadable');
       }
-      if(saved==null||!saved.valid) throw const SavedConfigFailure('local_config_missing');
       final token=await ownerAccess();
       if(token.isEmpty) throw const SavedConfigFailure('denied');
       final status=await _call(token,{'action':'status'});
@@ -108,8 +131,7 @@ class TrendyolSavedConfigImport {
         throw const SavedConfigFailure('already_configured');
       }
       final result=await _call(token,{'action':'save','expectedRevision':0,
-        'config':{'supplierId':saved.supplierId,'apiKey':saved.apiKey,
-          'apiSecret':saved.apiSecret,'executorUser':saved.email}});
+        'config':config});
       if(result['configured']!=true||result['revision']!=1) {
         throw const SavedConfigFailure('unconfirmed');
       }
@@ -124,6 +146,6 @@ String savedConfigMessage(Object e) => switch(e is SavedConfigFailure?e.code:'un
  'already_configured'=>'Bulutta zaten API bilgisi var. Mevcut kayıt değiştirilmedi.',
  'conflict'=>'Bulut kaydı değişti. Mevcut kayıt değiştirilmedi.',
  'denied'=>'İşletme sahibi doğrulaması gerekli.',
- 'verification_failed'=>'Trendyol bağlantısı doğrulanamadı. Yerel kayıt korundu.',
+ 'verification_failed'=>'Entegrasyon bağlantısı doğrulanamadı. Yerel kayıt korundu.',
  _=>'Buluta kaydetme doğrulanamadı. Yerel API bilgileri korundu.',
 };
