@@ -20,6 +20,7 @@ class FakeAgentServer implements InitialSyncTransport {
   final calls = <String>[];
   int failUploadAfter = -1;
   bool offline = false;
+  String? authorityEpoch;
 
   void _net(String op) {
     calls.add(op);
@@ -36,7 +37,8 @@ class FakeAgentServer implements InitialSyncTransport {
       return {'status': prior['manifest_sha256'] == manifestSha256 ? 'duplicate' : 'conflict'};
     }
     migrations[migrationId] = {'status': 'uploading', 'manifest_sha256': manifestSha256,
-      'snapshot_seq': snapshotSeq, 'snapshot_revision': snapshotRevision};
+      'snapshot_seq': snapshotSeq, 'snapshot_revision': snapshotRevision,
+      if (authorityEpoch != null) 'authority_epoch': authorityEpoch};
     batches[migrationId] = {};
     return {'status': 'accepted'};
   }
@@ -150,7 +152,7 @@ class FakeAgentServer implements InitialSyncTransport {
     _net('status');
     migrationId ??= migrations.isEmpty ? null : migrations.keys.last;
     final m = migrations[migrationId];
-    if (m == null) return {'exists': false};
+    if (m == null) return {'exists': false, if (authorityEpoch != null) 'authority_epoch': authorityEpoch};
     return {'exists': true, 'migration_id': migrationId, ...m,
       'batches': [for (final b in batches[migrationId]!.values)
         {for (final k in ['batch_id', 'category', 'item_count', 'body_sha256']) k: b[k]}]};
