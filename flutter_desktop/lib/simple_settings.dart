@@ -489,6 +489,9 @@ class _SimpleSettingsState extends State<SimpleSettings> {
               onTap: widget.onOpenGoogle,
             ),
           ),
+          if(widget.importSavedGoogleConfig!=null)
+            Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:_sharingGoogle?null:_shareGoogle,
+              icon:const Icon(Icons.cloud_upload_outlined),label:Text(_sharingGoogle?'Kaydediliyor…':'Google · Buluta Güvenli Kaydet'))),
         ],
         if (tab == 'Yazıcı') ...[
           PrinterManagementPanel(state:widget.state,edit:widget.edit),
