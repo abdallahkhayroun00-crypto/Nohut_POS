@@ -3,16 +3,18 @@ import 'package:flutter/material.dart';
 import 'remote_windows_supabase.dart';
 import 'remote_windows_report.dart';
 import 'remote_windows_payroll.dart';
+import 'remote_windows_schedule.dart';
 
 /// First owner-only read surface. A successful cloud fetch does not prove
 /// the primary is online or its projections current.
 class RemoteWindowsDashboard extends StatefulWidget {
   RemoteWindowsDashboard({super.key, required RemoteWindowsSupabase api})
-      : loadOverview = api.overview, loadTeam = api.teamPerformance, loadSales = api.salesAnalytics, loadPayroll = api.payrollWeek;
-  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview, this.loadTeam, this.loadSales, this.loadPayroll});
+      : loadOverview = api.overview, loadTeam = api.teamPerformance, loadSales = api.salesAnalytics, loadPayroll = api.payrollWeek, loadSchedule = api.teamSchedule;
+  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview, this.loadTeam, this.loadSales, this.loadPayroll, this.loadSchedule});
   final Future<RemoteJson> Function() loadOverview;
   final Future<RemoteJson> Function(String)? loadTeam, loadSales;
   final Future<RemoteJson> Function(String?)? loadPayroll;
+  final Future<RemoteJson> Function(String, String)? loadSchedule;
   @override
   State<RemoteWindowsDashboard> createState() => _RemoteWindowsDashboardState();
 }
@@ -140,6 +142,12 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
             const SizedBox(height: 16),
             const Text('Ekip · Mesai', style: TextStyle(fontWeight: FontWeight.bold)),
             _team(d['team']),
+            if (widget.loadSchedule != null && d['day'] is String &&
+                DateTime.tryParse(d['day'] as String) != null)
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => RemoteWindowsSchedule(
+                  businessDay: DateTime.parse(d['day'] as String), load: widget.loadSchedule!))),
+                child: const Text('Ortak Vardiya Programı')),
             const SizedBox(height: 16),
             const Text('Saatlik yoğunluk', style: TextStyle(fontWeight: FontWeight.bold)),
             _hourly(d['hourly']),
