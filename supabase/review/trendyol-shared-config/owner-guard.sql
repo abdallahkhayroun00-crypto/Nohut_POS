@@ -1,3 +1,13 @@
+-- Integration-only sessions cannot grant general POS session privileges.
+create table nohut_private.integration_owner_sessions(
+ session_id uuid primary key,
+ user_id uuid not null references nohut_private.app_users(user_id),
+ device_id uuid not null references nohut_private.devices(device_id),
+ expires_at timestamptz not null,
+ revoked_at timestamptz
+);
+alter table nohut_private.integration_owner_sessions enable row level security;
+revoke all on nohut_private.integration_owner_sessions from public,anon,authenticated,service_role;
 -- REVIEW ONLY: current-authority Windows owner import authorization.
 -- p_user and p_session are supplied ONLY by the server after a successful
 -- authenticated nohut_windows_owner_session RPC, never from the request body.
@@ -18,8 +28,8 @@ begin
  perform 1 from nohut_private.devices d where d.device_id=p_device and d.user_id=p_user
  and d.client='windows' and d.revoked_at is null for share;
  if not found then return false; end if;
- perform 1 from nohut_private.sessions s where s.session_id=p_session and s.user_id=p_user and s.device_id=p_device
- and s.revoked_at is null for share;
+ perform 1 from nohut_private.integration_owner_sessions s where s.session_id=p_session and s.user_id=p_user and s.device_id=p_device
+ and s.revoked_at is null and s.expires_at>clock_timestamp() for share;
  if not found then return false; end if;
  perform 1 from auth.sessions s where s.id=p_session and s.user_id=p_user and (s.not_after is null or s.not_after>clock_timestamp()) for share;
  return found;
@@ -48,9 +58,9 @@ begin
  if not found then raise exception 'denied' using errcode='42501'; end if;
  perform 1 from auth.sessions x where x.id=sid and x.user_id=u and (x.not_after is null or x.not_after>clock_timestamp()) for share;
  if not found then raise exception 'denied' using errcode='42501'; end if;
- insert into nohut_private.sessions(session_id,user_id,device_id) values(sid,u,p_device_id) on conflict(session_id) do nothing;
- if not exists(select 1 from nohut_private.sessions x where x.session_id=sid and x.user_id=u and x.device_id=p_device_id and x.revoked_at is null)
+ insert into nohut_private.integration_owner_sessions(session_id,user_id,device_id,expires_at) values(sid,u,p_device_id,clock_timestamp()+interval '10 minutes') on conflict(session_id) do nothing;
+ if not exists(select 1 from nohut_private.integration_owner_sessions x where x.session_id=sid and x.user_id=u and x.device_id=p_device_id and x.revoked_at is null and x.expires_at>clock_timestamp())
  then raise exception 'denied' using errcode='42501'; end if;
- return jsonb_build_object('status','ok');
+ return jsonb_build_object('status','ok','user_id',u,'session_id',sid,'device_id',p_device_id,'restaurant_id',a.restaurant_id,'aal','aal2','permission_version',(select permission_version from nohut_private.app_users where user_id=u));
 end $$;
 revoke all on function public.nohut_shared_integration_bind(uuid,text) from public,anon,authenticated,service_role;
