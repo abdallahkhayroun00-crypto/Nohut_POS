@@ -40,6 +40,9 @@ String provisioningMessage(Object e) {
       'bundle_invalid' => 'Kurulum paketi geçersiz. Paketi eksiksiz yapıştırın.',
       'credentials_rejected' => 'Kullanıcı adı veya şifre hatalı.',
       'mfa_not_enrolled' => 'Bu hesapta doğrulama uygulaması (MFA) kurulu değil.',
+      'mfa_enrollment_failed' => 'Bulut doğrulama kurulamadı. Hesap ayarlarını kontrol edin.',
+      'mfa_enrollment_cancelled' => 'Bulut doğrulama kurulumu iptal edildi.',
+      'project_not_configured' => 'Bu sürümde güvenilir bulut adresi yapılandırılmamış.',
       'mfa_rejected' => 'Doğrulama kodu hatalı veya süresi dolmuş.',
       'not_owner_or_mfa' => 'Bu işlem yalnızca MFA ile giriş yapmış işletme sahibi tarafından yapılabilir.',
       'ticket_rejected' => 'Kurulum paketinin süresi dolmuş veya daha önce kullanılmış. Yeni paket alın.',
@@ -147,6 +150,260 @@ class AgentProvisioner {
       return m[name]?.toString();
     } on Object catch (_) {
       return null;
+    }
+  }
+
+  /// Enroll TOTP on the existing provider account before issuing a bootstrap
+  /// ticket (the ticket requires verified MFA). No owner role, device or
+  /// agent is created here. Only the trusted build-configured project is used.
+  /// Returns false if a verified factor already exists, true if newly verified.
+  Future<bool> enrollOwnerTotp({
+    required Uri base,
+    required String publishableKey,
+    required String email,
+    required String password,
+    required Future<String?> Function(String uri) promptCode,
+  }) async {
+    final local = allowLoopbackHttpForTests && base.scheme == 'http' &&
+        {'127.0.0.1', '::1'}.contains(base.host);
+    if ((!local && base.scheme != 'https') || base.host.isEmpty ||
+        base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment ||
+        (base.path.isNotEmpty && base.path != '/') ||
+        !SupabaseAgentTransport.isPublishableKey(publishableKey)) {
+      throw const ProvisioningException('project_not_configured');
+    }
+    if (email.trim().isEmpty || password.isEmpty) {
+      throw const ProvisioningException('credentials_rejected');
+    }
+    final key = {'apikey': publishableKey};
+    final login = await _json(base.replace(path: '/auth/v1/token',
+        queryParameters: {'grant_type': 'password'}), 'POST',
+        headers: key, body: {'email': email.trim(), 'password': password});
+    final initial = login['access_token'];
+    if (login['_status'] != 200 || initial is! String) {
+      throw const ProvisioningException('credentials_rejected');
+    }
+    String access = initial;
+    Map<String, String> auth() => {...key, 'Authorization': 'Bearer $access'};
+    try {
+      final user = await _json(base.replace(path: '/auth/v1/user'), 'GET', headers: auth());
+      if (user['_status'] != 200) throw const ProvisioningException('credentials_rejected');
+      final factors = user['factors'];
+      if (factors is List && factors.whereType<Map>().any((f) =>
+          f['factor_type'] == 'totp' && f['status'] == 'verified')) return false;
+      final enrolled = await _json(base.replace(path: '/auth/v1/factors'), 'POST',
+          headers: auth(), body: {'factor_type': 'totp', 'friendly_name': 'Nohut POS Cloud'});
+      final id = enrolled['id'], totp = enrolled['totp'];
+      final uri = totp is Map ? totp['uri'] : null;
+      if (enrolled['_status'] != 200 && enrolled['_status'] != 201 ||
+          id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,80} Throws [ProvisioningException] with a
+  /// stable code; nothing sensitive is ever included in an exception.
+  Future<AgentCredentials> provision({
+    required SetupBundle bundle,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final base = bundle.url;
+    final key = {'apikey': bundle.publishableKey};
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(totpCode.trim())) throw const ProvisioningException('mfa_rejected');
+    if (email.trim().isEmpty || password.isEmpty) throw const ProvisioningException('credentials_rejected');
+
+    // 1. Password sign-in (aal1).
+    final login = await _json(base.replace(path: '/auth/v1/token', queryParameters: {'grant_type': 'password'}), 'POST',
+        headers: key, body: {'email': email.trim(), 'password': password});
+    var access = login['access_token'];
+    if (login['_status'] != 200 || access is! String) throw const ProvisioningException('credentials_rejected');
+
+    try {
+      // 2. TOTP step-up (aal2).
+      final factors = (login['user'] is Map ? (login['user'] as Map)['factors'] : null);
+      final factor = factors is List
+          ? factors.whereType<Map>().where((f) => f['factor_type'] == 'totp' && f['status'] == 'verified').firstOrNull
+          : null;
+      if (factor == null) throw const ProvisioningException('mfa_not_enrolled');
+      final auth = {...key, 'Authorization': 'Bearer $access'};
+      final challenge = await _json(base.replace(path: '/auth/v1/factors/${factor['id']}/challenge'), 'POST', headers: auth, body: {});
+      if (challenge['_status'] != 200 || challenge['id'] is! String) throw const ProvisioningException('mfa_rejected');
+      final verified = await _json(base.replace(path: '/auth/v1/factors/${factor['id']}/verify'), 'POST',
+          headers: auth, body: {'challenge_id': challenge['id'], 'code': totpCode.trim()});
+      final stepped = verified['access_token'];
+      if (verified['_status'] != 200 || stepped is! String || _jwtClaim(stepped, 'aal') != 'aal2') {
+        throw const ProvisioningException('mfa_rejected');
+      }
+      access = stepped;
+
+      // 3. Register this PC with the single-use ticket (idempotent device id).
+      var device = await state.deviceId();
+      if (device == null) {
+        device = newSyncUuid();
+        await state.saveDeviceId(device);
+      }
+      Future<Map<String, dynamic>> rpc(String name, Map<String, Object?> args) =>
+          _json(base.replace(path: '/rest/v1/rpc/$name'), 'POST', headers: {...key, 'Authorization': 'Bearer $access'}, body: args);
+
+      var session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      if (session['status'] != 'ok') {
+        // Not registered yet (or a lost registration ACK): register, then re-check.
+        final reg = await rpc('nohut_register_windows_device', {'p_device_id': device, 'p_label': 'Nohut POS Windows', 'p_ticket': bundle.ticket});
+        if (reg['_status'] != 200 && reg['_status'] != 204) {
+          final again = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+          if (again['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+        }
+        session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      }
+      if (session['status'] == 'forbidden' || session['status'] == 'mfa_required') throw const ProvisioningException('not_owner_or_mfa');
+      if (session['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+      if (session['restaurant_id'] != bundle.restaurantId) throw const ProvisioningException('restaurant_mismatch');
+      final version = session['permission_version'];
+      if (version is! int) throw const ProvisioningException('credentials_rejected');
+
+      // 4. Enroll the scoped agent (durable pending request; retry-safe).
+      final token = access;
+      final setup = WindowsAgentSetup(
+        url: bundle.url,
+        publishableKey: bundle.publishableKey,
+        deviceId: device,
+        restaurantId: bundle.restaurantId,
+        authorityEpoch: bundle.authorityEpoch,
+        accessToken: () async => token,
+        secrets: secrets,
+        allowLoopbackHttpForTests: allowLoopbackHttpForTests,
+        client: _client,
+        timeout: timeout,
+      );
+      return await setup.enrollOrRotate(permissionVersion: version);
+    } finally {
+      // 5. The owner's session is only needed for setup.
+      try {
+        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
+            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
+      } on Object catch (_) {}
+      access = '';
+    }
+  }
+}
+).hasMatch(id) ||
+          uri is! String || !uri.startsWith('otpauth://totp/')) {
+        throw const ProvisioningException('mfa_enrollment_failed');
+      }
+      final entered = await promptCode(uri);
+      if (entered == null) {
+        // Only cancel a factor that this attempt created and never tried to verify.
+        try {
+          await _json(base.replace(path: '/auth/v1/factors/$id'), 'DELETE', headers: auth());
+        } on Object catch (_) {}
+        throw const ProvisioningException('mfa_enrollment_cancelled');
+      }
+      if (!RegExp(r'^[0-9]{6} Throws [ProvisioningException] with a
+  /// stable code; nothing sensitive is ever included in an exception.
+  Future<AgentCredentials> provision({
+    required SetupBundle bundle,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final base = bundle.url;
+    final key = {'apikey': bundle.publishableKey};
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(totpCode.trim())) throw const ProvisioningException('mfa_rejected');
+    if (email.trim().isEmpty || password.isEmpty) throw const ProvisioningException('credentials_rejected');
+
+    // 1. Password sign-in (aal1).
+    final login = await _json(base.replace(path: '/auth/v1/token', queryParameters: {'grant_type': 'password'}), 'POST',
+        headers: key, body: {'email': email.trim(), 'password': password});
+    var access = login['access_token'];
+    if (login['_status'] != 200 || access is! String) throw const ProvisioningException('credentials_rejected');
+
+    try {
+      // 2. TOTP step-up (aal2).
+      final factors = (login['user'] is Map ? (login['user'] as Map)['factors'] : null);
+      final factor = factors is List
+          ? factors.whereType<Map>().where((f) => f['factor_type'] == 'totp' && f['status'] == 'verified').firstOrNull
+          : null;
+      if (factor == null) throw const ProvisioningException('mfa_not_enrolled');
+      final auth = {...key, 'Authorization': 'Bearer $access'};
+      final challenge = await _json(base.replace(path: '/auth/v1/factors/${factor['id']}/challenge'), 'POST', headers: auth, body: {});
+      if (challenge['_status'] != 200 || challenge['id'] is! String) throw const ProvisioningException('mfa_rejected');
+      final verified = await _json(base.replace(path: '/auth/v1/factors/${factor['id']}/verify'), 'POST',
+          headers: auth, body: {'challenge_id': challenge['id'], 'code': totpCode.trim()});
+      final stepped = verified['access_token'];
+      if (verified['_status'] != 200 || stepped is! String || _jwtClaim(stepped, 'aal') != 'aal2') {
+        throw const ProvisioningException('mfa_rejected');
+      }
+      access = stepped;
+
+      // 3. Register this PC with the single-use ticket (idempotent device id).
+      var device = await state.deviceId();
+      if (device == null) {
+        device = newSyncUuid();
+        await state.saveDeviceId(device);
+      }
+      Future<Map<String, dynamic>> rpc(String name, Map<String, Object?> args) =>
+          _json(base.replace(path: '/rest/v1/rpc/$name'), 'POST', headers: {...key, 'Authorization': 'Bearer $access'}, body: args);
+
+      var session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      if (session['status'] != 'ok') {
+        // Not registered yet (or a lost registration ACK): register, then re-check.
+        final reg = await rpc('nohut_register_windows_device', {'p_device_id': device, 'p_label': 'Nohut POS Windows', 'p_ticket': bundle.ticket});
+        if (reg['_status'] != 200 && reg['_status'] != 204) {
+          final again = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+          if (again['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+        }
+        session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      }
+      if (session['status'] == 'forbidden' || session['status'] == 'mfa_required') throw const ProvisioningException('not_owner_or_mfa');
+      if (session['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+      if (session['restaurant_id'] != bundle.restaurantId) throw const ProvisioningException('restaurant_mismatch');
+      final version = session['permission_version'];
+      if (version is! int) throw const ProvisioningException('credentials_rejected');
+
+      // 4. Enroll the scoped agent (durable pending request; retry-safe).
+      final token = access;
+      final setup = WindowsAgentSetup(
+        url: bundle.url,
+        publishableKey: bundle.publishableKey,
+        deviceId: device,
+        restaurantId: bundle.restaurantId,
+        authorityEpoch: bundle.authorityEpoch,
+        accessToken: () async => token,
+        secrets: secrets,
+        allowLoopbackHttpForTests: allowLoopbackHttpForTests,
+        client: _client,
+        timeout: timeout,
+      );
+      return await setup.enrollOrRotate(permissionVersion: version);
+    } finally {
+      // 5. The owner's session is only needed for setup.
+      try {
+        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
+            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
+      } on Object catch (_) {}
+      access = '';
+    }
+  }
+}
+).hasMatch(entered.trim())) {
+        throw const ProvisioningException('mfa_rejected');
+      }
+      final challenge = await _json(base.replace(path: '/auth/v1/factors/$id/challenge'),
+          'POST', headers: auth(), body: {});
+      if (challenge['_status'] != 200 || challenge['id'] is! String) {
+        throw const ProvisioningException('mfa_rejected');
+      }
+      final verified = await _json(base.replace(path: '/auth/v1/factors/$id/verify'),
+          'POST', headers: auth(), body: {'challenge_id': challenge['id'], 'code': entered.trim()});
+      final stepped = verified['access_token'];
+      if (verified['_status'] != 200 || stepped is! String || _jwtClaim(stepped, 'aal') != 'aal2') {
+        throw const ProvisioningException('mfa_rejected');
+      }
+      access = stepped;
+      return true;
+    } finally {
+      try {
+        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}),
+            'POST', headers: auth(), body: {});
+      } on Object catch (_) {}
+      access = '';
     }
   }
 
