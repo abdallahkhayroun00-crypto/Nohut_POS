@@ -35,6 +35,7 @@ class SimpleSettings extends StatefulWidget {
     this.onTestOnlineSound,
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
+    this.secondaryIntegrationPanel,
     this.staffPanel,
     this.wifiPanel,
     this.backupPanel,
@@ -51,6 +52,7 @@ class SimpleSettings extends StatefulWidget {
   final ValueChanged<String>? onTestOnlineSound;
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
+  final Widget? secondaryIntegrationPanel;
   final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
@@ -352,6 +354,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           ),
         ],
         if (tab == 'Entegrasyonlar') ...[
+           if(widget.secondaryIntegrationPanel!=null) widget.secondaryIntegrationPanel!,
           section(
             'Platform Bağlantıları',
             'Bağlantı durumları ayrı tutulur. Kayıtlı API anahtarı '
