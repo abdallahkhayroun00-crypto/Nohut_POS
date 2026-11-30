@@ -75,6 +75,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Icons]
 Name: "{userdesktop}\{#AppTitle}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\{#AppTitle}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+Name: "{userprograms}\{#AppTitle} - Uzak Bilgisayar"; Filename: "{app}\{#AppExe}"; Parameters: "--remote"; WorkingDir: "{app}"
 
 [Run]
 ; Setup runs no scripts. POS starts (or, after an upgrade, replaces) the
