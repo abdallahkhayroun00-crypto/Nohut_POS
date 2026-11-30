@@ -59,7 +59,8 @@ begin
   if o.source_revision>gate.last_revision then raise exception 'revision_baseline_stale' using errcode='40001'; end if;
   if o.channel<>'masa' or o.status<>'open' or o.closed_at is not null or o.deleted_at is not null or o.cancelled or o.table_released
   then raise exception 'order_not_editable' using errcode='22023'; end if;
-  if exists(select 1 from nohut_private.guest_checks x where x.restaurant_id=ctx.tenant_id and x.order_id=oid and x.deleted_at is null)
+  if exists(select 1 from nohut_v7_review.card_evidence e where e.tenant_id=ctx.tenant_id and e.order_id=oid and e.consumed_request is null)
+  or exists(select 1 from nohut_private.guest_checks x where x.restaurant_id=ctx.tenant_id and x.order_id=oid and x.deleted_at is null)
   or exists(select 1 from nohut_private.terminal_attempts x where x.restaurant_id=ctx.tenant_id and x.order_id=oid)
   or exists(select 1 from nohut_private.combined_payment_members x where x.restaurant_id=ctx.tenant_id and x.order_id=oid and x.deleted_at is null)
   then raise exception 'unsupported_order_context' using errcode='22023'; end if;
