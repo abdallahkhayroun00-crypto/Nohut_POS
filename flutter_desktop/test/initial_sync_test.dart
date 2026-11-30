@@ -148,6 +148,7 @@ class FakeAgentServer implements InitialSyncTransport {
   @override
   Future<Map<String, Object?>> status({String? migrationId}) async {
     _net('status');
+    migrationId ??= migrations.isEmpty ? null : migrations.keys.last;
     final m = migrations[migrationId];
     if (m == null) return {'exists': false};
     return {'exists': true, 'migration_id': migrationId, ...m,
@@ -277,6 +278,21 @@ void main() {
       expect(pending.every((e) => (e['seq'] as int) > p.snapshotSeq), isTrue);
       expect(await runner.run(), isA<InitialSyncProgress>()
           .having((x) => x.outcome, 'outcome', InitialSyncOutcome.active));
+    });
+
+    test('different pending cloud migration blocks begin and preserves local plan', () async {
+      final p = plan();
+      await server.begin(migrationId: 'other-plan', snapshotRevision: 1, snapshotSeq: 0,
+          manifestSha256: '0' * 64, backupVerified: true);
+      server.calls.clear();
+      final r = await runner.run(backup: backup);
+      expect(r.outcome, InitialSyncOutcome.stopped);
+      expect(currentInitialSyncPlan(db)!.lastError, 'remote_migration_conflict');
+      expect(currentInitialSyncPlan(db)!.migrationId, p.migrationId);
+      expect(plannedBatches(db, p.migrationId), hasLength(p.batchCount));
+      expect(server.calls, ['status', 'status']);
+      expect(server.migrations['other-plan']!['status'], 'uploading');
+      expect(initialSyncHoldsIncremental(db), isTrue);
     });
 
     test('first sync never removes local data: Windows stays the source of truth', () async {
