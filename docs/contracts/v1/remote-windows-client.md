@@ -1,6 +1,6 @@
 # Remote Windows client — owner decision 2026-11-30
 
-Status: launch isolation implemented; auth, data and commands not enabled.
+Status: launch isolation and conditional login UI implemented; production auth adapter, data and commands not enabled.
 Related #28 #93 #94 #96. Windows 1 remains sole offline-first transaction authority.
 
 ## Scope
@@ -13,8 +13,11 @@ Related #28 #93 #94 #96. Windows 1 remains sole offline-first transaction author
 
 ## Increments and acceptance
 1. Isolated launch before PosStore, LAN server, printers, platform polling and sync agent. Existing primary startup unchanged. Separate Start menu shortcut. No sign-in until real server implementation.
-2. Claude/Gemini: authenticated remote-client capability and permission contract; prove denied privileged windows operations, new-device proof, trusted PIN, revocation and throttling. Reuse #93/#94 and secure OS storage, no passwords/PIN stored.
+2. Authenticated remote-client capability and permission contract; prove denied privileged windows operations, new-device proof, trusted PIN, revocation and throttling. Reuse #93/#94 and secure OS storage, no passwords/PIN stored.
 3. Shared dashboard, orders, workforce and reporting adapters; preserve existing stable IDs, server grants and freshness. Command confirmation, duplicate/lost ACK, no replay of financial/platform/printing side effects.
 4. Two physical Windows machines on separate internet networks; no production authority rotation or data upload during testing. Synthetic fixtures for writes; production read-only checks with approved account. Verify primary keeps working offline.
 
 No changes to active production data, Cloudflare, Supabase or public QR menu in this increment.
+
+## Login UI implementation
+`remote_windows_auth.dart` defines the injected authentication boundary. `remote_windows_app.dart` implements identifier/PIN, server-requested owner password + TOTP or trusted-device approval, generic refusal, and logout. It clears sensitive text controllers after each submission. The production entry deliberately supplies no adapter until authenticated server enrollment and remote authorization are implemented. Synthetic widget tests cover refusal, trusted unlock, conditional MFA, approval, logout and no cashier mount; CI is required before claiming they pass. Existing mobile BFF's PIN-derived password new-device registration is not an acceptable substitute for remote device approval.
