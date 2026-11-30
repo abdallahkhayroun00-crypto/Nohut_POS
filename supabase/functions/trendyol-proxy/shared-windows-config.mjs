@@ -53,9 +53,9 @@ function response(status,body) {
 // trusted Windows device proof, fresh permissions and owner MFA for save.
 // It must never trust body identity. storage.compareAndSet is atomic.
 // read is metadata only; verify is a user-triggered GET, never a periodic poll.
-export function createSharedWindowsConfigHandler({authorize,storage,cipher,createClient,enabled=false}) {
+export function createSharedWindowsConfigHandler({authorize,storage,cipher,createClient,enabled=false,provider='trendyol'}) {
  return async req=>{
-  if(!enabled) return response(503,{status:'disabled'});
+  if(!enabled||!['trendyol','google-business'].includes(provider)) return response(503,{status:'disabled'});
   if(req.method!=='POST') return response(405,{status:'method_not_allowed'});
   let body;
   try {
@@ -81,11 +81,12 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
     if(!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0) return response(400,{status:'invalid_request'});
     if(body.expectedRevision!==rev) return response(409,{status:'conflict'});
     let config;
-    try{config=normalize(tenant,body.config);}catch{return response(400,{status:'invalid_config'});}
+    try{config=provider==='trendyol'?normalize(tenant,body.config):normalizeGoogleConfig(body.config);}catch{return response(400,{status:'invalid_config'});}
     // Verify the store before persisting. No PUT and no order/customer reads.
     const verified=await createClient(config).getStores({page:0,size:50});
-    if(!verified.ok||!verified.matched||!/^\d{1,20}$/.test(String(verified.matched.id)))return response(422,{status:'verification_failed'});
-    config.pinnedStoreId=String(verified.matched.id);
+    if(!verified.ok||!verified.matched||!/^\d{1,30}$/.test(String(verified.matched.id)))return response(422,{status:'verification_failed'});
+    if(provider==='trendyol')config.pinnedStoreId=String(verified.matched.id);
+    else if(String(verified.matched.id)!==config.location)return response(422,{status:'verification_failed'});
     const next=rev+1;
     const envelope=await cipher.seal(tenant,next,config);
     // Authorize again before persistence after provider network wait.
@@ -97,8 +98,8 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    if(!existing)return response(404,{status:'not_configured'});
    const config=await cipher.open(tenant,rev,existing);
    const verified=await createClient(config).getStores({page:0,size:50});
-   if(!verified.ok||!verified.matched||String(verified.matched.id)!==config.pinnedStoreId)return response(422,{status:'verification_failed'});
-   return response(200,{status:'ok',configured:true,revision:rev,workingStatus:['OPEN','CLOSED'].includes(verified.matched.workingStatus)?verified.matched.workingStatus:'UNKNOWN'});
+   if(!verified.ok||!verified.matched||String(verified.matched.id)!==(provider==='trendyol'?config.pinnedStoreId:config.location))return response(422,{status:'verification_failed'});
+   return response(200,{status:'ok',configured:true,revision:rev,...(provider==='trendyol'?{workingStatus:['OPEN','CLOSED'].includes(verified.matched.workingStatus)?verified.matched.workingStatus:'UNKNOWN'}:{})});
   }catch{return response(503,{status:'unavailable'});}
  };
 }
