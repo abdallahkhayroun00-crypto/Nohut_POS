@@ -274,10 +274,11 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       {bool permissionVersion = false}) async {
     final access = _access, device = _device;
     if (access == null || device == null || _session == null) throw const RemoteRequestError(401);
-    final current = await _who(access, device);
-    _session = current;
+    // A remote account response is not the persisted POS state root.
+    final liveSession = await _who(access, device);
+    _session = liveSession;
     return _map(await _rpc(fn, {'p_device_id': device, 'p_client': client,
-      if (permissionVersion) 'p_permission_version': current['permission_version'],
+      if (permissionVersion) 'p_permission_version': liveSession['permission_version'],
       ...args}, access));
   }
 
