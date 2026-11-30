@@ -1,0 +1,36 @@
+name: Test Cloud POS V7 review executor
+on:
+  pull_request:
+    paths:
+      - 'supabase/review/cloud-v7/**'
+      - '.github/workflows/nohut-cloud-v7-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-only
+          POSTGRES_DB: nohut_v7_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nohut_v7_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test review executor without any Windows client or live credentials
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d nohut_v7_synthetic "$@"; }
+          pg -c 'create role anon nologin; create role authenticated nologin;'
+          pg < supabase/review/cloud-v7/table-cash-executor.sql
+          pg < supabase/review/cloud-v7/table-cash-executor.test.sql
+          bash supabase/review/cloud-v7/concurrency.test.sh "$PG_CONTAINER" nohut_v7_synthetic
