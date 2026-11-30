@@ -37,6 +37,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
   final _identifier = TextEditingController();
   final _pin = TextEditingController();
   final _password = TextEditingController();
+  final _email = TextEditingController();
   final _totp = TextEditingController();
   RemoteVerificationKind? _verification;
   bool _busy = false, _authenticated = false;
@@ -47,6 +48,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     _identifier.dispose();
     _pin.dispose();
     _password.dispose();
+    _email.dispose();
     _totp.dispose();
     super.dispose();
   }
@@ -67,7 +69,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     setState(() { _busy = true; _message = ''; });
     try {
       final result = switch (_verification) {
-        RemoteVerificationKind.ownerTotp => await auth.verifyOwner(_password.text, _totp.text),
+        RemoteVerificationKind.ownerTotp => await auth.verifyOwner(_password.text, _totp.text, email: _email.text.trim()),
         RemoteVerificationKind.deviceApproval => await auth.checkDeviceApproval(),
         null => await auth.login(_identifier.text.trim(), _pin.text),
       };
@@ -97,6 +99,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
       if (mounted) {
         _pin.clear();
         _password.clear();
+        _email.clear();
         _totp.clear();
         setState(() => _busy = false);
       }
@@ -115,6 +118,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
         _identifier.clear();
         _pin.clear();
         _password.clear();
+        _email.clear();
         _totp.clear();
         setState(() { _verification = null; _authenticated = false; _busy = false; _message = ''; });
       }
@@ -162,6 +166,10 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                         decoration: const InputDecoration(labelText: 'PIN (5 haneli)')),
                     ] else if (_verification == RemoteVerificationKind.ownerTotp) ...[
                       const Text('Sahip doğrulaması gerekli.'),
+                      if (!_identifier.text.contains('@'))
+                        TextField(key: const ValueKey('remote-email'), controller: _email, enabled: !_busy,
+                          keyboardType: TextInputType.emailAddress, autocorrect: false,
+                          decoration: const InputDecoration(labelText: 'Sahip e-posta adresi')),
                       TextField(key: const ValueKey('remote-password'), controller: _password, enabled: !_busy,
                         obscureText: true, decoration: const InputDecoration(labelText: 'Şifre')),
                       TextField(key: const ValueKey('remote-totp'), controller: _totp, enabled: !_busy,
