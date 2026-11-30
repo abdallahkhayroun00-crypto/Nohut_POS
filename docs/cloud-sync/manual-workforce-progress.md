@@ -1,20 +1,22 @@
 # Manual workforce owner correction — PR #101
 
-Owner decisions: no automatic attendance, no manager approval, no new break deductions, no arbitrary 16-hour maximum. Preserve existing historical records and payroll. Planned Vardiya never creates actual Mesai.
+Owner rules: no automatic attendance, manager approval, new break deductions or arbitrary 16-hour cap. Preserve historical records and payroll.
 
-## Implemented candidates
-- Windows/LAN authoritative manual writes, full elapsed time for new entries and copied plans, legacy deductions preserved on edits.
-- Android and LAN form break inputs removed. PWA old clock buttons removed, current self-scoped weekly read added.
-- Windows manual remote executor and durable receipts; review-only queue admission and long-plan SQL in disposable PostgreSQL.
-- PWA isolated manual editor and payload builder at efca28f; tests at 220b8a9. Saving disabled by default. Editor not mounted in the live app.
+## Implemented in the draft
+- Windows/LAN manual work and planning save; new records count full elapsed time, historical deductions preserved on edits.
+- Android and local browser break inputs removed. PWA self-scoped weekly reads and manual add/edit sheets (save disabled).
+- Windows manual remote executor and durable receipts; review-only SQL queue admission and 18-hour plan/attendance projection tests.
+- Versioned own-week review SQL and original notes retained for edits; timestamps normalized at Windows without dropping microseconds.
+- Typed PWA queue adapter and request status recheck without re-enqueue (4f13484, tests 5389ad5). The adapter is not connected to a live production data source.
 
 ## Verified evidence
-- At cb20be97c357f80aa8bdb374901b1c35c6f9990d: PostgreSQL run 46529101851 completed successfully (both review SQL and synthetic cases), PWA run 46529101648 and auth run 46529101856 successful. New editor tests not yet verified.
-- PR #97 Windows run 46526223913 failed SQLite native asset checksum; do not bypass verification.
+- At 502fac8: PWA 46531241360, auth 46531241120, PostgreSQL 46531241164, HTTP 46531241375 successful. Windows and both APK jobs cancelled after newer pushes, not passed.
+- At 2b5093a: PWA 46531812359 successful; other checks were still in progress at inspection.
+- At ed77724: PostgreSQL 46530108807 and HTTP 46530108967 successful, including review-only duration and queue SQL.
+- #97 Windows 46526223913 failed native SQLite checksum. Do not bypass asset verification.
 
-## Release blockers
-- Existing own-week RPC omits updatedAt on work/plan rows: add exact versioned read contract before edits can be wired.
-- Existing PWA command transport still maps shift to legacy clock_in_out: use explicit manual kinds, authenticated scope, stable request ID and confirmed status; no silent retries.
-- Current cloud snapshot cannot prove Windows availability. Do not enable remote write until authority and deployment gates are verified.
-- Complete Android/PWA/manual-command integration and verify latest CI, production migration plan, and physical device acceptance. Review-only SQL is not a deployment.
-- No production data, financial payments, QR menu or deployed services changed.
+## Remaining release gates
+- Production PWA cloudSource still deliberately uses offlineChannel; readSnapshot always returns posOnline=false. Verified authority heartbeat and current authenticated session/permission scope are prerequisites to connecting the editor, not just a fresh data timestamp.
+- Status recheck currently lives in a single editor instance; persist/recover pending request identity across closing the sheet or reconnecting before activation. No automatic resubmission.
+- Finish Android cloud manual write parity, verify latest Windows/APK builds, prepare safe production migration and physical cross-device acceptance.
+- Avoid more churn while full build CI completes. No production data or deployments, payments, or public QR changes.
