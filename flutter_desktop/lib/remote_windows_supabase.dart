@@ -69,7 +69,8 @@ class DpapiRemoteSessionVault implements RemoteSessionVault {
 /// kept only in a separate current-Windows-user DPAPI vault.
 class RemoteWindowsSupabase implements RemoteWindowsAuth {
   RemoteWindowsSupabase({required this.base, required this.publicKey,
-    required this.vault, RemoteSend? send, String Function()? uuid})
+    required this.vault, RemoteSend? send, String Function()? uuid,
+    this.allowCommands = false})
       : _send = send ?? remoteHttpsSend, _uuid = uuid ?? newSyncUuid {
     if (!RegExp(r'^https://[a-z0-9-]+\.supabase\.co$').hasMatch(base.toString()) ||
         !isPublicKey(publicKey)) throw const FormatException('invalid_configuration');
@@ -78,6 +79,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   final Uri base;
   final String publicKey;
   final RemoteSessionVault vault;
+  final bool allowCommands;
   final RemoteSend _send;
   final String Function() _uuid;
   static const client = 'yonetici';
@@ -163,7 +165,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       if (verdict == 'wrong') return _refused;
       if (verdict != 'ok') {
         await vault.clear();
-        return _challenge(identifier, pin);
+        return _refused;
       }
       _session = await _who(access, id);
       if (_session!['has_pin'] != true || who['username'] != _session!['username']) {
@@ -176,7 +178,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
     } on RemoteRequestError catch (e) {
       if (e.status == 401 || e.status == 403) {
         try { await vault.clear(); } catch (_) { return _unavailable; }
-        return _challenge(identifier, pin);
+        return _refused;
       }
       return _unavailable;
     } catch (_) { return _unavailable; }
@@ -194,7 +196,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
     }
     final accountEmail = identifier.contains('@') ? identifier : (email ?? '').trim();
     if (!accountEmail.contains('@') || !validRemoteIdentifier(accountEmail)) return _refused;
-    String? access;
+    String? access, registeredDevice;
     try {
       final login = _map(await _call('/auth/v1/token',
         query: {'grant_type': 'password'},
@@ -225,6 +227,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       // not a privileged Windows installation or agent enrollment.
       await _rpc('nohut_register_device', {'p_device_id': device, 'p_client': client,
         'p_label': 'Uzak Bilgisayar (Windows)'}, access);
+      registeredDevice = device;
       final who = await _who(access, device);
       if (!identifier.contains('@') &&
           (who['username'] is! String || _norm(who['username'] as String) != _norm(identifier))) {
@@ -239,10 +242,10 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       _clearChallenge();
       return _ok;
     } on RemoteRequestError catch (e) {
-      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {} }
+      if (access != null) await _endSession(access, registeredDevice);
       return e.status == 400 || e.status == 401 || e.status == 403 ? _refused : _unavailable;
     } catch (_) {
-      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {} }
+      if (access != null) await _endSession(access, registeredDevice);
       return _unavailable;
     }
   }
@@ -252,13 +255,19 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
 
   @override
   Future<void> cancel() async {
-    final access = _access;
+    final access = _access, device = _device;
     _clearAccess();
     _clearChallenge();
-    await vault.clear();
-    if (access != null) {
-      try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {}
+    try { await vault.clear(); } finally {
+      if (access != null) await _endSession(access, device);
     }
+  }
+
+  Future<void> _endSession(String access, String? device) async {
+    if (device != null) {
+      try { await _rpc('nohut_logout', {'p_device_id': device}, access); } catch (_) {}
+    }
+    try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {}
   }
 
   Future<RemoteJson> _authorized(String fn, RemoteJson args,
@@ -281,6 +290,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   /// No UI writes enabled yet. Caller must retain requestId after ambiguous
   /// transport outcomes and inspect status; enqueue is never completion.
   Future<RemoteJson> enqueue(String requestId, String action, RemoteJson payload) async {
+    if (!allowCommands) throw const FormatException('remote_commands_disabled');
     if (!_idPattern.hasMatch(requestId)) throw const FormatException('invalid_request_id');
     // Explicit allowlist; never accept technical sync/backup/agent operations.
     if (!{'platform_action', 'platform_store_status_set'}.contains(action)) {
