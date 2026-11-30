@@ -8,11 +8,11 @@ void main() {
     {'userId': userId, 'username': name, 'employeeId': id,
       'role': 'Personel', 'grants': grants, 'active': active, 'isOwner': owner,
       'devices': 3, 'pinVerifier': 'synthetic-not-exported'};
-  final employees = <Map<String, dynamic>>[{'id':12,'name':'Synthetic'}, {'id':13}];
+  final employees = <Map<String, dynamic>>[{'id':12,'name':'Synthetic','active':true}, {'id':13,'active':true}];
   CloudAccountLinkPlan prepare(Map<String, dynamic> user,
-      {List<Map<String,dynamic>>? all, String? alias}) =>
+      {List<Map<String,dynamic>>? all, String? alias, List<Map<String,dynamic>>? profiles}) =>
     CloudAccountLinkPlan.prepare(user:user, users:all ?? [user],
-      employees:employees, explicitAlias:alias);
+      employees:profiles ?? employees, explicitAlias:alias);
   Matcher fails(String code) => throwsA(isA<CloudAccountLinkException>()
       .having((e) => e.code, 'code', code));
 
@@ -55,4 +55,14 @@ void main() {
     expect(() => prepare(staff(grants:['unknown'])),fails('unknown_grants'));
     expect(() => prepare(staff(grants:['users.manage'])),fails('owner_only_grant'));
   });
+  test('inactive profile and stale account or permissions fail closed', () {
+    final user = staff();
+    expect(() => prepare(user,profiles:[{'id':12,'active':false}]),fails('stale_or_inactive_link'));
+    expect(() => prepare(user,profiles:[{'id':12}]),fails('stale_or_inactive_link'));
+    expect(() => prepare(user,all:[staff(active:false)]),fails('stale_or_inactive_link'));
+    expect(() => prepare(user,all:[staff(grants:[])]),fails('stale_or_inactive_link'));
+    expect(() => prepare(user,all:[{...user,'role':'Yönetici'}]),fails('stale_or_inactive_link'));
+    expect(() => prepare(user,all:[user,staff(id:13)]),fails('ambiguous_employee'));
+  });
+
 }
