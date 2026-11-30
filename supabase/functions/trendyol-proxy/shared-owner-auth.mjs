@@ -26,10 +26,10 @@ export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,p
   const authorize=async()=>{
    verified=null;
    if(!/^Bearer [A-Za-z0-9_.-]{20,8192}$/.test(bearer)||!(/^[a-f0-9]{64}$/).test(token)||!uuid.test(device))return null;
-   const res=await fetchImpl(new URL('/rest/v1/rpc/nohut_windows_owner_session',url),{
+   const res=await fetchImpl(new URL('/rest/v1/rpc/nohut_shared_integration_bind',url),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
     headers:{apikey:publishableKey,Authorization:bearer,'Content-Type':'application/json'},
-    body:JSON.stringify({p_device_id:device})});
+    body:JSON.stringify({p_device_id:device,p_agent_token:token})});
    if(!res.ok)return null;
    const s=await res.json();
    if(s?.status!=='ok'||s.aal!=='aal2'||s.device_id!==device||
