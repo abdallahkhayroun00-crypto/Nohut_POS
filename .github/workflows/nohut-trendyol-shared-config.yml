@@ -53,6 +53,8 @@ jobs:
           pg < supabase/review/trendyol-shared-config/owner-guard.test.sql
           pg < supabase/review/trendyol-shared-config/runtime.sql
           pg < supabase/review/trendyol-shared-config/runtime.test.sql
+          pg < supabase/review/trendyol-shared-config/secondary-windows.sql
+          pg < supabase/review/trendyol-shared-config/secondary-windows.test.sql
 
   edge-entrypoints:
     runs-on: ubuntu-latest
