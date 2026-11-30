@@ -109,6 +109,8 @@ class AgentProvisioner {
   final HttpClient _client;
   final Duration timeout;
 
+  void close() => _client.close(force: true);
+
   Future<Map<String, dynamic>> _json(Uri url, String method, {Map<String, String> headers = const {}, Object? body}) async {
     HttpClientRequest? request;
     try {
