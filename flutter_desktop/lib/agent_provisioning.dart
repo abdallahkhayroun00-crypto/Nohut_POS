@@ -208,6 +208,23 @@ class AgentProvisioner {
     if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
   }
 
+  /// Native secondary registration only, no agent enrollment or epoch rotation.
+  Future<void> registerSecondaryIntegrationDevice({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String ticket}) async {
+    final res=await _json(url.replace(path:'/rest/v1/rpc/nohut_register_windows_device'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_device_id':deviceId,'p_label':'Nohut POS Ek Windows','p_ticket':ticket.trim()});
+    if(res['_status']!=200&&res['_status']!=204)throw const ProvisioningException('ticket_rejected');
+  }
+
+  Future<void> approveSecondaryIntegrationDevice({required AgentCredentials agent,required String primaryDevice,
+    required String access,required String secondaryDevice,required String fingerprint}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_secondary_approve'),'POST',
+      headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_primary_device':primaryDevice,'p_agent_token':agent.token,'p_secondary_device':secondaryDevice,'p_fingerprint':fingerprint});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
   /// Runs the whole one-time setup. Throws [ProvisioningException] with a
   /// stable code; nothing sensitive is ever included in an exception.
   Future<AgentCredentials> provision({
