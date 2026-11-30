@@ -25,21 +25,24 @@ function unhex(s) {
  return Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 }
 // Key is supplied by server-only secret storage, never by a Windows client.
-export async function createConfigCipher(rawKey, cryptoImpl=globalThis.crypto) {
+export async function createConfigCipher(rawKey, cryptoImpl=globalThis.crypto, provider='trendyol') {
+ if(!['trendyol','google-business'].includes(provider)) throw Error('invalid_provider');
+ const bind=(tenant,revision)=>provider==='trendyol'?aad(tenant,revision):encoder.encode('nohut-google-business-config-v1:'+tenant+':'+revision);
  if(!(rawKey instanceof Uint8Array)||rawKey.length!==32) throw Error('invalid_wrapping_key');
  const key=await cryptoImpl.subtle.importKey('raw',rawKey,{name:'AES-GCM'},false,['encrypt','decrypt']);
  return {
   async seal(tenant,revision,config) {
    const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
-   const payload=Object.fromEntries(fields.map(k=>[k,config[k]??null]));
-   const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(tenant,revision)},key,encoder.encode(JSON.stringify(payload)));
+   const payload=provider==='trendyol'?Object.fromEntries(fields.map(k=>[k,config[k]??null])):normalizeGoogleConfig(config);
+   const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:bind(tenant,revision)},key,encoder.encode(JSON.stringify(payload)));
    return {iv:hex(iv),ciphertext:hex(encrypted)};
   },
   async open(tenant,revision,envelope) {
    const iv=unhex(envelope.iv);
    if(iv.length!==12) throw Error('invalid_envelope');
-   const plain=await cryptoImpl.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(tenant,revision)},key,unhex(envelope.ciphertext));
-   return normalize(tenant,JSON.parse(decoder.decode(plain)));
+   const plain=await cryptoImpl.subtle.decrypt({name:'AES-GCM',iv,additionalData:bind(tenant,revision)},key,unhex(envelope.ciphertext));
+   const parsed=JSON.parse(decoder.decode(plain));
+   return provider==='trendyol'?normalize(tenant,parsed):normalizeGoogleConfig(parsed);
   }
  };
 }
@@ -123,4 +126,11 @@ export function createPgConfigStorage(sql) {
    return result.length===1;
   }
  };
+}
+
+// OAuth credential fields exactly match the existing Windows DPAPI record.
+export function normalizeGoogleConfig(input) {
+ const keys=['clientId','clientSecret','refresh','account','location'];
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||keys.some(k=>typeof input[k]!=='string'||input[k].length<1||input[k].length>4096)||!(/^[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com$/).test(input.clientId)||!(/^\\d{1,30}$/).test(input.account)||!(/^\\d{1,30}$/).test(input.location))throw Error('invalid_config');
+ return Object.fromEntries(keys.map(k=>[k,input[k]]));
 }
