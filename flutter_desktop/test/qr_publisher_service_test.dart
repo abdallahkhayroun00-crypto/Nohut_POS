@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/qr_publisher_client.dart';
 import 'package:nohut_falafel_desktop/qr_publisher_service.dart';
+import 'package:nohut_falafel_desktop/windows_vault.dart';
 import 'package:nohut_falafel_desktop/qr_image_crops.dart';
 import 'package:path/path.dart' as p;
 
@@ -21,6 +22,7 @@ class FakeHost extends PublisherHost {
   final deleted = <String>[];
   final runArgs = <List<String>>[];
   bool shutdownWorks = false;
+  bool authWorks = true;
   /// What happens when node is launched.
   void Function(List<String> args)? onLaunch;
 
@@ -44,6 +46,7 @@ class FakeHost extends PublisherHost {
     return runs[exe];
   }
   @override Future<Map<String, dynamic>?> health(Uri base) async => healthBody;
+  @override Future<bool> authenticated(Uri base, String token) async => authWorks;
   @override Future<bool> portOpen(Uri base) async => portIsOpen || healthBody != null;
   @override Future<int?> launch(String exe, List<String> args,
       {Map<String, String>? environment, String? workingDirectory}) async {
@@ -214,15 +217,40 @@ void main() {
       'version': qrPublisherVersion};
     expect((await sup(h).ensureRunning()).ok, isTrue);
     expect(h.launches.single, [node, script]);
-    // If the old one cannot be replaced, it stays reported as outdated and
-    // only a node.exe owning exactly this port is ever targeted.
+    // A refused shutdown may mean a write is in progress. Never force kill.
     final stuck = ready()..healthBody = {'service': 'Nohut QR Publisher'}
       ..runs['netstat.exe'] = '  TCP    127.0.0.1:18787   0.0.0.0:0   LISTENING   777\r\n'
           '  TCP    127.0.0.1:8787    0.0.0.0:0   LISTENING   555\r\n';
     expect((await sup(stuck).start()).issue, PublisherIssue.outdated);
-    expect(stuck.runArgs.where((r) => r.first == 'taskkill.exe').single,
-      ['taskkill.exe', '/PID', '777', '/F', '/FI', 'IMAGENAME eq node.exe']);
+    expect(stuck.runArgs.where((r) => r.first == 'taskkill.exe'), isEmpty);
     expect(stuck.launches, isEmpty);
+  });
+
+  test('running health with wrong token is not ready; no force kill or second launch', () async {
+    final h = ready()..healthBody = {'service': 'Nohut QR Publisher',
+      'version': qrPublisherVersion}..authWorks = false;
+    final s = sup(h);
+    expect((await s.diagnose()).issue, PublisherIssue.credentialMismatch);
+    expect((await s.start()).issue, PublisherIssue.credentialMismatch);
+    expect(h.launches, isEmpty);
+    expect(h.runArgs.where((r) => r.first == 'taskkill.exe'), isEmpty);
+  });
+
+  test('running health with deleted DPAPI record is not ready', () async {
+    final h = ready()..healthBody = {'service': 'Nohut QR Publisher',
+      'version': qrPublisherVersion};
+    final root = Directory.systemTemp.createTempSync('nohut-missing-qr-code-');
+    try {
+      // Use a vault path isolated from a developer's actual Windows profile.
+      final isolated = QrPublisherSupervisor(endpoint: 'http://127.0.0.1:18787',
+          client: QrPublisherClient('db', vaultOverride: WindowsVault(File(p.join(root.path, 'missing.dpapi')))),
+          host: h, startTimeout: const Duration(milliseconds: 50));
+      expect((await isolated.diagnose()).issue, PublisherIssue.credentialMismatch);
+      expect((await isolated.start()).issue, PublisherIssue.credentialMismatch);
+      expect(h.launches, isEmpty);
+    } finally {
+      root.deleteSync(recursive: true);
+    }
   });
 
   test('diagnostics never include key contents or tokens', () async {
