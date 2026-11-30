@@ -121,6 +121,11 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    }
    const verified=await createClient(config).getStores({page:0,size:50});
    if(!verified.ok||!verified.matched||String(verified.matched.id)!==(provider==='trendyol'?config.pinnedStoreId:config.location))return response(422,{status:'verification_failed'});
+   // The provider round-trip is not an authorization or configuration lease.
+   const fresh=await authorize(req,'verify');
+   if(!fresh||fresh.restaurantId.toLowerCase()!==tenant||fresh.userId!==actor.userId||fresh.client!=='windows'||fresh.trusted!==true)return response(403,{status:'denied'});
+   const current=await storage.read(tenant);
+   if(!current||current.revision!==rev||current.iv!==existing.iv||current.ciphertext!==existing.ciphertext)return response(409,{status:'conflict'});
    return response(200,{status:'ok',configured:true,revision:rev,...(provider==='trendyol'?{workingStatus:['OPEN','CLOSED'].includes(verified.matched.workingStatus)?verified.matched.workingStatus:'UNKNOWN'}:{})});
   }catch{return response(503,{status:'unavailable'});}
  };
