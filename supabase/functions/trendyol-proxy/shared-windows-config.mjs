@@ -66,8 +66,8 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    const all=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.length;}
    body=JSON.parse(decoder.decode(all));
   }catch{return response(400,{status:'invalid_request'});}
-  const allowed=body?.action==='save'?['version','action','expectedRevision','config']:['version','action'];
-  if(!body||typeof body!=='object'||Array.isArray(body)||body.version!==1||!['save','status','verify',...(provider==='google-business'?['review_summary']:[])].includes(body.action)
+  const allowed=body?.action==='save'?['version','action','expectedRevision','config']:body?.action==='review_page'?['version','action','pageToken']:['version','action'];
+  if(!body||typeof body!=='object'||Array.isArray(body)||body.version!==1||!['save','status','verify',...(provider==='google-business'?['review_summary','review_page']:[])].includes(body.action)
    ||Object.keys(body).some(k=>!allowed.includes(k))) return response(400,{status:'invalid_request'});
   try {
    const actor=await authorize(req,body.action);
@@ -97,6 +97,17 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    }
    if(!existing)return response(404,{status:'not_configured'});
    const config=await cipher.open(tenant,rev,existing);
+   if(body.action==='review_page'){
+    if(body.pageToken!=null&&(typeof body.pageToken!=='string'||!body.pageToken.length||body.pageToken.length>2048))return response(400,{status:'invalid_request'});
+    const page=await createClient(config).reviewPage(body.pageToken);
+    if(!page||!Array.isArray(page.reviews)||page.reviews.length>20)return response(422,{status:'verification_failed'});
+    const fresh=await authorize(req,'review_page');
+    if(!fresh||fresh.restaurantId.toLowerCase()!==tenant||fresh.userId!==actor.userId||fresh.client!=='windows'||fresh.trusted!==true)return response(403,{status:'denied'});
+    const current=await storage.read(tenant);
+    if(!current||current.revision!==rev||current.iv!==existing.iv||current.ciphertext!==existing.ciphertext)return response(409,{status:'conflict'});
+    // Explicit fields only; never persist provider data or return secrets.
+    return response(200,{status:'ok',configured:true,revision:rev,reviews:page.reviews.map(r=>({reviewId:r.reviewId,stars:r.stars,comment:r.comment,updatedAt:r.updatedAt,reply:r.reply})),nextPageToken:page.nextPageToken??null});
+   }
    if(body.action==='review_summary'){
     const summary=await createClient(config).reviewSummary();
     if(!summary||!Number.isSafeInteger(summary.totalReviewCount)||summary.totalReviewCount<0||
