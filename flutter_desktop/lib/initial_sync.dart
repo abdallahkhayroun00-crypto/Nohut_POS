@@ -450,6 +450,26 @@ class InitialSyncNetworkException implements Exception {
 
 /// The five Windows-agent RPCs. Implementations add the agent token;
 /// server errors (4xx with a message) become [InitialSyncException].
+/// A different unresolved cloud migration must never be silently replaced,
+/// adopted or aborted. The owner must reconcile it with the original plan.
+bool blocksNewInitialSync(Map<String, Object?> server, {String? localMigrationId}) {
+  if (server['exists'] == false) return false;
+  if (server['exists'] != true) {
+    throw const InitialSyncException('invalid_migration_status', 'Bulut senkronizasyon durumu okunamadı.');
+  }
+  final remoteId = server['migration_id'];
+  if (remoteId is! String || remoteId.isEmpty) {
+    throw const InitialSyncException('invalid_migration_status', 'Bulut senkronizasyon kimliği okunamadı.');
+  }
+  if (localMigrationId != null && remoteId == localMigrationId) return false;
+  // Unknown states fail closed. Only confirmed terminal failures permit a new plan.
+  return !{'safely_aborted', 'failed'}.contains(server['status']);
+}
+
+const initialSyncConflictMessage =
+    'Bulutta farklı bir ilk senkronizasyon mevcut. Yeni kayıt oluşturulmadı. '
+    'Mevcut planı destek ile doğrulayın; iptal etmeyin.';
+
 abstract class InitialSyncTransport {
   Future<Map<String, Object?>> begin({
     required String migrationId,
@@ -586,6 +606,12 @@ class InitialSyncRunner {
           return const InitialSyncProgress(InitialSyncOutcome.stopped,
               message: 'Başlamadan önce bu verileri içeren doğrulanmış bir yedek gerekli.');
         }
+        final latest = await transport.status();
+        if (blocksNewInitialSync(latest, localMigrationId: id)) {
+          _stop(id, 'remote_migration_conflict');
+          return const InitialSyncProgress(InitialSyncOutcome.stopped,
+              message: initialSyncConflictMessage);
+        }
         final r = await transport.begin(
           migrationId: id,
           snapshotRevision: plan.snapshotRevision,
@@ -601,6 +627,11 @@ class InitialSyncRunner {
         db.execute('UPDATE initial_sync_plan SET backup_id=?, status=? WHERE migration_id=?',
             [backup.backupId, 'uploading', id]);
         server = await transport.status(migrationId: id);
+      }
+      if (server['exists'] != true || server['migration_id'] != id) {
+        _stop(id, 'unconfirmed_migration');
+        return const InitialSyncProgress(InitialSyncOutcome.retryLater,
+            message: 'Bulut planı doğrulanamadı; veri gönderilmedi. Kaldığı yerden devam edin.');
       }
       final serverEpoch = server['authority_epoch'];
       if (server['exists'] == true && serverEpoch != null &&
