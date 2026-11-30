@@ -249,8 +249,8 @@ export interface Snapshot {
     weekStart: string;
     today: string;
     stale: boolean;
-    work: { id: string; start: string; end?: string; breakMinutes: number; updatedAt?: string }[];
-    plans: { id: string; date: string; start: string; end: string; dayOff: boolean; endsNextDay: boolean; updatedAt?: string }[];
+    work: { id: string; start: string; end?: string; breakMinutes: number; updatedAt?: string; note?: string; source?: string }[];
+    plans: { id: string; date: string; start: string; end: string; dayOff: boolean; endsNextDay: boolean; updatedAt?: string; note?: string }[];
   };
   /** Own shift records (Personel) or everyone's (Yönetici, staff.view). */
   shifts?: { employeeId: number; employeeName: string; start: string; end?: string; corrected?: boolean }[];
