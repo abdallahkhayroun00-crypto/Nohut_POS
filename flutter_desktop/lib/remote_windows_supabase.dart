@@ -296,3 +296,18 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       permissionVersion: true);
   }
 }
+
+/// Isolated candidate; off by default. No agent credential or primary
+/// database path is read. Explicitly disabled in test-build mode by caller.
+RemoteWindowsSupabase? configuredRemoteWindowsOwner() {
+  const enabled = bool.fromEnvironment('NOHUT_REMOTE_WINDOWS_OWNER', defaultValue: false);
+  const url = String.fromEnvironment('NOHUT_SUPABASE_URL');
+  const key = String.fromEnvironment('NOHUT_SUPABASE_PUBLISHABLE_KEY');
+  if (!enabled || !Platform.isWindows || url.isEmpty || key.isEmpty) return null;
+  final root = Platform.environment['APPDATA'];
+  if (root == null || root.isEmpty) return null;
+  try {
+    return RemoteWindowsSupabase(base: Uri.parse(url), publicKey: key,
+      vault: DpapiRemoteSessionVault(WindowsVault(File('$root\\NohutFalafelRemote\\owner-session.dpapi'))));
+  } catch (_) { return null; }
+}
