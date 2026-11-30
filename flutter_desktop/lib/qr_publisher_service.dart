@@ -10,11 +10,12 @@ import 'test_build.dart';
 
 /// Version the bundled `QRPublisher/server.mjs` reports on /health. Bump both
 /// together: a running publisher with another version is restarted.
-const qrPublisherVersion = '2026.11.28.2';
+const qrPublisherVersion = '2026.11.30.1';
 
 /// Why the local QR publisher is (not) available, most specific first.
 enum PublisherIssue {
   running,
+  credentialMismatch,
   notWindows,
   remoteEndpoint,
   scriptMissing,
@@ -51,6 +52,7 @@ class PublisherDiagnosis {
 
   String get title => switch (issue) {
     PublisherIssue.running => 'Yayınlama hizmeti çalışıyor',
+    PublisherIssue.credentialMismatch => 'Yerel yayınlama erişim anahtarı doğrulanamadı',
     PublisherIssue.notWindows => 'Yayınlama hizmeti yalnızca Windows’ta',
     PublisherIssue.remoteEndpoint => 'Uzak yayınlama adresi kullanılıyor',
     PublisherIssue.scriptMissing => 'Yayınlama hizmeti dosyaları eksik',
@@ -63,7 +65,8 @@ class PublisherDiagnosis {
   };
 
   String get help => switch (issue) {
-    PublisherIssue.running => 'Bu bilgisayar menüyü GitHub’a yayınlayabilir.',
+    PublisherIssue.running => 'Yerel erişim anahtarı doğrulandı. GitHub bağlantısını test edin.',
+    PublisherIssue.credentialMismatch => 'Açık yayınlama işlemi olmadığından emin olun. Hizmet güvenli şekilde durursa erişim kodu otomatik yenilenir. Eski hizmet durmuyorsa Windows’u yeniden başlatın; PEM dosyasını değiştirmeyin.',
     PublisherIssue.notWindows => 'Yayınlama yalnızca Windows POS üzerinden yapılır.',
     PublisherIssue.remoteEndpoint =>
       'Ayarlarda HTTPS bir adres kayıtlı; bu bilgisayar hizmeti başlatmaz.',
@@ -95,7 +98,7 @@ class PublisherDiagnosis {
   PublisherFix? get fix => switch (issue) {
     PublisherIssue.nodeMissing => PublisherFix.installNode,
     PublisherIssue.keyMissing => PublisherFix.chooseKey,
-    PublisherIssue.outdated => PublisherFix.restart,
+    PublisherIssue.outdated || PublisherIssue.credentialMismatch => PublisherFix.restart,
     PublisherIssue.stopped || PublisherIssue.startFailed => PublisherFix.start,
     _ => null,
   };
@@ -184,6 +187,26 @@ class PublisherHost {
       client.close(force: true);
     }
   }
+  /// Local-only, read-only authentication check; never contacts GitHub.
+  Future<bool> authenticated(Uri base, String token) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final req = await client.getUrl(base.resolve('auth-health'))
+          .timeout(const Duration(seconds: 4));
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      final body = jsonDecode(await utf8.decoder.bind(res).join()
+          .timeout(const Duration(seconds: 4)));
+      return res.statusCode == 200 && body is Map &&
+          body['service'] == 'Nohut QR Publisher' && body['authenticated'] == true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<bool> portOpen(Uri base) async {
     try {
       final s = await Socket.connect(base.host, base.port,
@@ -373,23 +396,28 @@ class QrPublisherSupervisor {
     return acl == null ? 'Anahtar dosyası izinleri ayarlanamadı.' : null;
   }
 
-  /// Stops an older publisher on our port: first by asking it, then only
-  /// a node.exe that owns exactly this localhost port.
+  /// Only authenticated graceful shutdown. Never force-kill a process:
+  /// a refused shutdown may indicate an in-flight publication.
   Future<bool> _stopOld(Uri local, String token) async {
-    Future<bool> freed() async {
-      for (var i = 0; i < 20; i++) {
-        if (!await host.portOpen(local)) return true;
-        await host.wait(const Duration(milliseconds: 250));
-      }
-      return false;
+    if (!await host.shutdown(local, token)) return false;
+    return _waitForStopped(local);
+  }
+
+  Future<bool> _waitForStopped(Uri local) async {
+    for (var i = 0; i < 20; i++) {
+      if (!await host.portOpen(local)) return true;
+      await host.wait(const Duration(milliseconds: 250));
     }
-    if (await host.shutdown(local, token) && await freed()) return true;
-    final netstat = await host.run('netstat.exe', ['-ano', '-p', 'TCP']);
-    final row = RegExp('^\\s*TCP\\s+127\\.0\\.0\\.1:${local.port}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*\$',
-        multiLine: true).firstMatch(netstat ?? '');
-    if (row == null) return false;
-    await host.run('taskkill.exe', ['/PID', row.group(1)!, '/F', '/FI', 'IMAGENAME eq node.exe']);
-    return freed();
+    return false;
+  }
+
+  Future<String?> _savedToken() async {
+    try {
+      final token = client.testToken ?? (await client.vault.load())?['token'];
+      return token is String && token.length >= 32 ? token : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>?> _status() async {
@@ -427,8 +455,13 @@ class QrPublisherSupervisor {
     final status = await _status(), tail = await _logTail();
     if (health != null) {
       final v = health['version'] is String ? health['version'] as String : null;
+      final token = await _savedToken();
+      final issue = token == null ? PublisherIssue.credentialMismatch
+          : v != qrPublisherVersion ? PublisherIssue.outdated
+          : await host.authenticated(local, token) ? PublisherIssue.running
+          : PublisherIssue.credentialMismatch;
       return PublisherDiagnosis(
-        v == qrPublisherVersion ? PublisherIssue.running : PublisherIssue.outdated,
+        issue,
         endpoint: endpoint, script: script, keyFound: true,
         runningVersion: v ?? 'eski (sürüm bildirmiyor)',
         lastStatus: status, logTail: tail);
@@ -455,8 +488,18 @@ class QrPublisherSupervisor {
   Future<PublisherDiagnosis> _start(String? chosenKey) async {
     if (nohutTestBuild) return diagnose();
     await host.deleteFile(legacyStartupShortcut);
-    final before = await diagnose();
+    var before = await diagnose();
     if (before.issue == PublisherIssue.running) return before;
+    if (before.issue == PublisherIssue.credentialMismatch) {
+      // New publishers drain and exit if their DPAPI record disappears or
+      // changes. Old orphaned processes cannot be safely stopped without
+      // their original token; do not force kill or start a second publisher.
+      final local = _local!;
+      final token = await _savedToken();
+      final stopped = token != null && await _stopOld(local, token);
+      if (!stopped && !await _waitForStopped(local)) return before;
+      before = await diagnose();
+    }
     final startable = before.issue == PublisherIssue.stopped ||
         before.issue == PublisherIssue.startFailed ||
         before.issue == PublisherIssue.outdated ||
@@ -465,14 +508,17 @@ class QrPublisherSupervisor {
     final local = _local!;
     final node = (before.node ?? await findNode())?.split(' · ').last;
     if (node == null) return diagnose();
+    // Do not regenerate credentials while an older process still owns the
+    // port. Authenticate its shutdown using the existing record first.
+    if (before.issue == PublisherIssue.outdated) {
+      final previous = await _savedToken();
+      if (previous == null || !await _stopOld(local, previous)) return diagnose();
+    }
     final token = await client.localAccessCode();
     final repaired = client.lastRepair;
     if (repaired != null) {
       client.lastRepair = null;
       await _writeStatus('starting', repaired);
-    }
-    if (before.issue == PublisherIssue.outdated && !await _stopOld(local, token)) {
-      return diagnose();
     }
     final keyError = await _installKey(chosenKey);
     if (keyError != null) {
@@ -486,6 +532,8 @@ class QrPublisherSupervisor {
           'GITHUB_APP_ID': '5845851',
           'GITHUB_APP_PRIVATE_KEY_FILE': keyFile,
           'QR_PUBLISH_ADMIN_TOKEN': token,
+          if (client.testToken == null)
+            'QR_PUBLISH_CREDENTIAL_FILE': client.credentialFile.path,
           'QR_PUBLISH_PORT': '${local.port}',
           'QR_PUBLISH_LOG_DIR': serviceDir,
           'QR_PUBLISH_STATUS_FILE': statusFile,
@@ -523,7 +571,8 @@ class QrPublisherSupervisor {
     if (host.isWindows) await host.deleteFile(legacyStartupShortcut);
     final d = await diagnose();
     if (d.issue == PublisherIssue.stopped ||
-        d.issue == PublisherIssue.outdated) {
+        d.issue == PublisherIssue.outdated ||
+        d.issue == PublisherIssue.credentialMismatch) {
       return start();
     }
     return d;
