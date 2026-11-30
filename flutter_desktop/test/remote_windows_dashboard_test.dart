@@ -16,6 +16,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('15.00 ₺'), findsOneWidget);
     expect(find.text('0'), findsNWidgets(3));
+    await tester.scrollUntilVisible(find.text('Sipariş verisi henüz alınamadı.'), 150);
     expect(find.text('Sipariş verisi henüz alınamadı.'), findsOneWidget);
     expect(find.textContaining('güncelliği henüz doğrulanmadı'), findsOneWidget);
   });
@@ -41,5 +42,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('123.45 ₺'), findsNothing);
     expect(find.textContaining('Veriler alınamadı.'), findsOneWidget);
+  });
+
+  testWidgets('valid hourly buckets keep their hour and team uses manual minutes', (tester) async {
+    final hourly = List<int>.filled(24, 0)..[18] = 7;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      RemoteWindowsDashboard.withLoader(loadOverview: () async => <String, dynamic>{
+        'hourly': hourly,
+        'team': {'planned': [<String, dynamic>{}], 'actualMinutes': 125},
+      }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('2 sa 5 dk'), 100);
+    expect(find.text('2 sa 5 dk'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('En yoğun saat 18:00 · 7 sipariş'), 100);
+    expect(find.text('En yoğun saat 18:00 · 7 sipariş'), findsOneWidget);
+  });
+
+  testWidgets('malformed hourly projection never shifts hour positions', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      RemoteWindowsDashboard.withLoader(loadOverview: () async => <String, dynamic>{
+        'hourly': <Object?>[0, null, 8],
+      }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Saatlik yoğunluk verisi henüz alınamadı.'), 100);
+    expect(find.text('Saatlik yoğunluk verisi henüz alınamadı.'), findsOneWidget);
+    expect(find.textContaining('En yoğun saat'), findsNothing);
   });
 }
