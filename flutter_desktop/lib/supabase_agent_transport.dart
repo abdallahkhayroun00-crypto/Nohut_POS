@@ -67,7 +67,15 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     }
   }
 
+  /// Promotion carries a function-level 15s statement_timeout (migration
+  /// 20261130135930, hoisted by PostgREST); the client waits a little longer
+  /// so a call that commits near the limit is not reported as lost.
+  static const _longRpcs = {
+    'nohut_agent_promote_initial_sync_chunk': Duration(seconds: 25),
+  };
+
   Future<Object?> _rpc(String method, Map<String, Object?> args) async {
+    final limit = _longRpcs[method] ?? timeout;
     HttpClientRequest? request;
     try {
       return await (() async {
@@ -116,7 +124,7 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
           bytes.addAll(chunk);
         }
         return jsonDecode(utf8.decode(bytes));
-      })().timeout(timeout);
+      })().timeout(limit);
     } on TimeoutException {
       request?.abort();
       throw const SyncNetworkException('Cloud request timed out');
@@ -208,7 +216,7 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
       'nohut_agent_begin_initial_sync', 'nohut_agent_upload_snapshot_batch',
       'nohut_agent_promote_initial_sync_chunk',
       'nohut_agent_activate_initial_sync', 'nohut_agent_abort_initial_sync',
-      'nohut_agent_migration_status',
+      'nohut_agent_migration_status', 'nohut_agent_recover_unbound_initial_sync',
     };
     if (!allowed.contains(method)) throw ArgumentError.value(method, 'method');
     return _rpc(method, args);

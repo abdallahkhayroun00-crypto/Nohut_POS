@@ -72,6 +72,15 @@ class AgentInitialSyncTransport implements InitialSyncTransport {
       _call('nohut_agent_abort_initial_sync', {'p_migration_id': migrationId, 'p_reason': reason});
 
   @override
+  Future<Map<String, Object?>> recoverUnbound({required String migrationId, required int snapshotRevision,
+      required int snapshotSeq, required String manifestSha256, required String localAuthorityEpoch}) =>
+      _call('nohut_agent_recover_unbound_initial_sync', {
+        'p_migration_id': migrationId, 'p_snapshot_revision': snapshotRevision,
+        'p_snapshot_seq': snapshotSeq, 'p_manifest_sha256': manifestSha256,
+        'p_local_authority_epoch': localAuthorityEpoch,
+      });
+
+  @override
   Future<Map<String, Object?>> status({String? migrationId}) =>
       _call('nohut_agent_migration_status', {'p_migration_id': migrationId});
 }

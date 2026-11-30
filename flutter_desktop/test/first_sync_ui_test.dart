@@ -12,6 +12,7 @@ import 'package:nohut_falafel_desktop/backup_container.dart';
 import 'package:nohut_falafel_desktop/backup_service.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
 import 'package:nohut_falafel_desktop/first_sync_ui.dart';
+import 'package:nohut_falafel_desktop/initial_sync.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
 import 'package:nohut_falafel_desktop/sync_outbox.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -244,6 +245,68 @@ void main() {
       expect(server.migrations, isEmpty);
       expect(server.calls, isNot(contains('begin')));
     });
+  });
+
+  testWidgets('stuck unbound plan: owner closes it safely, then one click binds the cloud epoch', (t) async {
+    const epoch = '12345678-1234-4234-8234-123456789abc';
+    final c = controller();
+    setSyncState(db, 'authority_epoch', 'a' * 32);
+    await c.freeze();
+    final old = c.plan!.migrationId;
+    server.authorityEpoch = epoch;
+    await c.start();
+    expect(c.plan!.lastError, 'authority_mismatch_before_begin');
+    await mount(t, c);
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsOneWidget);
+    await shot(t, 'first-sync-5-recover');
+
+    await t.tap(find.byKey(const ValueKey('first-sync-recover')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('first-sync-recover-confirm')));
+    await t.pumpAndSettle();
+    expect(c.plan!.status, 'aborted');
+    expect(c.message, contains('güvenle kapatıldı'));
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('first-sync-one-click')));
+    await t.pumpAndSettle();
+    expect(c.active, isTrue, reason: c.message);
+    expect(c.plan!.migrationId, isNot(old));
+    expect(c.plan!.authorityEpoch, epoch.replaceAll('-', ''));
+  });
+
+  testWidgets('own plan closed locally but still open in the cloud: freeze explains, recovery unblocks', (t) async {
+    const epoch = '12345678-1234-4234-8234-123456789abc';
+    final c = controller();
+    setSyncState(db, 'authority_epoch', 'a' * 32);
+    await c.freeze();
+    final old = c.plan!;
+    server.authorityEpoch = epoch;
+    await server.begin(migrationId: old.migrationId, snapshotRevision: old.snapshotRevision,
+        snapshotSeq: old.snapshotSeq, manifestSha256: old.manifestSha256, backupVerified: true);
+    db.execute("UPDATE initial_sync_plan SET status='aborted', last_error='epoch_rotated' WHERE migration_id=?",
+        [old.migrationId]);
+    c.plan = currentInitialSyncPlan(db);
+    await c.freeze();
+    expect(c.planOpen, isFalse);
+    expect(c.recoverable, isTrue);
+    expect(c.message, contains('Eski planı güvenle kapat'));
+    final before = backups;
+    await c.recover();
+    expect(backups, before + 1, reason: 'a verified backup is taken first');
+    expect(server.migrations[old.migrationId]!['status'], 'safely_aborted');
+    expect(c.recoverable, isFalse);
+    await c.oneClick();
+    expect(c.active, isTrue, reason: c.message);
+    expect(c.plan!.authorityEpoch, epoch.replaceAll('-', ''));
+  });
+
+  testWidgets('recovery button is hidden for ordinary open plans', (t) async {
+    final c = controller();
+    await c.freeze();
+    await mount(t, c);
+    expect(c.planOpen, isTrue);
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsNothing);
   });
 
   group('Dondur never fails silently', () {

@@ -21,6 +21,7 @@ class FakeAgentServer implements InitialSyncTransport {
   int failUploadAfter = -1;
   bool offline = false;
   String? authorityEpoch;
+  Map<String, Object?>? checkpoint;
 
   void _net(String op) {
     calls.add(op);
@@ -82,6 +83,7 @@ class FakeAgentServer implements InitialSyncTransport {
   final promoted = <String, Set<String>>{};
   int promoteChunkSize = 5;
   int failPromoteAfter = -1;
+  final promoteMaxBatches = <int>[];
 
   @override
   Future<Map<String, Object?>> promoteChunk({
@@ -91,6 +93,7 @@ class FakeAgentServer implements InitialSyncTransport {
     int maxBatches = 5,
   }) async {
     _net('promoteChunk');
+    promoteMaxBatches.add(maxBatches);
     if (failPromoteAfter == 0) {
       failPromoteAfter = -1;
       throw const InitialSyncNetworkException('promote kesildi');
@@ -147,13 +150,54 @@ class FakeAgentServer implements InitialSyncTransport {
     return {'status': 'safely_aborted'};
   }
 
+  bool loseNextRecoverResponse = false;
+
+  /// Mirrors `nohut_agent_recover_unbound_initial_sync` (atomic, idempotent).
+  @override
+  Future<Map<String, Object?>> recoverUnbound({required String migrationId, required int snapshotRevision,
+      required int snapshotSeq, required String manifestSha256, required String localAuthorityEpoch}) async {
+    _net('recoverUnbound');
+    String key(Object? e) => '$e'.replaceAll('-', '').toLowerCase();
+    Never refuse(String why) => throw InitialSyncException('42501', why);
+    if (authorityEpoch == null || key(localAuthorityEpoch) == key(authorityEpoch)) refuse('not applicable');
+    if (checkpoint != null) refuse('checkpoint');
+    if (migrations.values.any((m) => m['status'] == 'active')) refuse('active');
+    final m = migrations[migrationId];
+    Map<String, Object?> answer(String status) {
+      if (loseNextRecoverResponse) {
+        loseNextRecoverResponse = false;
+        throw const InitialSyncNetworkException('yanıt kayboldu');
+      }
+      return {'status': status, 'migration_id': migrationId};
+    }
+    if (m == null) return answer('not_found');
+    if (key(m['authority_epoch']) != key(authorityEpoch) || m['snapshot_revision'] != snapshotRevision ||
+        m['snapshot_seq'] != snapshotSeq || m['manifest_sha256'] != manifestSha256) {
+      refuse('identity');
+    }
+    if (m['status'] == 'safely_aborted' && m['abort_reason'] == 'unbound_local_epoch') {
+      return answer('already_recovered');
+    }
+    if (m['status'] != 'uploading' || batches[migrationId]!.isNotEmpty ||
+        (promoted[migrationId]?.isNotEmpty ?? false)) {
+      refuse('not recoverable');
+    }
+    m['status'] = 'safely_aborted';
+    m['abort_reason'] = 'unbound_local_epoch';
+    return answer('recovered');
+  }
+
   @override
   Future<Map<String, Object?>> status({String? migrationId}) async {
     _net('status');
     migrationId ??= migrations.isEmpty ? null : migrations.keys.last;
     final m = migrations[migrationId];
-    if (m == null) return {'exists': false, if (authorityEpoch != null) 'authority_epoch': authorityEpoch};
+    if (m == null) {
+      return {'exists': false, if (authorityEpoch != null) 'authority_epoch': authorityEpoch,
+        if (checkpoint != null) 'checkpoint': checkpoint};
+    }
     return {'exists': true, 'migration_id': migrationId, ...m,
+      if (checkpoint != null) 'checkpoint': checkpoint,
       'batches': [for (final b in batches[migrationId]!.values)
         {for (final k in ['batch_id', 'category', 'item_count', 'body_sha256']) k: b[k]}]};
   }
@@ -273,6 +317,9 @@ void main() {
       final r = await runner.run(backup: backup);
       expect(r.outcome, InitialSyncOutcome.active);
       expect(server.migrations[p.migrationId]!['status'], 'active');
+      expect(server.promoteMaxBatches, everyElement(1),
+          reason: 'one staged batch per promotion call keeps server work bounded');
+      expect(server.promoteMaxBatches, hasLength(p.batchCount));
       expect(currentInitialSyncPlan(db)!.status, 'active');
       expect(initialSyncHoldsIncremental(db), isFalse);
       final pending = pendingOutbox(db);
@@ -403,6 +450,167 @@ void main() {
       expect(plan().migrationId, isNot(p.migrationId));
     });
 
+    group('recovery of a plan frozen under an unbound local epoch', () {
+      const cloud = '12345678-1234-4234-8234-123456789abc';
+
+      // The owner's shape: frozen before the cloud epoch was bound, begin
+      // reached the cloud (which pinned its own epoch), nothing uploaded.
+      Future<InitialSyncPlan> stuck({bool begun = true}) async {
+        setSyncState(db, 'authority_epoch', 'a' * 32);
+        final p = plan();
+        server.authorityEpoch = cloud;
+        if (begun) {
+          await server.begin(migrationId: p.migrationId, snapshotRevision: p.snapshotRevision,
+              snapshotSeq: p.snapshotSeq, manifestSha256: p.manifestSha256, backupVerified: true);
+        }
+        final r = await runner.run(backup: backup);
+        expect(r.outcome, InitialSyncOutcome.stopped);
+        expect(currentInitialSyncPlan(db)!.lastError,
+            begun ? 'remote_authority_mismatch' : 'authority_mismatch_before_begin');
+        server.calls.clear();
+        return p;
+      }
+
+      test('retires the empty cloud row atomically, then a fresh plan binds and activates', () async {
+        final old = await stuck();
+        // A POS change while stuck stays in the outbox under the old epoch.
+        final s = store.read().data;
+        ((s['orders'] as List).first as Map)['serviceStatus'] = 'Hazır';
+        store.replace(s, store.read().revision);
+        final oldMaxSeq = db.select('SELECT max(seq) AS s FROM sync_outbox').single['s'] as int;
+
+        final r = await runner.recoverUnboundPlan(backup: backup);
+        expect(r.message, contains('güvenle kapatıldı'));
+        expect(server.calls, ['status', 'recoverUnbound']);
+        expect(server.migrations[old.migrationId]!['status'], 'safely_aborted');
+        expect(currentInitialSyncPlan(db)!.status, 'aborted');
+        expect(currentInitialSyncPlan(db)!.lastError, 'unbound_local_epoch');
+        expect(store.read().data['orders'], isNotEmpty, reason: 'local data untouched');
+
+        final snap = store.read();
+        final fresh = planInitialSync(db, snapshotRevision: snap.revision,
+            categories: categoriesFrom(snap.data), cloudAuthorityEpoch: cloud);
+        expect(fresh.authorityEpoch, cloud.replaceAll('-', ''));
+        expect(fresh.snapshotSeq, greaterThanOrEqualTo(oldMaxSeq));
+        final done = await runner.run(backup: backup);
+        expect(done.outcome, InitialSyncOutcome.active, reason: done.message);
+        expect(pendingOutbox(db).where((e) => (e['seq'] as int) <= oldMaxSeq), isEmpty,
+            reason: 'old-epoch rows are covered by the new snapshot and never sent');
+      });
+
+      test('lost response: honest message, then a repeat completes idempotently', () async {
+        final old = await stuck();
+        server.loseNextRecoverResponse = true;
+        final first = await runner.recoverUnboundPlan(backup: backup);
+        expect(first.outcome, InitialSyncOutcome.retryLater);
+        expect(first.message, contains('tamamlanmış olabilir'));
+        expect(first.message, isNot(contains('hiçbir şey değiştirilmedi')));
+        expect(currentInitialSyncPlan(db)!.status, isNot('aborted'));
+        expect(server.migrations[old.migrationId]!['status'], 'safely_aborted');
+        final again = await runner.recoverUnboundPlan(backup: backup);
+        expect(again.message, contains('güvenle kapatıldı'));
+        expect(currentInitialSyncPlan(db)!.status, 'aborted');
+      });
+
+      test('no cloud row: retires only the local plan after the cloud says not_found', () async {
+        final old = await stuck(begun: false);
+        final r = await runner.recoverUnboundPlan(backup: backup);
+        expect(r.message, contains('güvenle kapatıldı'));
+        expect(server.calls, ['status', 'recoverUnbound']);
+        expect(server.migrations, isEmpty);
+        expect(currentInitialSyncPlan(db)!.migrationId, old.migrationId);
+        expect(currentInitialSyncPlan(db)!.status, 'aborted');
+      });
+
+      test('locally closed plan whose cloud row stayed open is recovered too', () async {
+        final old = await stuck();
+        db.execute("UPDATE initial_sync_plan SET status='aborted', last_error='epoch_rotated' WHERE migration_id=?",
+            [old.migrationId]);
+        final r = await runner.recoverUnboundPlan(backup: backup);
+        expect(r.message, contains('güvenle kapatıldı'));
+        expect(server.migrations[old.migrationId]!['status'], 'safely_aborted');
+        expect(currentInitialSyncPlan(db)!.lastError, 'unbound_local_epoch');
+      });
+
+      Future<void> refused({bool cloudCalled = true}) async {
+        final before = currentInitialSyncPlan(db)!;
+        final r = await runner.recoverUnboundPlan(backup: backup);
+        expect(r.message, contains('hiçbir şey değiştirilmedi'));
+        final after = currentInitialSyncPlan(db)!;
+        expect(after.status, before.status);
+        expect(after.lastError, before.lastError);
+        expect(plannedBatches(db, after.migrationId), hasLength(after.batchCount));
+        if (!cloudCalled) expect(server.calls, isNot(contains('recoverUnbound')));
+      }
+
+      test('refuses without a verified backup covering the plan', () async {
+        await stuck();
+        final r = await runner.recoverUnboundPlan(backup: null);
+        expect(r.message, contains('yedek'));
+        const old = VerifiedBackup(backupId: 'b-old', revision: 0);
+        final r2 = await runner.recoverUnboundPlan(backup: old);
+        expect(r2.message, contains('yedek'));
+        expect(server.calls, isEmpty);
+        expect(currentInitialSyncPlan(db)!.status, isNot('aborted'));
+      });
+
+      test('refuses when a batch reached the cloud (server re-checks atomically)', () async {
+        final p = await stuck();
+        final b = plannedBatches(db, p.migrationId).first;
+        await server.uploadBatch(migrationId: p.migrationId, batchId: b.batchId, category: b.category,
+            itemCount: b.itemCount, bodySha256: b.bodySha256, eventsJson: b.eventsJson);
+        server.calls.clear();
+        await refused();
+        expect(server.migrations[p.migrationId]!['status'], 'uploading');
+      });
+
+      test('refuses when the cloud has a checkpoint', () async {
+        await stuck();
+        server.checkpoint = {'last_acked_seq': 3, 'last_acked_revision': 3};
+        await refused(cloudCalled: false);
+      });
+
+      test('refuses when the cloud epoch actually matches', () async {
+        final p = await stuck();
+        server.authorityEpoch = 'a' * 32;
+        server.migrations[p.migrationId]!['authority_epoch'] = 'a' * 32;
+        await refused(cloudCalled: false);
+      });
+
+      test('refuses when local history was already acknowledged', () async {
+        await stuck();
+        setSyncState(db, 'last_acked_revision', '5');
+        await refused(cloudCalled: false);
+        setSyncState(db, 'last_acked_revision', '0');
+        setSyncState(db, 'last_acked_seq', '5');
+        await refused(cloudCalled: false);
+      });
+
+      test('refuses a plan that did not stop on an authority mismatch', () async {
+        plan();
+        await refused(cloudCalled: false);
+        expect(server.calls, isEmpty);
+      });
+
+      test('a malformed cloud answer changes nothing locally', () async {
+        await stuck();
+        server.loseNextRecoverResponse = false;
+        final bad = _MalformedRecover(server);
+        final r = await InitialSyncRunner(db, bad).recoverUnboundPlan(backup: backup);
+        expect(r.outcome, InitialSyncOutcome.retryLater);
+        expect(currentInitialSyncPlan(db)!.status, isNot('aborted'));
+      });
+
+      test('offline before sending changes nothing', () async {
+        await stuck();
+        server.offline = true;
+        final r = await runner.recoverUnboundPlan(backup: backup);
+        expect(r.outcome, InitialSyncOutcome.retryLater);
+        expect(r.message, contains('hiçbir şey değiştirilmedi'));
+        expect(currentInitialSyncPlan(db)!.status, isNot('aborted'));
+      });
+    });
+
     test('QA-31: promotes in bounded chunks and resumes cleanly after a mid-promotion drop', () async {
       final events = [for (var i = 0; i < 1100; i++) snapshotEvent('typed_order', '$i', {'n': i})];
       final snap = store.read();
@@ -467,4 +675,17 @@ void main() {
 class _NoIngest implements SyncTransport {
   @override
   Future<IngestResult> ingest(SyncTransaction tx) => throw StateError('must not send');
+}
+
+/// Answers the recovery RPC with something that is not a recovery result.
+class _MalformedRecover extends FakeAgentServer {
+  _MalformedRecover(FakeAgentServer base) {
+    authorityEpoch = base.authorityEpoch;
+    migrations.addAll(base.migrations);
+    batches.addAll(base.batches);
+  }
+  @override
+  Future<Map<String, Object?>> recoverUnbound({required String migrationId, required int snapshotRevision,
+      required int snapshotSeq, required String manifestSha256, required String localAuthorityEpoch}) async =>
+      {'status': 'ok'};
 }
