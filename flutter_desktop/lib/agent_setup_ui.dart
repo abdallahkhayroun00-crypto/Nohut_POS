@@ -114,6 +114,19 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
     }
   }
 
+  Future<bool> _confirmRestartPending() async {
+    if (!mounted) return false;
+    return await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Yarım kalan bulut doğrulaması'),
+      content: const Text('Önceki tamamlanmamış Nohut POS Cloud kaydı kaldırılıp '
+          'yeni QR kodu oluşturulsun mu? Etkin doğrulamalar ve yerel POS hesabı değişmez.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yeniden kur')),
+      ],
+    )) ?? false;
+  }
+
   Future<void> _enrollCloudMfa() async {
     setState(() { busy = true; error = ''; mfaStatus = ''; });
     // Enrollment is independent of the bootstrap ticket. Never trust a
@@ -126,7 +139,8 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
       final created = await provisioner.enrollOwnerTotp(
           base: Uri.parse(nohutSupabaseUrl),
           publishableKey: nohutSupabasePublishableKey,
-          email: email.text, password: password.text, promptCode: _promptCloudCode);
+          email: email.text, password: password.text, promptCode: _promptCloudCode,
+          confirmRestartPending: _confirmRestartPending);
       if (mounted) setState(() => mfaStatus = created
           ? 'Bulut doğrulaması etkinleştirildi. Kurulum paketi alın; yeni kodla devam edin.'
           : 'Bu hesabın bulut doğrulaması zaten etkin. Kurulum paketi alın.');
