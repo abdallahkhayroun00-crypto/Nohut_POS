@@ -1,6 +1,6 @@
 # Cloud-authoritative multi-device POS — owner decision 2026-11-30
 
-Status: approved direction; isolated table/cash reference executor and private session adapter implemented; production cutover pending.
+Status: approved direction; isolated table/cash executor, private session adapter and canonical read/reconciliation bridge implemented; production cutover pending.
 Supersedes the Windows-primary dependency in the previous architecture and #97
 remote-client target. Does not authorize deleting or replacing production data,
 rotating the current epoch, transferring real credentials through chat, changing
@@ -113,3 +113,10 @@ The first executor passed PostgreSQL concurrency and lost-ACK CI (run 4644712869
 - `sync_checkpoints`: V6 ingestion authority stays active; new V7 tables must not be written by legacy projection ingestion or dual authority. Before cutover reconcile every canonical fact and audit, not just totals.
 
 PR #100 continuous synchronization physically verified: seq 7→24, revision 7979→8142, 14 committed transactions/17 events, 0 pending at 18:43 TRT. Preserve this production path; no reset or first-sync replay. V7 review is deliberately separate; the adapter uses existing auth schema but experimental order tables, not production canonical writes.
+
+## Third increment: existing commercial schema read bridge (2026-11-30)
+`canonical-read-bridge.sql` uses current `nohut_private.pos_tables`, `orders`, `products`, and `product_versions` through the existing V7 private session context. It returns stable existing UUIDs, entity versions, active table orders and current active catalog pricing without copying or replacing IDs. Restaurant, client and permissions are derived from the verified session. No runtime grants or public RPC exist yet.
+
+The private `canonical_inventory` compares 20 fixed order/catalog/payment/cash tables using row counts and sorted SHA-256 fingerprints of complete PostgreSQL JSONB rows, including historical/soft-deleted facts. It also computes local order totals and reports balance/payment-net mismatches, duplicate occupied tables, missing table references and missing current product versions. Fingerprints are PostgreSQL-version/serialization dependent (including session timezone for timestamp conversion); compare only under matching settings and consistent database snapshots. This is a limited baseline, not a full migration manifest: staff/payroll, provider versions, receipt and QR history, and unsynchronized SQLite data still require reconciliation. Large data sets require bounded/streamed hashing before use. It deliberately always reports cutover_ready=false. No inventory data copied out of production.
+
+Synthetic tests against the full existing migration stack check tenant isolation, canonical IDs and balance, stable inventory and a changed payment net/fingerprint. The write path still targets the isolated reference executor; actual canonical payment/order write logic, actor-to-employee mapping, cutover fencing against old writers, card/split/refund and print/ledger parity remain blockers. No live writes or authority rotation. Preserve #100 continuous synchronization.
