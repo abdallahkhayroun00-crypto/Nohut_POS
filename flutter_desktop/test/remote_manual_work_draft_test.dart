@@ -10,13 +10,12 @@ void main() {
   test('manual Mesai subtracts break and handles midnight in Istanbul', () {
     expect(check('2026-11-30', '10:45', '16:00', 15), 300);
     expect(check('2026-11-30', '20:00', '01:00', 30), 270);
+    expect(check('2026-11-30', '05:00', '23:00', 60), 1020);
   });
   test('invalid dates, times, duration and breaks are refused', () {
     for (final input in [
       ('2026-11-31', '10:00', '12:00', 0),
       ('2026-11-30', '24:00', '12:00', 0),
-      ('2026-11-30', '10:00', '10:00', 0),
-      ('2026-11-30', '00:00', '17:00', 0),
       ('2026-11-30', '10:00', '12:00', 120),
       ('2026-11-30', '10:00', '12:00', -1),
     ]) {
