@@ -62,6 +62,19 @@ class SyntheticServer {
     if (path.endsWith('/nohut_owner_overview')) return (status: 200, data: {
       'status': 'ok', 'overview': {'orderCount': 3},
     });
+    if (path.endsWith('/nohut_payroll_week')) {
+      expect(b['p_client'], 'yonetici');
+      expect(b['p_permission_version'], 7);
+      return (status: 200, data: {'ok': verdict == 'ok',
+        'weekStart': b['p_week_start'] ?? '2026-11-23', 'rows': []});
+    }
+    if (path.endsWith('/nohut_team_performance_view') ||
+        path.endsWith('/nohut_sales_analytics_view')) {
+      expect(b['p_client'], 'yonetici');
+      expect(b['p_permission_version'], 7);
+      return (status: 200, data: {'status': verdict,
+        'syncMeta': {'range': b['p_range'], 'hasData': false}});
+    }
     if (path.endsWith('/nohut_enqueue_command')) {
       expect(b['p_client'], 'yonetici');
       expect(b['p_permission_version'], 7);
@@ -142,5 +155,22 @@ void main() {
     expect((await a.enqueue(request, 'platform_action', {'action': 'accept', 'packageId': 'synthetic'}))['status'], 'accepted');
     expect((await a.commandStatus(request))['state'], 'pending');
     expect(s.calls.where((p) => p.endsWith('/nohut_enqueue_command')).length, 1);
+  });
+
+  test('report reads use current permission version and reject denied or invalid requests', () async {
+    final s = SyntheticServer(), v = MemoryVault();
+    final a = api(v, s);
+    await expectLater(a.payrollWeek(null), throwsA(isA<RemoteRequestError>()));
+    await enroll(a);
+    expect((await a.payrollWeek('2026-11-23'))['weekStart'], '2026-11-23');
+    expect((await a.teamPerformance('day'))['status'], 'ok');
+    expect((await a.salesAnalytics('week'))['status'], 'ok');
+    final before = s.calls.length;
+    await expectLater(a.payrollWeek('2026-02-30'), throwsFormatException);
+    await expectLater(a.salesAnalytics('invalid'), throwsFormatException);
+    expect(s.calls.length, before);
+    s.verdict = 'forbidden';
+    await expectLater(a.payrollWeek(null), throwsA(isA<RemoteRequestError>()));
+    await expectLater(a.teamPerformance('week'), throwsA(isA<RemoteRequestError>()));
   });
 }
