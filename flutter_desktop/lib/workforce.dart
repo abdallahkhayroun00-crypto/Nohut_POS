@@ -164,7 +164,7 @@ Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
         final draft = <String, dynamic>{'date': date, 'start': start, 'end': end,
           'endsNextDay': endsNextDay, 'dayOff': dayOff};
         final span = dayOff ? 0 : planWindow(draft).$2.difference(planWindow(draft).$1).inMinutes;
-        if (span > 16 * 60) throw const FormatException('Vardiya 16 saatten uzun olamaz');
+        if (!dayOff && span <= 0) throw const FormatException('Vardiya süresi geçersiz');
         draft['breakMinutes'] = dayOff ? 0 : _break(payload['breakMinutes'], span);
         draft['note'] = _text(payload['note'], 200, 'Not');
         final repeat = payload['repeatWeeks'] is int ? payload['repeatWeeks'] as int : 0;
@@ -296,7 +296,7 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
         final a = instantOf(date, start);
         final b = instantOf(end.compareTo(start) <= 0 ? addDays(date, 1) : date, end);
         final span = b.difference(a).inMinutes;
-        if (span <= 0 || span > 16 * 60) throw const FormatException('Mesai 16 saatten uzun olamaz');
+        if (span <= 0) throw const FormatException('Mesai süresi geçersiz');
         if (b.isAfter(clock.add(const Duration(minutes: 5)))) throw const FormatException('Gelecek saat için mesai girilemez');
         if (a.isBefore(clock.subtract(const Duration(days: 400)))) throw const FormatException('Tarih çok eski');
         final breakMinutes = _break(payload['breakMinutes'], span);
