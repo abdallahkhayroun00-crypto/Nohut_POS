@@ -450,6 +450,8 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 
 ## Claims (edit when you start or finish)
 
+- 2026-11-30 — ChatGPT: owner corrected Kart to manual recording (no bank integration prerequisite); V7 review CI 46463264270 passed. V7 #99 seventh increment: private Trendyol known-package enqueue, existing online.act permission, disabled provider gate, exclusive legacy interlock, one durable dispatch permit and readback-only unknown reconciliation. Synthetic tests added; CI pending. Worker, polling/HTTP projection, secret provisioning and verified exclusive cutover remain; no real provider calls. #98 stays verification-only.
+
 - 2026-11-30 — ChatGPT: V7 #99 sixth increment: private canonical mixed/card/guest payment recording candidate, single-use verified evidence, order/cash interlock, guest reconciliation and atomic receipt; synthetic tests only, CI pending. Prior table lifecycle 5/5 green. Real terminal evidence issuer, reservation/fencing, guest setup/close, full cash session and receipt/refund parity remain. No live writes or card charge.
 
 - 2026-11-30 — ChatGPT: V7 #99 fifth increment: private canonical table lifecycle open/add batch/move/close, versioned server catalog pricing, linked actor, shared cash/write gate/receipt/revision, audit, end-to-end synthetic tests. CI pending; single-line ordinary tables only, full numbering high-water import, kitchen printing, pickup, modifiers, split/card/refund, secure API/client wiring and permanent cutover fence remain. No live changes.
