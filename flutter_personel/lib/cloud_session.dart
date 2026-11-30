@@ -50,7 +50,9 @@ class AuthRefused extends AuthOutcome {
 }
 
 const authMessages = <String, String>{
-  'invalid_credentials': 'Kullanıcı adı veya PIN hatalı.',
+  'invalid_credentials': 'Giriş bilgileri hatalı.',
+  'owner_setup_required': 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
+  'mfa_not_enrolled': 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
@@ -142,6 +144,9 @@ class CloudSession {
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
+
+  Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
+      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': 'Android'});
 
   Future<AuthOutcome> activate(String username, String code, String pin) => _call('activate', {
         'username': username.trim(),
