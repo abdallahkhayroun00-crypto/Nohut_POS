@@ -1,6 +1,11 @@
 -- REVIEW ONLY: not an applied migration. Run in disposable PostgreSQL first.
 -- Owner removed the arbitrary 16-hour limit, not date/interval/break checks.
 begin;
+-- Existing manual attendance has a separate named 16-hour constraint.
+alter table nohut_private.shifts drop constraint manual_shift_span;
+alter table nohut_private.shifts add constraint manual_shift_span
+  check(source<>'manual' or (ended_at is not null and ended_at>started_at
+    and break_minutes<extract(epoch from ended_at-started_at)/60));
 do $$
 declare constraint_name text; matches integer;
 begin
