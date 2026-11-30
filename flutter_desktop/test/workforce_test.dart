@@ -39,13 +39,15 @@ void main() {
   test('manual long plan and work are accepted without approval or automatic attendance', () {
     plan('plan-long-01', {'date': '2026-11-21', 'start': '05:00', 'end': '23:00', 'breakMinutes': 60});
     final p = shiftPlansOf(store.read().data).single;
-    expect(planMinutes(p), 17 * 60);
+    expect(planMinutes(p), 18 * 60);
+    expect(p['breakMinutes'], 0);
     expect(p.containsKey('approved'), false);
     expect(asMaps(store.read().data['shifts']), isEmpty);
     work('work-long-01', {'action': 'work_save', 'date': '2026-11-18',
       'start': '05:00', 'end': '23:00', 'breakMinutes': 60});
     final w = asMaps(store.read().data['shifts']).single;
-    expect(workMinutes(w), 17 * 60);
+    expect(workMinutes(w), 18 * 60);
+    expect(w['breakMinutes'], 0);
     expect(w['source'], 'manual');
     expect(w.containsKey('approved'), false);
   });
@@ -55,7 +57,7 @@ void main() {
       final r = plan('plan-0001', {'date': '2026-11-21', 'start': '18:00', 'end': '02:00', 'breakMinutes': 30});
       final p = shiftPlansOf(store.read().data).single;
       expect(p['endsNextDay'], true);
-      expect(planMinutes(p), 7 * 60 + 30);
+      expect(planMinutes(p), 8 * 60);
       expect(p.containsKey('approved'), false);
       expect(r['ids'], hasLength(1));
       // Overlapping own plan needs confirmation; nothing is saved until then.
@@ -144,17 +146,18 @@ void main() {
       final s = store.read().data;
       final rec = asMaps(s['shifts']).single;
       expect(rec['source'], 'manual');
-      expect(workMinutes(rec), 8 * 60);
+      expect(workMinutes(rec), 8 * 60 + 30);
       expect(() => work('work-0002', {'action': 'work_save', 'date': '2026-11-20', 'start': '14:00', 'end': '18:00'}),
           throwsFormatException, reason: 'future end');
       expect(() => work('work-0003', {'action': 'work_save', 'date': '2026-11-18', 'start': '23:00', 'end': '23:59'}),
           throwsFormatException, reason: 'overlap');
-      expect(() => work('work-0004', {'action': 'work_save', 'date': '2026-11-17', 'start': '10:00', 'end': '11:00', 'breakMinutes': 60}),
-          throwsFormatException, reason: 'break too long');
+      // Old clients may send break fields; new records must always count the full interval.
+      work('work-0004', {'action': 'work_save', 'date': '2026-11-17', 'start': '10:00', 'end': '11:00', 'breakMinutes': 60});
+      expect(workMinutes(asMaps(store.read().data['shifts']).last), 60);
       // Duplicate request (lost ACK) saves once.
       work('work-0005', {'action': 'work_save', 'date': '2026-11-19', 'start': '10:00', 'end': '14:00'});
       work('work-0005', {'action': 'work_save', 'date': '2026-11-19', 'start': '10:00', 'end': '14:00'});
-      expect(asMaps(store.read().data['shifts']), hasLength(2));
+      expect(asMaps(store.read().data['shifts']), hasLength(3));
     });
 
     test('edit keeps previous values; void with reason; nothing automatic; own only', () {
@@ -187,7 +190,7 @@ void main() {
       work('work-0201', {'action': 'work_save', 'date': '2026-11-17', 'start': '10:00', 'end': '18:00', 'breakMinutes': 30});
       submitWeek(store, {'requestId': 'week-0002', 'weekStart': '2026-11-16'}, actorId: ayse, now: now);
       expect(status(), 'Gönderildi');
-      expect(weekStatus(store.read().data, ayse, '2026-11-16')['minutes'], 450);
+      expect(weekStatus(store.read().data, ayse, '2026-11-16')['minutes'], 480);
       final rec = asMaps(store.read().data['shifts']).single;
       work('work-0202', {'action': 'work_save', 'id': rec['id'], 'expectedUpdatedAt': rec['updatedAt'],
         'date': '2026-11-17', 'start': '10:00', 'end': '19:00', 'breakMinutes': 30},);
@@ -197,7 +200,7 @@ void main() {
       submitWeek(store, {'requestId': 'week-0003', 'weekStart': '2026-11-16'}, actorId: ayse, now: later);
       expect(status(), 'Gönderildi');
       final row = timesheetWeeksOf(store.read().data).single;
-      expect((row['history'] as List).map((h) => h['minutes']), [450, 510]);
+      expect((row['history'] as List).map((h) => h['minutes']), [480, 540]);
       // A week without work is marked explicitly, never assumed zero.
       expect(() => submitWeek(store, {'requestId': 'week-0004', 'weekStart': '2026-11-16', 'noWork': true}, actorId: ayse, now: later),
           throwsFormatException);
