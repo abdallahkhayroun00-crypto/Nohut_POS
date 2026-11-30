@@ -732,6 +732,9 @@ class InitialSyncRunner {
             migrationId: id,
             expectedBatches: batches.length,
             manifestSha256: plan.manifestSha256,
+            // One staged batch per call keeps each request's server work
+            // bounded (a typed_order batch can hold hundreds of events).
+            maxBatches: 1,
           );
           final ps = p['status'];
           if (ps == 'ready_to_activate' || ps == 'already_active') {

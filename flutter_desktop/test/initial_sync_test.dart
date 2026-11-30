@@ -83,6 +83,7 @@ class FakeAgentServer implements InitialSyncTransport {
   final promoted = <String, Set<String>>{};
   int promoteChunkSize = 5;
   int failPromoteAfter = -1;
+  final promoteMaxBatches = <int>[];
 
   @override
   Future<Map<String, Object?>> promoteChunk({
@@ -92,6 +93,7 @@ class FakeAgentServer implements InitialSyncTransport {
     int maxBatches = 5,
   }) async {
     _net('promoteChunk');
+    promoteMaxBatches.add(maxBatches);
     if (failPromoteAfter == 0) {
       failPromoteAfter = -1;
       throw const InitialSyncNetworkException('promote kesildi');
@@ -315,6 +317,9 @@ void main() {
       final r = await runner.run(backup: backup);
       expect(r.outcome, InitialSyncOutcome.active);
       expect(server.migrations[p.migrationId]!['status'], 'active');
+      expect(server.promoteMaxBatches, everyElement(1),
+          reason: 'one staged batch per promotion call keeps server work bounded');
+      expect(server.promoteMaxBatches, hasLength(p.batchCount));
       expect(currentInitialSyncPlan(db)!.status, 'active');
       expect(initialSyncHoldsIncremental(db), isFalse);
       final pending = pendingOutbox(db);
