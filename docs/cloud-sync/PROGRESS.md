@@ -50,6 +50,10 @@ EVIDENCE:
 
 Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all client integration) and **Gemini/Antigravity** (backend, Supabase, security, QR publisher #49, Trendyol proxy #50, independent frontend QA #45). Codex and ChatGPT no longer hold active assignments; their branches (#39, #47/#48, #49, #50) and evidence are preserved. Cross-review: Claude reviews Gemini's backend, Gemini reviews Claude's frontend; nobody self-certifies release. Rows below that name Codex/ChatGPT for open work now mean Gemini. Shared 49-item checklist: #44 comment 7231119516.
 
+### Existing Personel cloud linking (#91, 2026-11-30)
+
+Owner requested starting the remaining local-account linkage. ChatGPT claim on `chatgpt/personel-cloud-link-91`: Windows read-only per-account preflight with explicit cloud username, existing employee ID, unchanged local role and exact explicit grants. Refuses missing/ambiguous employee linkage, inactive/owner accounts, local alias collisions, unknown/owner-only permissions; does not export PIN verifiers, device tokens, personal email or session records. Tests added for these cases. The payload targets the existing `nohut_issue_cloud_activation_invite` RPC; no remote call or local credential reset yet. Remaining: Claude/Gemini wire owner-aal2 issuance to the verified Windows restaurant binding (do not reuse local issueActivation which resets existing sessions), reconcile cloud grant/revocation lifecycle, verify server-side uniqueness and first activation on synthetic accounts before production. #92/#93 owner setup dependency; no production data transferred.
+
 ### Independent release engineering (owner, 2026-11-29)
 
 **Merged code checkpoint (2026-11-29):** canonical backend **#46 merged** at
