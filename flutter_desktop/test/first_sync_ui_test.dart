@@ -246,6 +246,42 @@ void main() {
     });
   });
 
+  testWidgets('stuck unbound plan: owner closes it safely, then one click binds the cloud epoch', (t) async {
+    const epoch = '12345678-1234-4234-8234-123456789abc';
+    final c = controller();
+    setSyncState(db, 'authority_epoch', 'a' * 32);
+    await c.freeze();
+    final old = c.plan!.migrationId;
+    server.authorityEpoch = epoch;
+    await c.start();
+    expect(c.plan!.lastError, 'authority_mismatch_before_begin');
+    await mount(t, c);
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsOneWidget);
+    await shot(t, 'first-sync-5-recover');
+
+    await t.tap(find.byKey(const ValueKey('first-sync-recover')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('first-sync-recover-confirm')));
+    await t.pumpAndSettle();
+    expect(c.plan!.status, 'aborted');
+    expect(c.message, contains('güvenle kapatıldı'));
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('first-sync-one-click')));
+    await t.pumpAndSettle();
+    expect(c.active, isTrue, reason: c.message);
+    expect(c.plan!.migrationId, isNot(old));
+    expect(c.plan!.authorityEpoch, epoch.replaceAll('-', ''));
+  });
+
+  testWidgets('recovery button is hidden for ordinary open plans', (t) async {
+    final c = controller();
+    await c.freeze();
+    await mount(t, c);
+    expect(c.planOpen, isTrue);
+    expect(find.byKey(const ValueKey('first-sync-recover')), findsNothing);
+  });
+
   group('Dondur never fails silently', () {
     test('freeze without a preview prepares and freezes in one click', () async {
       final c = controller();

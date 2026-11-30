@@ -636,7 +636,7 @@ class InitialSyncRunner {
         if (cloudEpoch != null && _epochKey(cloudEpoch) != _epochKey(plan.authorityEpoch)) {
           _stop(id, 'authority_mismatch_before_begin');
           return const InitialSyncProgress(InitialSyncOutcome.stopped,
-              message: 'Yerel planın yetki dönemi bulutla eşleşmiyor. Destek ile doğrulayın; iptal etmeyin.');
+              message: 'Yerel planın yetki dönemi bulutla eşleşmiyor. Veri gönderilmedi. "Eski planı güvenle kapat" ile düzeltin.');
         }
         if (blocksNewInitialSync(latest, localMigrationId: id)) {
           _stop(id, 'remote_migration_conflict');
@@ -669,7 +669,7 @@ class InitialSyncRunner {
           _epochKey(serverEpoch) != _epochKey(plan.authorityEpoch)) {
         _stop(id, 'remote_authority_mismatch');
         return const InitialSyncProgress(InitialSyncOutcome.stopped,
-            message: 'Bulut ve yerel planın yetki dönemi farklı. Mevcut planı destek ile doğrulayın; iptal etmeyin.');
+            message: 'Bulut ve yerel planın yetki dönemi farklı. "Eski planı güvenle kapat" ile düzeltin.');
       }
       if (server['manifest_sha256'] != null && server['manifest_sha256'] != plan.manifestSha256) {
         _stop(id, 'manifest_mismatch');
@@ -775,6 +775,84 @@ class InitialSyncRunner {
       rethrow;
     }
     return InitialSyncProgress(InitialSyncOutcome.active, uploaded: total, total: total);
+  }
+
+  /// Errors that mean "this plan was frozen under a local authority epoch
+  /// the cloud never issued". Only these unlock [recoverUnboundPlan].
+  static const recoverableAuthorityErrors = {
+    'authority_mismatch_before_begin',
+    'remote_authority_mismatch',
+  };
+
+  /// Owner-pressed recovery for a plan frozen under a locally generated
+  /// authority epoch (before the cloud epoch was bound at freeze). Retires the
+  /// plan only when nothing can be lost: no batch was uploaded or committed,
+  /// the cloud has no checkpoint, the cloud epoch really differs, and (when
+  /// the cloud knows the migration) it is still an empty `uploading` row that
+  /// the server can safely abort. Local POS data and the outbox are untouched;
+  /// the next Dondur binds the cloud epoch (see [_bindFirstSyncAuthority]).
+  Future<InitialSyncProgress> recoverUnboundPlan() async {
+    if (_running) {
+      return const InitialSyncProgress(InitialSyncOutcome.retryLater,
+          message: 'İlk senkronizasyon zaten çalışıyor.');
+    }
+    _running = true;
+    try {
+      return await _recoverUnboundPlan();
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<InitialSyncProgress> _recoverUnboundPlan() async {
+    const refused = 'Güvenli kurtarma koşulları sağlanmadı; hiçbir şey değiştirilmedi. Destek ile doğrulayın.';
+    final plan = currentInitialSyncPlan(db);
+    if (plan == null || (plan.status != 'planned' && plan.status != 'uploading') ||
+        !recoverableAuthorityErrors.contains(plan.lastError)) {
+      return const InitialSyncProgress(InitialSyncOutcome.stopped, message: refused);
+    }
+    final id = plan.migrationId;
+    final localUploads = db.select(
+        'SELECT 1 FROM initial_sync_batches WHERE migration_id=? AND uploaded_at IS NOT NULL LIMIT 1', [id]);
+    if (localUploads.isNotEmpty ||
+        db.select('SELECT 1 FROM sync_outbox WHERE acked_at IS NOT NULL OR sent_at IS NOT NULL LIMIT 1').isNotEmpty ||
+        (int.tryParse(syncStateValue(db, 'last_acked_seq') ?? '0') ?? -1) != 0) {
+      return const InitialSyncProgress(InitialSyncOutcome.stopped, message: refused);
+    }
+    try {
+      final latest = await transport.status();
+      final cloudEpoch = latest['authority_epoch'];
+      if (cloudEpoch == null || latest['checkpoint'] != null ||
+          _epochKey(cloudEpoch) == _epochKey(plan.authorityEpoch)) {
+        return const InitialSyncProgress(InitialSyncOutcome.stopped, message: refused);
+      }
+      final server = await transport.status(migrationId: id);
+      if (server['exists'] == true) {
+        final batches = server['batches'];
+        if (server['migration_id'] != id || server['status'] != 'uploading' ||
+            server['checkpoint'] != null || batches is! List || batches.isNotEmpty ||
+            server['manifest_sha256'] != plan.manifestSha256 ||
+            _epochKey(server['authority_epoch']) != _epochKey(cloudEpoch)) {
+          return const InitialSyncProgress(InitialSyncOutcome.stopped, message: refused);
+        }
+        await transport.abort(migrationId: id, reason: 'unbound_local_epoch');
+        final after = await transport.status(migrationId: id);
+        if (after['status'] != 'safely_aborted') {
+          return const InitialSyncProgress(InitialSyncOutcome.retryLater,
+              message: 'Bulut iptali doğrulanamadı; tekrar deneyin.');
+        }
+      } else if (blocksNewInitialSync(latest, localMigrationId: id)) {
+        return const InitialSyncProgress(InitialSyncOutcome.stopped, message: initialSyncConflictMessage);
+      }
+      _setPlan(id, 'aborted', error: 'unbound_local_epoch', finished: true);
+      return const InitialSyncProgress(InitialSyncOutcome.stopped,
+          message: 'Eski plan güvenle kapatıldı. Şimdi "İlk Senkronizasyonu Başlat" ile yeniden başlayın.');
+    } on InitialSyncNetworkException catch (e) {
+      return InitialSyncProgress(InitialSyncOutcome.retryLater,
+          message: 'Buluta ulaşılamadı (${e.message}); hiçbir şey değiştirilmedi.');
+    } on InitialSyncException catch (e) {
+      return InitialSyncProgress(InitialSyncOutcome.stopped, message: e.message);
+    }
   }
 
   /// Aborts the plan locally and, when the server knows it, remotely.

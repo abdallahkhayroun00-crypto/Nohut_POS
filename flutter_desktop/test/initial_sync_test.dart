@@ -21,6 +21,7 @@ class FakeAgentServer implements InitialSyncTransport {
   int failUploadAfter = -1;
   bool offline = false;
   String? authorityEpoch;
+  Map<String, Object?>? checkpoint;
 
   void _net(String op) {
     calls.add(op);
@@ -152,8 +153,12 @@ class FakeAgentServer implements InitialSyncTransport {
     _net('status');
     migrationId ??= migrations.isEmpty ? null : migrations.keys.last;
     final m = migrations[migrationId];
-    if (m == null) return {'exists': false, if (authorityEpoch != null) 'authority_epoch': authorityEpoch};
+    if (m == null) {
+      return {'exists': false, if (authorityEpoch != null) 'authority_epoch': authorityEpoch,
+        if (checkpoint != null) 'checkpoint': checkpoint};
+    }
     return {'exists': true, 'migration_id': migrationId, ...m,
+      if (checkpoint != null) 'checkpoint': checkpoint,
       'batches': [for (final b in batches[migrationId]!.values)
         {for (final k in ['batch_id', 'category', 'item_count', 'body_sha256']) k: b[k]}]};
   }
@@ -401,6 +406,118 @@ void main() {
       expect(server.migrations[p.migrationId]!['status'], 'safely_aborted');
       expect(currentInitialSyncPlan(db)!.status, 'aborted');
       expect(plan().migrationId, isNot(p.migrationId));
+    });
+
+    group('recovery of a plan frozen under an unbound local epoch', () {
+      const cloud = '12345678-1234-4234-8234-123456789abc';
+
+      // The owner's state: frozen before the cloud epoch was bound, begin
+      // reached the cloud (which pinned its own epoch), nothing uploaded.
+      Future<InitialSyncPlan> stuck({bool begun = true}) async {
+        setSyncState(db, 'authority_epoch', 'a' * 32);
+        final p = plan();
+        server.authorityEpoch = cloud;
+        if (begun) {
+          await server.begin(migrationId: p.migrationId, snapshotRevision: p.snapshotRevision,
+              snapshotSeq: p.snapshotSeq, manifestSha256: p.manifestSha256, backupVerified: true);
+        }
+        final r = await runner.run(backup: backup);
+        expect(r.outcome, InitialSyncOutcome.stopped);
+        expect(currentInitialSyncPlan(db)!.lastError,
+            begun ? 'remote_authority_mismatch' : 'authority_mismatch_before_begin');
+        server.calls.clear();
+        return p;
+      }
+
+      test('aborts the empty cloud row, retires the plan, then a fresh plan binds and activates', () async {
+        final old = await stuck();
+        // A POS change while stuck stays in the outbox under the old epoch.
+        final s = store.read().data;
+        ((s['orders'] as List).first as Map)['serviceStatus'] = 'Hazır';
+        store.replace(s, store.read().revision);
+        final oldMaxSeq = db.select('SELECT max(seq) AS s FROM sync_outbox').single['s'] as int;
+
+        final r = await runner.recoverUnboundPlan();
+        expect(r.message, contains('güvenle kapatıldı'));
+        expect(server.calls, ['status', 'status', 'abort', 'status']);
+        expect(server.migrations[old.migrationId]!['status'], 'safely_aborted');
+        expect(currentInitialSyncPlan(db)!.status, 'aborted');
+        expect(currentInitialSyncPlan(db)!.lastError, 'unbound_local_epoch');
+        expect(store.read().data['orders'], isNotEmpty, reason: 'local data untouched');
+
+        final snap = store.read();
+        final fresh = planInitialSync(db, snapshotRevision: snap.revision,
+            categories: categoriesFrom(snap.data), cloudAuthorityEpoch: cloud);
+        expect(fresh.authorityEpoch, cloud.replaceAll('-', ''));
+        expect(fresh.snapshotSeq, greaterThanOrEqualTo(oldMaxSeq));
+        final done = await runner.run(backup: backup);
+        expect(done.outcome, InitialSyncOutcome.active, reason: done.message);
+        expect(pendingOutbox(db).where((e) => (e['seq'] as int) <= oldMaxSeq), isEmpty,
+            reason: 'old-epoch rows are covered by the new snapshot and never sent');
+      });
+
+      test('no cloud row: retires only the local plan', () async {
+        final old = await stuck(begun: false);
+        final r = await runner.recoverUnboundPlan();
+        expect(r.message, contains('güvenle kapatıldı'));
+        expect(server.calls, ['status', 'status']);
+        expect(server.migrations, isEmpty);
+        expect(currentInitialSyncPlan(db)!.migrationId, old.migrationId);
+        expect(currentInitialSyncPlan(db)!.status, 'aborted');
+      });
+
+      Future<void> refused() async {
+        final before = currentInitialSyncPlan(db)!;
+        final r = await runner.recoverUnboundPlan();
+        expect(r.message, contains('hiçbir şey değiştirilmedi'));
+        expect(server.calls, isNot(contains('abort')));
+        final after = currentInitialSyncPlan(db)!;
+        expect(after.status, before.status);
+        expect(plannedBatches(db, after.migrationId), hasLength(after.batchCount));
+      }
+
+      test('refuses when a batch reached the cloud', () async {
+        final p = await stuck();
+        final b = plannedBatches(db, p.migrationId).first;
+        await server.uploadBatch(migrationId: p.migrationId, batchId: b.batchId, category: b.category,
+            itemCount: b.itemCount, bodySha256: b.bodySha256, eventsJson: b.eventsJson);
+        server.calls.clear();
+        await refused();
+        expect(server.migrations[p.migrationId]!['status'], 'uploading');
+      });
+
+      test('refuses when the cloud has a checkpoint', () async {
+        await stuck();
+        server.checkpoint = {'last_acked_seq': 3, 'last_acked_revision': 3};
+        await refused();
+      });
+
+      test('refuses when the cloud epoch actually matches', () async {
+        final p = await stuck();
+        server.authorityEpoch = 'a' * 32;
+        server.migrations[p.migrationId]!['authority_epoch'] = 'a' * 32;
+        await refused();
+      });
+
+      test('refuses when local history was already acknowledged', () async {
+        await stuck();
+        setSyncState(db, 'last_acked_seq', '5');
+        await refused();
+      });
+
+      test('refuses a plan that did not stop on an authority mismatch', () async {
+        plan();
+        await refused();
+        expect(server.calls, isEmpty);
+      });
+
+      test('offline changes nothing', () async {
+        await stuck();
+        server.offline = true;
+        final r = await runner.recoverUnboundPlan();
+        expect(r.outcome, InitialSyncOutcome.retryLater);
+        expect(currentInitialSyncPlan(db)!.status, isNot('aborted'));
+      });
     });
 
     test('QA-31: promotes in bounded chunks and resumes cleanly after a mid-promotion drop', () async {

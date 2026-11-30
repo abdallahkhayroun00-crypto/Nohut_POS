@@ -272,6 +272,30 @@ class FirstSyncController extends ChangeNotifier {
     await start();
   }
 
+  /// True when the open plan was frozen under a local epoch the cloud never
+  /// issued; only then is the guarded recovery offered.
+  bool get recoverable => planOpen &&
+      InitialSyncRunner.recoverableAuthorityErrors.contains(plan!.lastError);
+
+  /// Owner-pressed: safely retires an unbound plan (see
+  /// [InitialSyncRunner.recoverUnboundPlan]); the next start binds the cloud epoch.
+  Future<void> recover() => _guard(() async {
+    final t = await transport();
+    if (t == null) {
+      message = 'Bulut bağlantısı yok; hiçbir şey değiştirilmedi.';
+      return;
+    }
+    final r = await InitialSyncRunner(db, t, clock: _clock).recoverUnboundPlan();
+    if (currentInitialSyncPlan(db)?.status == 'aborted') {
+      build = null;
+      builtRevision = null;
+      builtAuthorityEpoch = null;
+      uploaded = 0;
+      total = 0;
+    }
+    message = r.message;
+  });
+
   Future<void> cancel() => _guard(() async {
     final t = await transport();
     if (t == null) {
@@ -336,6 +360,21 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
             crossAxisAlignment: CrossAxisAlignment.start, children: children)),
       ])),
     );
+  }
+
+  Future<void> _confirmRecover() async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Eski planı güvenle kapat'),
+      content: const Text('Bu plan, bulutun tanımadığı bir yetki dönemiyle dondurulmuş ve hiçbir veri gönderilmemiş. '
+          'Yalnızca bu boş plan kapatılır; bilgisayardaki siparişler, menü ve kasa kayıtları değişmez. '
+          'Ardından ilk senkronizasyonu yeniden başlatırsınız.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('first-sync-recover-confirm'),
+          onPressed: () => Navigator.pop(ctx, true), child: const Text('Kapat')),
+      ],
+    ));
+    if (ok == true) await c.recover();
   }
 
   Widget _summary(SnapshotBuild b) {
@@ -438,6 +477,12 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
                   onPressed: c.busy || !c.connected ? null : c.start,
                   icon: const Icon(Icons.cloud_upload_outlined),
                   label: Text(c.plan?.status == 'uploading' ? 'Devam et' : 'Yedek al ve başlat')),
+                if (c.recoverable)
+                  OutlinedButton.icon(
+                    key: const ValueKey('first-sync-recover'),
+                    onPressed: c.busy ? null : _confirmRecover,
+                    icon: const Icon(Icons.restart_alt),
+                    label: const Text('Eski planı güvenle kapat')),
                 TextButton(
                   key: const ValueKey('first-sync-cancel'),
                   onPressed: c.busy ? null : c.cancel,
