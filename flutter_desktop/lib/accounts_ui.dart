@@ -107,6 +107,44 @@ class _AccountsPanelState extends State<AccountsPanel> {
       false;
 
   // ------------------------------------------------------------ dialogs
+  List<Json> _unlinkedEmployees() {
+    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
+    return [for (final e in widget.employees)
+      if (e['active'] != false && e['id'] is int && !linked.contains(e['id'])) e];
+  }
+
+  Future<void> _linkExistingUser(Json user) async {
+    final candidates = _unlinkedEmployees();
+    if (candidates.isEmpty) {
+      _toast('Bağlanabilecek personel yok.');
+      return;
+    }
+    int? selected;
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Mevcut kullanıcıyı personele bağla'),
+        content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Kullanıcı: ${user['username']}'),
+          DropdownButtonFormField<int>(
+            initialValue: selected,
+            decoration: const InputDecoration(labelText: 'Personel'),
+            items: [for (final e in candidates)
+              DropdownMenuItem(value: e['id'] as int, child: Text('${e['name']}'))],
+            onChanged: (value) => update(() => selected = value)),
+          const Text('Personel geçmişi, maaşları ve kullanıcı yetkileri korunur. Güvenlik için açık oturumlar kapatılır.'),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: selected == null ? null : () => Navigator.pop(c, true),
+            child: const Text('Bağla')),
+        ],
+      ),
+    ));
+    if (ok != true || selected == null || !mounted) return;
+    await _run(() async => auth.linkEmployee(user['userId'] as String, selected!, actor: actor),
+        'Personel ve kullanıcı hesabı bağlandı.');
+  }
+
   Future<void> _userDialog({bool owner = false}) async {
     final name = TextEditingController(), pass = TextEditingController(), pass2 = TextEditingController();
     String role = owner ? 'Yönetici' : 'Personel';
@@ -144,7 +182,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             decoration: const InputDecoration(labelText: 'Bağlı çalışan (siparişlerde görünen ad)'),
             items: [
               const DropdownMenuItem<int?>(value: null, child: Text('Bağlı değil')),
-              for (final e in widget.employees.where((e) => e['active'] != false))
+              for (final e in _unlinkedEmployees())
                 DropdownMenuItem<int?>(value: e['id'] as int?, child: Text('${e['name']}')),
             ],
             onChanged: (v) => set(() => employee = v),
@@ -450,6 +488,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
         return _mfaDialog(user);
       case 'activation':
         return _issueActivation(id, '${user['username']}');
+      case 'employee-link':
+        return _linkExistingUser(user);
       case 'cloud-link':
         return _cloudLinkPreview(user);
       case 'toggle':
@@ -565,6 +605,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             subtitle: Text([
               u['isOwner'] == true ? 'İşletme sahibi' : '${u['role']}',
               if (_employeeName(u['employeeId']).isNotEmpty) _employeeName(u['employeeId']),
+              if (u['employeeId'] == null) 'Personel bağlantısı yok',
               '${u['devices']} cihaz',
               if (u['isOwner'] == true) u['mfa'] == true ? 'iki adımlı doğrulama açık' : 'iki adımlı doğrulama kapalı',
               if (u['activation'] is Map)
@@ -580,6 +621,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
                   for (final r in localAuthRoles)
                     if (r != u['role']) PopupMenuItem(value: 'role:$r', child: Text('Rol: $r')),
                 ],
+                if (u['active'] == true && u['employeeId'] == null)
+                  const PopupMenuItem(value: 'employee-link', child: Text('Personel ile eşleştir')),
                 if (u['isOwner'] != true && u['active'] == true)
                   const PopupMenuItem(value: 'activation', child: Text('Aktivasyon kodu oluştur')),
                 if (u['isOwner'] != true && u['active'] == true)
