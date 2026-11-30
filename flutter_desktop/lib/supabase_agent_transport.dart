@@ -208,7 +208,7 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
       'nohut_agent_begin_initial_sync', 'nohut_agent_upload_snapshot_batch',
       'nohut_agent_promote_initial_sync_chunk',
       'nohut_agent_activate_initial_sync', 'nohut_agent_abort_initial_sync',
-      'nohut_agent_migration_status',
+      'nohut_agent_migration_status', 'nohut_agent_recover_unbound_initial_sync',
     };
     if (!allowed.contains(method)) throw ArgumentError.value(method, 'method');
     return _rpc(method, args);
