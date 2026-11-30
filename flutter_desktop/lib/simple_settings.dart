@@ -11,6 +11,7 @@ import 'online_orders.dart';
 import 'qr_menu_sync.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
+import 'trendyol_saved_config.dart';
 import 'cloud_capabilities.dart';
 import 'first_sync_ui.dart' show FirstSyncController;
 import 'windows_vault.dart';
@@ -33,6 +34,7 @@ class SimpleSettings extends StatefulWidget {
     required this.onOpenGoogle,
     this.onTestOnlineSound,
     this.importSavedTrendyolConfig,
+    this.importSavedGoogleConfig,
     this.staffPanel,
     this.wifiPanel,
     this.backupPanel,
@@ -48,6 +50,7 @@ class SimpleSettings extends StatefulWidget {
   final VoidCallback onOpenGoogle;
   final ValueChanged<String>? onTestOnlineSound;
   final Future<int> Function()? importSavedTrendyolConfig;
+  final Future<int> Function()? importSavedGoogleConfig;
   final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
@@ -55,6 +58,21 @@ class SimpleSettings extends StatefulWidget {
 
 class _SimpleSettingsState extends State<SimpleSettings> {
   String tab = 'Genel';
+  bool _sharingGoogle=false;
+  Future<void> _shareGoogle() async {
+    final action=widget.importSavedGoogleConfig;
+    if(action==null||_sharingGoogle)return;
+    final approved=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Google · Buluta Güvenli Kaydet'),
+      content:const Text('Mevcut Google bağlantısı güvenli bulut kasasına aktarılacak. Yerel bağlantı korunur; yeniden Google girişi gerekmez, bağlantı geçerli olmalıdır.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Vazgeç')),
+        FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Sahip olarak doğrula'))]));
+    if(approved!=true||!mounted)return;
+    setState(()=>_sharingGoogle=true);
+    try{await action();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Google bağlantısı bulutta güvenli olarak kaydedildi.')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(savedConfigMessage(e))));}
+    finally{if(mounted)setState(()=>_sharingGoogle=false);}
+  }
   late final CloudCapabilitiesSource? _cloud = Platform.isWindows
       ? CloudCapabilitiesSource(credentials: () => AgentCredentials.load(
           WindowsVault(FirstSyncController.agentVaultFile(widget.store.filePath))))
