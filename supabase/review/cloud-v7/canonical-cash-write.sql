@@ -21,6 +21,25 @@ create table nohut_v7_review.canonical_receipt(
 revoke all on nohut_v7_review.canonical_write_gate,nohut_v7_review.canonical_receipt
  from public,anon,authenticated,service_role;
 
+create table nohut_v7_review.card_evidence(
+ tenant_id uuid not null references nohut_v7_review.tenant,
+ evidence_id uuid not null,
+ order_id uuid not null,
+ generation bigint not null check(generation>0),
+ expected_version bigint not null check(expected_version>0),
+ guest_id uuid,
+ amount_kurus bigint not null check(amount_kurus>0),
+ transaction_id text not null check(length(transaction_id) between 1 and 200),
+ approved_at timestamptz not null,
+ consumed_request uuid,
+ consumed_payment uuid,
+ primary key(tenant_id,evidence_id),
+ unique(tenant_id,transaction_id),
+ foreign key(tenant_id,order_id) references nohut_private.orders(restaurant_id,order_id),
+ check((consumed_request is null)=(consumed_payment is null))
+);
+revoke all on nohut_v7_review.card_evidence from public,anon,authenticated,service_role;
+
 create function nohut_v7_review.canonical_cash_session(
  p_device uuid,p_permission_version bigint,p_generation bigint,p_request uuid,
  p_order uuid,p_expected_version bigint,p_amount_kurus bigint,p_received_kurus bigint)
@@ -77,7 +96,8 @@ begin
  then raise exception 'order_not_payable' using errcode='22023'; end if;
  -- Conservatively deny workflows not yet ported, rather than bypass
  -- guest allocation, terminal ambiguity, or cash-session bookkeeping.
- if exists(select 1 from nohut_private.guest_checks x where x.restaurant_id=ctx.tenant_id and x.order_id=p_order and x.deleted_at is null)
+ if exists(select 1 from nohut_v7_review.card_evidence e where e.tenant_id=ctx.tenant_id and e.order_id=p_order and e.consumed_request is null)
+ or exists(select 1 from nohut_private.guest_checks x where x.restaurant_id=ctx.tenant_id and x.order_id=p_order and x.deleted_at is null)
  or exists(select 1 from nohut_private.terminal_attempts x where x.restaurant_id=ctx.tenant_id and x.order_id=p_order)
  or exists(select 1 from nohut_private.combined_payment_members x where x.restaurant_id=ctx.tenant_id and x.order_id=p_order and x.deleted_at is null)
  or exists(select 1 from nohut_private.cash_sessions x where x.restaurant_id=ctx.tenant_id and x.closed_at is null and x.deleted_at is null)
