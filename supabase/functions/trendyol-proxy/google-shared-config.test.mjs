@@ -47,3 +47,29 @@ test('Google owner saves once and another trusted Windows sees metadata only',as
  assert.equal((await call({action:'save',expectedRevision:1,config:input})).status,403);
  actor={...actor,client:'personel'};assert.equal((await call({action:'status'})).status,403);
 });
+
+test('Google aggregate response excludes individual reviewer data and tokens',async()=>{
+ let calls=0;
+ const verifier=createGoogleVerifier(input,{fetchImpl:async(url,opts)=>{
+  if(++calls===1)return Response.json({access_token:'synthetic-access'});
+  assert.match(String(url),/accounts\/123\/locations\/456\/reviews/);
+  assert.equal(new URL(url).searchParams.get('pageSize'),'1');
+  return Response.json({totalReviewCount:42,averageRating:4.8,reviews:[{reviewer:{displayName:'Synthetic reviewer'},comment:'Synthetic comment'}]});
+ }});
+ assert.deepEqual(await verifier.reviewSummary(),{totalReviewCount:42,averageRating:4.8});
+});
+test('Google summary is scoped to verified Windows and reauthorized after provider read',async()=>{
+ const cipher=await createConfigCipher(new Uint8Array(32).fill(7),webcrypto,'google-business');
+ const envelope={revision:1,...await cipher.seal(tenant,1,input)};
+ let checks=0,deny=false;
+ const handler=createSharedWindowsConfigHandler({provider:'google-business',enabled:true,cipher,
+ authorize:async()=>{checks++;return deny?null:{restaurantId:tenant,userId:'owner',client:'windows',trusted:true,owner:false,aal:'aal2'};},
+ storage:{read:async()=>envelope},createClient:()=>({reviewSummary:async()=>({totalReviewCount:42,averageRating:4.8,extra:'do not return'})})});
+ const req=()=>new Request('https://example.invalid',{method:'POST',body:JSON.stringify({version:1,action:'review_summary'})});
+ const r=await handler(req());assert.equal(r.status,200);assert.equal(checks,2);
+ assert.deepEqual(await r.json(),{version:1,status:'ok',configured:true,revision:1,totalReviewCount:42,averageRating:4.8});
+ const revoked=createSharedWindowsConfigHandler({provider:'google-business',enabled:true,cipher,
+ authorize:async()=>deny?null:{restaurantId:tenant,userId:'owner',client:'windows',trusted:true},
+ storage:{read:async()=>envelope},createClient:()=>({reviewSummary:async()=>{deny=true;return {totalReviewCount:42,averageRating:4.8};}})});
+ assert.equal((await revoked(req())).status,403);
+});
