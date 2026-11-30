@@ -70,4 +70,39 @@ void main() {
     expect(find.text('Saatlik yoğunluk verisi henüz alınamadı.'), findsOneWidget);
     expect(find.textContaining('En yoğun saat'), findsNothing);
   });
+
+  testWidgets('open balances are not sales and unknown amounts are not zero', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      RemoteWindowsDashboard.withLoader(loadOverview: () async => <String, dynamic>{
+        'openAccounts': [
+          {'source': 'Masa', 'table': 2, 'totalCents': 10000, 'paidCents': 3000, 'dueCents': 7000},
+          {'source': 'Gel-Al', 'dailyNumber': 7, 'totalCents': 5000, 'paidCents': 2000, 'dueCents': 3000},
+        ],
+      }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Açık hesap kalan tutarı'), 120);
+    expect(find.text('100.00 ₺'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Kalan: 70.00 ₺'), 120);
+    expect(find.text('Kalan: 70.00 ₺'), findsOneWidget);
+    expect(find.text('Masa 2'), findsOneWidget);
+    expect(find.text('Açık hesap bakiyesi tahsilat veya kâr değildir.'), findsOneWidget);
+  });
+
+  testWidgets('missing balance and performance are not fabricated', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      RemoteWindowsDashboard.withLoader(loadOverview: () async => <String, dynamic>{
+        'openAccounts': [{'source': 'Masa', 'table': 1, 'dueCents': null}],
+        'employees': [{'name': 'Synthetic employee', 'active': false}],
+        'staff': <Object>[],
+      }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Kalan: —'), 120);
+    expect(find.text('Kalan: —'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Synthetic employee'), 120);
+    expect(find.text('Pasif'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('henüz hesaplanmıyor'), 100);
+    expect(find.textContaining('henüz hesaplanmıyor'), findsOneWidget);
+  });
 }
