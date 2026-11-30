@@ -46,3 +46,6 @@ jobs:
           pg < supabase/review/cloud-v7/canonical-order-write.test.sql
           pg < supabase/review/cloud-v7/canonical-split-write.sql
           pg < supabase/review/cloud-v7/canonical-split-write.test.sql
+
+          pg < supabase/review/cloud-v7/trendyol-job.sql
+          pg < supabase/review/cloud-v7/trendyol-job.test.sql
