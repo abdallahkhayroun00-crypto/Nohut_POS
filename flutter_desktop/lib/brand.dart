@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 abstract final class NohutBrand {
   static const green = Color(0xff123B2D);
   static const gold = Color(0xffC7A15D);
+  static const goldDeep = Color(0xffA58336);
+  static const greenDeep = Color(0xff0D2E23);
+  static const line = Color(0xffE4E9E3);
+  static const wash = Color(0xffF1F5F0);
   static const cream = Color(0xffF7F5EE);
   static const card = Color(0xffFFFFFF);
   static const ink = Color(0xff18372C);
@@ -31,7 +35,7 @@ abstract final class NohutBrand {
       dividerTheme: const DividerThemeData(color: Color(0xffE2EAE3), thickness: 1),
       listTileTheme: const ListTileThemeData(iconColor: green, minVerticalPadding: 9),
       dataTableTheme: DataTableThemeData(
-        headingRowColor: WidgetStateProperty.all(const Color(0xffF4F7F3)),
+        headingRowColor: WidgetStateProperty.all(wash),
         dataRowMinHeight: 54,
         dataRowMaxHeight: 62,
         dividerThickness: 0.6,
@@ -44,8 +48,14 @@ abstract final class NohutBrand {
           color: green,
         ),
         titleLarge: base.textTheme.titleLarge?.copyWith(
-          fontFamily: headingFont,
+          fontFamily: bodyFont,
+          fontWeight: FontWeight.w700,
+          fontSize: 20,
           color: green,
+        ),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: ink,
         ),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(fontSize: 14),
         labelLarge: base.textTheme.labelLarge?.copyWith(
@@ -56,12 +66,13 @@ abstract final class NohutBrand {
       // Flat cards with a light outline everywhere (same as the new panels).
       cardTheme: CardThemeData(
         color: card,
-        elevation: 0,
+        elevation: 1.5,
+        shadowColor: const Color(0x14123B2D),
         surfaceTintColor: Colors.transparent,
         margin: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xffE1E7E3)),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: line),
         ),
       ),
       expansionTileTheme: const ExpansionTileThemeData(
@@ -79,20 +90,23 @@ abstract final class NohutBrand {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        elevation: 3,
+        shadowColor: const Color(0x22123B2D),
+        surfaceTintColor: Colors.transparent,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: const Color(0xffFBFCFA),
         enabledBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: Color(0xffD6E1D9)),
-          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xffD3DED6)),
+          borderRadius: BorderRadius.circular(14),
         ),
         focusedBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: green, width: 1.7),
-          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: green, width: 1.8),
+          borderRadius: BorderRadius.circular(14),
         ),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
@@ -103,22 +117,28 @@ abstract final class NohutBrand {
         selectedColor: green,
         checkmarkColor: Colors.white,
         secondaryLabelStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const StadiumBorder(side: BorderSide(color: Color(0xffD3DED6))),
+        backgroundColor: Colors.white,
+        labelStyle: const TextStyle(fontFamily: bodyFont, fontWeight: FontWeight.w600, color: ink),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          textStyle: const TextStyle(fontFamily: bodyFont, fontWeight: FontWeight.w700, fontSize: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(48, 48),
           foregroundColor: green,
+          side: const BorderSide(color: Color(0xffC3D2C8), width: 1.2),
+          textStyle: const TextStyle(fontFamily: bodyFont, fontWeight: FontWeight.w700, fontSize: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),

@@ -1713,22 +1713,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text(
-                                'NOHUT FALAFEL / YÖNETİCİ',
-                                style: TextStyle(
-                                  color: Color(0xff526251),
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.3,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
                               Text(
                                 sections.firstWhere((s) => s.$1 == page).$3,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 24,
+                                  fontSize: 28,
                                   fontFamily: NohutBrand.headingFont,
                                   color: NohutBrand.green,
                                   fontWeight: FontWeight.w400,
@@ -1806,7 +1796,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   Widget _sidebar(bool condensed) => Material(
     color: dark,
-    child: Column(
+    child: DecoratedBox(
+     decoration: const BoxDecoration(
+       gradient: LinearGradient(
+         begin: Alignment.topCenter, end: Alignment.bottomCenter,
+         colors: [Color(0xff164A39), NohutBrand.greenDeep]),
+     ),
+     child: Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
@@ -1836,8 +1832,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         style: TextStyle(
                           fontFamily: NohutBrand.headingFont,
                           color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       Text(
@@ -1864,42 +1860,64 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   padding: const EdgeInsets.only(bottom: 2),
                   child: Tooltip(
                     message: item.$3,
-                    child: ListTile(
-                      key: ValueKey('navigation-${item.$1}'),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: condensed ? 15 : 12,
-                      ),
-                      dense: true,
-                      leading: Icon(
-                        item.$2,
-                        color: page == item.$1
-                            ? Colors.white
-                            : const Color(0xffbfd4c4),
-                      ),
-                      title: condensed
-                          ? null
-                          : Text(
-                              item.$3,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: page == item.$1
-                                    ? FontWeight.w800
-                                    : FontWeight.w500,
-                                fontSize: 12,
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        ListTile(
+                          key: ValueKey('navigation-${item.$1}'),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: condensed ? 15 : 14,
+                          ),
+                          dense: true,
+                          leading: Icon(
+                            item.$2,
+                            size: 22,
+                            color: page == item.$1
+                                ? NohutBrand.gold
+                                : const Color(0xffbfd4c4),
+                          ),
+                          title: condensed
+                              ? null
+                              : Text(
+                                  item.$3,
+                                  style: TextStyle(
+                                    color: page == item.$1
+                                        ? Colors.white
+                                        : const Color(0xffdbe8de),
+                                    fontWeight: page == item.$1
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          tileColor: page == item.$1
+                              ? const Color(0x24FFFFFF)
+                              : Colors.transparent,
+                          hoverColor: const Color(0x14FFFFFF),
+                          onTap: () {
+                            if (MediaQuery.sizeOf(context).width < 1050) {
+                              Navigator.of(context).pop();
+                            }
+                            _switch(item.$1);
+                          },
+                        ),
+                        if (page == item.$1)
+                          Positioned(
+                            left: 0,
+                            child: Container(
+                              width: 4,
+                              height: 24,
+                              decoration: const BoxDecoration(
+                                color: NohutBrand.gold,
+                                borderRadius: BorderRadius.horizontal(
+                                  right: Radius.circular(4)),
                               ),
                             ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      tileColor: page == item.$1
-                          ? const Color(0xff397757)
-                          : Colors.transparent,
-                      onTap: () {
-                        if (MediaQuery.sizeOf(context).width < 1050) {
-                          Navigator.of(context).pop();
-                        }
-                        _switch(item.$1);
-                      },
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -1919,6 +1937,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             ),
           ),
       ],
+    ),
     ),
   );
 
