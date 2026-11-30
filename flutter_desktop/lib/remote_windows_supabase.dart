@@ -314,41 +314,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   /// rates, payment ledger and financial status; no client recalculation.
   Future<RemoteJson> payrollWeek(String? weekStart) async {
     if (weekStart != null &&
-        (!RegExp(r'^\d{4}-\d{2}-\d{2} Caller must retain requestId after ambiguous
-  /// transport outcomes and inspect status; enqueue is never completion.
-  Future<RemoteJson> enqueue(String requestId, String action, RemoteJson payload) async {
-    if (!allowCommands) throw const FormatException('remote_commands_disabled');
-    if (!_idPattern.hasMatch(requestId)) throw const FormatException('invalid_request_id');
-    // Explicit allowlist; never accept technical sync/backup/agent operations.
-    if (!{'platform_action', 'platform_store_status_set'}.contains(action)) {
-      throw const FormatException('unsupported_command');
-    }
-    return _authorized('nohut_enqueue_command', {'p_request_id': requestId,
-      'p_action': action, 'p_payload': payload}, permissionVersion: true);
-  }
-
-  Future<RemoteJson> commandStatus(String requestId) async {
-    if (!_idPattern.hasMatch(requestId)) throw const FormatException('invalid_request_id');
-    return _authorized('nohut_command_status', {'p_request_id': requestId},
-      permissionVersion: true);
-  }
-}
-
-/// Isolated candidate; off by default. No agent credential or primary
-/// database path is read. Explicitly disabled in test-build mode by caller.
-RemoteWindowsSupabase? configuredRemoteWindowsOwner() {
-  const enabled = bool.fromEnvironment('NOHUT_REMOTE_WINDOWS_OWNER', defaultValue: false);
-  const url = String.fromEnvironment('NOHUT_SUPABASE_URL');
-  const key = String.fromEnvironment('NOHUT_SUPABASE_PUBLISHABLE_KEY');
-  if (!enabled || !Platform.isWindows || url.isEmpty || key.isEmpty) return null;
-  final root = Platform.environment['APPDATA'];
-  if (root == null || root.isEmpty) return null;
-  try {
-    return RemoteWindowsSupabase(base: Uri.parse(url), publicKey: key,
-      vault: DpapiRemoteSessionVault(WindowsVault(File('$root\\NohutFalafelRemote\\owner-session.dpapi'))));
-  } catch (_) { return null; }
-}
-).hasMatch(weekStart) ||
+        (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(weekStart) ||
          DateTime.tryParse(weekStart)?.toIso8601String().substring(0, 10) != weekStart)) {
       throw const FormatException('invalid_payroll_week');
     }
