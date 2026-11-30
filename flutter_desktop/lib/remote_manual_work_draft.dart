@@ -4,10 +4,9 @@
 class RemoteManualWorkDraft {
   const RemoteManualWorkDraft({
     required this.date, required this.start, required this.end,
-    required this.breakMinutes, this.note = '',
+    this.note = '',
   });
   final String date, start, end, note;
-  final int breakMinutes;
 
   /// Match current Windows workforce rules, interpreting entered times in
   /// the restaurant's Istanbul business clock (UTC+03:00).
@@ -35,13 +34,7 @@ class RemoteManualWorkDraft {
     if (began.isBefore(now.toUtc().subtract(const Duration(days: 400)))) {
       throw const FormatException('Tarih çok eski');
     }
-    if (breakMinutes < 0 || breakMinutes > 600) {
-      throw const FormatException('Mola süresi geçersiz');
-    }
-    if (breakMinutes >= span) {
-      throw const FormatException('Mola çalışma süresinden uzun olamaz');
-    }
     if (note.trim().length > 200) throw const FormatException('Not çok uzun');
-    return span - breakMinutes;
+    return span;
   }
 }
