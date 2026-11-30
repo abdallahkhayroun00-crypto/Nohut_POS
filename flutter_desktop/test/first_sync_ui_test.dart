@@ -186,8 +186,8 @@ void main() {
   });
 
   group('Cloud authority binding regression', () {
-    const epoch = '8cb77b15-2483-409f-bf03-ccad6810d1e3';
-    const canonicalEpoch = '8cb77b152483409fbf03ccad6810d1e3';
+    const epoch = '12345678-1234-4234-8234-123456789abc';
+    const canonicalEpoch = '12345678123442348234123456789abc';
 
     test('first production freeze binds cloud epoch, not a generated local epoch', () async {
       server.authorityEpoch = epoch;
