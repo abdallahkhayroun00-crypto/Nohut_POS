@@ -121,6 +121,12 @@ begin
     or proof.consumed_request is not null or proof.approved_at>clock_timestamp()
    then raise exception 'verified_card_evidence_required' using errcode='42501'; end if;
  end if;
+ if exists(select 1 from nohut_v7_review.card_evidence e where e.tenant_id=ctx.tenant_id and e.order_id=p_order
+    and e.consumed_request is null and e.evidence_id is distinct from p_evidence)
+ then raise exception 'other_card_evidence_pending' using errcode='22023'; end if;
+ if p_card>0 and exists(select 1 from nohut_private.payments p where p.restaurant_id=ctx.tenant_id
+    and p.transaction_id=proof.transaction_id)
+ then raise exception 'card_transaction_already_recorded' using errcode='23505'; end if;
  -- Synthetic gate is seeded with a verified baseline revision; refuse if
  -- a legacy checkpoint or current affected row is ahead of that baseline.
  if gate.last_revision<o.source_revision or exists(select 1 from nohut_private.sync_checkpoints c
