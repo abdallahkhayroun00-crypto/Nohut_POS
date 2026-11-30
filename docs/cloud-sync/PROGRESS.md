@@ -50,6 +50,10 @@ EVIDENCE:
 
 Active engineers: **Claude** (Windows, Android, PWA/LAN, auth UI, UI/UX, all client integration) and **Gemini/Antigravity** (backend, Supabase, security, QR publisher #49, Trendyol proxy #50, independent frontend QA #45). Codex and ChatGPT no longer hold active assignments; their branches (#39, #47/#48, #49, #50) and evidence are preserved. Cross-review: Claude reviews Gemini's backend, Gemini reviews Claude's frontend; nobody self-certifies release. Rows below that name Codex/ChatGPT for open work now mean Gemini. Shared 49-item checklist: #44 comment 7231119516.
 
+### Owner identity bridge (#91, 2026-11-30)
+
+Owner-requested increment on `chatgpt/owner-identity-bridge-91`, separate from #92 provider MFA enrollment. Explicit deployment mapping of existing local owner name, ASCII cloud alias, existing provider email and UUID; no lossy global username conversion. BFF `owner-login` requires existing provider password + verified TOTP, checks provider identity and database owner/aal2/alias, then sets trusted-device PIN. Android Yönetici and cloud PWA expose device verification and PIN unlock; mapped owner aliases are reserved from staff activation/PIN-only new login. Guarded first-owner binding script requires verified existing employee ID and TOTP, refuses nonempty control plane; not executed. Staff activation retains internal provider address; real personal email not required. Synthetic BFF regressions added; CI and independent review pending. No live account/configuration or QR changes, no business data uploaded. Remaining: review full auth/security contract (including centralized rate limiting and existing staff PIN-derived credentials), verify actual local ID and approved alias, configure trusted mappings, merge/test #92 and this increment, then perform physical enrollment/first sync. #91 remains open.
+
 ### Independent release engineering (owner, 2026-11-29)
 
 **Merged code checkpoint (2026-11-29):** canonical backend **#46 merged** at
