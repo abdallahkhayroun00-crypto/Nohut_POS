@@ -32,6 +32,7 @@ class SimpleSettings extends StatefulWidget {
     required this.tgoIntegration,
     required this.onOpenGoogle,
     this.onTestOnlineSound,
+    this.importSavedTrendyolConfig,
     this.staffPanel,
     this.wifiPanel,
     this.backupPanel,
@@ -46,6 +47,7 @@ class SimpleSettings extends StatefulWidget {
   final TrendyolGoReadonly tgoIntegration;
   final VoidCallback onOpenGoogle;
   final ValueChanged<String>? onTestOnlineSound;
+  final Future<int> Function()? importSavedTrendyolConfig;
   final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
@@ -432,7 +434,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           ),
           const SizedBox(height: 12),
           _managed('Trendyol Go', (c) => c.has(CloudProvider.trendyolGo),
-            TgoSettingsPanel(integration: widget.tgoIntegration)),
+            TgoSettingsPanel(integration: widget.tgoIntegration, importSavedConfig: widget.importSavedTrendyolConfig)),
           if (asMaps(widget.state['tgoOperationAudit']).isNotEmpty)
             Card(
               child: ExpansionTile(
