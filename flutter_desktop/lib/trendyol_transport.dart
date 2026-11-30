@@ -146,8 +146,10 @@ class CloudTrendyolProxy {
       u.userInfo.isEmpty && !u.hasQuery && !u.hasFragment &&
       u.path == '/functions/v1/trendyol-proxy';
 
-  Future<TrendyolProxyResult> verify(QrCommandBinding b) =>
-      _bound('verify', b, _interpretVerify);
+  /// Read-only verification uses the deployed v1 agent-authenticated envelope.
+  /// The optional legacy argument is retained for source compatibility only.
+  Future<TrendyolProxyResult> verify([QrCommandBinding? legacyBinding]) =>
+      _call({'version': 1, 'action': 'verify'}, _interpretVerify);
   Future<TrendyolProxyResult> execute(QrCommandBinding b) =>
       _bound('execute', b, _interpretExecute);
   Future<TrendyolProxyResult> reconcile(QrCommandBinding b) =>
@@ -249,8 +251,13 @@ class CloudTrendyolProxy {
 
   static TrendyolProxyResult _interpretVerify(int code, Map m) {
     if (code == 200) {
-      // Status only: any extra field means the server leaked data.
-      if (m.keys.toSet().difference({'version', 'status'}).isNotEmpty) {
+      // The deployed v1 endpoint also returns safe, verified store identity.
+      // Discard it here; never accept arbitrary package/customer fields.
+      const allowed = {'version', 'status', 'verifiedStoreId', 'verifiedStoreName', 'workingStatus'};
+      if (m.keys.toSet().difference(allowed).isNotEmpty ||
+          (m.containsKey('verifiedStoreId') && m['verifiedStoreId'] is! String) ||
+          (m.containsKey('verifiedStoreName') && m['verifiedStoreName'] is! String) ||
+          (m.containsKey('workingStatus') && !{'OPEN', 'CLOSED'}.contains(m['workingStatus']))) {
         return const TrendyolProxyResult(TrendyolProxyStatus.unknown,
           reason: 'unexpected_fields');
       }
