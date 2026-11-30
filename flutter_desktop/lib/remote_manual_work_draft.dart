@@ -26,7 +26,6 @@ class RemoteManualWorkDraft {
     }
     final a = minuteOf(start), b = minuteOf(end);
     final span = b > a ? b - a : b + 1440 - a;
-    if (span > 960) throw const FormatException('Mesai 16 saatten uzun olamaz');
     final began = DateTime.utc(day.year, day.month, day.day)
         .add(Duration(minutes: a - 180));
     final finished = began.add(Duration(minutes: span));
