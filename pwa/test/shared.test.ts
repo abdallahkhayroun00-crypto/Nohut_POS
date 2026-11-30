@@ -92,6 +92,28 @@ describe('navigation (§22.2)', () => {
   });
 });
 
+describe('manual Mesai owner rule', () => {
+  it('shows own history only and exposes no clock-in/out or approval action', async () => {
+    const ctx = await ctxOf('personel');
+    const me = ctx.snap.session.employeeId!;
+    ctx.snap.shifts = [
+      { employeeId: me, employeeName: 'Self', start: '2026-11-27T07:00:00Z', end: '2026-11-27T15:00:00Z' },
+      { employeeId: me + 1000, employeeName: 'Other', start: '2026-11-29T07:00:00Z', end: '2026-11-29T15:00:00Z' },
+    ];
+    const body = personel.screen('mesai', new URLSearchParams(), ctx)!.body;
+    expect(body.textContent).toContain('Manuel Mesai');
+    expect(body.textContent).not.toMatch(/Mesai Başlat|Mesai Bitir|Onayla|Mola/);
+    expect(body.querySelectorAll('.list-row')).toHaveLength(1);
+    expect(body.querySelectorAll('button')).toHaveLength(0);
+  });
+  it('distinguishes absent cloud data from an empty record list', async () => {
+    const ctx = await ctxOf('personel');
+    delete ctx.snap.shifts;
+    expect(personel.screen('mesai', new URLSearchParams(), ctx)!.body.textContent)
+      .toContain('Mesai verisi henüz alınamadı.');
+  });
+});
+
 describe('permissions catalogue', () => {
   it('unknown operations deny', () => {
     expect(canPerform('menu.delete_everything', new Set(['menu.delete_everything']), { isOwner: true }, 'yonetici')).toBe(false);
