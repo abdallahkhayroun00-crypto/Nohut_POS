@@ -245,6 +245,24 @@ class AgentProvisioner {
     return(count:count,rating:rating is num?rating.toDouble():null);
   }
 
+  Future<({List<Map<String,dynamic>> rows,String? next})> secondaryGoogleReviewPage({
+    required Uri url,required String publishableKey,required String access,
+    required String deviceId,required String proof,String? pageToken}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_page',if(pageToken!=null)'pageToken':pageToken});
+    final rows=res['reviews'],next=res['nextPageToken'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      rows is! List||rows.length>20||(next!=null&&(next is! String||next.length>2048)))throw const ProvisioningException('not_owner_or_mfa');
+    final mapped=<Map<String,dynamic>>[];
+    for(final r in rows){
+      if(r is! Map||r['reviewId'] is! String||r['stars'] is! int||(r['stars'] as int)<1||(r['stars'] as int)>5||
+       r['comment'] is! String||(r['reply']!=null&&r['reply'] is! String))throw const ProvisioningException('not_owner_or_mfa');
+      mapped.add({'reviewId':r['reviewId'],'stars':r['stars'],'comment':r['comment'],'updatedAt':r['updatedAt'],'reply':r['reply']});
+    }
+    return(rows:mapped,next:next as String?);
+  }
+
   /// Runs the whole one-time setup. Throws [ProvisioningException] with a
   /// stable code; nothing sensitive is ever included in an exception.
   Future<AgentCredentials> provision({
