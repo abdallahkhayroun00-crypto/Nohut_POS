@@ -450,6 +450,8 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 
 ## Claims (edit when you start or finish)
 
+- 2026-11-30 — ChatGPT: V7 #99 sixth increment: private canonical mixed/card/guest payment recording candidate, single-use verified evidence, order/cash interlock, guest reconciliation and atomic receipt; synthetic tests only, CI pending. Prior table lifecycle 5/5 green. Real terminal evidence issuer, reservation/fencing, guest setup/close, full cash session and receipt/refund parity remain. No live writes or card charge.
+
 - 2026-11-30 — ChatGPT: V7 #99 fifth increment: private canonical table lifecycle open/add batch/move/close, versioned server catalog pricing, linked actor, shared cash/write gate/receipt/revision, audit, end-to-end synthetic tests. CI pending; single-line ordinary tables only, full numbering high-water import, kitchen printing, pickup, modifiers, split/card/refund, secure API/client wiring and permanent cutover fence remain. No live changes.
 
 - 2026-11-30 — ChatGPT: V7 #99 fourth increment: private review-only canonical cash payment candidate records partial/full cash against actual migrated schema, existing linked employee, version/balance/received checks, atomic payment/audit/receipt, independent disabled write gate and no-active-legacy-epoch interlock. Synthetic tests added; CI pending. No real writes or epoch retirement; guest/combined/terminal/open-cash-session contexts blocked pending parity; canonical order lifecycle, complete fencing, revision baseline, client/production acceptance remain. #100 remains live.
