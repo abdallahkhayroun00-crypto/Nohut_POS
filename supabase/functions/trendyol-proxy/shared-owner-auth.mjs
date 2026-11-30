@@ -3,7 +3,7 @@
 // Supabase's authenticated RPC verifies the JWT; never decode it as proof.
 import {createSharedWindowsConfigHandler,createPgConfigStorage,createPgGoogleConfigStorage} from './shared-windows-config.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,provider,createClient,enabled=false,fetchImpl=fetch}){
+export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,provider,createClient,enabled=false,fetchImpl=fetch,restrictedRuntime=false}){
  const url=new URL(projectUrl);
  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!url.hostname.endsWith('.supabase.co'))throw Error('invalid_origin');
  if(!['trendyol','google-business'].includes(provider))throw Error('invalid_provider');
@@ -14,7 +14,12 @@ export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,p
   const token=req.headers.get('x-nohut-agent-token')||'';
   const device=req.headers.get('x-nohut-device-id')||'';
   let verified=null;
+  async function runtime(tx,s,action,rev=null,row=null){
+   const rows=await tx`select nohut_private.integration_runtime_access(${token},${device}::uuid,${s.user_id}::uuid,${s.session_id}::uuid,${s.restaurant_id}::uuid,${s.permission_version}::bigint,${provider},${action},${rev}::bigint,${row?.iv??null},${row?.ciphertext??null}) as result`;
+   return rows[0]?.result??null;
+  }
   async function guard(tx,s){
+   if(restrictedRuntime)return (await runtime(tx,s,'guard'))?.ok===true;
    const rows=await tx`select nohut_private.shared_integration_owner_guard(${token},${device}::uuid,${s.user_id}::uuid,${s.session_id}::uuid,${s.restaurant_id}::uuid,${s.permission_version}::bigint) as ok`;
    return rows[0]?.ok===true;
   }
@@ -38,12 +43,12 @@ export function createOwnerImportHandler({projectUrl,publishableKey,sql,cipher,p
    read:tenant=>sql.begin(async tx=>{
     const s=verified;
     if(!s||s.restaurant_id.toLowerCase()!==tenant||!await guard(tx,s))throw Error('denied');
-    return storageFor(tx).read(tenant);
+    return restrictedRuntime?runtime(tx,s,'read'):storageFor(tx).read(tenant);
    }),
    compareAndSet:(tenant,rev,row)=>sql.begin(async tx=>{
     const s=verified;
     if(!s||s.restaurant_id.toLowerCase()!==tenant||!await guard(tx,s))throw Error('denied');
-    return storageFor(tx).compareAndSet(tenant,rev,row);
+    return restrictedRuntime?(await runtime(tx,s,'save',rev,row))?.saved===true:storageFor(tx).compareAndSet(tenant,rev,row);
    })
   };
   return createSharedWindowsConfigHandler({authorize,storage,cipher,provider,createClient,enabled:true})(req);
