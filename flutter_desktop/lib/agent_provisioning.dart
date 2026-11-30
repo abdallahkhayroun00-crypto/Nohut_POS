@@ -281,16 +281,19 @@ class AgentProvisioner {
     }
   }
 
-  /// Runs the whole one-time setup. Throws [ProvisioningException] with a
-  /// stable code; nothing sensitive is ever included in an exception.
-  Future<AgentCredentials> provision({
-    required SetupBundle bundle,
-    required String email,
-    required String password,
-    required String totpCode,
-  }) async {
-    final base = bundle.url;
-    final key = {'apikey': bundle.publishableKey};
+  /// Reuse the existing password + TOTP flow for a single protected operation.
+  /// Neither owner credentials nor access/refresh tokens are persisted.
+  Future<T> withOwnerMfa<T>({required Uri url, required String publishableKey,
+    required String email, required String password, required String totpCode,
+    required Future<T> Function(String access) action}) async {
+    final local=allowLoopbackHttpForTests&&url.scheme=='http'&&{'127.0.0.1','::1'}.contains(url.host);
+    if ((!local&&url.scheme!='https')||url.host.isEmpty||url.userInfo.isNotEmpty||
+      url.hasQuery||url.hasFragment||(url.path.isNotEmpty&&url.path!='/')||
+      !SupabaseAgentTransport.isPublishableKey(publishableKey)) {
+      throw const ProvisioningException('bundle_invalid');
+    }
+    final base = url;
+    final key = {'apikey': publishableKey};
     if (!RegExp(r'^[0-9]{6}$').hasMatch(totpCode.trim())) throw const ProvisioningException('mfa_rejected');
     if (email.trim().isEmpty || password.isEmpty) throw const ProvisioningException('credentials_rejected');
 
@@ -318,6 +321,90 @@ class AgentProvisioner {
       }
       access = stepped;
 
+      return await action(access);
+    } finally {
+      // 5. The owner's session is only needed for setup.
+      try {
+        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
+            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
+      } on Object catch (_) {}
+      access = '';
+    }
+  }
+
+  /// Bind only an existing authorized Windows device to the fresh MFA session.
+  Future<void> bindIntegrationSession({required AgentCredentials agent,required String deviceId,required String access}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_integration_bind'),'POST',headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},body:{'p_device_id':deviceId,'p_agent_token':agent.token});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
+  /// Native secondary registration only, no agent enrollment or epoch rotation.
+  Future<void> registerSecondaryIntegrationDevice({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String ticket}) async {
+    final res=await _json(url.replace(path:'/rest/v1/rpc/nohut_register_windows_device'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_device_id':deviceId,'p_label':'Nohut POS Ek Windows','p_ticket':ticket.trim()});
+    if(res['_status']!=200&&res['_status']!=204)throw const ProvisioningException('ticket_rejected');
+  }
+
+  Future<void> approveSecondaryIntegrationDevice({required AgentCredentials agent,required String primaryDevice,
+    required String access,required String secondaryDevice,required String fingerprint}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_secondary_approve'),'POST',
+      headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_primary_device':primaryDevice,'p_agent_token':agent.token,'p_secondary_device':secondaryDevice,'p_fingerprint':fingerprint});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
+  Future<bool> verifySecondaryIntegration({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof,required bool google}) async {
+    final res=await _json(url.replace(path:google?'/functions/v1/google-shared-config':'/functions/v1/trendyol-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'verify'});
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured'] is! bool)throw const ProvisioningException('not_owner_or_mfa');
+    return res['configured']==true;
+  }
+
+  Future<({int count,double? rating})> secondaryGoogleSummary({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_summary'});
+    final count=res['totalReviewCount'],rating=res['averageRating'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      count is! int||count<0||(count==0?rating!=null:(rating is! num||!rating.isFinite||rating<1||rating>5)))throw const ProvisioningException('not_owner_or_mfa');
+    return(count:count,rating:rating is num?rating.toDouble():null);
+  }
+
+  Future<({List<Map<String,dynamic>> rows,String? next})> secondaryGoogleReviewPage({
+    required Uri url,required String publishableKey,required String access,
+    required String deviceId,required String proof,String? pageToken}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_page',if(pageToken!=null)'pageToken':pageToken});
+    final rows=res['reviews'],next=res['nextPageToken'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      rows is! List||rows.length>20||(next!=null&&(next is! String||next.length>2048)))throw const ProvisioningException('not_owner_or_mfa');
+    final mapped=<Map<String,dynamic>>[];
+    for(final r in rows){
+      if(r is! Map||r['reviewId'] is! String||r['stars'] is! int||(r['stars'] as int)<1||(r['stars'] as int)>5||
+       r['comment'] is! String||(r['reply']!=null&&r['reply'] is! String))throw const ProvisioningException('not_owner_or_mfa');
+      mapped.add({'reviewId':r['reviewId'],'stars':r['stars'],'comment':r['comment'],'updatedAt':r['updatedAt'],'reply':r['reply']});
+    }
+    return(rows:mapped,next:next as String?);
+  }
+
+  /// Runs the whole one-time setup. Throws [ProvisioningException] with a
+  /// stable code; nothing sensitive is ever included in an exception.
+  Future<AgentCredentials> provision({
+    required SetupBundle bundle,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final base=bundle.url;
+    final key={'apikey':bundle.publishableKey};
+    return withOwnerMfa<AgentCredentials>(url:base,publishableKey:bundle.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access) async {
       // 3. Register this PC with the single-use ticket (idempotent device id).
       var device = await state.deviceId();
       if (device == null) {
@@ -358,13 +445,7 @@ class AgentProvisioner {
         timeout: timeout,
       );
       return await setup.enrollOrRotate(permissionVersion: version);
-    } finally {
-      // 5. The owner's session is only needed for setup.
-      try {
-        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
-            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
-      } on Object catch (_) {}
-      access = '';
-    }
+    });
+
   }
 }

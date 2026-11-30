@@ -18,7 +18,7 @@ on:
         type: boolean
         default: true
       verify_trendyol_proxy:
-        description: 'Run safe read-only POST /functions/v1/trendyol-proxy {"action":"verify"} (no mutations)'
+        description: 'Run safe read-only POST /functions/v1/trendyol-proxy {"version":1,"action":"verify"} (no mutations)'
         type: boolean
         default: false
       verify_qr_publisher_check:
@@ -96,21 +96,22 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${NOHUT_VERIFY_AGENT_TOKEN:-}" ]; then
-            echo "SKIP: SUPABASE_URL or NOHUT_VERIFY_AGENT_TOKEN secret not configured."
-            exit 0
+            echo "BLOCKED: SUPABASE_URL or NOHUT_VERIFY_AGENT_TOKEN secret not configured."
+            exit 1
           fi
           echo "::add-mask::${NOHUT_VERIFY_AGENT_TOKEN}"
-          HTTP_CODE=$(curl -sS -o /tmp/tgo_verify.json -w "%{http_code}" \
+          HTTP_CODE=$(curl -sS --max-time 30 -o /tmp/tgo_verify.json -w "%{http_code}" \
             -X POST \
             -H "Content-Type: application/json" \
             -H "x-nohut-agent-token: ${NOHUT_VERIFY_AGENT_TOKEN}" \
             -H "apikey: ${SUPABASE_PUBLISHABLE_KEY:-}" \
-            -d '{"action":"verify"}' \
+            -d '{"version":1,"action":"verify"}' \
             "${SUPABASE_URL%/}/functions/v1/trendyol-proxy")
           echo "trendyol-proxy verify HTTP ${HTTP_CODE}"
-          cat /tmp/tgo_verify.json
-          echo ""
-          test "${HTTP_CODE}" = "200" -o "${HTTP_CODE}" = "503"
+          # Do not print raw upstream response, store identifiers or secrets.
+          test "${HTTP_CODE}" = "200"
+          jq -e '.version == 1 and .status == "ok"' /tmp/tgo_verify.json >/dev/null
+          echo "Verified: read-only Trendyol store connection."
 
       - name: Verify QR Publisher Read-Only Check (no GitHub writes)
         if: ${{ inputs.verify_qr_publisher_check }}

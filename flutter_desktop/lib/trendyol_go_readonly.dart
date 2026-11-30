@@ -401,7 +401,9 @@ class TrendyolGoReadonly extends ChangeNotifier {
     'NOHUT_TRENDYOL_WRITE_ACTIONS',
     defaultValue: true,
   );
-  bool get canWrite => writeEnabled &&
+  bool get localTransportAllowed =>
+      TrendyolSourceMode.of(store.read().data['settings'] as Map?).localPolls;
+  bool get canWrite => localTransportAllowed && writeEnabled &&
       liveSyncEnabled && credentials?.valid == true &&
       status.startsWith('Bağlı ·');
   bool writing = false;
@@ -425,8 +427,8 @@ class TrendyolGoReadonly extends ChangeNotifier {
     if (_closed) return;
     // One polling path only (#50): when the cloud proxy is the authority
     // this PC never polls with its local credentials, and vice versa.
-    if (!TrendyolSourceMode.of(store.read().data['settings'] as Map?).localPolls) {
-      status = 'Trendyol bulut bağlantısıyla yönetiliyor';
+    if (!localTransportAllowed) {
+      status = 'Yerel Trendyol bağlantısı kapalı · bulut yetkisi gerekli';
       notifyListeners();
       return;
     }
@@ -443,6 +445,9 @@ class TrendyolGoReadonly extends ChangeNotifier {
   }
 
   Future<void> save(TgoCredentials c) async {
+    if (!localTransportAllowed) {
+      throw const FormatException('Yerel Trendyol bağlantısı kapalı.');
+    }
     await vault.save(c);
     credentials = c;
     status = liveSyncEnabled ? 'Bilgiler kaydedildi · bağlantı doğrulanıyor' : pausedStatus;
@@ -614,7 +619,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
     required String text,
   }) async {
     final account = credentials;
-    if (!liveSyncEnabled || account == null || !account.valid) {
+    if (!localTransportAllowed || !liveSyncEnabled || account == null || !account.valid) {
       throw const FormatException('Önce Trendyol Go API bağlantısını kurun.');
     }
     if (storeId.isEmpty ||
@@ -677,7 +682,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
     int page,
   ) async {
     final account = credentials;
-    if (!liveSyncEnabled || account == null || !account.valid) {
+    if (!localTransportAllowed || !liveSyncEnabled || account == null || !account.valid) {
       throw const FormatException('Önce Trendyol Go API bilgilerini kaydedin.');
     }
     if (!RegExp(r'^[0-9]+$').hasMatch(storeId)) {
@@ -746,7 +751,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
   }
 
   Future<void> sync() async {
-    if (!liveSyncEnabled || _closed || syncing || credentials?.valid != true)
+    if (!localTransportAllowed || !liveSyncEnabled || _closed || syncing || credentials?.valid != true)
       return;
     syncing = true;
     status = 'Senkronize ediliyor';

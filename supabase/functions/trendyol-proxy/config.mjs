@@ -40,6 +40,9 @@ export function loadProxyConfig(env) {
 
   return {
     enabled: true,
+    // Production rollout is verification-only until durable one-attempt
+    // fencing and exclusive polling authority are implemented and reviewed.
+    verificationOnly: true,
     apiBase,
     supplierId,
     apiKey,

@@ -27,14 +27,16 @@ CloudTrendyolProxy proxy(Sent s, {int code = 200, Object? answer, Object? error,
 
 void main() {
   group('source mode', () {
-    test('local unless cloud is chosen AND the build enables the proxy', () {
+    test('legacy local only; explicit unavailable cloud mode is blocked', () {
       expect(TrendyolSourceMode.of(null).localPolls, isTrue);
       final cloud = {'trendyolSource': {'mode': 'cloud', 'epoch': 3}};
-      expect(TrendyolSourceMode.of(cloud).localPolls, isTrue, reason: 'build default off');
+      expect(TrendyolSourceMode.of(cloud).source, TrendyolSource.blocked, reason: 'build default off');
       final on = TrendyolSourceMode.of(cloud, cloudEnabled: true);
       expect((on.cloudPolls, on.localPolls, on.epoch), (true, false, 3));
       expect(TrendyolSourceMode.of({'trendyolSource': {'mode': 'cloud', 'epoch': 0}},
-          cloudEnabled: true).localPolls, isTrue, reason: 'no epoch, no authority');
+          cloudEnabled: true).source, TrendyolSource.blocked, reason: 'no epoch, no authority');
+      expect(TrendyolSourceMode.of({'trendyolSource': {'mode': 'unknown', 'epoch': 1}}).source, TrendyolSource.blocked);
+      expect(TrendyolSourceMode.of({'trendyolSource': {'mode': 'local', 'epoch': 2}}).localPolls, isTrue);
       expect(TrendyolSourceMode.cloudBuildEnabled, isFalse);
     });
   });
@@ -44,8 +46,7 @@ void main() {
       final s = Sent();
       final r = await proxy(s, answer: {'version': 1, 'status': 'ok'}).verify(binding);
       expect(r.status, TrendyolProxyStatus.ok);
-      expect(s.body, {'version': 1, 'action': 'verify', 'commandId': binding.commandId,
-        'leaseGeneration': 2, 'envelopeSha256': binding.envelopeSha256});
+      expect(s.body, {'version': 1, 'action': 'verify'});
       expect(s.headers!['x-nohut-agent-token'], token);
       expect(s.headers!.containsKey('authorization'), isFalse);
       expect(jsonEncode(s.body), isNot(contains(token)));
@@ -83,8 +84,10 @@ void main() {
     Future<TrendyolProxyResult> x(int code, Object body, {Object? error}) =>
         proxy(Sent(), code: code, answer: body, error: error).execute(binding);
 
-    test('verify is status only; extra data is never accepted as ok', () async {
+    test('verify accepts only status and safe store metadata', () async {
       expect(await v(200, {'version': 1, 'status': 'ok'}), TrendyolProxyStatus.ok);
+      expect(await v(200, {'version': 1, 'status': 'ok', 'verifiedStoreId': '42', 'verifiedStoreName': 'Synthetic', 'workingStatus': 'OPEN'}), TrendyolProxyStatus.ok);
+      expect(await v(200, {'version': 1, 'status': 'ok', 'workingStatus': 'invalid'}), TrendyolProxyStatus.unknown);
       expect(await v(200, {'version': 1, 'status': 'ok', 'packages': []}), TrendyolProxyStatus.unknown);
       expect(await v(200, {'status': 'ok'}), TrendyolProxyStatus.unreachable, reason: 'no version');
       expect(await v(401, {'version': 1, 'status': 'auth_failed'}), TrendyolProxyStatus.authFailed);
