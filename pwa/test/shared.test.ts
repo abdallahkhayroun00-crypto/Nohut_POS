@@ -93,6 +93,26 @@ describe('navigation (§22.2)', () => {
 });
 
 describe('manual Mesai owner rule', () => {
+  it('opens the actual manual form only for the scoped employee and keeps save gated', async () => {
+    const ctx = await ctxOf('personel');
+    ctx.snap.session.employeeId = 2;
+    ctx.can = (op) => op === 'shifts.self';
+    ctx.snap.ownWorkWeek = { today: '2026-12-01', weekStart: '2026-11-30', stale: false, work: [], plans: [] };
+    const body = personel.screen('mesai', new URLSearchParams(), ctx)!.body;
+    for (const label of ['Mesai Ekle', 'Vardiya Ekle']) {
+      const button = Array.from(body.querySelectorAll('button')).find(b => b.textContent === label)!;
+      expect(button).toBeDefined();
+      button.click();
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain(label);
+      expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+      expect(dialog.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe('2026-12-01');
+      expect(dialog.textContent).not.toMatch(/Mola|Onayla|Mesai Başlat|Mesai Bitir/);
+      dialog.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click();
+    }
+    ctx.can = () => false;
+    expect(personel.screen('mesai', new URLSearchParams(), ctx)!.body.textContent).not.toContain('Mesai Ekle');
+  });
   it('shows own history only and exposes no clock-in/out or approval action', async () => {
     const ctx = await ctxOf('personel');
     const me = ctx.snap.session.employeeId!;
