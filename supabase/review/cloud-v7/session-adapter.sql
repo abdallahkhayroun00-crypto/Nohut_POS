@@ -33,7 +33,7 @@ declare
 begin
   if uid is null or sid is null or p_device is null or
      public.nohut_jwt_claim('role') is distinct from 'authenticated' or
-     p_permission not in ('orders.create','orders.edit','orders.move','orders.release','payments.take','tables.view','menu.view')
+     p_permission not in ('orders.create','orders.edit','orders.move','orders.release','payments.take','tables.view','menu.view','online.act')
   then raise exception 'forbidden' using errcode='42501'; end if;
   select x.restaurant_id into rid from nohut_private.app_users x where x.user_id=uid and x.active;
   if not found then raise exception 'forbidden' using errcode='42501'; end if;
