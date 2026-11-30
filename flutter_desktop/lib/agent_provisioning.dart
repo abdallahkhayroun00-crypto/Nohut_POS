@@ -234,6 +234,17 @@ class AgentProvisioner {
     return res['configured']==true;
   }
 
+  Future<({int count,double? rating})> secondaryGoogleSummary({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_summary'});
+    final count=res['totalReviewCount'],rating=res['averageRating'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      count is! int||count<0||(count==0?rating!=null:(rating is! num||!rating.isFinite||rating<1||rating>5)))throw const ProvisioningException('not_owner_or_mfa');
+    return(count:count,rating:rating is num?rating.toDouble():null);
+  }
+
   /// Runs the whole one-time setup. Throws [ProvisioningException] with a
   /// stable code; nothing sensitive is ever included in an exception.
   Future<AgentCredentials> provision({
