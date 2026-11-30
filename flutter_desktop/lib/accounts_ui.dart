@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'brand.dart';
+import 'cloud_account_link_plan.dart';
 import 'local_accounts.dart';
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
@@ -106,6 +107,51 @@ class _AccountsPanelState extends State<AccountsPanel> {
       false;
 
   // ------------------------------------------------------------ dialogs
+  List<Json> _unlinkedEmployees() {
+    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
+    final counts = <int, int>{};
+    for (final e in widget.employees) {
+      final id = e['id'];
+      if (id is int) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return [for (final e in widget.employees)
+      if (e['active'] == true && e['id'] is int && (e['id'] as int) > 0 &&
+          counts[e['id']] == 1 && !linked.contains(e['id'])) e];
+  }
+
+  Future<void> _linkExistingUser(Json user) async {
+    final candidates = _unlinkedEmployees();
+    if (candidates.isEmpty) {
+      _toast('Bağlanabilecek personel yok.');
+      return;
+    }
+    int? selected;
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Mevcut kullanıcıyı personele bağla'),
+        content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Kullanıcı: ${user['username']}'),
+          DropdownButtonFormField<int>(
+            key: const ValueKey('employee-link-select'),
+            initialValue: selected,
+            decoration: const InputDecoration(labelText: 'Personel'),
+            items: [for (final e in candidates)
+              DropdownMenuItem(value: e['id'] as int, child: Text('${e['name']}'))],
+            onChanged: (value) => update(() => selected = value)),
+          const Text('Personel geçmişi, maaşları ve kullanıcı yetkileri korunur. Güvenlik için açık oturumlar kapatılır.'),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: selected == null ? null : () => Navigator.pop(c, true),
+            child: const Text('Bağla')),
+        ],
+      ),
+    ));
+    if (ok != true || selected == null || !mounted) return;
+    await _run(() async => auth.linkEmployee(user['userId'] as String, selected!, actor: actor),
+        'Personel ve kullanıcı hesabı bağlandı.');
+  }
+
   Future<void> _userDialog({bool owner = false}) async {
     final name = TextEditingController(), pass = TextEditingController(), pass2 = TextEditingController();
     String role = owner ? 'Yönetici' : 'Personel';
@@ -143,7 +189,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             decoration: const InputDecoration(labelText: 'Bağlı çalışan (siparişlerde görünen ad)'),
             items: [
               const DropdownMenuItem<int?>(value: null, child: Text('Bağlı değil')),
-              for (final e in widget.employees.where((e) => e['active'] != false))
+              for (final e in _unlinkedEmployees())
                 DropdownMenuItem<int?>(value: e['id'] as int?, child: Text('${e['name']}')),
             ],
             onChanged: (v) => set(() => employee = v),
@@ -180,9 +226,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
   /// Staff already in Personel keep their linked history: one account per
   /// person, linked by employee id, each with a one-time activation code.
   Future<void> _fromEmployees() async {
-    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
-    final pending = [for (final e in widget.employees)
-      if (e['active'] != false && e['id'] != null && !linked.contains(e['id'])) e];
+    final pending = _unlinkedEmployees();
     if (pending.isEmpty) {
       _toast('Hesabı olmayan personel yok.');
       return;
@@ -283,6 +327,63 @@ class _AccountsPanelState extends State<AccountsPanel> {
           'Kod bu pencere kapanınca bir daha gösterilmez; gerekirse yenisini oluşturun.'),
       ])),
       actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
+    ));
+  }
+
+  /// Read-only until the owner is bound to the cloud and an authenticated
+  /// Windows invite channel is available. Does not reset local activation.
+  Future<void> _cloudLinkPreview(Json user) async {
+    var alias = '${user['username']}';
+    String? error;
+    CloudAccountLinkPlan? plan;
+    await showDialog<void>(context: context, builder: (c) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Bulut hesabını eşleştir — ön kontrol'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mevcut hesap: ${user['username']}'),
+            Text('Personel: ${_employeeName(user['employeeId'])} · ID: ${user['employeeId']}'),
+            const SizedBox(height: 12),
+            TextFormField(initialValue: alias, autocorrect: false,
+              decoration: const InputDecoration(labelText: 'Bulut kullanıcı adı'),
+              onChanged: (value) => update(() { alias = value; plan = null; error = null; })),
+            const SizedBox(height: 10),
+            const Text('Kişisel e-posta gerekli değil. Yerel PIN, bağlı cihazlar ve geçmiş kayıtlar değişmez.'),
+            if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            if (plan != null) ...[
+              const SizedBox(height: 12),
+              Text('Bulut kullanıcı adı: ${plan!.cloudUsername}'),
+              Text('Personel ID: ${plan!.employeeId} · Rol: ${plan!.role}'),
+              Text('${plan!.grants.length} mevcut yetki korunacak.'),
+              const Text('Ön kontrol başarılı. Bulut daveti henüz oluşturulmadı; '
+                  'sahip doğrulaması ve güvenli bağlantı tamamlanmalı.'),
+            ],
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Kapat')),
+          FilledButton(onPressed: () {
+            update(() {
+              try {
+                plan = CloudAccountLinkPlan.prepare(user: user, users: auth.users(),
+                    employees: widget.employees, explicitAlias: alias);
+                error = null;
+              } on CloudAccountLinkException catch (e) {
+                plan = null;
+                error = switch (e.code) {
+                  'invalid_cloud_alias' => '3–32 ASCII karakterli benzersiz kullanıcı adı girin.',
+                  'alias_collision' => 'Bu kullanıcı adı başka bir hesaba ait.',
+                  'ambiguous_employee' || 'invalid_local_link' => 'Mevcut personel bağlantısı doğrulanamadı.',
+                  'stale_or_inactive_link' => 'Personel veya yetkiler değişti. Pencereyi kapatıp tekrar açın.',
+                  'unknown_grants' || 'owner_only_grant' => 'Mevcut yetkiler güvenli biçimde eşleştirilemedi.',
+                  _ => 'Bu hesap bulut eşleştirmesine uygun değil.',
+                };
+              }
+            });
+          }, child: const Text('Ön kontrol')),
+        ],
+      ),
     ));
   }
 
@@ -393,6 +494,10 @@ class _AccountsPanelState extends State<AccountsPanel> {
         return _mfaDialog(user);
       case 'activation':
         return _issueActivation(id, '${user['username']}');
+      case 'employee-link':
+        return _linkExistingUser(user);
+      case 'cloud-link':
+        return _cloudLinkPreview(user);
       case 'toggle':
         final active = user['active'] == true;
         if (active && !await _confirm('Hesabı devre dışı bırak', '${user['username']} artık giriş yapamaz. Geçmiş kayıtları korunur.')) return;
@@ -506,6 +611,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             subtitle: Text([
               u['isOwner'] == true ? 'İşletme sahibi' : '${u['role']}',
               if (_employeeName(u['employeeId']).isNotEmpty) _employeeName(u['employeeId']),
+              if (u['employeeId'] == null) 'Personel bağlantısı yok',
               '${u['devices']} cihaz',
               if (u['isOwner'] == true) u['mfa'] == true ? 'iki adımlı doğrulama açık' : 'iki adımlı doğrulama kapalı',
               if (u['activation'] is Map)
@@ -521,8 +627,12 @@ class _AccountsPanelState extends State<AccountsPanel> {
                   for (final r in localAuthRoles)
                     if (r != u['role']) PopupMenuItem(value: 'role:$r', child: Text('Rol: $r')),
                 ],
+                if (u['active'] == true && u['employeeId'] == null)
+                  const PopupMenuItem(value: 'employee-link', child: Text('Personel ile eşleştir')),
                 if (u['isOwner'] != true && u['active'] == true)
                   const PopupMenuItem(value: 'activation', child: Text('Aktivasyon kodu oluştur')),
+                if (u['isOwner'] != true && u['active'] == true)
+                  const PopupMenuItem(value: 'cloud-link', child: Text('Bulut hesabını eşleştir — ön kontrol')),
                 const PopupMenuItem(value: 'password', child: Text('PIN belirle (giriş)')),
                 const PopupMenuItem(value: 'pin', child: Text('Cihaz PIN’ini sıfırla')),
                 const PopupMenuItem(value: 'sessions', child: Text('Oturumları kapat')),
@@ -584,6 +694,7 @@ const _auditLabels = {
   'user.create': 'Hesap oluşturuldu', 'user.activation_issued': 'Aktivasyon kodu oluşturuldu',
   'user.activated': 'Hesap etkinleştirildi', 'activation.failed': 'Hatalı aktivasyon kodu',
   'user.password_reset': 'Şifre sıfırlandı', 'user.pin_reset': 'PIN sıfırlandı',
+  'user.employee_link': 'Personel ile eşleştirildi',
   'user.role': 'Rol değişti', 'user.sessions_revoked': 'Oturumlar kapatıldı',
   'grant.add': 'Yetki eklendi', 'setting.update': 'Ayar değişti',
   'device.enroll': 'Cihaz eklendi', 'device.revoke': 'Cihaz kaldırıldı',
