@@ -209,6 +209,7 @@ class SyncWorker {
   final DateTime Function() _clock;
 
   bool _flushing = false;
+  bool _disposed = false;
   Timer? _debounceTimer;
   DateTime? _firstSignal;
   int _failures = 0;
@@ -233,6 +234,7 @@ class SyncWorker {
   /// Debounced trigger after a local commit (2 s, at most 5 s after the
   /// first signal) so rapid edits share one request.
   void notifyCommitted() {
+    if (_disposed) return;
     _firstSignal ??= _clock();
     _debounceTimer?.cancel();
     final waited = _clock().difference(_firstSignal!);
@@ -243,13 +245,26 @@ class SyncWorker {
     });
   }
 
-  void dispose() => _debounceTimer?.cancel();
+  void dispose() {
+    _disposed = true;
+    _debounceTimer?.cancel();
+  }
+
+  bool _canContinue({required bool manual}) =>
+      !_disposed && outboxEnabled(db) &&
+      !initialSyncHoldsIncremental(db) &&
+      syncStateValue(db, 'remote_execution_blocked') == null &&
+      (manual || syncStateValue(db, 'sync_stopped') != '1');
+
+  bool _sameEpoch(SyncTransaction tx) =>
+      syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() ==
+      tx.authorityEpoch;
 
   /// Sends all complete pending groups in order. Single-flight: a second
   /// call while one runs returns the running one's outcome count of 0.
   /// Returns the number of acknowledged events.
   Future<int> flush({bool manual = false}) async {
-    if (_flushing) return 0;
+    if (_flushing || _disposed) return 0;
     if (!outboxEnabled(db)) return 0;
     // Increments wait until the first full snapshot is active in the cloud.
     if (initialSyncHoldsIncremental(db)) return 0;
@@ -260,20 +275,27 @@ class SyncWorker {
     _flushing = true;
     var acked = 0;
     try {
-      while (true) {
+      while (_canContinue(manual: manual)) {
         final txs = groupPending(db);
         if (txs.isEmpty) break;
         for (final tx in txs) {
+          if (!_canContinue(manual: manual) || !_sameEpoch(tx)) return acked;
           final IngestResult result;
           try {
             result = await transport.ingest(tx);
+            // A recovery/authority change may occur during the network wait.
+            // Leave the in-flight receipt unacknowledged for reconciliation;
+            // never send a subsequent group under the previous authority.
+            if (!_canContinue(manual: manual) || !_sameEpoch(tx)) return acked;
           } on SyncNetworkException catch (e) {
+            if (!_canContinue(manual: manual) || !_sameEpoch(tx)) return acked;
             _failures++;
             setSyncState(db, 'last_sync_error', 'Ağ: ${e.message}');
             setSyncState(db, 'next_attempt_at',
                 _clock().add(backoff).toIso8601String());
             return acked;
           } on SyncRejectedException catch (e) {
+            if (!_canContinue(manual: manual) || !_sameEpoch(tx)) return acked;
             setSyncState(db, 'sync_stopped', '1');
             setSyncState(db, 'last_sync_error', 'transport: ${e.code}');
             return acked;
@@ -306,7 +328,7 @@ class SyncWorker {
           }
         }
       }
-      if (manual) db.execute("DELETE FROM sync_state WHERE key='sync_stopped'");
+      if (manual && _canContinue(manual: manual)) db.execute("DELETE FROM sync_state WHERE key='sync_stopped'");
       return acked;
     } finally {
       _flushing = false;
