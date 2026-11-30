@@ -135,3 +135,27 @@ export function normalizeGoogleConfig(input) {
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||keys.some(k=>typeof input[k]!=='string'||input[k].length<1||input[k].length>4096)||!(/^[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com$/).test(input.clientId)||!(/^\\d{1,30}$/).test(input.account)||!(/^\\d{1,30}$/).test(input.location))throw Error('invalid_config');
  return Object.fromEntries(keys.map(k=>[k,input[k]]));
 }
+
+export function createPgGoogleConfigStorage(sql) {
+ return {
+  async read(tenant) {
+   const rows=await sql`select revision,iv,ciphertext from nohut_private.google_shared_config where restaurant_id=${tenant}::uuid`;
+   if(!rows.length)return null;
+   const revision=Number(rows[0].revision);
+   if(!Number.isSafeInteger(revision)||revision<1)throw Error('invalid_revision');
+   return {revision,iv:rows[0].iv,ciphertext:rows[0].ciphertext};
+  },
+  async compareAndSet(tenant,expected,row) {
+   if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(row.revision)||row.revision!==expected+1)throw Error('invalid_revision');
+   const result=expected===0
+    ?await sql`insert into nohut_private.google_shared_config(restaurant_id,revision,iv,ciphertext)
+      values(${tenant}::uuid,${row.revision},${row.iv},${row.ciphertext})
+      on conflict(restaurant_id) do nothing returning revision`
+    :await sql`update nohut_private.google_shared_config set revision=${row.revision},
+       iv=${row.iv},ciphertext=${row.ciphertext},updated_at=clock_timestamp()
+       where restaurant_id=${tenant}::uuid and revision=${expected} returning revision`;
+   return result.length===1;
+  }
+ };
+}
+
