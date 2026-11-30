@@ -37,11 +37,26 @@ class CloudAccountLinkPlan {
         localName is! String || !_roles.contains(role) || role is! String) {
       throw const CloudAccountLinkException('invalid_local_link');
     }
-    if (employees.where((e) => e['id'] == id).length != 1 ||
+    final profiles = employees.where((e) => e['id'] == id).toList();
+    final accounts = users.where((u) => u['userId'] == localId).toList();
+    if (profiles.length != 1 ||
         users.where((u) => u['employeeId'] == id).length != 1 ||
-        users.where((u) => u['userId'] == localId &&
-          u['employeeId'] == id && u['username'] == localName).length != 1) {
+        accounts.length != 1) {
       throw const CloudAccountLinkException('ambiguous_employee');
+    }
+    final current = accounts.single;
+    if (profiles.single['active'] != true || current['active'] != true ||
+        current['isOwner'] != false || current['employeeId'] != id ||
+        current['username'] != localName || current['role'] != role) {
+      throw const CloudAccountLinkException('stale_or_inactive_link');
+    }
+    final currentGrants = current['grants'];
+    final displayedGrants = user['grants'];
+    if (currentGrants is! List || displayedGrants is! List ||
+        currentGrants.length != displayedGrants.length ||
+        !currentGrants.toSet().containsAll(displayedGrants) ||
+        !displayedGrants.toSet().containsAll(currentGrants)) {
+      throw const CloudAccountLinkException('stale_or_inactive_link');
     }
     final alias = (explicitAlias ?? localName).trim().toLowerCase();
     if (!_username.hasMatch(alias)) {
