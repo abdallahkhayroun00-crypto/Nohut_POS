@@ -67,7 +67,7 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    body=JSON.parse(decoder.decode(all));
   }catch{return response(400,{status:'invalid_request'});}
   const allowed=body?.action==='save'?['version','action','expectedRevision','config']:['version','action'];
-  if(!body||typeof body!=='object'||Array.isArray(body)||body.version!==1||!['save','status','verify'].includes(body.action)
+  if(!body||typeof body!=='object'||Array.isArray(body)||body.version!==1||!['save','status','verify',...(provider==='google-business'?['review_summary']:[])].includes(body.action)
    ||Object.keys(body).some(k=>!allowed.includes(k))) return response(400,{status:'invalid_request'});
   try {
    const actor=await authorize(req,body.action);
@@ -97,6 +97,17 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
    }
    if(!existing)return response(404,{status:'not_configured'});
    const config=await cipher.open(tenant,rev,existing);
+   if(body.action==='review_summary'){
+    const summary=await createClient(config).reviewSummary();
+    if(!summary||!Number.isSafeInteger(summary.totalReviewCount)||summary.totalReviewCount<0||
+     (summary.totalReviewCount===0?summary.averageRating!==null:(!Number.isFinite(summary.averageRating)||summary.averageRating<1||summary.averageRating>5)))return response(422,{status:'verification_failed'});
+    // Re-check authorization and configuration after provider network wait.
+    const fresh=await authorize(req,'review_summary');
+    if(!fresh||fresh.restaurantId.toLowerCase()!==tenant||fresh.userId!==actor.userId||fresh.client!=='windows'||fresh.trusted!==true)return response(403,{status:'denied'});
+    const current=await storage.read(tenant);
+    if(!current||current.revision!==rev||current.iv!==existing.iv||current.ciphertext!==existing.ciphertext)return response(409,{status:'conflict'});
+    return response(200,{status:'ok',configured:true,revision:rev,totalReviewCount:summary.totalReviewCount,averageRating:summary.averageRating});
+   }
    const verified=await createClient(config).getStores({page:0,size:50});
    if(!verified.ok||!verified.matched||String(verified.matched.id)!==(provider==='trendyol'?config.pinnedStoreId:config.location))return response(422,{status:'verification_failed'});
    return response(200,{status:'ok',configured:true,revision:rev,...(provider==='trendyol'?{workingStatus:['OPEN','CLOSED'].includes(verified.matched.workingStatus)?verified.matched.workingStatus:'UNKNOWN'}:{})});
