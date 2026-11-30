@@ -55,9 +55,10 @@ function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed:
   const draw = () => {
     const tabs = mode === 'login' || mode === 'activate' || mode === 'owner' ? h('div', { class: 'tabs gate-tabs' },
       h('button', { class: `tab ${mode === 'login' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Giriş'),
-      app.client === 'yonetici'
-        ? h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')
-        : h('button', { class: `tab ${mode === 'activate' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'activate'; draw(); } }, 'İlk Aktivasyon')) : null;
+      h('button', { class: `tab ${mode === 'activate' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'activate'; draw(); } }, 'İlk Aktivasyon'),
+      ...(app.client === 'yonetici'
+        ? [h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')]
+        : [])) : null;
     const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
     let form: HTMLFormElement;
     if (mode === 'login') {
