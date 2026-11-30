@@ -1,6 +1,6 @@
 # Cloud-authoritative multi-device POS — owner decision 2026-11-30
 
-Status: approved direction; isolated table/cash reference executor implemented; CI and production cutover pending.
+Status: approved direction; isolated table/cash reference executor and private session adapter implemented; production cutover pending.
 Supersedes the Windows-primary dependency in the previous architecture and #97
 remote-client target. Does not authorize deleting or replacing production data,
 rotating the current epoch, transferring real credentials through chat, changing
@@ -100,3 +100,16 @@ No production changes in this contract PR.
 `supabase/review/cloud-v7/table-cash-executor.sql` is review-only SQL, not a migration or a public API. It implements a server-side table order open (one catalog item per request), add line, move table, partial/full cash record, and close only at zero due. Prices are read from a synthetic catalog; integer kurus; per-tenant lock and unique open-table constraint; Istanbul daily sequence; current permission lookup, optimistic version, atomic cash row and immutable request receipt (identical retries return original result; changed actor/payload refused). No Windows process participates. The private invoker function receives trusted actor inputs from a future verified session adapter; no public/anon/authenticated access. Synthetic tests cover denied grants, cross-tenant access, stale writes, overpayment, occupied table, exact retries and two simultaneous DB sessions. CI workflow `nohut-cloud-v7-review.yml` is disposable PostgreSQL 16; results must be verified before claiming success.
 
 This is deliberately a small reference slice, NOT existing production schema integration. Coarse tenant serialization is a conservative initial choice; it needs load tests. Catalog modifiers, discounts, mixed/card/guest payments, pickup, refunds, terminal evidence, full business rules, authenticated RPC integration, append-only enforcement for privileged writers, migration/import, offline sync and physical UI still need work. No production schema changes, secrets, transactions or data transfer. Existing Windows production remains unchanged.
+
+## Second increment: authenticated execution boundary (2026-11-30)
+The first executor passed PostgreSQL concurrency and lost-ACK CI (run 46447128694). `session-adapter.sql` now bridges the experimental executor to existing `auth.uid()`, registered devices, application and provider sessions, live `nohut_private.authorize` and `effective_grants`. Actor, tenant, client and grants are derived on the server. The adapter requires active account/device, existing provider session, owner aal2, current permission version, a private time-limited trusted unlock proof, and enabled tenant cutover generation. By default no tenant is enabled. Functions remain private invoker functions; no runtime role or client endpoint is granted. Only disposable test fixtures issue unlock proofs; a secure issuance/revocation/device-approval flow, rate limiting, provider/session security review and production ACL design remain necessary. Tests exercise default-disabled cutover, missing proof, MFA, device mismatch, missing payment grant, shared read across clients, stale permissions/generation and revoked provider session. New exact-head CI pending; no live calls or migrations.
+
+### Existing projection inventory (read-only live schema inspection)
+- `nohut_private.orders`: restaurant + persistent UUID, legacy local ID, channel/table, business day/daily number, totals/paid/due, service/close/cancel state, entity_version and source_revision. Map full status lifecycle, not just reference closed boolean.
+- `pos_tables`: UUID/label and revision; validate table mapping, not just five hard-coded numbers.
+- `products` / `product_versions`: current version pointer and price_kurus, active/available/internal flags. Preserve historical sold version, modifiers/campaigns/custom lines. Never trust client price.
+- `payments`: persistent payment UUID, actor, method, received/change, net/reversal, guest allocation, combined-payment/terminal references and revision. Reference cash row alone is insufficient for complete migration.
+- `app_users`, `devices`, `sessions`, provider `auth.sessions`: existing identity/control plane reusable; strict PIN unlock proof/issuance still needs implementation. No primary-agent secrets in clients.
+- `sync_checkpoints`: V6 ingestion authority stays active; new V7 tables must not be written by legacy projection ingestion or dual authority. Before cutover reconcile every canonical fact and audit, not just totals.
+
+PR #100 continuous synchronization physically verified: seq 7→24, revision 7979→8142, 14 committed transactions/17 events, 0 pending at 18:43 TRT. Preserve this production path; no reset or first-sync replay. V7 review is deliberately separate; the adapter uses existing auth schema but experimental order tables, not production canonical writes.
