@@ -38,3 +38,5 @@ jobs:
           for f in supabase/migrations/*.sql; do pg < "$f"; done
           pg < supabase/review/cloud-v7/session-adapter.sql
           pg < supabase/review/cloud-v7/session-adapter.test.sql
+          pg < supabase/review/cloud-v7/canonical-read-bridge.sql
+          pg < supabase/review/cloud-v7/canonical-read-bridge.test.sql
