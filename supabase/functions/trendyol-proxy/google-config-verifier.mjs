@@ -1,4 +1,4 @@
-// Server-only verification. No polling, review download, write or token export.
+// On-demand Google API reads only. No persistent review cache or token export.
 import {normalizeGoogleConfig} from './shared-windows-config.mjs';
 export function createGoogleVerifier(input,{fetchImpl=fetch}={}){
  const c=normalizeGoogleConfig(input);
@@ -31,6 +31,27 @@ export function createGoogleVerifier(input,{fetchImpl=fetch}={}){
    }
    return {ok:false};
   }catch{return {ok:false};}
+ },
+ async reviewPage(pageToken){
+  const token=await access();
+  const url=new URL('https://mybusiness.googleapis.com/v4/accounts/'+c.account+'/locations/'+c.location+'/reviews');
+  url.searchParams.set('pageSize','20');
+  url.searchParams.set('orderBy','updateTime desc');
+  if(pageToken!=null){
+   if(typeof pageToken!=='string'||pageToken.length>2048||!pageToken.length)throw Error('invalid_page');
+   url.searchParams.set('pageToken',pageToken);
+  }
+  const data=await request(url,{method:'GET',headers:{Authorization:'Bearer '+token}});
+  if(!data||!Array.isArray(data.reviews??[])||(data.reviews??[]).length>20)throw Error('invalid_provider_response');
+  const stars={ONE:1,TWO:2,THREE:3,FOUR:4,FIVE:5};
+  const rows=(data.reviews??[]).map(r=>{
+   if(typeof r.reviewId!=='string'||!r.reviewId.length||r.reviewId.length>512||!Object.hasOwn(stars,r.starRating))throw Error('invalid_review');
+   // Do not relay profile URLs or reviewer names. Text is live and never stored.
+   return {reviewId:r.reviewId,stars:stars[r.starRating],comment:typeof r.comment==='string'?r.comment.slice(0,8000):'',updatedAt:typeof r.updateTime==='string'?r.updateTime.slice(0,64):null,reply:typeof r.reviewReply?.comment==='string'?r.reviewReply.comment.slice(0,8000):null};
+  });
+  const next=data.nextPageToken??null;
+  if(next!==null&&(typeof next!=='string'||!next.length||next.length>2048))throw Error('invalid_page');
+  return {reviews:rows,nextPageToken:next};
  },
  async reviewSummary(){
   const token=await access();
