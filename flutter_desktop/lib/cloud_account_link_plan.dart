@@ -44,13 +44,14 @@ class CloudAccountLinkPlan {
         accounts.length != 1) {
       throw const CloudAccountLinkException('ambiguous_employee');
     }
-    final current = accounts.single;
-    if (profiles.single['active'] != true || current['active'] != true ||
-        current['isOwner'] != false || current['employeeId'] != id ||
-        current['username'] != localName || current['role'] != role) {
+    // This is a single auth account, not the persisted POS state root.
+    final liveAccount = accounts.single;
+    if (profiles.single['active'] != true || liveAccount['active'] != true ||
+        liveAccount['isOwner'] != false || liveAccount['employeeId'] != id ||
+        liveAccount['username'] != localName || liveAccount['role'] != role) {
       throw const CloudAccountLinkException('stale_or_inactive_link');
     }
-    final currentGrants = current['grants'];
+    final currentGrants = liveAccount['grants'];
     final displayedGrants = user['grants'];
     if (currentGrants is! List || displayedGrants is! List ||
         currentGrants.length != displayedGrants.length ||
