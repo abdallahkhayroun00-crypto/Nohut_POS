@@ -20,7 +20,17 @@ void main() {
   setUp(() async {
     received.clear();
     dir = Directory.systemTemp.createTempSync('nohut-lan-auth');
-    store = PosStore(databaseFile: '${dir.path}/db');
+    // Linked accounts must refer to real synthetic employee profiles.
+    // Seed at creation to preserve the revision-zero assumptions in LAN tests.
+    debugSeedEmployees = [
+      {'id': 7, 'name': 'Ayşe', 'active': true},
+      {'id': 3, 'name': 'Deniz', 'active': true},
+    ];
+    try {
+      store = PosStore(databaseFile: '${dir.path}/db');
+    } finally {
+      debugSeedEmployees = null;
+    }
     auth = LocalAuth(store.authDatabase, iterations: 1000);
     await auth.createUser(username: 'sahip', password: 'owner-pass-1', role: 'Yönetici', isOwner: true);
     final ayse = await auth.createUser(

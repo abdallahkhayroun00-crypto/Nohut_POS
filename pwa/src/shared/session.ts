@@ -45,13 +45,16 @@ const setFlag = (on: boolean) => {
 };
 
 export const authErrors: Record<string, string> = {
-  invalid_credentials: 'Kullanıcı adı veya PIN hatalı.',
+  invalid_credentials: 'Giriş bilgileri hatalı.',
+  owner_setup_required: 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
+  mfa_not_enrolled: 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   weak_pin: 'PIN 5 haneli rakam olmalı.',
   invalid_pin: 'PIN hatalı.',
   password_required: 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   auth_required: 'Oturum bitti. Yeniden giriş yapın.',
+  inactive: 'Hesabınız devre dışı. İşletme sahibine başvurun.',
   signup_not_available: 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   not_configured: 'Bulut bağlantısı yapılandırılmadı.',
   bad_request: 'Girilen bilgiler geçersiz.',
@@ -75,7 +78,7 @@ export class SessionClient {
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
       if (!res.ok) {
-        if (data.error === 'session_revoked' || data.error === 'device_revoked' || data.error === 'password_required' || data.error === 'auth_required') {
+        if (data.error === 'session_revoked' || data.error === 'device_revoked' || data.error === 'password_required' || data.error === 'auth_required' || data.error === 'inactive') {
           this.access = '';
           setFlag(false);
         }
@@ -94,6 +97,9 @@ export class SessionClient {
 
   /** First login on a phone or re-login: username + PIN. No password exists. */
   login(username: string, pin: string) { return this.call('login', { username, pin, label: label() }); }
+  ownerLogin(username: string, password: string, code: string, pin: string) {
+    return this.call('owner-login', { username, password, code, pin, label: label() });
+  }
   activate(username: string, code: string, pin: string) {
     return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), pin, label: label() });
   }

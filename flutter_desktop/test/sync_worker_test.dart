@@ -19,6 +19,7 @@ class FakeServer implements SyncTransport {
   int calls = 0;
   bool loseNextAck = false, offline = false, omitWatermark = false;
   bool revoked = false;
+  void Function()? afterCommit;
 
   @override
   Future<IngestResult> ingest(SyncTransaction tx) async {
@@ -41,6 +42,7 @@ class FakeServer implements SyncTransport {
     committed[tx.txId] = tx.bodySha256;
     appliedEvents.addAll(tx.events.map((e) => e.eventId));
     lastSeq = tx.lastSeq;
+    afterCommit?.call();
     if (loseNextAck) {
       loseNextAck = false;
       throw const SyncNetworkException('yanıt kayboldu'); // committed!
@@ -221,4 +223,34 @@ void main() {
     expect(syncStateValue(db, 'last_acked_revision'), '${tx.sourceRevision}');
     expect(syncStateValue(db, 'last_sync_at'), now.toIso8601String());
   });
+  test('restore fence appearing during ingest retains ACK and stops next group', () async {
+    change(0);
+    change(1);
+    server.afterCommit = () => setSyncState(db, 'remote_execution_blocked', 'restore_reconciliation_required');
+    expect(await worker.flush(), 0);
+    expect(server.calls, 1);
+    expect(pendingOutbox(db), hasLength(2));
+    expect(await worker.flush(manual: true), 0);
+    expect(server.calls, 1);
+  });
+
+  test('authority epoch change during ingest does not ACK old group', () async {
+    change(0);
+    change(1);
+    server.afterCommit = () => setSyncState(db, 'authority_epoch', '22222222222242228222222222222222');
+    expect(await worker.flush(), 0);
+    expect(server.calls, 1);
+    expect(pendingOutbox(db), hasLength(2));
+  });
+
+  test('disposing during ingest stops subsequent calls and retains receipt', () async {
+    change(0);
+    change(1);
+    server.afterCommit = worker.dispose;
+    expect(await worker.flush(), 0);
+    expect(server.calls, 1);
+    expect(pendingOutbox(db), hasLength(2));
+    expect(await worker.flush(), 0);
+  });
+
 }

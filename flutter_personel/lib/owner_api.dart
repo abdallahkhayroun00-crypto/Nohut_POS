@@ -75,6 +75,24 @@ class OwnerApi extends NohutApi {
       throw const FormatException('Yönetim uygulaması yalnızca işletme sahibi içindir.');
     }
   }
+  Future<void> loginOwnerDevice(String username, String password, String code, String pin) async {
+    final c = cloud;
+    if (c == null) throw const FormatException('Bulut bağlantısı yapılandırılmadı.');
+    await c.ownerLogin(username, password, code, pin);
+    if (c.info?.isOwner != true) {
+      await c.logout();
+      throw const FormatException('İşletme sahibi yetkisi gerekli.');
+    }
+  }
+  Future<void> unlockOwnerDevice(String pin) async {
+    final c = cloud;
+    if (c == null) throw const FormatException('Bulut bağlantısı yapılandırılmadı.');
+    await c.unlock(pin);
+    if (c.info?.isOwner != true) {
+      await c.logout();
+      throw const FormatException('İşletme sahibi yetkisi gerekli.');
+    }
+  }
   @override
   Future<void> activate({required String username,required String code,required String pin}) async {
     throw const FormatException('Yönetim hesabı Windows’ta oluşturulur; kullanıcı adı ve PIN ile girin.');
