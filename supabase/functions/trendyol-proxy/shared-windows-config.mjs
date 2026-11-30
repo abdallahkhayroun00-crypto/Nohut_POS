@@ -1,0 +1,101 @@
+// Shared Windows configuration service. No scheduler, no credential export.
+// Private server module; not mounted by index.ts until the trusted Windows
+// authorization adapter and deployment storage have been reviewed.
+import { loadProxyConfig } from './config.mjs';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const fields = ['apiBase','supplierId','apiKey','apiSecret','executorUser','pinnedStoreId'];
+const envNames = {
+ apiBase:'NOHUT_TRENDYOL_API_BASE',supplierId:'NOHUT_TRENDYOL_SUPPLIER_ID',
+ apiKey:'NOHUT_TRENDYOL_API_KEY',apiSecret:'NOHUT_TRENDYOL_API_SECRET',
+ executorUser:'NOHUT_TRENDYOL_EXECUTOR_USER',pinnedStoreId:'NOHUT_TRENDYOL_STORE_ID'
+};
+function normalize(tenant, input) {
+ if (!input || typeof input!=='object' || Array.isArray(input)
+ || Object.keys(input).some(k=>!fields.includes(k))
+ || fields.some(k=>input[k]!=null && (typeof input[k]!=='string'||input[k].length>512))) throw Error('invalid_config');
+ const values = Object.fromEntries(fields.map(k=>[envNames[k],input[k]??'']));
+ return loadProxyConfig(k=>k==='NOHUT_TRENDYOL_PROXY_ENABLED'?'true':k==='NOHUT_TRENDYOL_RESTAURANT_ID'?tenant:values[k]);
+}
+function aad(tenant,revision) { return encoder.encode('nohut-trendyol-config-v1:'+tenant+':'+revision); }
+const hex = b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+function unhex(s) {
+ if(typeof s!=='string'||s.length%2||!/^[0-9a-f]+$/.test(s)||s.length>16384) throw Error('invalid_envelope');
+ return Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+}
+// Key is supplied by server-only secret storage, never by a Windows client.
+export async function createConfigCipher(rawKey, cryptoImpl=globalThis.crypto) {
+ if(!(rawKey instanceof Uint8Array)||rawKey.length!==32) throw Error('invalid_wrapping_key');
+ const key=await cryptoImpl.subtle.importKey('raw',rawKey,{name:'AES-GCM'},false,['encrypt','decrypt']);
+ return {
+  async seal(tenant,revision,config) {
+   const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
+   const payload=Object.fromEntries(fields.map(k=>[k,config[k]??null]));
+   const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(tenant,revision)},key,encoder.encode(JSON.stringify(payload)));
+   return {iv:hex(iv),ciphertext:hex(encrypted)};
+  },
+  async open(tenant,revision,envelope) {
+   const iv=unhex(envelope.iv);
+   if(iv.length!==12) throw Error('invalid_envelope');
+   const plain=await cryptoImpl.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(tenant,revision)},key,unhex(envelope.ciphertext));
+   return normalize(tenant,JSON.parse(decoder.decode(plain)));
+  }
+ };
+}
+function response(status,body) {
+ return new Response(JSON.stringify({version:1,...body}),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+}
+// ports.authorize must derive tenant/user/device/client from verified session,
+// trusted Windows device proof, fresh permissions and owner MFA for save.
+// It must never trust body identity. storage.compareAndSet is atomic.
+// read is metadata only; verify is a user-triggered GET, never a periodic poll.
+export function createSharedWindowsConfigHandler({authorize,storage,cipher,createClient,enabled=false}) {
+ return async req=>{
+  if(!enabled) return response(503,{status:'disabled'});
+  if(req.method!=='POST') return response(405,{status:'method_not_allowed'});
+  let body;
+  try {
+   const reader=req.body?.getReader();
+   if(!reader) return response(400,{status:'invalid_request'});
+   let bytes=0; const chunks=[];
+   for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>8192){await reader.cancel();return response(400,{status:'invalid_request'});}chunks.push(value);}
+   const all=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.length;}
+   body=JSON.parse(decoder.decode(all));
+  }catch{return response(400,{status:'invalid_request'});}
+  const allowed=body?.action==='save'?['version','action','expectedRevision','config']:['version','action'];
+  if(!body||typeof body!=='object'||Array.isArray(body)||body.version!==1||!['save','status','verify'].includes(body.action)
+   ||Object.keys(body).some(k=>!allowed.includes(k))) return response(400,{status:'invalid_request'});
+  try {
+   const actor=await authorize(req,body.action);
+   if(!actor||actor.client!=='windows'||actor.trusted!==true||!uuid.test(actor.restaurantId)
+    ||(body.action==='save'&&(actor.owner!==true||actor.aal!=='aal2'))) return response(403,{status:'denied'});
+   const tenant=actor.restaurantId.toLowerCase();
+   const existing=await storage.read(tenant);
+   const rev=existing?.revision??0;
+   if(body.action==='status') return response(200,{status:'ok',configured:!!existing,revision:rev});
+   if(body.action==='save'){
+    if(!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0) return response(400,{status:'invalid_request'});
+    if(body.expectedRevision!==rev) return response(409,{status:'conflict'});
+    let config;
+    try{config=normalize(tenant,body.config);}catch{return response(400,{status:'invalid_config'});}
+    // Verify the store before persisting. No PUT and no order/customer reads.
+    const verified=await createClient(config).getStores({page:0,size:50});
+    if(!verified.ok||!verified.matched||!/^\d{1,20}$/.test(String(verified.matched.id)))return response(422,{status:'verification_failed'});
+    config.pinnedStoreId=String(verified.matched.id);
+    const next=rev+1;
+    const envelope=await cipher.seal(tenant,next,config);
+    // Authorize again before persistence after provider network wait.
+    const fresh=await authorize(req,'save');
+    if(!fresh||fresh.restaurantId.toLowerCase()!==tenant||fresh.userId!==actor.userId||fresh.client!=='windows'||fresh.trusted!==true||fresh.owner!==true||fresh.aal!=='aal2')return response(403,{status:'denied'});
+    if(!await storage.compareAndSet(tenant,rev,{revision:next,...envelope}))return response(409,{status:'conflict'});
+    return response(200,{status:'ok',configured:true,revision:next});
+   }
+   if(!existing)return response(404,{status:'not_configured'});
+   const config=await cipher.open(tenant,rev,existing);
+   const verified=await createClient(config).getStores({page:0,size:50});
+   if(!verified.ok||!verified.matched||String(verified.matched.id)!==config.pinnedStoreId)return response(422,{status:'verification_failed'});
+   return response(200,{status:'ok',configured:true,revision:rev,workingStatus:['OPEN','CLOSED'].includes(verified.matched.workingStatus)?verified.matched.workingStatus:'UNKNOWN'});
+  }catch{return response(503,{status:'unavailable'});}
+ };
+}
