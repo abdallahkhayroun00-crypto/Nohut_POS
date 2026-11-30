@@ -99,3 +99,28 @@ export function createSharedWindowsConfigHandler({authorize,storage,cipher,creat
   }catch{return response(503,{status:'unavailable'});}
  };
 }
+
+// Real PostgreSQL storage adapter, to be supplied a dedicated restricted
+// server SQL connection. Never call with a browser/client connection.
+export function createPgConfigStorage(sql) {
+ return {
+  async read(tenant) {
+   const rows=await sql`select revision,iv,ciphertext from nohut_private.trendyol_shared_config where restaurant_id=${tenant}::uuid`;
+   if(!rows.length)return null;
+   const revision=Number(rows[0].revision);
+   if(!Number.isSafeInteger(revision)||revision<1)throw Error('invalid_revision');
+   return {revision,iv:rows[0].iv,ciphertext:rows[0].ciphertext};
+  },
+  async compareAndSet(tenant,expected,row) {
+   if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(row.revision)||row.revision!==expected+1)throw Error('invalid_revision');
+   const result=expected===0
+    ?await sql`insert into nohut_private.trendyol_shared_config(restaurant_id,revision,iv,ciphertext)
+      values(${tenant}::uuid,${row.revision},${row.iv},${row.ciphertext})
+      on conflict(restaurant_id) do nothing returning revision`
+    :await sql`update nohut_private.trendyol_shared_config set revision=${row.revision},
+       iv=${row.iv},ciphertext=${row.ciphertext},updated_at=clock_timestamp()
+       where restaurant_id=${tenant}::uuid and revision=${expected} returning revision`;
+   return result.length===1;
+  }
+ };
+}
