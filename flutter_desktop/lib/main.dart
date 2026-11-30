@@ -80,7 +80,7 @@ const dark = Color(0xff123e30);
 const cream = Color(0xfff6f2e7);
 const emerald = Color(0xff3b7550);
 
-void main(List<String> arguments) {
+void main([List<String> arguments = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
   if (isRemoteWindowsLaunch(arguments)) {
     runApp(const RemoteWindowsApp());
