@@ -13,7 +13,7 @@ class FakeRemoteAuth implements RemoteWindowsAuth {
     return next;
   }
   @override
-  Future<RemoteLoginResult> verifyOwner(String password, String totp) async {
+  Future<RemoteLoginResult> verifyOwner(String password, String totp, {String? email}) async {
     ownerChecks++;
     return next;
   }
