@@ -53,7 +53,7 @@ test('handler refuses non-POST, disabled proxy, missing token, wrong tenant, and
   assert.equal(rDisabled.status, 503);
   assert.equal((await rDisabled.json()).status, 'proxy_disabled');
 
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const handler = createTrendyolProxyHandler({
     config,
     tgo: createTgoClient(config, { fetchImpl: async () => new Response('{}', { status: 200 }) }),
@@ -71,7 +71,7 @@ test('handler refuses non-POST, disabled proxy, missing token, wrong tenant, and
 
 test('verify performs read-only GET /stores and never leaks credentials or customer data', async () => {
   const calls = [];
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async (url, init) => {
       calls.push({ url, method: init.method, redirect: init.redirect });
@@ -111,7 +111,7 @@ test('verify performs read-only GET /stores and never leaks credentials or custo
 });
 
 test('B4 + N2: poll projects unitSellingPrice, removed/extra ingredients, nested modifiers, paymentType, storePickupSelected and KVKK masking', async () => {
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async () =>
       new Response(
@@ -211,7 +211,7 @@ test('B2 + N3: execute uses {action, packageId, preparationMinutes}, validates p
   let putCalls = 0;
   let force504 = false;
   let throwDb = false;
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async (url, init) => {
       if (init.method === 'GET' && url.includes('/packages/pkg-42')) {
@@ -285,7 +285,7 @@ test('B2 + N3: execute uses {action, packageId, preparationMinutes}, validates p
 test('N1: store_status_set refuses mismatched payload.storeId, confirms matching OPEN->CLOSED with readback', async () => {
   let workingStatus = 'OPEN';
   let putCalls = 0;
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async (url, init) => {
       if (init.method === 'GET' && url.includes('/stores')) {
@@ -336,7 +336,7 @@ test('N1: store_status_set refuses mismatched payload.storeId, confirms matching
 test('Claude review note #1: simultaneous execute calls on same lease yield 1 confirmed + 1 conflict, no double effect', async () => {
   let putCalls = 0;
   let accepted = false;
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async (url, init) => {
       if (init.method === 'GET' && url.includes('/packages/pkg-race')) {
@@ -377,7 +377,7 @@ test('Claude review note #1: simultaneous execute calls on same lease yield 1 co
 
 test('Claude review note #2: per-agent read rate limit returns 429 after cap without blocking execute', async () => {
   let now = 1_700_000_000_000;
-  const config = loadProxyConfig(makeEnv());
+  const config = { ...loadProxyConfig(makeEnv()), verificationOnly: false };
   const tgo = createTgoClient(config, {
     fetchImpl: async (url, init) => {
       if (init.method === 'GET' && url.includes('/stores')) {
@@ -415,3 +415,35 @@ test('Claude review note #2: per-agent read rate limit returns 429 after cap wit
   assert.equal(r4.status, 200);
 });
 
+
+
+test('production configuration allows only authenticated verify and store reads; never polls packages or writes', async () => {
+  const config = loadProxyConfig(makeEnv());
+  assert.equal(config.verificationOnly, true);
+  let calls = 0;
+  const handler = createTrendyolProxyHandler({
+    config,
+    tgo: {
+      getStores: async () => {
+        calls++;
+        return { ok: true, matched: { id: '42', name: 'Synthetic', workingStatus: 'OPEN', workingHours: [] } };
+      },
+    },
+    ports: {
+      authenticateAgent: async () => ({ restaurantId: SYNTH_RESTAURANT }),
+      validateCommandLease: async () => { throw new Error('must never reach lease'); },
+    },
+  });
+  for (const action of ['poll', 'execute', 'reconcile', 'store_status_set']) {
+    const result = await handler(makeReq({ version: 1, action }));
+    assert.equal(result.status, 503);
+    assert.equal((await result.json()).status, 'proxy_disabled');
+  }
+  assert.equal(calls, 0);
+  for (const action of ['verify', 'store_status_read']) {
+    const result = await handler(makeReq({ version: 1, action }));
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).status, 'ok');
+  }
+  assert.equal(calls, 2);
+});
