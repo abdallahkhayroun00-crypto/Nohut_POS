@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/functions/trendyol-proxy/**'
       - '.github/workflows/nohut-trendyol-shared-config.yml'
+      - 'supabase/review/trendyol-shared-config/**'
+      - 'supabase/review/google-shared-config/**'
 permissions:
   contents: read
 jobs:
@@ -16,3 +18,33 @@ jobs:
         with:
           node-version: '22'
       - run: node --test supabase/functions/trendyol-proxy/shared-windows-config.test.mjs supabase/functions/trendyol-proxy/google-shared-config.test.mjs
+
+  owner-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+          POSTGRES_DB: nohut_shared_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nohut_shared_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test private owner guard on migrated schema
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d nohut_shared_synthetic "$@"; }
+          pg -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role nohut_qr_runtime nologin nosuperuser nobypassrls nocreatedb nocreaterole noreplication;'
+          pg < supabase/ci/supabase_auth_stub.sql
+          for f in supabase/migrations/*.sql; do pg < "$f"; done
+          pg < supabase/review/trendyol-shared-config/storage.sql
+          pg < supabase/review/google-shared-config/storage.sql
+          pg < supabase/review/trendyol-shared-config/owner-guard.sql
+          pg < supabase/review/trendyol-shared-config/owner-guard.test.sql
