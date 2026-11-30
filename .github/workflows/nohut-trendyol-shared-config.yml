@@ -53,3 +53,14 @@ jobs:
           pg < supabase/review/trendyol-shared-config/owner-guard.test.sql
           pg < supabase/review/trendyol-shared-config/runtime.sql
           pg < supabase/review/trendyol-shared-config/runtime.test.sql
+
+  edge-entrypoints:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check both Edge Function entrypoints
+        run: deno check supabase/functions/trendyol-shared-config/index.ts supabase/functions/google-shared-config/index.ts
