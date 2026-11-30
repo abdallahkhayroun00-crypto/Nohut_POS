@@ -157,6 +157,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       // Save rotation even after a wrong PIN; access stays private in this method.
       await vault.save({...saved, 'refresh': rotated});
       final who = await _who(access, id);
+      if (who['username'] != saved['username']) throw const RemoteRequestError(403);
       final verdict = await _rpc('nohut_verify_pin',
         {'p_device_id': id, 'p_pin': pin}, access);
       if (verdict == 'wrong') return _refused;
@@ -238,10 +239,10 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       _clearChallenge();
       return _ok;
     } on RemoteRequestError catch (e) {
-      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, body: {}); } catch (_) {} }
+      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {} }
       return e.status == 400 || e.status == 401 || e.status == 403 ? _refused : _unavailable;
     } catch (_) {
-      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, body: {}); } catch (_) {} }
+      if (access != null) { try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {} }
       return _unavailable;
     }
   }
@@ -256,7 +257,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
     _clearChallenge();
     await vault.clear();
     if (access != null) {
-      try { await _call('/auth/v1/logout', bearer: access, body: {}); } catch (_) {}
+      try { await _call('/auth/v1/logout', bearer: access, query: {'scope': 'local'}, body: {}); } catch (_) {}
     }
   }
 
