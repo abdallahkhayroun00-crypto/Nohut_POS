@@ -60,6 +60,46 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
     ]);
   }
 
+  Widget _accounts(Object? raw) {
+    if (raw is! List || !raw.every((v) => v is Map)) {
+      return const Text('Açık hesap verisi henüz alınamadı.');
+    }
+    final accounts = raw.cast<Map>();
+    final known = accounts.every((v) => v['dueCents'] is int);
+    final due = known
+        ? accounts.fold<int>(0, (sum, v) => sum + (v['dueCents'] as int))
+        : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _metric('Açık hesap kalan tutarı', _money(due)),
+      const Text('Açık hesap bakiyesi tahsilat veya kâr değildir.'),
+      if (accounts.isEmpty) const Text('Gösterilecek açık hesap yok.'),
+      for (final account in accounts)
+        ListTile(
+          title: Text(account['source'] == 'Masa' && account['table'] is int
+            ? 'Masa ${account['table']}'
+            : '${account['source'] ?? '—'} #${account['dailyNumber'] ?? '—'}'),
+          subtitle: Text('Toplam: ${_money(account['totalCents'])} · Ödenen: ${_money(account['paidCents'])}'),
+          trailing: Text('Kalan: ${_money(account['dueCents'])}'),
+        ),
+    ]);
+  }
+
+  Widget _employees(Object? raw) {
+    if (raw is! List || !raw.every((v) => v is Map)) {
+      return const Text('Personel verisi henüz alınamadı.');
+    }
+    final employees = raw.cast<Map>();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (employees.isEmpty) const Text('Gösterilecek personel kaydı yok.'),
+      for (final employee in employees)
+        ListTile(title: Text(employee['name'] is String ? employee['name'] as String : '—'),
+          trailing: Text(switch (employee['active']) {
+            true => 'Aktif', false => 'Pasif', _ => '—',
+          })),
+      const Text('Personel performansı bu bulut görünümünde henüz hesaplanmıyor.'),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<RemoteJson>(
     future: _data,
@@ -110,6 +150,12 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
                 subtitle: Text('${o['status'] ?? '—'}'),
                 trailing: Text(_money(o['totalCents'])),
               ),
+            const SizedBox(height: 16),
+            const Text('Finans · Açık hesaplar', style: TextStyle(fontWeight: FontWeight.bold)),
+            _accounts(d['openAccounts']),
+            const SizedBox(height: 16),
+            const Text('Personel listesi', style: TextStyle(fontWeight: FontWeight.bold)),
+            _employees(d['employees']),
           ],
         ],
       );
