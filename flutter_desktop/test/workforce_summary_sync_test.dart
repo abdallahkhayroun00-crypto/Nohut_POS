@@ -39,11 +39,11 @@ void main() {
     // Manual Mesai entries
     applyWorkCommand(store, {
       'action': 'work_save', 'requestId': 'w-a-1',
-      'date': '2026-11-23', 'start': '09:00', 'end': '18:00', 'breakMinutes': 60,
+      'date': '2026-11-23', 'start': '09:00', 'end': '17:00', 'breakMinutes': 0,
     }, actorId: 2, actorName: 'Synthetic Staff A', now: DateTime.utc(2026, 11, 23, 18));
     applyWorkCommand(store, {
       'action': 'work_save', 'requestId': 'w-a-2',
-      'date': '2026-11-25', 'start': '09:00', 'end': '18:00', 'breakMinutes': 60,
+      'date': '2026-11-25', 'start': '09:00', 'end': '17:00', 'breakMinutes': 0,
     }, actorId: 2, actorName: 'Synthetic Staff A', now: DateTime.utc(2026, 11, 25, 18));
     applyWorkCommand(store, {
       'action': 'work_save', 'requestId': 'w-nr-1',
