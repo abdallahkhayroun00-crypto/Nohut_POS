@@ -1,10 +1,10 @@
 -- REVIEW ONLY. No actual card charge, terminal API, public RPC or production migration.
--- Only a future trusted terminal/provider verifier may create evidence.
--- The fixture is not an evidence issuer; production grants are intentionally absent.
+-- Owner decision: manual card recording, as in current Windows recordPayment.
+-- This records an externally completed payment; it does not authorize a charge.
 create function nohut_v7_review.canonical_split_session(
  p_device uuid,p_permission_version bigint,p_generation bigint,p_request uuid,
  p_order uuid,p_expected_version bigint,p_cash bigint,p_card bigint,p_received_kurus bigint,
- p_guest uuid,p_evidence uuid)
+ p_guest uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare
  ctx record; gate nohut_v7_review.canonical_write_gate%rowtype;
@@ -12,7 +12,7 @@ declare
  o nohut_private.orders%rowtype;
  employee uuid; actor_label text; amount_paid numeric;
  revision bigint; at_time timestamptz; payment_id uuid; event_id uuid;
- card_payment_id uuid; cash_payment_id uuid; proof nohut_v7_review.card_evidence%rowtype;
+ card_payment_id uuid; cash_payment_id uuid;
  guest nohut_private.guest_checks%rowtype; guest_count bigint; amount_total bigint;
  payload jsonb; answer jsonb;
 begin
@@ -21,7 +21,7 @@ begin
     or p_card is null or p_card not between 0 and 1000000000000
     or p_cash+p_card not between 1 and 1000000000000
     or p_received_kurus is null or p_received_kurus not between p_cash and 1000000000000
-    or (p_cash=0 and p_received_kurus<>0) or ((p_card>0) is distinct from (p_evidence is not null))
+    or (p_cash=0 and p_received_kurus<>0)
  then raise exception 'invalid_split' using errcode='22023'; end if;
  amount_total:=p_cash+p_card;
  select * into strict ctx from nohut_v7_review.session_context(
@@ -39,7 +39,7 @@ begin
     where e.restaurant_id=ctx.tenant_id and e.retired_at is null)
  then raise exception 'legacy_authority_active' using errcode='42501'; end if;
  payload:=jsonb_build_object('order_id',p_order,'expected_version',p_expected_version,
-    'cash_kurus',p_cash,'card_kurus',p_card,'received_kurus',p_received_kurus,'guest_id',p_guest,'evidence_id',p_evidence);
+    'cash_kurus',p_cash,'card_kurus',p_card,'received_kurus',p_received_kurus,'guest_id',p_guest,'card_mode',case when p_card>0 then 'manual' else null end);
  select * into old from nohut_v7_review.canonical_receipt r
    where r.tenant_id=ctx.tenant_id and r.request_id=p_request;
  if found then
@@ -96,19 +96,10 @@ begin
    if not found or amount_total>guest.balance_kurus then raise exception 'guest_overpayment_or_unknown' using errcode='22023'; end if;
    if guest.source_revision>gate.last_revision then raise exception 'revision_baseline_stale' using errcode='40001'; end if;
  end if;
- if p_card>0 then
-   select * into proof from nohut_v7_review.card_evidence e where e.tenant_id=ctx.tenant_id and e.evidence_id=p_evidence for update;
-   if not found or proof.order_id<>p_order or proof.generation<>p_generation or proof.amount_kurus<>p_card
-    or proof.expected_version<>p_expected_version or proof.guest_id is distinct from p_guest
-    or proof.consumed_request is not null or proof.approved_at>clock_timestamp()
-   then raise exception 'verified_card_evidence_required' using errcode='42501'; end if;
- end if;
+ -- Never bypass a previously pending terminal operation or evidence.
  if exists(select 1 from nohut_v7_review.card_evidence e where e.tenant_id=ctx.tenant_id and e.order_id=p_order
-    and e.consumed_request is null and e.evidence_id is distinct from p_evidence)
+    and e.consumed_request is null)
  then raise exception 'other_card_evidence_pending' using errcode='22023'; end if;
- if p_card>0 and exists(select 1 from nohut_private.payments p where p.restaurant_id=ctx.tenant_id
-    and p.transaction_id=proof.transaction_id)
- then raise exception 'card_transaction_already_recorded' using errcode='23505'; end if;
  -- Synthetic gate is seeded with a verified baseline revision; refuse if
  -- a legacy checkpoint or current affected row is ahead of that baseline.
  if gate.last_revision<o.source_revision or exists(select 1 from nohut_private.sync_checkpoints c
@@ -129,9 +120,7 @@ begin
    insert into nohut_private.payments(restaurant_id,order_id,payment_id,method,
     amount_kurus,net_kurus,employee_id,actor_label,recorded_at,entity_version,source_revision,updated_at,reversed,local_guest_id,transaction_id)
    values(ctx.tenant_id,p_order,card_payment_id,'kart',p_card,p_card,employee,actor_label,
-    at_time,1,revision,at_time,false,guest.local_id,proof.transaction_id);
-   update nohut_v7_review.card_evidence e set consumed_request=p_request,consumed_payment=card_payment_id
-    where e.tenant_id=ctx.tenant_id and e.evidence_id=p_evidence;
+    at_time,1,revision,at_time,false,guest.local_id,null);
  end if;
  if guest_count>0 then
    update nohut_private.guest_checks g set paid_kurus=g.paid_kurus+amount_total,
@@ -144,15 +133,15 @@ begin
  where x.restaurant_id=ctx.tenant_id and x.order_id=p_order returning * into o;
  insert into nohut_private.order_events(restaurant_id,order_id,event_id,message,
   entity_version,source_revision,updated_at)
- values(ctx.tenant_id,p_order,event_id,'Ödeme · Cloud',1,revision,at_time);
+ values(ctx.tenant_id,p_order,event_id,case when p_card>0 then 'Kart (manuel kayıt) · Cloud' else 'Nakit ödeme · Cloud' end,1,revision,at_time);
  answer:=jsonb_build_object('status','confirmed','request_id',p_request,
   'cash_payment_id',cash_payment_id,'card_payment_id',card_payment_id,'order_id',p_order,'version',o.entity_version,
   'total_kurus',o.total_kurus,'paid_kurus',o.paid_kurus,'due_kurus',o.due_kurus,
-  'change_kurus',p_received_kurus-p_cash,'source_revision',revision);
+  'change_kurus',p_received_kurus-p_cash,'card_mode',case when p_card>0 then 'manual' else null end,'bank_authorization',false,'source_revision',revision);
  insert into nohut_v7_review.canonical_receipt(tenant_id,request_id,actor_id,generation,operation,payload,result)
  values(ctx.tenant_id,p_request,ctx.actor_id,p_generation,'split_payment',payload,answer);
  update nohut_v7_review.canonical_write_gate g set last_revision=revision where g.tenant_id=ctx.tenant_id;
  return answer;
 end $$;
-revoke all on function nohut_v7_review.canonical_split_session(uuid,bigint,bigint,uuid,uuid,bigint,bigint,bigint,bigint,uuid,uuid)
+revoke all on function nohut_v7_review.canonical_split_session(uuid,bigint,bigint,uuid,uuid,bigint,bigint,bigint,bigint,uuid)
  from public,anon,authenticated,service_role;
