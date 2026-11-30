@@ -132,7 +132,7 @@ export function createPgConfigStorage(sql) {
 // OAuth credential fields exactly match the existing Windows DPAPI record.
 export function normalizeGoogleConfig(input) {
  const keys=['clientId','clientSecret','refresh','account','location'];
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||keys.some(k=>typeof input[k]!=='string'||input[k].length<1||input[k].length>4096)||!(/^[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com$/).test(input.clientId)||!(/^\\d{1,30}$/).test(input.account)||!(/^\\d{1,30}$/).test(input.location))throw Error('invalid_config');
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||keys.some(k=>typeof input[k]!=='string'||input[k].length<1||input[k].length>4096)||!(/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/).test(input.clientId)||!(/^\d{1,30}$/).test(input.account)||!(/^\d{1,30}$/).test(input.location))throw Error('invalid_config');
  return Object.fromEntries(keys.map(k=>[k,input[k]]));
 }
 
