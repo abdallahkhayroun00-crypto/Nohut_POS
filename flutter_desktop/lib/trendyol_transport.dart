@@ -20,7 +20,7 @@ import 'dart:io';
 import 'pos_logic.dart';
 import 'qr_publish_transport.dart' show QrCommandBinding;
 
-enum TrendyolSource { local, cloud }
+enum TrendyolSource { local, cloud, blocked }
 
 /// The single polling authority for this restaurant.
 class TrendyolSourceMode {
@@ -32,17 +32,21 @@ class TrendyolSourceMode {
   static const cloudBuildEnabled = bool.fromEnvironment(
     'NOHUT_TRENDYOL_CLOUD_PROXY', defaultValue: false);
 
-  /// Reads `settings.trendyolSource` = `{mode, epoch}`. Anything unknown,
-  /// malformed, or cloud in a build without the proxy falls back to local,
-  /// which is today's behaviour.
+  /// A missing setting is legacy local mode. Explicit cloud or malformed
+  /// settings never fall back to local: this could duplicate provider work.
   static TrendyolSourceMode of(Map? settings, {bool cloudEnabled = cloudBuildEnabled}) {
     final v = settings?['trendyolSource'];
-    if (v is Map && v['mode'] == 'cloud' && cloudEnabled &&
-        v['epoch'] is int && (v['epoch'] as int) >= 1) {
-      return TrendyolSourceMode(TrendyolSource.cloud, v['epoch'] as int);
+    if (settings == null || !settings.containsKey('trendyolSource')) {
+      return const TrendyolSourceMode(TrendyolSource.local, 0);
     }
-    final epoch = v is Map && v['epoch'] is int ? v['epoch'] as int : 0;
-    return TrendyolSourceMode(TrendyolSource.local, epoch);
+    final epoch = v is Map && v['epoch'] is int ? v['epoch'] as int : -1;
+    if (v is Map && v['mode'] == 'local' && epoch >= 0) {
+      return TrendyolSourceMode(TrendyolSource.local, epoch);
+    }
+    if (v is Map && v['mode'] == 'cloud' && cloudEnabled && epoch >= 1) {
+      return TrendyolSourceMode(TrendyolSource.cloud, epoch);
+    }
+    return TrendyolSourceMode(TrendyolSource.blocked, epoch);
   }
 
   bool get localPolls => source == TrendyolSource.local;
