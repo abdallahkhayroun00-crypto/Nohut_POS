@@ -64,3 +64,32 @@ test('disabled by default and no polling or mutation action',async()=>{
  assert.equal((await off(req({action:'status'}))).status,503);
  assert.equal(f.calls(),0);
 });
+
+test('shared verify rechecks access and exact configuration after provider response for both providers',async()=>{
+ for(const provider of ['trendyol','google-business']){
+  for(const change of ['none','revoked','other-user','revision','envelope','removed']){
+   const cipher=await createConfigCipher(new Uint8Array(32).fill(7),webcrypto,provider);
+   const input=provider==='trendyol'?config:{clientId:'test.apps.googleusercontent.com',clientSecret:'fake-secret',refresh:'fake-refresh',account:'123',location:'456'};
+   let row={revision:1,...await cipher.seal(tenant,1,input)}, current=actor, checks=0, reads=0;
+   const handler=createSharedWindowsConfigHandler({provider,enabled:true,cipher,
+    authorize:async()=>{checks++;return current;},
+    storage:{read:async()=>{reads++;return row;},compareAndSet:async()=>{throw Error('verify must not write');}},
+    createClient:()=>({getStores:async()=>{
+     if(change==='revoked')current=null;
+     if(change==='other-user')current={...actor,userId:'other'};
+     if(change==='revision')row={...row,revision:2};
+     if(change==='envelope')row={...row,iv:'changed'};
+     if(change==='removed')row=null;
+     return {ok:true,matched:{id:'456',workingStatus:'OPEN'}};
+    }})
+   });
+   const res=await handler(req({action:'verify'}));
+   assert.equal(res.status,change==='none'?200:['revoked','other-user'].includes(change)?403:409,provider+':'+change);
+   assert.equal(checks,2);
+   assert.equal(reads,['revoked','other-user'].includes(change)?1:2);
+   assert.equal(res.headers.get('cache-control'),'no-store');
+   const body=await res.json();
+   if(change!=='none'){assert.equal(body.configured,undefined);assert.equal(body.workingStatus,undefined);}
+  }
+ }
+});
