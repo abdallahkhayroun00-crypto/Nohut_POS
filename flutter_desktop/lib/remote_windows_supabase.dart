@@ -324,6 +324,25 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
     return result;
   }
 
+  /// Shared planned schedule, with no wage or actual-hours disclosure.
+  Future<RemoteJson> teamSchedule(String from, String to) async {
+    DateTime? parse(String value) {
+      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return null;
+      final day = DateTime.tryParse(value);
+      return day?.toIso8601String().substring(0, 10) == value ? day : null;
+    }
+    final start = parse(from), end = parse(to);
+    if (start == null || end == null || end.isBefore(start) ||
+        end.difference(start).inDays > 31) {
+      throw const FormatException('invalid_schedule_range');
+    }
+    final result = await _authorized('nohut_team_schedule',
+      {'p_from': from, 'p_to': to}, permissionVersion: true);
+    if (result['from'] != from || result['to'] != to ||
+        result['plans'] is! List) throw const RemoteRequestError(403);
+    return result;
+  }
+
   /// No UI writes enabled yet. Caller must retain requestId after ambiguous
   /// transport outcomes and inspect status; enqueue is never completion.
   Future<RemoteJson> enqueue(String requestId, String action, RemoteJson payload) async {
