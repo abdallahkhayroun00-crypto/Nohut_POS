@@ -23,6 +23,43 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
   String _count(Object? raw) => raw is int && raw >= 0 ? '$raw' : '—';
   String _listCount(Object? raw) => raw is List && raw.every((x) => x is Map) ? '${raw.length}' : '—';
   String _total(Object? cash, Object? card) => cash is int && card is int ? _money(cash + card) : '—';
+  // Preserve all 24 hour positions; a missing/malformed bucket is not zero.
+  Widget _hourly(Object? raw) {
+    if (raw is! List || raw.length != 24 ||
+        !raw.every((v) => v is int && v >= 0)) {
+      return const Text('Saatlik yoğunluk verisi henüz alınamadı.');
+    }
+    final hours = raw.cast<int>();
+    final peak = hours.fold<int>(0, (a, b) => a > b ? a : b);
+    if (peak == 0) return const Text('Bu gün için saatlik sipariş kaydı yok.');
+    final hour = hours.indexOf(peak).toString().padLeft(2, '0');
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('En yoğun saat $hour:00 · $peak sipariş'),
+      const SizedBox(height: 8),
+      SizedBox(height: 90, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        for (var i = 0; i < 24; i++)
+          Expanded(child: Tooltip(message: '${i.toString().padLeft(2, '0')}:00 · ${hours[i]}',
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: FractionallySizedBox(heightFactor: hours[i] / peak,
+                child: ColoredBox(color: Theme.of(context).colorScheme.primary))))),
+      ])),
+      const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('00:00'), Text('12:00'), Text('23:00'),
+      ]),
+    ]);
+  }
+
+  Widget _team(Object? raw) {
+    if (raw is! Map) return const Text('Ekip verisi henüz alınamadı.');
+    final minutes = raw['actualMinutes'];
+    final worked = minutes is int && minutes >= 0
+        ? '${minutes ~/ 60} sa ${minutes % 60} dk' : '—';
+    return Wrap(spacing: 12, runSpacing: 12, children: [
+      _metric('Planlı personel', _listCount(raw['planned'])),
+      _metric('Çalışılan süre', worked),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<RemoteJson>(
     future: _data,
@@ -55,6 +92,12 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
               _metric('Aktif masa', _count(d['activeTables'])),
               _metric('Açık hesap', _listCount(d['openAccounts'])),
             ]),
+            const SizedBox(height: 16),
+            const Text('Ekip · Mesai', style: TextStyle(fontWeight: FontWeight.bold)),
+            _team(d['team']),
+            const SizedBox(height: 16),
+            const Text('Saatlik yoğunluk', style: TextStyle(fontWeight: FontWeight.bold)),
+            _hourly(d['hourly']),
             const SizedBox(height: 16),
             const Text('Son siparişler', style: TextStyle(fontWeight: FontWeight.bold)),
             if (d['orders'] is! List)
