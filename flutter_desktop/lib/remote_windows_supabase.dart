@@ -288,6 +288,28 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
     return _map(r['overview']);
   }
 
+  /// Read existing Windows-computed report projections; no recomputation
+  /// or fallback to the broader dashboard permission.
+  Future<RemoteJson> teamPerformance(String range) async {
+    if (!{'day', 'week', 'month'}.contains(range)) {
+      throw const FormatException('invalid_performance_range');
+    }
+    final result = await _authorized('nohut_team_performance_view',
+      {'p_range': range}, permissionVersion: true);
+    if (result['status'] != 'ok') throw const RemoteRequestError(403);
+    return result;
+  }
+
+  Future<RemoteJson> salesAnalytics(String range) async {
+    if (!{'today', 'week', 'last4', 'month'}.contains(range)) {
+      throw const FormatException('invalid_sales_range');
+    }
+    final result = await _authorized('nohut_sales_analytics_view',
+      {'p_range': range}, permissionVersion: true);
+    if (result['status'] != 'ok') throw const RemoteRequestError(403);
+    return result;
+  }
+
   /// No UI writes enabled yet. Caller must retain requestId after ambiguous
   /// transport outcomes and inspect status; enqueue is never completion.
   Future<RemoteJson> enqueue(String requestId, String action, RemoteJson payload) async {
