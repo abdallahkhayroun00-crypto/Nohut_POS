@@ -59,6 +59,7 @@ const authMessages = <String, String>{
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   'auth_required': 'Oturum bitti. Yeniden giriş yapın.',
+  'inactive': 'Hesabınız devre dışı. İşletme sahibine başvurun.',
   'signup_not_available': 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   'not_configured': 'Bulut bağlantısı yapılandırılmadı.',
   'unavailable': 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
@@ -116,7 +117,7 @@ class CloudSession {
       await _takeCookie(response.headers['set-cookie']);
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
-        if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required'}.contains(code)) {
+        if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
           _access = '';
           await store.write(_cookieKey, null);
         }
