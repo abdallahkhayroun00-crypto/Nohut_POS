@@ -591,3 +591,5 @@ Production note: Supabase must allow e-mail sign-up without confirmation for `*@
 
 - Yönetici read (`public.nohut_owner_overview`, `dashboard.view`): today's cash/card, orders, open accounts, online, hourly, employees; staff statistics, reviews, MonthView, sales history and notices are NOT derived yet (returned empty). PR: `claude/yonetici-reads`.
 - Android cloud sign-in client (`flutter_personel/lib/cloud_session.dart`: Giriş / İlk Aktivasyon 6 chars / PIN unlock over the same login BFF, cookie in a `SessionStore`, 5 tests). **Not yet wired into the app screens or the data path** (the apps are still LAN-paired); no device test. PR: `claude/android-cloud-session`.
+
+- ChatGPT #93 independent follow-up: Android and both PWAs now discard active/remembered sessions when the existing authentication API explicitly returns `inactive`; add Turkish error message and synthetic regressions. This does not implement the separate Windows-to-cloud account disable operation, nor change backend authority, deployment or production data. #94 CI remains undisturbed.
