@@ -50,13 +50,16 @@ class AuthRefused extends AuthOutcome {
 }
 
 const authMessages = <String, String>{
-  'invalid_credentials': 'Kullanıcı adı veya PIN hatalı.',
+  'invalid_credentials': 'Giriş bilgileri hatalı.',
+  'owner_setup_required': 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
+  'mfa_not_enrolled': 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   'auth_required': 'Oturum bitti. Yeniden giriş yapın.',
+  'inactive': 'Hesabınız devre dışı. İşletme sahibine başvurun.',
   'signup_not_available': 'Hesap oluşturma şu an kapalı. Yöneticiye bildirin.',
   'not_configured': 'Bulut bağlantısı yapılandırılmadı.',
   'unavailable': 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
@@ -114,7 +117,7 @@ class CloudSession {
       await _takeCookie(response.headers['set-cookie']);
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
-        if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required'}.contains(code)) {
+        if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
           _access = '';
           await store.write(_cookieKey, null);
         }
@@ -142,6 +145,9 @@ class CloudSession {
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
+
+  Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
+      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': 'Android'});
 
   Future<AuthOutcome> activate(String username, String code, String pin) => _call('activate', {
         'username': username.trim(),
