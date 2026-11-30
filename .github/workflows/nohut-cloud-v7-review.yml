@@ -40,3 +40,5 @@ jobs:
           pg < supabase/review/cloud-v7/session-adapter.test.sql
           pg < supabase/review/cloud-v7/canonical-read-bridge.sql
           pg < supabase/review/cloud-v7/canonical-read-bridge.test.sql
+          pg < supabase/review/cloud-v7/canonical-cash-write.sql
+          pg < supabase/review/cloud-v7/canonical-cash-write.test.sql
