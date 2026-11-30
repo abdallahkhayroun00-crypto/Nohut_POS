@@ -203,12 +203,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     fallback: PendingPlatformControl(tgo: tgo),
     api: () {
       final c = tgo.credentials;
-      if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
+      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
       return TgoReviewApi(c.supplierId, tgoHttpGet(c));
     },
     admin: () {
       final c = tgo.credentials;
-      if (!TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
+      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
           c == null || !c.valid) return null;
       return TgoMealAdmin(c);
     },
@@ -346,7 +346,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       store,
       apiFactory: () {
         final c = tgo.credentials;
-        if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) {
+        if (!tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) {
           return null;
         }
         return TgoReviewApi(c.supplierId, tgoHttpGet(c));
