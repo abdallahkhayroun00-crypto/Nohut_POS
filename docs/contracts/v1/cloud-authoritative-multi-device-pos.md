@@ -1,0 +1,97 @@
+# Cloud-authoritative multi-device POS — owner decision 2026-11-30
+
+Status: approved direction, contract draft; implementation and cutover pending.
+Supersedes the Windows-primary dependency in the previous architecture and #97
+remote-client target. Does not authorize deleting or replacing production data,
+rotating the current epoch, transferring real credentials through chat, changing
+the public QR menu or executing real financial/platform transactions.
+
+## Target
+
+All installed Windows clients (1, 2, 3, etc.), Android Yönetici, Android
+Personel and iPhone PWAs use one authoritative cloud transaction service.
+There is no designated primary Windows PC in the online path. The same business
+operation has the same rules and results on every permitted client, subject to
+role/grant and physical hardware constraints. No LAN or mandatory VPN.
+Dashboard first; username/email + trusted five-digit PIN; secure new-device proof;
+owner MFA and server-enforced permission checks and revocation. Windows-only
+backup/sync administration is retained, not exposed to mobile users.
+
+## Responsibility
+
+- Cloud PostgreSQL: canonical business records and accounting, atomic transaction
+  execution, tenant/actor/permission enforcement, invariant validation, immutable
+  event/audit history, operation version and durable request idempotency.
+- Server worker/Edge: provider credentials, Trendyol reads and writes, durable
+  pre-attempt receipts and single execution fence; unknown outcomes reconcile by
+  read, never blind retry. QR publishing remains separately gated; no public
+  menu change. Yemeksepeti/Migros/Google depend on actual provider access.
+- Every client: authorized reads, subscriptions/freshness, encrypted local
+  cache and outbox, same operation request/receipt protocol. No privileged
+  Windows agent key shared with arbitrary clients. No direct public table writes.
+- Local hardware: print and terminal operation requires reachable, authorized
+  device. Route to a registered printer agent, show queued/unavailable if offline;
+  one durable job/receipt, never claim a print or payment succeeded without proof.
+
+## Online transaction contract
+
+Each operation includes a stable request UUID, expected entity version(s),
+operation type and validated payload. Actor/tenant/grants from verified server
+session, not caller values. Transaction locks affected aggregates in consistent
+order, validates money in integer kurus and business day in Europe/Istanbul,
+persists effect and idempotency receipt atomically. An identical retry returns
+the original result; changed payload for the same ID is a conflict. Stale edits
+must reload, never last-write-wins for money or table state. No success until
+committed; pending/unknown/reconciliation required are explicit.
+Platform actions require a separate durable one-attempt fence before outbound
+PUT plus provider readback; SQL transactions cannot make an external API atomic.
+
+## Offline semantics
+
+Cloud reachable: any authorized device can operate even if all other PCs are off.
+Cloud unreachable: local cache marked stale; draft orders and explicitly supported
+offline actions go into durable encrypted outbox. Physical cash received is a
+local observed fact, not a fabricated cloud receipt. Do not approve card payments
+without terminal evidence, double-spend balances, overwrite paid orders or
+silently merge competing financial records. Conflicting operations enter
+reconciliation with immutable evidence and audit. Full unrestricted concurrent
+offline finalization on disconnected devices is not promised; any emergency
+offline till policy requires a separately reviewed allocation/fencing design.
+
+## Transition gates
+
+1. Keep current Windows-first production path intact. Inventory actual Windows
+   domain operations, schema/projection gaps, provider state, auth and existing
+   command receipts; identify canonical versus derived data.
+2. Build isolated synthetic cloud transaction executor starting with order/table
+   lifecycle and payments; port existing business invariants, idempotency and
+   authorization tests. Do not enable in production by default.
+3. Port workforce (manual Vardiya/Mesai, no approval, wage history, partial and
+   full payroll, Nakit/Havale/Karma), menu/catalogue, analytics, reports,
+   notifications and other authorized workflows; preserve existing IDs/history.
+4. Move provider execution to server-only credentials after verification-only,
+   one-attempt fencing, reconciliation and exclusive poll cutover. No real
+   credential transfer until approved secure mechanism available.
+5. Connect all clients to new versioned API; retain Windows encrypted cache,
+   backup/recovery, local peripheral support; verify role parity.
+6. Reconcile complete migration from authoritative SQLite plus cloud projections,
+   including unprojected records. Compare row counts and financial totals,
+   immutable IDs and historical wage/ledger/receipt fidelity. Back up, verify
+   recovery, drain old authority and outstanding commands, then fenced cutover
+   with rollback plan that never resurrects stale writes. Do not switch live
+   authority without verified migration and explicit go-live.
+7. Physical acceptance: Windows 1 off, Windows 2 in another network/country
+   and Windows 3, Android Yönetici/Personel and iPhone perform authorized online
+   operations; all PCs off still permits cloud-only phone operations. Test
+   overlapping edits, duplicate requests, lost ACK, provider ambiguity, revocation,
+   cloud outage/reconnect, device loss/replacement, restore, and unavailable
+   physical printer/terminal. Synthetic writes before any authorized live tests.
+
+## Existing work
+
+#97 login UI, native owner adapter and command transport are reusable; legacy
+queue execution by Windows is not the new target. #98 verification-only proxy
+and no-fallback guards are reusable; do not enable provider mutations before
+durable cloud execution and single-authority cutover. #96 successful first sync
+is migration evidence, not proof of complete canonical cloud migration.
+No production changes in this contract PR.
