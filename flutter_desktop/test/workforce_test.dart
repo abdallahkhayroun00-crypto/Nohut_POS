@@ -36,6 +36,20 @@ void main() {
   Json work(String id, Map<String, dynamic> p, {int? actor}) =>
       applyWorkCommand(store, {'requestId': id, ...p}, actorId: actor ?? ayse, actorName: 'ayse', now: now);
 
+  test('manual long plan and work are accepted without approval or automatic attendance', () {
+    plan('plan-long-01', {'date': '2026-11-21', 'start': '05:00', 'end': '23:00', 'breakMinutes': 60});
+    final p = shiftPlansOf(store.read().data).single;
+    expect(planMinutes(p), 17 * 60);
+    expect(p.containsKey('approved'), false);
+    expect(asMaps(store.read().data['shifts']), isEmpty);
+    work('work-long-01', {'action': 'work_save', 'date': '2026-11-18',
+      'start': '05:00', 'end': '23:00', 'breakMinutes': 60});
+    final w = asMaps(store.read().data['shifts']).single;
+    expect(workMinutes(w), 17 * 60);
+    expect(w['source'], 'manual');
+    expect(w.containsKey('approved'), false);
+  });
+
   group('Vardiya', () {
     test('own future plans, overnight, overlap warning, repeat, no approval', () {
       final r = plan('plan-0001', {'date': '2026-11-21', 'start': '18:00', 'end': '02:00', 'breakMinutes': 30});
