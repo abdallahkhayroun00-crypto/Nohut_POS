@@ -1,0 +1,107 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:crypto/crypto.dart' as hash;
+import 'package:nohut_falafel_desktop/incremental_sync_runtime.dart';
+import 'package:nohut_falafel_desktop/sync_worker.dart';
+import 'package:nohut_falafel_desktop/sync_outbox.dart';
+
+const epoch = '11111111111141118111111111111111';
+const stamp = '2026-11-30T14:05:21Z';
+class Sink implements SyncTransport {
+  final seen = <SyncTransaction>[];
+  bool loseAck = false;
+  final committed = <String,String>{};
+  @override
+  Future<IngestResult> ingest(SyncTransaction tx) async {
+    seen.add(tx);
+    final previous = committed[tx.txId];
+    if (previous != null) {
+      if (previous != tx.bodySha256) return const IngestResult(IngestStatus.conflict);
+      return IngestResult(IngestStatus.duplicate, ackedThroughSeq: tx.lastSeq);
+    }
+    committed[tx.txId] = tx.bodySha256;
+    if (loseAck) {
+      loseAck = false;
+      throw const SyncNetworkException('lost_ack');
+    }
+    return IngestResult(IngestStatus.accepted, ackedThroughSeq: tx.lastSeq);
+  }
+}
+
+void put(Database db, int rev, {String type = 'localMenu'}) {
+  final body = canonicalJson([
+    {'id': 1,'qrStableId':1,'name':'Synthetic falafel','price':12.34,'category':'wrap','active':true,'available':true},
+  ]);
+  db.execute('INSERT INTO sync_outbox(event_id,revision,entity_type,entity_id,op,payload_json,payload_sha256,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    ['$epoch:$rev:$type:core',rev,type,'core','upsert',body,hash.sha256.convert(utf8.encode(body)).toString(),stamp]);
+}
+
+void main() {
+  late Database db;
+  late Sink sink;
+  late IncrementalSyncRuntime runtime;
+  late DateTime now;
+  setUp(() {
+    db = sqlite3.openInMemory();
+    createSyncTables(db);
+    setSyncState(db,'outbox_enabled','1');
+    setSyncState(db,'authority_epoch',epoch);
+    setSyncState(db,'initial_sync_state','active');
+    sink = Sink();
+    now = DateTime.parse(stamp);
+    runtime = IncrementalSyncRuntime(db,sink,ownsDatabase:false,clock:()=>now,
+      interval:const Duration(milliseconds:20),debounce:const Duration(milliseconds:5));
+  });
+  tearDown(() async {
+    await runtime.tick();
+    runtime.dispose();
+    db.dispose();
+  });
+  test('queued catalog row is typed and ACKed', () async {
+    put(db,8);
+    await runtime.tick();
+    expect(sink.seen.single.events.single.entityType,'typed_catalog');
+    expect(sink.seen.single.events.single.entityId,'localMenu');
+    expect(runtime.status.pending,0);
+    expect(syncStateValue(db,'last_acked_seq'),'1');
+  });
+  test('first sync and restore fences block upload', () async {
+    put(db,8);
+    setSyncState(db,'initial_sync_state','uploading');
+    await runtime.tick();
+    expect(sink.seen,isEmpty);
+    setSyncState(db,'initial_sync_state','active');
+    setSyncState(db,'remote_execution_blocked','restore_reconciliation_required');
+    await runtime.tick();
+    expect(sink.seen,isEmpty);
+    expect(runtime.status.pending,1);
+  });
+  test('startup and periodic retry preserve typed hash on lost ACK', () async {
+    put(db,8);
+    sink.loseAck=true;
+    runtime.start();
+    await runtime.tick();
+    expect(runtime.status.pending,1);
+    now=now.add(const Duration(minutes:1));
+    final ready=Completer<void>();
+    void listener() {
+      if(runtime.status.pending==0 && !ready.isCompleted) ready.complete();
+    }
+    runtime.addListener(listener);
+    await ready.future.timeout(const Duration(seconds:3));
+    runtime.removeListener(listener);
+    expect(sink.seen,hasLength(2));
+    expect(sink.seen.first.bodySha256,sink.seen.last.bodySha256);
+    expect(sink.committed,hasLength(1));
+    expect(runtime.status.pending,0);
+  });
+  test('unsupported event stops, retains pending, sends nothing', () async {
+    put(db,8,type:'tgoOperationAudit');
+    await runtime.tick();
+    expect(runtime.status.stopped,true);
+    expect(runtime.status.pending,1);
+    expect(sink.seen,isEmpty);
+  });
+}
