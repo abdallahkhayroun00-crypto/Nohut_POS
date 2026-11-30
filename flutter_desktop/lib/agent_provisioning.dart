@@ -40,6 +40,9 @@ String provisioningMessage(Object e) {
       'bundle_invalid' => 'Kurulum paketi geçersiz. Paketi eksiksiz yapıştırın.',
       'credentials_rejected' => 'Kullanıcı adı veya şifre hatalı.',
       'mfa_not_enrolled' => 'Bu hesapta doğrulama uygulaması (MFA) kurulu değil.',
+      'mfa_enroll_response_too_large' => 'Bulut QR yanıtı çok büyük; kurulumu tamamlamadan tekrar deneyin.',
+      'mfa_pending_enrollment' => 'Yarım kalan bulut doğrulaması var. Yeniden kurulum için onay verin.',
+      'response_too_large' => 'Sunucu yanıtı beklenenden büyük. Bulut bağlantısını kontrol edin.',
       'mfa_enrollment_failed' => 'Bulut doğrulama kurulamadı. Hesap ayarlarını kontrol edin.',
       'mfa_enrollment_cancelled' => 'Bulut doğrulama kurulumu iptal edildi.',
       'project_not_configured' => 'Bu sürümde güvenilir bulut adresi yapılandırılmamış.',
@@ -111,7 +114,7 @@ class AgentProvisioner {
 
   void close() => _client.close(force: true);
 
-  Future<Map<String, dynamic>> _json(Uri url, String method, {Map<String, String> headers = const {}, Object? body}) async {
+  Future<Map<String, dynamic>> _json(Uri url, String method, {Map<String, String> headers = const {}, Object? body, int maxResponseBytes = 262144, String oversizedCode = 'response_too_large'}) async {
     HttpClientRequest? request;
     try {
       return await (() async {
@@ -123,7 +126,9 @@ class AgentProvisioner {
         final response = await request!.close();
         final bytes = <int>[];
         await for (final chunk in response) {
-          if (bytes.length + chunk.length > 262144) throw const ProvisioningException('response_too_large');
+          if (bytes.length + chunk.length > maxResponseBytes) {
+            throw ProvisioningException(oversizedCode);
+          }
           bytes.addAll(chunk);
         }
         if (response.statusCode >= 500 || response.statusCode == 429) throw const ProvisioningException('network');
@@ -165,6 +170,7 @@ class AgentProvisioner {
     required String email,
     required String password,
     required Future<String?> Function(String uri) promptCode,
+    Future<bool> Function()? confirmRestartPending,
   }) async {
     final local = allowLoopbackHttpForTests && base.scheme == 'http' &&
         {'127.0.0.1', '::1'}.contains(base.host);
@@ -193,8 +199,48 @@ class AgentProvisioner {
       final factors = user['factors'];
       if (factors is List && factors.whereType<Map>().any((f) =>
           f['factor_type'] == 'totp' && f['status'] == 'verified')) return false;
+      // A previous interrupted enrollment may have created an unverified
+      // factor even though its large QR response never reached the screen.
+      // Restart only our exact named, unverified TOTP with owner consent.
+      // Never remove verified or unrelated factors.
+      if (factors is List) {
+        final pending = factors.whereType<Map>().where((f) =>
+          f['factor_type'] == 'totp' && f['status'] == 'unverified' &&
+          f['friendly_name'] == 'Nohut POS Cloud').toList();
+        if (pending.isNotEmpty) {
+          if (confirmRestartPending == null || !await confirmRestartPending()) {
+            throw const ProvisioningException('mfa_pending_enrollment');
+          }
+          final refreshed = await _json(base.replace(path: '/auth/v1/user'), 'GET', headers: auth());
+          if (refreshed['_status'] != 200) throw const ProvisioningException('credentials_rejected');
+          final current = refreshed['factors'];
+          if (current is! List) throw const ProvisioningException('mfa_enrollment_failed');
+          if (current.whereType<Map>().any((f) =>
+              f['factor_type'] == 'totp' && f['status'] == 'verified')) return false;
+          for (final f in pending) {
+            final id = f['id'];
+            if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id)) {
+              throw const ProvisioningException('mfa_enrollment_failed');
+            }
+            if (!current.whereType<Map>().any((n) => n['id'] == id &&
+                n['factor_type'] == 'totp' && n['status'] == 'unverified' &&
+                n['friendly_name'] == 'Nohut POS Cloud')) {
+              throw const ProvisioningException('mfa_enrollment_failed');
+            }
+            final removed = await _json(base.replace(path: '/auth/v1/factors/$id'),
+                'DELETE', headers: auth());
+            if (removed['_status'] != 200 && removed['_status'] != 204) {
+              throw const ProvisioningException('mfa_enrollment_failed');
+            }
+          }
+        }
+      }
+      // The provider returns a redundant SVG QR image alongside the short
+      // otpauth URI. Accept a bounded larger response only for this call;
+      // never render remote SVG or log its content.
       final enrolled = await _json(base.replace(path: '/auth/v1/factors'), 'POST',
-          headers: auth(), body: {'factor_type': 'totp', 'friendly_name': 'Nohut POS Cloud'});
+          headers: auth(), body: {'factor_type': 'totp', 'friendly_name': 'Nohut POS Cloud'},
+          maxResponseBytes: 2 * 1024 * 1024, oversizedCode: 'mfa_enroll_response_too_large');
       final id = enrolled['id'], totp = enrolled['totp'];
       final uri = totp is Map ? totp['uri'] : null;
       if (enrolled['_status'] != 200 && enrolled['_status'] != 201 ||
