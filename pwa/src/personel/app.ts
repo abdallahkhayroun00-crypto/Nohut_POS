@@ -243,13 +243,27 @@ function online(ctx: Ctx) {
 function mesai(ctx: Ctx) {
   const week = ctx.snap.ownWorkWeek;
   if (week && ctx.snap.session.employeeId != null && ctx.can('shifts.self')) {
-    // Review-only UI: no production write channel until verified cutover.
-    // Existing notes are not returned by the sanitized read model, so do
-    // not enable an edit that could overwrite a private historical note.
+    // Review-only UI: saving remains disabled until verified cutover.
     const open = (kind: ManualKind, draft: ManualDraft) =>
       openSheet(kind === 'work_save' ? 'Mesai' : 'Vardiya', manualEditor(kind, draft));
     const add = (kind: ManualKind) =>
       open(kind, { date: week.today, start: '', end: '' });
+    const localDay = (iso: string) => new Date(Date.parse(iso) + 3 * 3600000).toISOString().slice(0, 10);
+    const editWork = (w: typeof week.work[number]): HTMLElement | null => {
+      if (week.stale || !w.updatedAt || w.note === undefined || w.source !== 'manual' || !w.end) return null;
+      const end = w.end;
+      const span = Date.parse(end) - Date.parse(w.start);
+      if (span <= 0 || span > 86400000) return null;
+      const draft = { id: w.id, expectedUpdatedAt: w.updatedAt, date: localDay(w.start),
+        start: hhmm(w.start), end: hhmm(end), note: w.note };
+      return h('button', { type: 'button', class: 'btn', onclick: () => open('work_save', draft) }, 'Mesai Düzenle');
+    };
+    const editPlan = (p: typeof week.plans[number]): HTMLElement | null => {
+      if (week.stale || !p.updatedAt || p.note === undefined || p.date < week.today) return null;
+      const draft = { id: p.id, expectedUpdatedAt: p.updatedAt, date: p.date,
+        start: p.start, end: p.end, dayOff: p.dayOff, note: p.note };
+      return h('button', { type: 'button', class: 'btn', onclick: () => open('plan_save', draft) }, 'Vardiya Düzenle');
+    };
     return h('div', {},
       h('div', { class: 'card' },
         h('strong', {}, 'Manuel Mesai'),
@@ -262,14 +276,16 @@ function mesai(ctx: Ctx) {
           ? h('div', { class: 'list' }, ...week.work.map(w => h('div', { class: 'list-row static' },
             h('span', { class: 'grow' }, h('strong', {}, new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(new Date(w.start))),
               h('small', {}, hhmm(w.start), ' – ', w.end ? hhmm(w.end) : 'Bitiş kaydı yok'),
-              w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null))))
+              w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null),
+            editWork(w))))
           : empty('Bu hafta gösterilecek mesai kaydı yok.', 'clock')),
       section('Vardiyalarım',
         h('button', { type: 'button', class: 'btn', onclick: () => add('plan_save') }, 'Vardiya Ekle'),
         week.plans.length
           ? h('div', { class: 'list' }, ...week.plans.map(p => h('div', { class: 'list-row static' },
             h('span', { class: 'grow' }, h('strong', {}, p.date),
-              h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))))))
+              h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))),
+            editPlan(p))))
           : empty('Bu hafta gösterilecek vardiya yok.', 'clock')),
     );
   }
