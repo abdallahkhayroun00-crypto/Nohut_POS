@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { manualEditor, manualPayload } from '../src/personel/manual-work-editor';
+import { manualCommandSubmit, manualEditor, manualPayload } from '../src/personel/manual-work-editor';
 
 const draft = { date: '2026-11-30', start: '05:00', end: '23:00' };
 
@@ -29,5 +29,25 @@ describe('manual workforce editor', () => {
     expect(submit).toHaveBeenCalledTimes(1);
     expect(form.textContent).not.toContain('Kaydedildi');
     expect(form.querySelector<HTMLButtonElement>('button')!.disabled).toBe(true);
+  });
+});
+
+describe('manual editor queue adapter', () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  it('uses the same request id for authoritative confirmation', async () => {
+    const send = vi.fn(async () => ({state: 'pending' as const, requestId: id, message: 'pending'}));
+    const status = vi.fn(async () => ({state: 'confirmed' as const, requestId: id, message: 'saved'}));
+    const submit = manualCommandSubmit('work_save', {send, status}, () => id);
+    expect((await submit(manualPayload('work_save', draft))).state).toBe('confirmed');
+    expect(send).toHaveBeenCalledWith('manualWork', {...manualPayload('work_save', draft), requestId: id});
+    expect(status).toHaveBeenCalledWith(id);
+  });
+  it('unknown status or lost ACK cannot create another request', async () => {
+    const send = vi.fn(async () => { throw new Error('network'); });
+    const submit = manualCommandSubmit('plan_save', {send}, () => id);
+    const payload = manualPayload('plan_save', draft);
+    expect((await submit(payload)).state).toBe('pending');
+    expect((await submit(payload)).requestId).toBe(id);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
