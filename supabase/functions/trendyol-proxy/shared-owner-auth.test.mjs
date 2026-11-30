@@ -35,3 +35,22 @@ test('recheck inside write transaction after provider verification',async()=>{
  const r=await f.handler(req({action:'save',expectedRevision:0,config:{clientId:'test.apps.googleusercontent.com',clientSecret:'fake-secret',refresh:'fake-refresh',account:'123',location:'456'}}));
  assert.equal(r.status,503);assert.equal(f.stats().writes,0);
 });
+
+test('secondary Windows uses only read-only authorization and cannot save',async()=>{
+ let calls=0,sqlCalls=0;
+ const sql=async(strings,...args)=>{
+  sqlCalls++;assert.match(strings.join('?'),/integration_secondary_read/);
+  assert.equal(args[0],'b'.repeat(64));assert.equal(args[1],device);
+  return [{result:null}];
+ };
+ sql.begin=async f=>f(sql);
+ const handler=createOwnerImportHandler({projectUrl:'https://synthetic.supabase.co',publishableKey:'synthetic-public',sql,cipher:{},provider:'google-business',enabled:true,restrictedRuntime:true,createClient:()=>{throw Error('unexpected provider call');},fetchImpl:async(url,opts)=>{
+  calls++;assert.match(url.href,/nohut_shared_secondary_bind$/);assert.deepEqual(JSON.parse(opts.body),{p_device_id:device,p_device_token:'b'.repeat(64)});return Response.json(identity);
+ }});
+ const headers={'x-nohut-agent-token':'','x-nohut-secondary-token':'b'.repeat(64)};
+ const r=await handler(req({action:'status'},headers));
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{version:1,status:'ok',configured:false,revision:0});
+ assert.equal((await handler(req({action:'save',expectedRevision:0,config:{}},headers))).status,403);
+ assert.equal((await handler(req({action:'status'},{...headers,'x-nohut-agent-token':'a'.repeat(64)}))).status,403);
+ assert.equal(calls,1);assert.equal(sqlCalls,3);
+});
