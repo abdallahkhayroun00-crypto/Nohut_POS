@@ -28,7 +28,7 @@ class FakeSupabase {
   bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
   final consumedTickets = <String>{};
   String? registeredDevice, enrolledTokenSha, loggedOut;
-  int enrollCalls = 0;
+  int enrollCalls = 0, factorEnrollCalls = 0, factorDeleteCalls = 0;
 
   Future<void> start() async {
     server = await HttpServer.bind('127.0.0.1', 0);
@@ -57,9 +57,25 @@ class FakeSupabase {
         }
         return reply(400, {'error': 'invalid_grant'});
       }
+      if (path == '/auth/v1/user') {
+        if (aal != 'aal1' && aal != 'aal2') return reply(401, {});
+        return reply(200, {'factors': hasTotp ? [{'id': 'f1', 'factor_type': 'totp', 'status': 'verified'}] : []});
+      }
+      if (path == '/auth/v1/factors' && req.method == 'POST') {
+        if (aal != 'aal1' || body['factor_type'] != 'totp') return reply(403, {});
+        factorEnrollCalls++;
+        return reply(200, {'id': 'f1', 'totp': {'uri': 'otpauth://totp/Synthetic?secret=TESTONLY'}});
+      }
+      if (path == '/auth/v1/factors/f1' && req.method == 'DELETE') {
+        factorDeleteCalls++;
+        return reply(200, {});
+      }
       if (path == '/auth/v1/factors/f1/challenge') return reply(200, {'id': 'c1'});
       if (path == '/auth/v1/factors/f1/verify') {
-        if (body['code'] == '123456' && body['challenge_id'] == 'c1') return reply(200, {'access_token': jwt(aal1OnVerify ? 'aal1' : 'aal2')});
+        if (body['code'] == '123456' && body['challenge_id'] == 'c1') {
+          if (!aal1OnVerify) hasTotp = true;
+          return reply(200, {'access_token': jwt(aal1OnVerify ? 'aal1' : 'aal2')});
+        }
         return reply(400, {'error': 'bad_code'});
       }
       if (path == '/auth/v1/logout') {
@@ -138,6 +154,58 @@ void main() {
     state = MemState();
   });
   tearDown(() => cloud.stop());
+
+  Future<bool> enroll(Future<String?> Function(String) prompt) async {
+    final p = provisioner();
+    try {
+      return await p.enrollOwnerTotp(base: Uri.parse(cloud.url), publishableKey: key,
+          email: 'sahip@users.nohut.invalid', password: 'dogru-sifre-123', promptCode: prompt);
+    } finally {
+      p.close();
+    }
+  }
+
+  test('enroll cloud TOTP without a ticket, then provision same provider account', () async {
+    cloud.hasTotp = false;
+    expect(await enroll((uri) async {
+      expect(uri, startsWith('otpauth://totp/'));
+      return '123456';
+    }), isTrue);
+    expect(cloud.factorEnrollCalls, 1);
+    expect(cloud.hasTotp, isTrue);
+    expect(cloud.loggedOut, jwt('aal2'));
+    expect(secrets.persisted, isNull);
+    expect(state.id, isNull);
+    expect(cloud.registeredDevice, isNull);
+    expect((await run()).restaurantId, restaurant);
+  });
+
+  test('existing verified factor is not replaced and no QR is shown', () async {
+    expect(await enroll((_) async => throw StateError('unexpected QR')), isFalse);
+    expect(cloud.factorEnrollCalls, 0);
+    expect(cloud.loggedOut, jwt('aal1'));
+    expect(secrets.persisted, isNull);
+  });
+
+  test('cancel removes only newly created unverified factor, closes session', () async {
+    cloud.hasTotp = false;
+    await expectLater(enroll((_) async => null),
+        throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_enrollment_cancelled')));
+    expect(cloud.factorDeleteCalls, 1);
+    expect(cloud.hasTotp, isFalse);
+    expect(cloud.loggedOut, jwt('aal1'));
+    expect(secrets.persisted, isNull);
+  });
+
+  test('a rejected verification cannot register a device or store a token', () async {
+    cloud.hasTotp = false;
+    await expectLater(enroll((_) async => '000000'),
+        throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_rejected')));
+    expect(cloud.hasTotp, isFalse);
+    expect(cloud.loggedOut, jwt('aal1'));
+    expect(cloud.registeredDevice, isNull);
+    expect(secrets.persisted, isNull);
+  });
 
   test('happy path: password + TOTP + ticket → scoped agent token stored; owner session signed out', () async {
     final creds = await run();
