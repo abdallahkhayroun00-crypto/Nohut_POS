@@ -16,7 +16,7 @@ class RemoteLoginResult {
 /// No PIN/password or token is persisted by the widget.
 abstract interface class RemoteWindowsAuth {
   Future<RemoteLoginResult> login(String identifier, String pin);
-  Future<RemoteLoginResult> verifyOwner(String password, String totp);
+  Future<RemoteLoginResult> verifyOwner(String password, String totp, {String? email});
   Future<RemoteLoginResult> checkDeviceApproval();
   Future<void> cancel();
 }
