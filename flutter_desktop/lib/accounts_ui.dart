@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'brand.dart';
+import 'cloud_account_link_plan.dart';
 import 'local_accounts.dart';
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
@@ -286,6 +287,62 @@ class _AccountsPanelState extends State<AccountsPanel> {
     ));
   }
 
+  /// Read-only until the owner is bound to the cloud and an authenticated
+  /// Windows invite channel is available. Does not reset local activation.
+  Future<void> _cloudLinkPreview(Json user) async {
+    var alias = '${user['username']}';
+    String? error;
+    CloudAccountLinkPlan? plan;
+    await showDialog<void>(context: context, builder: (c) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Bulut hesabını eşleştir — ön kontrol'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mevcut hesap: ${user['username']}'),
+            Text('Personel: ${_employeeName(user['employeeId'])} · ID: ${user['employeeId']}'),
+            const SizedBox(height: 12),
+            TextFormField(initialValue: alias, autocorrect: false,
+              decoration: const InputDecoration(labelText: 'Bulut kullanıcı adı'),
+              onChanged: (value) => update(() { alias = value; plan = null; error = null; })),
+            const SizedBox(height: 10),
+            const Text('Kişisel e-posta gerekli değil. Yerel PIN, bağlı cihazlar ve geçmiş kayıtlar değişmez.'),
+            if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            if (plan != null) ...[
+              const SizedBox(height: 12),
+              Text('Bulut kullanıcı adı: ${plan!.cloudUsername}'),
+              Text('Personel ID: ${plan!.employeeId} · Rol: ${plan!.role}'),
+              Text('${plan!.grants.length} mevcut yetki korunacak.'),
+              const Text('Ön kontrol başarılı. Bulut daveti henüz oluşturulmadı; '
+                  'sahip doğrulaması ve güvenli bağlantı tamamlanmalı.'),
+            ],
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Kapat')),
+          FilledButton(onPressed: () {
+            update(() {
+              try {
+                plan = CloudAccountLinkPlan.prepare(user: user, users: auth.users(),
+                    employees: widget.employees, explicitAlias: alias);
+                error = null;
+              } on CloudAccountLinkException catch (e) {
+                plan = null;
+                error = switch (e.code) {
+                  'invalid_cloud_alias' => '3–32 ASCII karakterli benzersiz kullanıcı adı girin.',
+                  'alias_collision' => 'Bu kullanıcı adı başka bir hesaba ait.',
+                  'ambiguous_employee' || 'invalid_local_link' => 'Mevcut personel bağlantısı doğrulanamadı.',
+                  'unknown_grants' || 'owner_only_grant' => 'Mevcut yetkiler güvenli biçimde eşleştirilemedi.',
+                  _ => 'Bu hesap bulut eşleştirmesine uygun değil.',
+                };
+              }
+            });
+          }, child: const Text('Ön kontrol')),
+        ],
+      ),
+    ));
+  }
+
   Future<void> _passwordDialog(Json user) async {
     final pass = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
@@ -393,6 +450,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
         return _mfaDialog(user);
       case 'activation':
         return _issueActivation(id, '${user['username']}');
+      case 'cloud-link':
+        return _cloudLinkPreview(user);
       case 'toggle':
         final active = user['active'] == true;
         if (active && !await _confirm('Hesabı devre dışı bırak', '${user['username']} artık giriş yapamaz. Geçmiş kayıtları korunur.')) return;
@@ -523,6 +582,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
                 ],
                 if (u['isOwner'] != true && u['active'] == true)
                   const PopupMenuItem(value: 'activation', child: Text('Aktivasyon kodu oluştur')),
+                if (u['isOwner'] != true && u['active'] == true)
+                  const PopupMenuItem(value: 'cloud-link', child: Text('Bulut hesabını eşleştir — ön kontrol')),
                 const PopupMenuItem(value: 'password', child: Text('PIN belirle (giriş)')),
                 const PopupMenuItem(value: 'pin', child: Text('Cihaz PIN’ini sıfırla')),
                 const PopupMenuItem(value: 'sessions', child: Text('Oturumları kapat')),
