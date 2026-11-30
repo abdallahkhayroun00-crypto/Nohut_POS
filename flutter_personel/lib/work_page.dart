@@ -329,7 +329,7 @@ class _WorkTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final voided = x['voided'] == true;
     final details = [
-      if ((x['breakMinutes'] ?? 0) != 0) 'Mola ${x['breakMinutes']} dk',
+      if ((x['breakMinutes'] ?? 0) != 0) 'Geçmiş kayıt kesintisi ${x['breakMinutes']} dk',
       WorkFormat.hours(x['minutes']),
       if ('${x['note'] ?? ''}'.isNotEmpty) '${x['note']}',
       if (voided) 'iptal: ${x['voidReason']}',
@@ -381,7 +381,6 @@ class WorkForm {
     var date = '${existing?['date'] ?? (today.compareTo(lastDay) > 0 ? lastDay : today.compareTo(ws) < 0 ? ws : today)}';
     var start = WorkFormat.parseHm(existing?['from']);
     var end = WorkFormat.parseHm(existing?['to']);
-    final brk = TextEditingController(text: '${existing?['breakMinutes'] ?? 0}');
     final note = TextEditingController(text: '${existing?['note'] ?? ''}');
     String? error;
     var busy = false;
@@ -414,10 +413,6 @@ class WorkForm {
                   child: Text(end == null ? 'Bitiş' : 'Bitiş ${WorkFormat.hm(end!)}'))),
             ]),
             const SizedBox(height: 12),
-            TextField(controller: brk, keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                decoration: const InputDecoration(labelText: 'Mola (dakika)')),
-            const SizedBox(height: 12),
             TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
             if (error != null) Text(error!, style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
             const SizedBox(height: 8),
@@ -428,7 +423,7 @@ class WorkForm {
                 'action': 'work_save',
                 if (existing != null) ...{'id': existing['id'], 'expectedUpdatedAt': existing['updatedAt']},
                 'date': date, 'start': WorkFormat.hm(start!), 'end': WorkFormat.hm(end!),
-                'breakMinutes': int.tryParse(brk.text) ?? 0, 'note': note.text.trim(),
+                'breakMinutes': existing?['breakMinutes'] ?? 0, 'note': note.text.trim(),
               });
               if (err == null) {
                 if (sheet.mounted) Navigator.pop(sheet);
@@ -442,7 +437,6 @@ class WorkForm {
         );
       }),
     );
-    brk.dispose();
     note.dispose();
   }
 }
@@ -520,7 +514,6 @@ class PlanForm {
     var end = WorkFormat.parseHm(existing?['end']);
     var dayOff = existing?['dayOff'] == true;
     var repeat = 0;
-    final brk = TextEditingController(text: '${existing?['breakMinutes'] ?? 0}');
     final note = TextEditingController(text: '${existing?['note'] ?? ''}');
     String? error;
     var busy = false;
@@ -553,12 +546,6 @@ class PlanForm {
               Expanded(child: OutlinedButton(onPressed: () => pickTime(false),
                   child: Text(end == null ? 'Bitiş' : 'Bitiş ${WorkFormat.hm(end!)}'))),
             ]),
-            if (!dayOff) ...[
-              const SizedBox(height: 12),
-              TextField(controller: brk, keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                  decoration: const InputDecoration(labelText: 'Mola (dakika)')),
-            ],
             if (existing == null) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
@@ -581,7 +568,7 @@ class PlanForm {
                 else 'repeatWeeks': repeat,
                 'date': date, 'dayOff': dayOff,
                 'start': dayOff ? '' : WorkFormat.hm(start!), 'end': dayOff ? '' : WorkFormat.hm(end!),
-                'breakMinutes': dayOff ? 0 : int.tryParse(brk.text) ?? 0, 'note': note.text.trim(),
+                'breakMinutes': dayOff ? 0 : (existing?['breakMinutes'] ?? 0), 'note': note.text.trim(),
               });
               if (err == null) {
                 if (sheet.mounted) Navigator.pop(sheet);
@@ -595,7 +582,6 @@ class PlanForm {
         );
       }),
     );
-    brk.dispose();
     note.dispose();
   }
 }
