@@ -73,3 +73,30 @@ test('Google summary is scoped to verified Windows and reauthorized after provid
  storage:{read:async()=>envelope},createClient:()=>({reviewSummary:async()=>{deny=true;return {totalReviewCount:42,averageRating:4.8};}})});
  assert.equal((await revoked(req())).status,403);
 });
+
+test('live review pages are bounded, pinned and omit reviewer identity',async()=>{
+ let calls=0;
+ const client=createGoogleVerifier(input,{fetchImpl:async(url,opts)=>{
+  if(++calls===1)return Response.json({access_token:'synthetic'});
+  assert.match(String(url),/accounts\/123\/locations\/456\/reviews/);
+  assert.equal(new URL(url).searchParams.get('pageSize'),'20');
+  assert.equal(new URL(url).searchParams.get('pageToken'),'opaque&token');
+  return Response.json({reviews:[{reviewId:'test-1',starRating:'FIVE',comment:'Synthetic review',reviewer:{displayName:'Synthetic identity',profilePhotoUrl:'https://example.invalid'},reviewReply:{comment:'Synthetic reply'},updateTime:'2026-11-30T00:00:00Z'}],nextPageToken:'next'});
+ }});
+ assert.deepEqual(await client.reviewPage('opaque&token'),{reviews:[{reviewId:'test-1',stars:5,comment:'Synthetic review',reply:'Synthetic reply',updatedAt:'2026-11-30T00:00:00Z'}],nextPageToken:'next'});
+});
+test('review pages never write storage, never export secrets, deny arbitrary parameters',async()=>{
+ const cipher=await createConfigCipher(new Uint8Array(32).fill(7),webcrypto,'google-business');
+ const envelope={revision:1,...await cipher.seal(tenant,1,input)};
+ let checks=0,reads=0;
+ const handler=createSharedWindowsConfigHandler({provider:'google-business',enabled:true,cipher,
+ authorize:async()=>{checks++;return {restaurantId:tenant,userId:'owner',client:'windows',trusted:true,owner:false,aal:'aal2'};},
+ storage:{read:async()=>{reads++;return envelope;},compareAndSet:async()=>{throw Error('unexpected write');}},
+ createClient:()=>({reviewPage:async()=>({reviews:[{reviewId:'test',stars:5,comment:'test',reply:null,updatedAt:null,reviewer:'omit',secret:'omit'}],nextPageToken:null})})});
+ const req=body=>new Request('https://example.invalid',{method:'POST',body:JSON.stringify({version:1,action:'review_page',...body})});
+ const r=await handler(req({}));assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await r.json(),{version:1,status:'ok',configured:true,revision:1,reviews:[{reviewId:'test',stars:5,comment:'test',updatedAt:null,reply:null}],nextPageToken:null});
+ assert.equal(reads,2);assert.equal(checks,2);
+ assert.equal((await handler(req({account:'other'}))).status,400);
+ assert.equal((await handler(req({pageToken:'x'.repeat(2049)}))).status,400);
+});
