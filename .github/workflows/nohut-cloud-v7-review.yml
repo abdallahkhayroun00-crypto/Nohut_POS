@@ -30,7 +30,11 @@ jobs:
         run: |
           set -euo pipefail
           pg() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d nohut_v7_synthetic "$@"; }
-          pg -c 'create role anon nologin; create role authenticated nologin;'
+          pg -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role nohut_qr_runtime nologin nosuperuser nobypassrls nocreatedb nocreaterole noreplication;'
           pg < supabase/review/cloud-v7/table-cash-executor.sql
           pg < supabase/review/cloud-v7/table-cash-executor.test.sql
           bash supabase/review/cloud-v7/concurrency.test.sh "$PG_CONTAINER" nohut_v7_synthetic
+          pg < supabase/ci/supabase_auth_stub.sql
+          for f in supabase/migrations/*.sql; do pg < "$f"; done
+          pg < supabase/review/cloud-v7/session-adapter.sql
+          pg < supabase/review/cloud-v7/session-adapter.test.sql
