@@ -72,4 +72,17 @@ void main() {
   test('plain http bases are refused', () {
     expect(() => CloudSession(base: Uri.parse('http://x.pages.dev'), client: 'personel', store: store, newDeviceId: () => 'x'), throwsArgumentError);
   });
+  test('disabled account clears the remembered session and access state', () async {
+    final c = make({
+      'login': (200, {'session': session, 'accessToken': 'synthetic-access'}, {'set-cookie': '__Host-nohut_rt=synthetic-refresh; Path=/; Secure; HttpOnly'}),
+      'unlock': (403, {'error': 'inactive'}, {}),
+    });
+    expect(await c.login('deniz','58291'),isA<AuthOk>());
+    expect(await c.hasStoredSession(),isTrue);
+    expect(await c.unlock('58291'),isA<AuthRefused>().having((e)=>e.code,'code','inactive'));
+    expect(c.accessToken,isEmpty);
+    expect(await c.hasStoredSession(),isFalse);
+    expect(authMessage('inactive'),contains('devre dışı'));
+  });
+
 }
