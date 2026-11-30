@@ -109,8 +109,14 @@ class _AccountsPanelState extends State<AccountsPanel> {
   // ------------------------------------------------------------ dialogs
   List<Json> _unlinkedEmployees() {
     final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
+    final counts = <int, int>{};
+    for (final e in widget.employees) {
+      final id = e['id'];
+      if (id is int) counts[id] = (counts[id] ?? 0) + 1;
+    }
     return [for (final e in widget.employees)
-      if (e['active'] != false && e['id'] is int && !linked.contains(e['id'])) e];
+      if (e['active'] == true && e['id'] is int && (e['id'] as int) > 0 &&
+          counts[e['id']] == 1 && !linked.contains(e['id'])) e];
   }
 
   Future<void> _linkExistingUser(Json user) async {
@@ -126,6 +132,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
         content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('Kullanıcı: ${user['username']}'),
           DropdownButtonFormField<int>(
+            key: const ValueKey('employee-link-select'),
             initialValue: selected,
             decoration: const InputDecoration(labelText: 'Personel'),
             items: [for (final e in candidates)
@@ -219,9 +226,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
   /// Staff already in Personel keep their linked history: one account per
   /// person, linked by employee id, each with a one-time activation code.
   Future<void> _fromEmployees() async {
-    final linked = {for (final u in auth.users()) if (u['employeeId'] != null) u['employeeId']};
-    final pending = [for (final e in widget.employees)
-      if (e['active'] != false && e['id'] != null && !linked.contains(e['id'])) e];
+    final pending = _unlinkedEmployees();
     if (pending.isEmpty) {
       _toast('Hesabı olmayan personel yok.');
       return;
@@ -370,6 +375,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
                   'invalid_cloud_alias' => '3–32 ASCII karakterli benzersiz kullanıcı adı girin.',
                   'alias_collision' => 'Bu kullanıcı adı başka bir hesaba ait.',
                   'ambiguous_employee' || 'invalid_local_link' => 'Mevcut personel bağlantısı doğrulanamadı.',
+                  'stale_or_inactive_link' => 'Personel veya yetkiler değişti. Pencereyi kapatıp tekrar açın.',
                   'unknown_grants' || 'owner_only_grant' => 'Mevcut yetkiler güvenli biçimde eşleştirilemedi.',
                   _ => 'Bu hesap bulut eşleştirmesine uygun değil.',
                 };
@@ -688,6 +694,7 @@ const _auditLabels = {
   'user.create': 'Hesap oluşturuldu', 'user.activation_issued': 'Aktivasyon kodu oluşturuldu',
   'user.activated': 'Hesap etkinleştirildi', 'activation.failed': 'Hatalı aktivasyon kodu',
   'user.password_reset': 'Şifre sıfırlandı', 'user.pin_reset': 'PIN sıfırlandı',
+  'user.employee_link': 'Personel ile eşleştirildi',
   'user.role': 'Rol değişti', 'user.sessions_revoked': 'Oturumlar kapatıldı',
   'grant.add': 'Yetki eklendi', 'setting.update': 'Ayar değişti',
   'device.enroll': 'Cihaz eklendi', 'device.revoke': 'Cihaz kaldırıldı',
