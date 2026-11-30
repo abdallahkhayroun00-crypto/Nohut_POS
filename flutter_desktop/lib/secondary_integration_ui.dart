@@ -21,14 +21,17 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
  SecondaryIntegrationIdentity? identity;
  bool busy=false;
  String? message;
+ List<Map<String,dynamic>> reviews=[];
+ String? nextReviewPage;
  @override
  void dispose(){for(final c in [email,password,totp,ticket,approval]){c.dispose();}super.dispose();}
  WindowsVault get secondaryVault=>WindowsVault(File('${widget.agentFile.path}.secondary.dpapi'));
- Future<void> run(bool primary,{bool? verifyGoogle,bool summary=false}) async {
+ Future<void> run(bool primary,{bool? verifyGoogle,bool summary=false,bool reviewPage=false,bool more=false}) async {
   if(busy)return;
   final e=email.text.trim(),p=password.text,t=totp.text.trim(),tk=ticket.text.trim(),code=approval.text.trim();
   password.clear();totp.clear();ticket.clear();
-  setState((){busy=true;message=null;});
+  final pageToken=more?nextReviewPage:null;
+  setState((){busy=true;message=null;reviews=[];nextReviewPage=null;});
   final vault=WindowsVault(widget.agentFile);
   final state=FileProvisioningState(File('${widget.agentFile.path}.device'));
   final client=AgentProvisioner(secrets:WindowsAgentSecrets(vault),state:state);
@@ -40,6 +43,13 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
     await client.withOwnerMfa<void>(url:agent.url,publishableKey:agent.publishableKey,email:e,password:p,totpCode:t,
      action:(access)=>client.approveSecondaryIntegrationDevice(agent:agent,primaryDevice:device,access:access,secondaryDevice:parsed.deviceId,fingerprint:parsed.fingerprint));
     if(mounted)setState(()=>message='Ek cihaz onaylandı.');
+   }else if(reviewPage){
+    if(!secondaryVault.exists)throw const ProvisioningException('not_owner_or_mfa');
+    final id=SecondaryIntegrationIdentity.loadOrCreate(secondaryVault);
+    final url=Uri.parse(nohutSupabaseUrl);
+    final result=await client.withOwnerMfa(url:url,publishableKey:nohutSupabasePublishableKey,email:e,password:p,totpCode:t,
+      action:(access)=>client.secondaryGoogleReviewPage(url:url,publishableKey:nohutSupabasePublishableKey,access:access,deviceId:id.deviceId,proof:id.proof,pageToken:pageToken));
+    if(mounted)setState((){reviews=result.rows;nextReviewPage=result.next;message=reviews.isEmpty?'Yorum bulunamadı.':'Google API · Canlı yorumlar';});
    }else if(summary){
     if(!secondaryVault.exists)throw const ProvisioningException('not_owner_or_mfa');
     final id=SecondaryIntegrationIdentity.loadOrCreate(secondaryVault);
@@ -82,6 +92,14 @@ class _SecondaryIntegrationPanelState extends State<SecondaryIntegrationPanel>{
  OutlinedButton(onPressed:busy?null:()=>run(false,verifyGoogle:false),child:const Text('Trendyol · Bulut bağlantısını doğrula')),
  OutlinedButton(onPressed:busy?null:()=>run(false,verifyGoogle:true),child:const Text('Google · Bulut bağlantısını doğrula')),
  OutlinedButton(onPressed:busy?null:()=>run(false,summary:true),child:const Text('Google · Yorum özetini getir')),
+ OutlinedButton(onPressed:busy?null:()=>run(false,reviewPage:true),child:const Text('Google · Yorumları getir')),
+ for(final review in reviews) Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+ Text('${review['stars']} / 5',style:const TextStyle(fontWeight:FontWeight.bold)),
+ Text(review['comment'] as String),
+ if(review['reply']!=null)Text('İşletme yanıtı: ${review['reply']}'),
+ ])),
+ if(nextReviewPage!=null) OutlinedButton(onPressed:busy?null:()=>run(false,reviewPage:true,more:true),child:const Text('Sonraki 20 yorum')),
+ if(reviews.isNotEmpty) TextButton(onPressed:busy?null:()=>setState((){reviews=[];nextReviewPage=null;message=null;}),child:const Text('Yorumları kapat')),
  const Divider(),
  field(approval,'Ek cihaz onay kodu'),
  OutlinedButton(onPressed:busy?null:()=>run(true),child:const Text('Ana Windows · Ek cihazı onayla')),
