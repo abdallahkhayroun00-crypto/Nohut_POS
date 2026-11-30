@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
 import 'remote_windows_supabase.dart';
+import 'remote_windows_report.dart';
 
 /// First owner-only read surface. A successful cloud fetch does not prove
 /// the primary is online or its projections current.
 class RemoteWindowsDashboard extends StatefulWidget {
   RemoteWindowsDashboard({super.key, required RemoteWindowsSupabase api})
-      : loadOverview = api.overview;
-  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview});
+      : loadOverview = api.overview, loadTeam = api.teamPerformance, loadSales = api.salesAnalytics;
+  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview, this.loadTeam, this.loadSales});
   final Future<RemoteJson> Function() loadOverview;
+  final Future<RemoteJson> Function(String)? loadTeam, loadSales;
   @override
   State<RemoteWindowsDashboard> createState() => _RemoteWindowsDashboardState();
 }
@@ -96,7 +98,8 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
           trailing: Text(switch (employee['active']) {
             true => 'Aktif', false => 'Pasif', _ => '—',
           })),
-      const Text('Personel performansı bu bulut görünümünde henüz hesaplanmıyor.'),
+      if (widget.loadTeam == null)
+        const Text('Personel performansı bu bulut görünümünde henüz hesaplanmıyor.'),
     ]);
   }
 
@@ -156,6 +159,14 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
             const SizedBox(height: 16),
             const Text('Personel listesi', style: TextStyle(fontWeight: FontWeight.bold)),
             _employees(d['employees']),
+            if (widget.loadTeam != null)
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => RemoteWindowsReport(team: true, load: widget.loadTeam!))),
+                child: const Text('Ekip Performansı')),
+            if (widget.loadSales != null)
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => RemoteWindowsReport(team: false, load: widget.loadSales!))),
+                child: const Text('Satış Analizi')),
           ],
         ],
       );
