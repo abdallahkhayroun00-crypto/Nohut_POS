@@ -73,6 +73,8 @@ import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
 import 'remote_windows_app.dart';
+import 'remote_windows_supabase.dart';
+import 'remote_windows_dashboard.dart';
 
 part 'order_composer.dart';
 
@@ -83,7 +85,9 @@ const emerald = Color(0xff3b7550);
 void main([List<String> arguments = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
   if (isRemoteWindowsLaunch(arguments)) {
-    runApp(const RemoteWindowsApp());
+    final api = nohutTestBuild ? null : configuredRemoteWindowsOwner();
+    runApp(RemoteWindowsApp(auth: api, authenticatedBuilder: api == null ? null :
+      (_) => RemoteWindowsDashboard(api: api)));
     return;
   }
   if (nohutTestBuild) {
