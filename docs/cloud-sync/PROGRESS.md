@@ -613,3 +613,5 @@ Production note: Supabase must allow e-mail sign-up without confirmation for `*@
 
 - Yönetici read (`public.nohut_owner_overview`, `dashboard.view`): today's cash/card, orders, open accounts, online, hourly, employees; staff statistics, reviews, MonthView, sales history and notices are NOT derived yet (returned empty). PR: `claude/yonetici-reads`.
 - Android cloud sign-in client (`flutter_personel/lib/cloud_session.dart`: Giriş / İlk Aktivasyon 6 chars / PIN unlock over the same login BFF, cookie in a `SessionStore`, 5 tests). **Not yet wired into the app screens or the data path** (the apps are still LAN-paired); no device test. PR: `claude/android-cloud-session`.
+
+- 2026-11-30 — ChatGPT: shared Trendyol/Google `verify` now rechecks trusted actor and exact encrypted configuration after provider network response; revoked/changed actor denied, changed/removed envelope conflicts. Code `3c5c34f`, synthetic two-provider regression `3c6edad` (12 scenarios). CI pending; no actual provider request, deployment, credential move or production mutation. Mobile permission-based Google endpoint and UI still pending; keep owner import separate. Related #98.
