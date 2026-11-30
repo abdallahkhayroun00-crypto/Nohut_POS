@@ -60,20 +60,25 @@ begin
 
  update nohut_v7_review.canonical_write_gate set enabled=true where tenant_id=t;
  update nohut_private.authority_epochs set retired_at=now() where restaurant_id=t;
- if has_function_privilege('authenticated','nohut_v7_review.canonical_split_session(uuid,bigint,bigint,uuid,uuid,bigint,bigint,bigint,bigint,uuid,uuid)','execute') then raise exception 'payment API exposed'; end if;
- begin perform nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null,proof);
-  raise exception 'missing evidence accepted'; exception when insufficient_privilege then if sqlerrm<>'verified_card_evidence_required' then raise; end if; end;
+ if has_function_privilege('authenticated','nohut_v7_review.canonical_split_session(uuid,bigint,bigint,uuid,uuid,bigint,bigint,bigint,bigint,uuid)','execute') then raise exception 'payment API exposed'; end if;
+ -- A real existing unresolved terminal operation must still block manual recording.
  insert into nohut_v7_review.card_evidence(tenant_id,evidence_id,order_id,generation,expected_version,amount_kurus,transaction_id,approved_at)
- values(t,proof,existing_order,1,1,6000,'synthetic-card-1',now());
+ values(t,proof,existing_order,1,1,6000,'synthetic-pending-only',now());
+ begin perform nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null);
+  raise exception 'pending evidence bypass accepted'; exception when invalid_parameter_value then if sqlerrm<>'other_card_evidence_pending' then raise; end if; end;
  begin perform nohut_v7_review.canonical_cash_session(d,1,1,gen_random_uuid(),existing_order,1,1000,1000);
   raise exception 'cash bypass accepted'; exception when invalid_parameter_value then if sqlerrm<>'unsupported_payment_context' then raise; end if; end;
- begin perform nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,5000,5000,null,proof);
-  raise exception 'wrong approved amount accepted'; exception when insufficient_privilege then if sqlerrm<>'verified_card_evidence_required' then raise; end if; end;
- first:=nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null,proof);
- if first->>'due_kurus'<>'0' or first->>'change_kurus'<>'1000' or first->>'paid_kurus'<>'15000' then raise exception 'mixed payment mismatch'; end if;
- if nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null,proof)<>first then raise exception 'replay mismatch'; end if;
- if not exists(select 1 from nohut_v7_review.card_evidence where tenant_id=t and evidence_id=proof and consumed_request=r and consumed_payment=(first->>'card_payment_id')::uuid)
- or (select count(*) from nohut_private.payments where restaurant_id=t and order_id=existing_order)<>3 then raise exception 'mixed ledger mismatch'; end if;
+ -- Remove only synthetic fixture; no production evidence is deleted.
+ delete from nohut_v7_review.card_evidence where tenant_id=t and evidence_id=proof;
+ first:=nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null);
+ if first->>'due_kurus'<>'0' or first->>'change_kurus'<>'1000' or first->>'paid_kurus'<>'15000'
+ or first->>'card_mode'<>'manual' or first->>'bank_authorization'<>'false' then raise exception 'manual mixed payment mismatch'; end if;
+ if nohut_v7_review.canonical_split_session(d,1,1,r,existing_order,1,4000,6000,5000,null)<>first then raise exception 'replay mismatch'; end if;
+ if not exists(select 1 from nohut_private.payments p where p.restaurant_id=t and p.payment_id=(first->>'card_payment_id')::uuid and p.method='kart' and p.amount_kurus=6000 and p.transaction_id is null and p.terminal_reference is null)
+ or (select count(*) from nohut_private.payments where restaurant_id=t and order_id=existing_order)<>3
+ or not exists(select 1 from nohut_private.order_events where restaurant_id=t and order_id=existing_order and message='Kart (manuel kayıt) · Cloud') then raise exception 'manual mixed ledger mismatch'; end if;
+ begin perform nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),existing_order,1,0,6000,0,null);
+  raise exception 'stale duplicate accepted'; exception when serialization_failure then null; end;
  body:=jsonb_build_object('table_id',t2,'product_id',p,'product_version_id',v,'qty',2);
  x:=nohut_v7_review.canonical_order_session(d,1,1,gen_random_uuid(),'open_table',body);
  o:=(x->>'order_id')::uuid;
@@ -84,15 +89,14 @@ begin
  insert into nohut_private.guest_allocations(restaurant_id,order_id,guest_id,allocation_id,item_id,local_line_key,amount_kurus,entity_version,source_revision,updated_at)
  values(t,o,g1,gen_random_uuid(),item,'1:0',10000,1,3,now()),
  (t,o,'7f000000-0000-4000-8000-000000000002',gen_random_uuid(),item,'1:0',20000,1,3,now());
- begin perform nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,10001,0,10001,g1,null);
+ begin perform nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,10001,0,10001,g1);
   raise exception 'guest overpay accepted'; exception when invalid_parameter_value then if sqlerrm<>'guest_overpayment_or_unknown' then raise; end if; end;
- begin perform nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,1000,0,1000,null,null);
+ begin perform nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,1000,0,1000,null);
   raise exception 'missing guest accepted'; exception when invalid_parameter_value then if sqlerrm<>'guest_required' then raise; end if; end;
- x:=nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,10000,0,11000,g1,null);
+ x:=nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,1,10000,0,11000,g1);
  if x->>'due_kurus'<>'20000' or not exists(select 1 from nohut_private.guest_checks g where g.restaurant_id=t and g.order_id=o and g.guest_id=g1 and g.paid_kurus=10000 and g.balance_kurus=0) then raise exception 'guest cash mismatch'; end if;
- insert into nohut_v7_review.card_evidence(tenant_id,evidence_id,order_id,generation,expected_version,guest_id,amount_kurus,transaction_id,approved_at)
- values(t,'7e000000-0000-4000-8000-000000000002',o,1,2,'7f000000-0000-4000-8000-000000000002',20000,'synthetic-card-2',now());
- x:=nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,2,0,20000,0,'7f000000-0000-4000-8000-000000000002','7e000000-0000-4000-8000-000000000002');
+ x:=nohut_v7_review.canonical_split_session(d,1,1,gen_random_uuid(),o,2,0,20000,0,'7f000000-0000-4000-8000-000000000002');
+ if x->>'card_mode'<>'manual' or x->>'bank_authorization'<>'false' then raise exception 'manual guest card misclassified'; end if;
  if x->>'due_kurus'<>'0' or (select sum(g.balance_kurus) from nohut_private.guest_checks g where g.restaurant_id=t and g.order_id=o)<>0
  or (select sum(net_kurus) from nohut_private.payments where restaurant_id=t and order_id=o)<>30000 then raise exception 'guest card mismatch'; end if;
 end $$;
