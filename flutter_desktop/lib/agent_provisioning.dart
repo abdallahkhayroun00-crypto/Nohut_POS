@@ -150,16 +150,19 @@ class AgentProvisioner {
     }
   }
 
-  /// Runs the whole one-time setup. Throws [ProvisioningException] with a
-  /// stable code; nothing sensitive is ever included in an exception.
-  Future<AgentCredentials> provision({
-    required SetupBundle bundle,
-    required String email,
-    required String password,
-    required String totpCode,
-  }) async {
-    final base = bundle.url;
-    final key = {'apikey': bundle.publishableKey};
+  /// Reuse the existing password + TOTP flow for a single protected operation.
+  /// Neither owner credentials nor access/refresh tokens are persisted.
+  Future<T> withOwnerMfa<T>({required Uri url, required String publishableKey,
+    required String email, required String password, required String totpCode,
+    required Future<T> Function(String access) action}) async {
+    final local=allowLoopbackHttpForTests&&url.scheme=='http'&&{'127.0.0.1','::1'}.contains(url.host);
+    if ((!local&&url.scheme!='https')||url.host.isEmpty||url.userInfo.isNotEmpty||
+      url.hasQuery||url.hasFragment||(url.path.isNotEmpty&&url.path!='/')||
+      !SupabaseAgentTransport.isPublishableKey(publishableKey)) {
+      throw const ProvisioningException('bundle_invalid');
+    }
+    final base = url;
+    final key = {'apikey': publishableKey};
     if (!RegExp(r'^[0-9]{6}$').hasMatch(totpCode.trim())) throw const ProvisioningException('mfa_rejected');
     if (email.trim().isEmpty || password.isEmpty) throw const ProvisioningException('credentials_rejected');
 
@@ -187,6 +190,29 @@ class AgentProvisioner {
       }
       access = stepped;
 
+      return await action(access);
+    } finally {
+      // 5. The owner's session is only needed for setup.
+      try {
+        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
+            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
+      } on Object catch (_) {}
+      access = '';
+    }
+  }
+
+  /// Runs the whole one-time setup. Throws [ProvisioningException] with a
+  /// stable code; nothing sensitive is ever included in an exception.
+  Future<AgentCredentials> provision({
+    required SetupBundle bundle,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final base=bundle.url;
+    final key={'apikey':bundle.publishableKey};
+    return withOwnerMfa<AgentCredentials>(url:base,publishableKey:bundle.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access) async {
       // 3. Register this PC with the single-use ticket (idempotent device id).
       var device = await state.deviceId();
       if (device == null) {
@@ -227,13 +253,7 @@ class AgentProvisioner {
         timeout: timeout,
       );
       return await setup.enrollOrRotate(permissionVersion: version);
-    } finally {
-      // 5. The owner's session is only needed for setup.
-      try {
-        await _json(base.replace(path: '/auth/v1/logout', queryParameters: {'scope': 'local'}), 'POST',
-            headers: {...key, 'Authorization': 'Bearer $access'}, body: {});
-      } on Object catch (_) {}
-      access = '';
-    }
+    });
+
   }
 }
