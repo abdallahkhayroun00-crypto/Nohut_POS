@@ -240,6 +240,27 @@ function online(ctx: Ctx) {
 }
 
 function mesai(ctx: Ctx) {
+  const week = ctx.snap.ownWorkWeek;
+  if (week) {
+    return h('div', {},
+      h('div', { class: 'card' },
+        h('strong', {}, 'Manuel Mesai'),
+        h('p', {}, 'Hafta: ' + week.weekStart),
+        h('p', { class: 'muted' }, week.stale ? 'Veri güncelliği doğrulanmadı.' : 'Senkronize hafta kaydı.'),
+        h('p', { class: 'muted' }, 'Elle düzenleme bu sürümde henüz kullanılamıyor.')),
+      section('Mesai Geçmişim', week.work.length
+        ? h('div', { class: 'list' }, ...week.work.map(w => h('div', { class: 'list-row static' },
+          h('span', { class: 'grow' }, h('strong', {}, new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(new Date(w.start))),
+            h('small', {}, hhmm(w.start), ' – ', w.end ? hhmm(w.end) : 'Bitiş kaydı yok'),
+            w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null))))
+        : empty('Bu hafta gösterilecek mesai kaydı yok.', 'clock')),
+      section('Vardiyalarım', week.plans.length
+        ? h('div', { class: 'list' }, ...week.plans.map(p => h('div', { class: 'list-row static' },
+          h('span', { class: 'grow' }, h('strong', {}, p.date),
+            h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))))))
+        : empty('Bu hafta gösterilecek vardiya yok.', 'clock')),
+    );
+  }
   const me = ctx.snap.session.employeeId;
   const mine = me == null ? [] : (ctx.snap.shifts ?? []).filter((s) => s.employeeId === me);
   return h(
