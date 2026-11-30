@@ -13,6 +13,7 @@ import 'package:nohut_falafel_desktop/backup_service.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
 import 'package:nohut_falafel_desktop/first_sync_ui.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
+import 'package:nohut_falafel_desktop/sync_outbox.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'initial_sync_test.dart' show FakeAgentServer;
@@ -53,7 +54,8 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  FirstSyncController controller({bool connected = true}) => FirstSyncController(
+  FirstSyncController controller({bool connected = true, bool requireCloudAuthority = false}) => FirstSyncController(
+    requireCloudAuthority: requireCloudAuthority,
     db: db, store: store,
     backup: () async {
       backups++;
@@ -181,6 +183,67 @@ void main() {
     await t.pumpAndSettle();
     expect(calls, 1);
     expect(find.text('Kullanıcı adı veya şifre hatalı.'), findsOneWidget);
+  });
+
+  group('Cloud authority binding regression', () {
+    const epoch = '8cb77b15-2483-409f-bf03-ccad6810d1e3';
+    const canonicalEpoch = '8cb77b152483409fbf03ccad6810d1e3';
+
+    test('first production freeze binds cloud epoch, not a generated local epoch', () async {
+      server.authorityEpoch = epoch;
+      final c = controller(requireCloudAuthority: true);
+      await c.oneClick();
+      expect(c.active, isTrue, reason: c.message);
+      expect(c.plan!.authorityEpoch, canonicalEpoch);
+      expect(syncStateValue(db, 'authority_epoch'), canonicalEpoch);
+      expect(server.migrations.values.single['authority_epoch'], epoch);
+    });
+
+    test('never-activated mismatched local epoch is bound only on fresh freeze', () async {
+      server.authorityEpoch = epoch;
+      final c = controller(requireCloudAuthority: true);
+      setSyncState(db, 'authority_epoch', 'a' * 32);
+      await c.prepare();
+      expect(syncStateValue(db, 'authority_epoch'), 'a' * 32);
+      await c.freeze();
+      expect(c.planOpen, isTrue, reason: c.message);
+      expect(c.plan!.authorityEpoch, canonicalEpoch);
+      expect(c.builtAuthorityEpoch, canonicalEpoch);
+      expect(server.calls.where((op) => op != 'status'), isEmpty);
+    });
+
+    test('previously acknowledged state cannot be silently rebound', () async {
+      server.authorityEpoch = epoch;
+      final c = controller(requireCloudAuthority: true);
+      setSyncState(db, 'authority_epoch', 'a' * 32);
+      setSyncState(db, 'last_acked_seq', '5');
+      await c.freeze();
+      expect(c.planOpen, isFalse);
+      expect(syncStateValue(db, 'authority_epoch'), 'a' * 32);
+      expect(c.message, contains('Destek'));
+      expect(server.calls.where((op) => op != 'status'), isEmpty);
+    });
+
+    test('missing authority fails closed in production', () async {
+      final c = controller(requireCloudAuthority: true);
+      await c.freeze();
+      expect(c.planOpen, isFalse);
+      expect(c.message, contains('yetki dönemi'));
+    });
+
+    test('mismatch discovered after freeze cannot create a remote migration', () async {
+      server.authorityEpoch = epoch;
+      final c = controller(requireCloudAuthority: true);
+      await c.freeze();
+      final id = c.plan!.migrationId;
+      server.authorityEpoch = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+      await c.start();
+      expect(c.plan!.migrationId, id);
+      expect(c.planOpen, isTrue);
+      expect(c.plan!.lastError, 'authority_mismatch_before_begin');
+      expect(server.migrations, isEmpty);
+      expect(server.calls, isNot(contains('begin')));
+    });
   });
 
   group('Dondur never fails silently', () {
