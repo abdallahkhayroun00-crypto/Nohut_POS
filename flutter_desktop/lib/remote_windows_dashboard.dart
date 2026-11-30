@@ -5,8 +5,10 @@ import 'remote_windows_supabase.dart';
 /// First owner-only read surface. A successful cloud fetch does not prove
 /// the primary is online or its projections current.
 class RemoteWindowsDashboard extends StatefulWidget {
-  const RemoteWindowsDashboard({super.key, required this.api});
-  final RemoteWindowsSupabase api;
+  RemoteWindowsDashboard({super.key, required RemoteWindowsSupabase api})
+      : loadOverview = api.overview;
+  const RemoteWindowsDashboard.withLoader({super.key, required this.loadOverview});
+  final Future<RemoteJson> Function() loadOverview;
   @override
   State<RemoteWindowsDashboard> createState() => _RemoteWindowsDashboardState();
 }
@@ -14,10 +16,13 @@ class RemoteWindowsDashboard extends StatefulWidget {
 class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
   late Future<RemoteJson> _data;
   @override
-  void initState() { super.initState(); _data = widget.api.overview(); }
-  void _refresh() => setState(() => _data = widget.api.overview());
+  void initState() { super.initState(); _data = widget.loadOverview(); }
+  void _refresh() => setState(() => _data = widget.loadOverview());
 
   String _money(Object? raw) => raw is int ? '${(raw / 100).toStringAsFixed(2)} ₺' : '—';
+  String _count(Object? raw) => raw is int && raw >= 0 ? '$raw' : '—';
+  String _listCount(Object? raw) => raw is List && raw.every((x) => x is Map) ? '${raw.length}' : '—';
+  String _total(Object? cash, Object? card) => cash is int && card is int ? _money(cash + card) : '—';
   @override
   Widget build(BuildContext context) => FutureBuilder<RemoteJson>(
     future: _data,
@@ -43,12 +48,19 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
           else ...[
             Text('İş günü: ${d['day'] ?? '—'}'),
             Wrap(spacing: 12, runSpacing: 12, children: [
+              _metric('Toplam yerel tahsilat', _total(d['cashCents'], d['cardCents'])),
               _metric('Nakit', _money(d['cashCents'])),
               _metric('Kart', _money(d['cardCents'])),
-              _metric('Siparişler', '${d['orderCount'] ?? '—'}'),
+              _metric('Siparişler', _count(d['orderCount'])),
+              _metric('Aktif masa', _count(d['activeTables'])),
+              _metric('Açık hesap', _listCount(d['openAccounts'])),
             ]),
             const SizedBox(height: 16),
-            const Text('Siparişler', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Son siparişler', style: TextStyle(fontWeight: FontWeight.bold)),
+            if (d['orders'] is! List)
+              const Text('Sipariş verisi henüz alınamadı.')
+            else if (orders.isEmpty)
+              const Text('Gösterilecek sipariş yok veya henüz eşitlenmedi.'),
             for (final o in orders)
               ListTile(
                 title: Text('${o['dailyNumber'] ?? '—'} · ${o['source'] ?? '—'}'),
