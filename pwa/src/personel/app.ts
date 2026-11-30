@@ -241,51 +241,24 @@ function online(ctx: Ctx) {
 
 function mesai(ctx: Ctx) {
   const me = ctx.snap.session.employeeId;
-  const mine = (ctx.snap.shifts ?? []).filter((s) => s.employeeId === me);
-  const open = mine.find((s) => !s.end);
-  const mins = (s: { start: string; end?: string }) =>
-    Math.max(0, Math.floor(((s.end ? new Date(s.end) : ctx.now).getTime() - new Date(s.start).getTime()) / 60000));
-  const today = ctx.now.toISOString().slice(0, 10);
-  const weekAgo = new Date(ctx.now.getTime() - 7 * 86400000);
-  const todayMin = mine.filter((s) => s.start.slice(0, 10) === today).reduce((n, s) => n + mins(s), 0);
-  const weekMin = mine.filter((s) => new Date(s.start) >= weekAgo).reduce((n, s) => n + mins(s), 0);
+  const mine = me == null ? [] : (ctx.snap.shifts ?? []).filter((s) => s.employeeId === me);
   return h(
     'div',
     {},
-    h(
-      'div',
-      { class: `card shift-card ${open ? 'on' : ''}` },
-      h('span', { class: 'muted' }, open ? `Mesai ${hhmm(open.start)}'de başladı` : 'Mesai kapalı'),
-      h('strong', { class: 'big' }, open ? duration(mins(open)) : '—'),
-      actionButton(ctx, {
-        label: open ? 'Mesai Bitir' : 'Mesai Başlat',
-        op: 'shifts.self',
-        icon: open ? 'stop' : 'play',
-        primary: true,
-        onclick: async () => report(await ctx.send('shift', { requestId: newRequestId(), action: open ? 'clockOut' : 'clockIn', employeeId: me })),
-      }),
-    ),
-    h('div', { class: 'kpis' }, kpi('Bugün', duration(todayMin)), kpi('Son 7 gün', duration(weekMin))),
+    h('div', { class: 'card shift-card' },
+      h('strong', {}, 'Manuel Mesai'),
+      h('p', { class: 'muted' }, 'Mesai başlangıç ve bitiş saatleri elle girilir. Bu sürümde düzenleme henüz kullanılamıyor.')),
     section(
       'Mesai Geçmişim',
-      mine.length
-        ? h(
-            'div',
-            { class: 'list' },
-            ...mine
-              .slice()
-              .reverse()
-              .map((s) =>
-                h(
-                  'div',
-                  { class: 'list-row static' },
-                  h('span', { class: 'grow' }, h('strong', {}, shortDay(s.start.slice(0, 10))), h('small', {}, `${hhmm(s.start)} – ${s.end ? hhmm(s.end) : 'devam ediyor'}`)),
-                  s.corrected ? h('span', { class: 'tag gold', title: 'Yönetici düzeltmesi (kayıtlı)' }, 'Düzeltildi') : null,
-                  h('span', { class: 'amt' }, duration(mins(s))),
-                ),
-              ),
-          )
-        : empty('Mesai kaydı yok.', 'clock'),
+      ctx.snap.shifts == null
+        ? empty('Mesai verisi henüz alınamadı.', 'clock')
+        : mine.length
+          ? h('div', { class: 'list' }, ...mine.slice().reverse().map((s) =>
+              h('div', { class: 'list-row static' },
+                h('span', { class: 'grow' }, h('strong', {}, shortDay(s.start.slice(0, 10))),
+                  h('small', {}, hhmm(s.start), ' – ', s.end ? hhmm(s.end) : 'Bitiş kaydı yok')),
+                s.corrected ? h('span', { class: 'tag gold' }, 'Düzeltildi') : null)))
+          : empty('Gösterilecek mesai kaydı yok.', 'clock'),
     ),
   );
 }
