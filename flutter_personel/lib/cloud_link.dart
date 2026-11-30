@@ -100,6 +100,8 @@ class CloudLink {
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
 
   Future<void> login(String username, String pin) => _apply(session.login(username, pin));
+  Future<void> ownerLogin(String username, String password, String code, String pin) =>
+      _apply(session.ownerLogin(username, password, code, pin));
   Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin));
   Future<void> unlock(String pin) => _apply(session.unlock(pin));
 
