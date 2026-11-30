@@ -26,6 +26,8 @@ class FakeSupabase {
   final calls = <String>[];
   final bodies = <String>[]; // everything the client sent (to prove no secret leaks)
   bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
+  int qrPadding = 0;
+  bool pendingTotp = false;
   final consumedTickets = <String>{};
   String? registeredDevice, enrolledTokenSha, loggedOut;
   int enrollCalls = 0, factorEnrollCalls = 0, factorDeleteCalls = 0;
@@ -59,21 +61,29 @@ class FakeSupabase {
       }
       if (path == '/auth/v1/user') {
         if (aal != 'aal1' && aal != 'aal2') return reply(401, {});
-        return reply(200, {'factors': hasTotp ? [{'id': 'f1', 'factor_type': 'totp', 'status': 'verified'}] : []});
+        return reply(200, {'factors': [
+          if (hasTotp) {'id': 'f1', 'factor_type': 'totp', 'status': 'verified'},
+          if (pendingTotp) {'id': 'f1', 'factor_type': 'totp', 'status': 'unverified', 'friendly_name': 'Nohut POS Cloud'},
+          {'id': 'unrelated', 'factor_type': 'totp', 'status': 'unverified', 'friendly_name': 'Other app'},
+        ]});
       }
       if (path == '/auth/v1/factors' && req.method == 'POST') {
         if (aal != 'aal1' || body['factor_type'] != 'totp') return reply(403, {});
         factorEnrollCalls++;
-        return reply(200, {'id': 'f1', 'totp': {'uri': 'otpauth://totp/Synthetic?secret=TESTONLY'}});
+        if (pendingTotp) return reply(422, {'code': 'factor_name_conflict'});
+        pendingTotp = true;
+        return reply(200, {'id': 'f1', 'totp': {'uri': 'otpauth://totp/Synthetic?secret=TESTONLY',
+          'qr_code': List.filled(qrPadding, 'x').join()}});
       }
       if (path == '/auth/v1/factors/f1' && req.method == 'DELETE') {
         factorDeleteCalls++;
+        pendingTotp = false;
         return reply(200, {});
       }
       if (path == '/auth/v1/factors/f1/challenge') return reply(200, {'id': 'c1'});
       if (path == '/auth/v1/factors/f1/verify') {
         if (body['code'] == '123456' && body['challenge_id'] == 'c1') {
-          if (!aal1OnVerify) hasTotp = true;
+          if (!aal1OnVerify) { hasTotp = true; pendingTotp = false; }
           return reply(200, {'access_token': jwt(aal1OnVerify ? 'aal1' : 'aal2')});
         }
         return reply(400, {'error': 'bad_code'});
@@ -155,11 +165,12 @@ void main() {
   });
   tearDown(() => cloud.stop());
 
-  Future<bool> enroll(Future<String?> Function(String) prompt) async {
+  Future<bool> enroll(Future<String?> Function(String) prompt, {Future<bool> Function()? restart}) async {
     final p = provisioner();
     try {
       return await p.enrollOwnerTotp(base: Uri.parse(cloud.url), publishableKey: key,
-          email: 'sahip@users.nohut.invalid', password: 'dogru-sifre-123', promptCode: prompt);
+          email: 'sahip@users.nohut.invalid', password: 'dogru-sifre-123', promptCode: prompt,
+          confirmRestartPending: restart);
     } finally {
       p.close();
     }
@@ -178,6 +189,41 @@ void main() {
     expect(state.id, isNull);
     expect(cloud.registeredDevice, isNull);
     expect((await run()).restaurantId, restaurant);
+  });
+
+  test('large legitimate MFA QR response succeeds without rendering provider SVG', () async {
+    cloud.hasTotp = false;
+    cloud.qrPadding = 600000;
+    expect(await enroll((uri) async {
+      expect(uri, 'otpauth://totp/Synthetic?secret=TESTONLY');
+      return '123456';
+    }), isTrue);
+    expect(cloud.hasTotp, isTrue);
+    expect(secrets.persisted, isNull);
+  });
+
+  test('oversized QR is still bounded and leaves a pending factor without credentials', () async {
+    cloud.hasTotp = false;
+    cloud.qrPadding = 2100000;
+    await expectLater(enroll((_) async => throw StateError('unexpected QR')),
+      throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_enroll_response_too_large')));
+    expect(cloud.pendingTotp, isTrue);
+    expect(secrets.persisted, isNull);
+    expect(cloud.registeredDevice, isNull);
+  });
+
+  test('interrupted named factor needs explicit restart consent; unrelated factor untouched', () async {
+    cloud.hasTotp = false;
+    cloud.pendingTotp = true;
+    await expectLater(enroll((_) async => '123456', restart: () async => false),
+      throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'mfa_pending_enrollment')));
+    expect(cloud.factorDeleteCalls, 0);
+    expect(cloud.factorEnrollCalls, 0);
+    expect(await enroll((_) async => '123456', restart: () async => true), isTrue);
+    expect(cloud.factorDeleteCalls, 1);
+    expect(cloud.factorEnrollCalls, 1);
+    expect(cloud.calls, isNot(contains('DELETE /auth/v1/factors/unrelated')));
+    expect(secrets.persisted, isNull);
   });
 
   test('existing verified factor is not replaced and no QR is shown', () async {
