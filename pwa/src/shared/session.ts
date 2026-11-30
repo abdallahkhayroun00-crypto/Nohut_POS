@@ -45,7 +45,9 @@ const setFlag = (on: boolean) => {
 };
 
 export const authErrors: Record<string, string> = {
-  invalid_credentials: 'Kullanıcı adı veya PIN hatalı.',
+  invalid_credentials: 'Giriş bilgileri hatalı.',
+  owner_setup_required: 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
+  mfa_not_enrolled: 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   weak_pin: 'PIN 5 haneli rakam olmalı.',
@@ -94,6 +96,9 @@ export class SessionClient {
 
   /** First login on a phone or re-login: username + PIN. No password exists. */
   login(username: string, pin: string) { return this.call('login', { username, pin, label: label() }); }
+  ownerLogin(username: string, password: string, code: string, pin: string) {
+    return this.call('owner-login', { username, password, code, pin, label: label() });
+  }
   activate(username: string, code: string, pin: string) {
     return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), pin, label: label() });
   }
