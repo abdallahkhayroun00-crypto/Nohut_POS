@@ -111,12 +111,26 @@ export class SessionClient {
         }
         return { ok: false, error: String(data.error ?? 'unavailable'), status: res.status };
       }
-      if (typeof data.accessToken === 'string') {
-        this.access = data.accessToken;
-        setFlag(true);
-        return { ok: true, session: data.session as SessionInfo, accessToken: data.accessToken, expiresIn: Number(data.expiresIn ?? 3600) };
+      // A successful HTTP status alone is not an authenticated session.
+      // PIN updates and logout are acknowledgements, not sign-in responses.
+      if (action === 'pin' || action === 'logout') {
+        if (data.ok !== true) return { ok: false, error: 'unavailable', status: res.status };
+        if (action === 'pin' && typeof data.accessToken === 'string' && data.accessToken.trim()) {
+          this.access = data.accessToken;
+          setFlag(true);
+        }
+        return { ok: true, session: { status: 'ok' }, accessToken: this.access, expiresIn: 0 };
       }
-      return { ok: true, session: (data.session ?? { status: 'ok' }) as SessionInfo, accessToken: this.access, expiresIn: 0 };
+      const expiry = Number(data.expiresIn ?? 3600);
+      if (typeof data.accessToken !== 'string' || !data.accessToken.trim() ||
+          !data.session || data.session.status !== 'ok' || !Number.isFinite(expiry) || expiry <= 0) {
+        this.access = '';
+        setFlag(false);
+        return { ok: false, error: 'unavailable', status: res.status };
+      }
+      this.access = data.accessToken;
+      setFlag(true);
+      return { ok: true, session: data.session as SessionInfo, accessToken: data.accessToken, expiresIn: expiry };
     } catch {
       return { ok: false, error: 'unavailable', status: 0 };
     }
