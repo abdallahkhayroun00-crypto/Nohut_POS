@@ -15,6 +15,7 @@ import 'local_accounts.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'staff_cloud_invite_dialog.dart';
+import 'staff_cloud_invite_inspection.dart';
 import 'supabase_agent_transport.dart';
 import 'sync_outbox.dart';
 import 'windows_agent_setup.dart';
@@ -102,5 +103,54 @@ StaffCloudInviteIssuer composeStaffCloudInviteIssuer({
     } finally {
       provisioner.close();
     }
+  };
+}
+
+/// Inspection shares the release gate but not the issuance readiness rule:
+/// stopped sync may be diagnosed without advancing ACK or clearing a guard.
+/// The server still checks the current live agent and registered owner device.
+StaffCloudInviteInspector? releasedStaffCloudInviteInspector({
+  required PosStore store,
+  required LocalAuth auth,
+}) {
+  if (!staffCloudFirstLinkReleased || !Platform.isWindows) return null;
+  return ({required plan,required revalidate,required email,
+    required password,required totpCode}) async {
+    void verifyLocal() {
+      final uiPlan=revalidate();
+      final users=auth.users();
+      final matches=users.where((u)=>u['userId']==plan.localUserId).toList();
+      if(matches.length!=1)throw const ProvisioningException('cloud_link_stale');
+      final live=CloudAccountLinkPlan.prepare(user:matches.single,users:users,
+        employees:asMaps(store.read().data['employees']),explicitAlias:plan.cloudUsername);
+      for(final candidate in [uiPlan,live]){
+        if(candidate.localUserId!=plan.localUserId ||
+          candidate.localUsername!=plan.localUsername ||
+          jsonEncode(candidate.invitationArgs())!=jsonEncode(plan.invitationArgs())){
+          throw const ProvisioningException('cloud_link_stale');
+        }
+      }
+    }
+    verifyLocal();
+    final file=FirstSyncController.agentVaultFile(store.filePath);
+    final vault=WindowsVault(file);
+    final AgentCredentials? agent;
+    try {agent=await AgentCredentials.load(vault);}
+    catch(_){throw const ProvisioningException('cloud_sync_not_ready');}
+    final epoch=syncStateValue(store.authDatabase,'authority_epoch');
+    if(agent==null||epoch==null||
+        epoch.replaceAll('-','').toLowerCase()!=agent.authorityEpoch.replaceAll('-','').toLowerCase()||
+        syncStateValue(store.authDatabase,'remote_execution_blocked')!=null){
+      throw const ProvisioningException('cloud_sync_not_ready');
+    }
+    verifyLocal();
+    final p=AgentProvisioner(secrets:WindowsAgentSecrets(vault),
+      state:FileProvisioningState(File('${file.path}.device')));
+    try{
+      final status=await p.inspectExistingStaffCloudInvite(agent:agent,plan:plan,
+        email:email,password:password,totpCode:totpCode);
+      verifyLocal();
+      return status;
+    }finally{p.close();}
   };
 }
