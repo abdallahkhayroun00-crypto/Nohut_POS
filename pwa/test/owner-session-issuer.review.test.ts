@@ -95,6 +95,14 @@ describe('review-only first and returning PWA login',()=>{
     expect((await next.json() as any).session.is_owner).toBe(true);
     expect(f.calls.filter(x=>x.endsWith('/admin/generate_link'))).toHaveLength(1);
   });
+  it('does not advertise incomplete login/recovery capability even with an injected review broker',async()=>{
+    const f=fixture();
+    const bff=new LoginBff(env,f.send,new Throttle(),f.broker);
+    const response=await bff.handle(req('capabilities',{deviceId,client:'yonetici'}),'capabilities');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ownerPinLogin:false,ownerPinRecovery:false});
+    expect(f.calls).toEqual([]);
+  });
   it('production constructor without reviewed broker retains legacy setup requirement',async()=>{
     const f=fixture();
     const result=await new LoginBff(env,f.send).handle(req('login',input),'login');
