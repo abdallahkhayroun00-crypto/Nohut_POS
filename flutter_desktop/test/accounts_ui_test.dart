@@ -151,4 +151,27 @@ void main() {
     expect(find.text('Personel ile eşleştir'),findsNothing);
   });
 
+  testWidgets('production-default cloud preflight cannot issue an invitation', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    final auth = LocalAuth(db, iterations: 1000);
+    await tester.runAsync(() async {
+      await auth.createUser(username:'sahip',password:'owner-pass-1',role:'Yönetici',isOwner:true);
+      await auth.createUser(username:'ayse',password:'staff-pass-1',role:'Personel',employeeId:7);
+    });
+    await tester.pumpWidget(host(auth));
+    await tester.tap(find.descendant(of:find.byKey(const ValueKey('user-ayse')),matching:find.byTooltip('İşlemler')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bulut hesabını eşleştir — ön kontrol'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ön kontrol'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ön kontrol başarılı'),findsOneWidget);
+    expect(find.text('Bulut aktivasyonu henüz kullanıma hazır değil.'),findsOneWidget);
+    expect(find.byKey(const ValueKey('cloud-invite-continue')),findsNothing);
+  });
+
 }
