@@ -174,6 +174,12 @@ export class LoginBff {
       if (!UUID.test(deviceId) || !CLIENTS.has(client)) throw new BffError(400, 'bad_request');
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       switch (action) {
+        // Presentation capability only. Cannot authenticate or grant anything.
+        // Only a server-wired broker can advertise the review PIN flow.
+        case 'capabilities': return json(200, {
+          ownerPinLogin: client === 'yonetici' && !!this.ownerPinBroker,
+          ownerPinRecovery: false,
+        });
         case 'login': return await this.login(request, body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
