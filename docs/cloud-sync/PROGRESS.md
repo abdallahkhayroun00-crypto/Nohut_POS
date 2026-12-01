@@ -31,6 +31,8 @@ ChatGPT narrow release-packaging claim following merged #97 and owner request. T
 
 Physical screenshot confirms remote login UI reached; no successful owner authentication shown. Extend #107 with optional PIN recovery capability: fresh existing provider password + verified TOTP, exact saved username/email and device ID when present, new strong five-digit PIN and confirmation, reuse same trusted device, no account-wide reset or primary local PIN change. Existing nohut_set_pin enforces recent password auth. Synthetic regression covers failed MFA retaining prior vault and successful same-device PIN replacement; no real credential or server write performed. CI and physical verification pending.
 
+- 2026-12-02 screenshot follow-up: owner reported recovery form unusable and visually cramped; screenshot shows the generic local validation rejection, not an HTTP or provider error. Existing #107 branch updated at 4167daf with responsive card, separated account/PIN sections, readable error container and distinct local checks for required identity/password/TOTP, PIN length/strength and mismatch. Synthetic widget regression at 7bc1ba5 covers weak/mismatched PIN without any auth call and valid submission to fake auth. No relaxation of MFA/PIN rules, no production credentials or data changed. CI and physical owner login remain pending; do not confuse PWA deployment #110 with native Windows auth.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
