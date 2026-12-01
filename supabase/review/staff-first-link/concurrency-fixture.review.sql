@@ -24,6 +24,9 @@ begin
     insert into nohut_private.employees(restaurant_id,employee_id,display_name,active,entity_version,source_revision,updated_at)
       values(r,emp,'Synthetic',true,1,2,now());
     insert into nohut_private.employee_source_ids(restaurant_id,local_id,employee_id) values(r,12,emp);
+    -- Simulate a new provider MFA sign-in, not a re-used Nohut session.
+    s:=gen_random_uuid();
+    insert into auth.sessions(id,user_id,aal,created_at) values(s,u,'aal2',clock_timestamp());
     insert into staff_first_link_ci.fixture values(label,r,u,d,s,t);
   end loop;
 end $$;
