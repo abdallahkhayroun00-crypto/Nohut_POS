@@ -1,7 +1,7 @@
 // REVIEW ONLY #111. Server-side provider bridge, NOT a public route.
 // A trusted caller must first consume the durable PIN-attempt budget and
 // obtain a device-bound ticket. No service credential belongs in browser src.
-import type { ProviderOwnerSession } from './owner-pin-broker';
+import type { OwnerPinBrokerPorts, ProviderOwnerSession } from './owner-pin-broker';
 import type { Fetcher } from './bff';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -12,9 +12,11 @@ function claims(token: string): Record<string, unknown> {
   const b64 = segments[1]!.replace(/-/g,'+').replace(/_/g,'/');
   return JSON.parse(atob(b64.padEnd(Math.ceil(b64.length/4)*4,'=')));
 }
-export class ReviewOwnerSessionIssuer {
+export class ReviewOwnerSessionIssuer implements OwnerPinBrokerPorts {
   constructor(private readonly config: Config, private readonly send: Fetcher = fetch) {}
   private async call(path: string, key: string, token: string, method: string, body?: unknown): Promise<any> {
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(this.config.base))
+      throw new Error('invalid_owner_configuration');
     const response = await this.send(this.config.base+path,{
       method, redirect:'error',
       headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'},
@@ -22,6 +24,37 @@ export class ReviewOwnerSessionIssuer {
     });
     if(!response.ok) throw new Error('provider_unavailable');
     return response.status===204 ? null : await response.json();
+  }
+  private serviceRpc(name: string, body: unknown): Promise<any> {
+    return this.call('/rest/v1/rpc/'+name,this.config.serviceKey,this.config.serviceKey,'POST',body);
+  }
+  async begin(ownerId:string,deviceId:string,candidate:string): Promise<string|null> {
+    if(ownerId!==this.config.ownerId || !UUID.test(deviceId) || !/^[0-9a-f]{64}$/.test(candidate))
+      throw new Error('invalid_enrollment_request');
+    const result=await this.serviceRpc('nohut_begin_owner_pin_enrollment',
+      {p_owner_id:ownerId,p_device_id:deviceId,p_candidate:candidate});
+    if(result!==null && (typeof result!=='string' || !UUID.test(result)))
+      throw new Error('invalid_enrollment_response');
+    return result;
+  }
+  async finish(ticketId:string,ownerId:string,deviceId:string,sessionId:string,pin:string): Promise<string> {
+    if(ownerId!==this.config.ownerId || ![ticketId,deviceId,sessionId].every(v=>UUID.test(v)) ||
+       !/^[0-9]{5}$/.test(pin)) throw new Error('invalid_enrollment_request');
+    const result=await this.serviceRpc('nohut_finish_owner_pin_enrollment',
+      {p_ticket_id:ticketId,p_owner_id:ownerId,p_device_id:deviceId,p_session_id:sessionId,p_pin:pin});
+    if(typeof result!=='string') throw new Error('invalid_enrollment_response');
+    return result;
+  }
+  async whoami(accessToken:string,deviceId:string) {
+    return this.call('/rest/v1/rpc/nohut_whoami',this.config.publicKey,accessToken,'POST',
+      {p_device_id:deviceId,p_client:'yonetici'});
+  }
+  async revokeSession(accessToken:string,deviceId:string): Promise<void> {
+    try {
+      await this.call('/rest/v1/rpc/nohut_logout',this.config.publicKey,accessToken,'POST',{p_device_id:deviceId});
+    } finally {
+      await this.call('/auth/v1/logout?scope=local',this.config.publicKey,accessToken,'POST',{});
+    }
   }
   async issueExistingOwnerSession(ownerId:string,email:string): Promise<ProviderOwnerSession> {
     const c=this.config;
