@@ -31,6 +31,10 @@ ChatGPT narrow PWA consumer claim, no competing backend migration. #104: cloud r
 
 Extend #109 with explicit PIN Değiştir / PIN’imi Unuttum from Yönetici login and trusted-device unlock. Reuse existing configured owner identity and owner-login BFF (fresh provider password + verified TOTP, same browser device ID, no signup/password change or account-wide PIN reset), matching strong five-digit PIN, clear secret fields, prevent concurrent form actions, require final owner/AAL2/PIN response before cookie. Failure logout scoped to attempted provider session. Personel displays contact-owner guidance, no owner-MFA bypass or duplicate activation. Synthetic BFF and happy-dom gate tests added. No live account changed, no production deployment; CI and physical owner login pending.
 
+## Owner decision #111 — PWA auth increment (2026-12-02)
+
+ChatGPT owner-authorized narrow claim on chatgpt/pwa-trusted-owner-pin, based on main after #109/#110; #76 remains a design proposal and #107 is Windows-only. Implemented f9b06d8: an already-enrolled Yönetici owner with a valid refresh cookie can submit the normal username+PIN form, with provider UUID, database owner role, current MFA-backed session, existing device and PIN checked before access token release. No new TOTP challenge or provider password, no new device or PIN write. Missing cookie still requires existing enrollment; mismatched account is refused before PIN attempt. e63e7c6 adds synthetic normal-login, wrong PIN and cross-account tests. Pending CI and peer review. This does not remove the first-time Sahip Doğrulama screen or its recovery flow: those depend on a reviewed alternative to TOTP/AAL2 and durable rate-limited new-device enrollment. No production Supabase account, factor, password, migration or PWA deployment changed. No QR changes. Keep draft until verified; do not misrepresent this as complete #111.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
