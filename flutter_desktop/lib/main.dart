@@ -212,6 +212,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final ReceiptPrinter receiptPrinter;
   late final PosLanServer lan;
   late final LocalAuth localAuth;
+  // Stable callback identity across settings rebuilds; live readiness is
+  // checked at each call and again immediately before dispatch.
+  late final _staffCloudInviteIssuer = nohutTestBuild ? null : releasedStaffCloudInviteIssuer(
+    store: store, auth: localAuth, authorityReady: () {
+      final runtime = _incrementalSync;
+      return mounted && runtime != null && !_incrementalStartupFailed &&
+        runtime.active && !runtime.busy && runtime.runtimeError == null;
+    });
   late final QrMenuAutoSync qrSync;
   late final TrendyolGoReadonly tgo;
   /// One source for Platform Yönetimi and the Ana Sayfa quick widget.
@@ -3694,12 +3702,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.requirePin) PinChangeCard(lock: windowsPin),
       AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
-          staffCloudInviteIssuer: nohutTestBuild ? null : releasedStaffCloudInviteIssuer(
-            store: store, auth: localAuth, authorityReady: () {
-              final runtime = _incrementalSync;
-              return mounted && runtime != null && !_incrementalStartupFailed &&
-                runtime.active && !runtime.busy && runtime.runtimeError == null;
-            }),
+          staffCloudInviteIssuer: _staffCloudInviteIssuer,
           yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     ]),
   );
