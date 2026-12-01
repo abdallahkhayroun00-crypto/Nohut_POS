@@ -339,6 +339,42 @@ class AgentProvisioner {
     }
   }
 
+  /// Read-only recovery of an uncertain invitation. Does not clear the
+  /// durable dispatch guard, regenerate a code or authorize a retry.
+  Future<String> inspectExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device = await state.deviceId();
+    if (device == null || !SetupBundle._uuid.hasMatch(device)) {
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url: agent.url, publishableKey: agent.publishableKey,
+      email: email, password: password, totpCode: totpCode, action: (access) async {
+        final result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_inspect_existing_staff_first_link'),
+          'POST', headers: {'apikey':agent.publishableKey,'Authorization':'Bearer $access'}, body: {
+            'p_agent_token':agent.token, 'p_windows_device_id':device,
+            'p_username':plan.cloudUsername, 'p_pos_employee_id':plan.employeeId,
+          });
+        const allowed = {'not_found','pending','locked','expired','revoked',
+          'account_active','account_inactive','conflict'};
+        const fields = {'_status','status','restaurant_id','username','pos_employee_id','retry_allowed'};
+        if (result['_status'] != 200 ||
+            result.keys.toSet().difference(fields).isNotEmpty ||
+            result['restaurant_id'] != agent.restaurantId ||
+            result['username'] != plan.cloudUsername ||
+            result['pos_employee_id'] != plan.employeeId ||
+            result['retry_allowed'] != false ||
+            !allowed.contains(result['status'])) {
+          throw const ProvisioningException('cloud_invite_reconciliation_required');
+        }
+        return result['status'] as String;
+      });
+  }
+
   /// Prepared staff link, fresh owner AAL2 and the same registered Windows
   /// restaurant. No local activation reset, registration, or automatic retry.
   /// The caller must revalidate the live local link and sync readiness just
