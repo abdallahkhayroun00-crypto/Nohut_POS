@@ -7,6 +7,7 @@ declare
   d uuid:=gen_random_uuid(); s uuid:=gen_random_uuid(); employee uuid:=gen_random_uuid();
   other_r uuid:=gen_random_uuid(); other_u uuid:=gen_random_uuid();
   token text; result jsonb; inv uuid;
+  fresh_sid uuid:=gen_random_uuid();
 begin
   insert into nohut_private.restaurants(restaurant_id) values(r),(other_r);
   insert into nohut_private.authority_epochs(restaurant_id,authority_epoch) values(r,e);
@@ -21,12 +22,24 @@ begin
     values(r,employee,'Synthetic',true,1,2,now());
   insert into nohut_private.employee_source_ids(restaurant_id,local_id,employee_id)
     values(r,12,employee);
-  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',s,'aal','aal1')::text,true);
+  insert into auth.sessions(id,user_id,aal,created_at) values(fresh_sid,u,'aal2',clock_timestamp());
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',fresh_sid,'aal','aal1')::text,true);
   begin
     perform nohut_private.issue_existing_staff_first_link(token,d,10,2,'sample_staff',12,'Personel',array['tables.view']);
     raise exception 'aal1 accepted';
   exception when insufficient_privilege then null; end;
-  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',s,'aal','aal2')::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',fresh_sid,'aal','aal2')::text,true);
+  update auth.sessions set aal='aal1' where id=fresh_sid;
+  begin
+    perform nohut_private.issue_existing_staff_first_link(token,d,10,2,'sample_staff',12,'Personel',array['tables.view']);
+    raise exception 'first-link accepted downgraded provider session';
+  exception when insufficient_privilege then null; end;
+  update auth.sessions set aal='aal2',not_after=clock_timestamp()-interval '1 second' where id=fresh_sid;
+  begin
+    perform nohut_private.issue_existing_staff_first_link(token,d,10,2,'sample_staff',12,'Personel',array['tables.view']);
+    raise exception 'first-link accepted expired provider session';
+  exception when insufficient_privilege then null; end;
+  update auth.sessions set not_after=null where id=fresh_sid;
   begin
     perform nohut_private.issue_existing_staff_first_link(token,gen_random_uuid(),10,2,'sample_staff',12,'Personel',array['tables.view']);
     raise exception 'wrong Windows device accepted';
@@ -58,6 +71,9 @@ begin
   end if;
   result:=nohut_private.issue_existing_staff_first_link(token,d,10,2,'sample_staff',12,'Personel',array['tables.view']);
   inv:=(result->>'invite_id')::uuid;
+  if exists(select 1 from nohut_private.sessions where session_id=fresh_sid) then
+    raise exception 'first-link registered a persistent Nohut session';
+  end if;
   if (result->>'code') !~ '^[A-Z0-9]{6}$'
      or not exists(select 1 from nohut_private.cloud_activation_invites
        where invite_id=inv and pos_employee_id=12 and grants=array['tables.view']::text[]
