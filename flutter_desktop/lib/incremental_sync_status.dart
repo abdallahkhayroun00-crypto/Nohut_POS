@@ -1,6 +1,18 @@
 import 'package:flutter/material.dart';
 import 'incremental_sync_runtime.dart';
 
+/// Only predefined diagnostic categories, never raw payloads or credentials.
+String syncDiagnostic(String? error) {
+  if (error == null) return 'unknown';
+  final code = RegExp(r'^transport: ([a-z0-9_]{1,64})$').firstMatch(error)?.group(1);
+  if (code != null) return code;
+  if (error.startsWith('conflict:')) return 'checkpoint_or_payload_conflict';
+  if (error.startsWith('gap:')) return 'sequence_gap';
+  if (error == 'incremental_runtime_error') return 'incremental_runtime_error';
+  if (error.startsWith('Ağ:')) return 'network_error';
+  return 'unknown';
+}
+
 class IncrementalSyncStatusCard extends StatelessWidget {
   const IncrementalSyncStatusCard({super.key, required this.runtime});
   final IncrementalSyncRuntime runtime;
@@ -31,8 +43,10 @@ class IncrementalSyncStatusCard extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: active && !runtime.busy && !status.stopped ? () { runtime.tick(); } : null,
               icon: const Icon(Icons.cloud_sync_outlined), label: const Text('Şimdi Kontrol Et')),
-            if (status.stopped)
+            if (status.stopped) ...[
+              SelectableText('Tanı kodu: ${syncDiagnostic(status.lastError)}'),
               const Text('Kayıtlar silinmedi. İlk senkronizasyonu yeniden başlatmayın.'),
+            ],
           ],
         )));
       } catch (_) {

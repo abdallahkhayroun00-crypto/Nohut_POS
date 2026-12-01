@@ -246,6 +246,22 @@ bool tgoKitchenActive(Json order) =>
     order['testPackage'] != true &&
     const ['Created', 'Picking', 'Invoiced'].contains(order['status']);
 
+/// A local explicit print action is allowed only for active, unprinted or
+/// uncertain tickets. Never queue a confirmed or in-flight ticket again.
+bool tgoManualPrintAllowed(Json order) => tgoKitchenActive(order) &&
+    order['status'] != 'Created' &&
+    (order['kitchenPrintState'] == null ||
+     const ['Bekliyor', 'Kontrol gerekli'].contains(order['kitchenPrintState']));
+
+bool queueTgoManualPrint(Json order, DateTime now) {
+  if (!tgoManualPrintAllowed(order)) return false;
+  final at = now.toUtc().toIso8601String();
+  order['kitchenPrintState'] = 'Bekliyor';
+  order['kitchenQueuedAt'] = at;
+  order['kitchenManualAt'] = at;
+  return true;
+}
+
 /// Same layout as the Masa / Gel-Al kitchen ticket (see receiptText), plus
 /// the platform name and the platform order number.
 String tgoKitchenTicket(Json order) {
@@ -868,6 +884,8 @@ class TrendyolGoReadonly extends ChangeNotifier {
             },
             if (prior?['kitchenQueuedAt'] is String)
               'kitchenQueuedAt': prior!['kitchenQueuedAt'],
+            if (prior?['kitchenManualAt'] is String && prior?['kitchenPrintState'] == 'Bekliyor')
+              'kitchenManualAt': prior!['kitchenManualAt'],
           };
         }
         newOrders = [
