@@ -54,6 +54,21 @@ begin
      or nohut_private.verify_pin(o,nd,'58291')<>'ok'
      or nohut_private.session_status(o,ns,nd,'windows')='ok'
   then raise exception 'wrong device/session scope'; end if;
+  -- A genuine provider claim and the consumed ticket must bind the same session.
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',o,'session_id',ns,'aal','aal1')::text,true);
+  if public.nohut_owner_pin_session_status(nd)<>'pin_session'
+     or public.nohut_owner_pin_session_status(d)<>'refused'
+  then raise exception 'PIN session provenance mismatch'; end if;
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',o,'session_id',s,'aal','aal1')::text,true);
+  if public.nohut_owner_pin_session_status(d)<>'refused'
+  then raise exception 'legacy session falsely marked as PIN-enrolled'; end if;
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',staff,'session_id',ns,'aal','aal1')::text,true);
+  if public.nohut_owner_pin_session_status(nd)<>'refused'
+  then raise exception 'foreign user accepted'; end if;
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',o,'session_id',ns,'aal','aal1')::text,true);
+  update nohut_private.sessions set revoked_at=now() where session_id=ns;
+  if public.nohut_owner_pin_session_status(nd)<>'refused'
+  then raise exception 'revoked PIN session accepted'; end if;
   begin
     perform nohut_private.require_owner(o,'aal1');
     raise exception 'PIN session elevated to aal2';
