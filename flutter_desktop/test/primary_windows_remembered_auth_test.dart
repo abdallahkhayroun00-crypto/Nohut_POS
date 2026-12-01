@@ -1,4 +1,9 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/main.dart';
+import 'package:nohut_falafel_desktop/pos_store.dart';
+import 'package:nohut_falafel_desktop/windows_pin_lock.dart';
 import 'package:nohut_falafel_desktop/local_accounts.dart';
 import 'package:nohut_falafel_desktop/primary_windows_remembered_auth.dart';
 import 'package:nohut_falafel_desktop/remote_windows_auth.dart';
@@ -90,4 +95,49 @@ void main() {
     }
     expect((await PrimaryWindowsRememberedAuth(auth,vault).resumeWithPin(pin)).status,denied);
   });
+
+  testWidgets('original ManagerDesktop review path uses existing account PIN instead of old local lock', (tester) async {
+    final folder=Directory.systemTemp.createTempSync('nohut-primary-auth-');
+    final file='${folder.path}/pos.sqlite3';
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      folder.deleteSync(recursive:true);
+    });
+    final fixture=MemoryVault();
+    await tester.runAsync(() async {
+      final store=PosStore(databaseFile:file);
+      try {
+        final local=LocalAuth(store.authDatabase,iterations:1000);
+        final owner=await local.createUser(username:username,password:password,role:'Yönetici',isOwner:true);
+        final l=await local.login(username:username,password:password,client:'windows',deviceId:device);
+        await local.setPin(l.token,'windows',pin);
+        await WindowsPinLock(local,iterations:1000).setInitial('1676');
+        fixture.record={'version':1,'token':l.token,'userId':owner,'deviceId':device,'username':username};
+      } finally { store.dispose(); }
+    });
+    tester.view.physicalSize=const Size(1600,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(NohutFalafelApp(databaseFile:file,startServer:false,requirePin:true,primaryOwnerVault:fixture));
+    await tester.pumpAndSettle();
+    expect(find.byType(ManagerDesktop),findsOneWidget);
+    expect(find.byType(WindowsPinGate),findsNothing);
+    expect(find.text('Genel Bakış'),findsNothing);
+    expect(find.text(username),findsOneWidget);
+    final input=find.byKey(const ValueKey('remote-pin'));
+    final button=find.byKey(const ValueKey('remote-submit'));
+    await tester.enterText(input,'1676');
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Genel Bakış'),findsNothing);
+    await tester.enterText(input,pin);
+    await tester.runAsync(() async { await tester.tap(button); await Future<void>.delayed(const Duration(milliseconds:100)); });
+    await tester.pumpAndSettle();
+    expect(find.text('Genel Bakış'),findsWidgets);
+    expect(find.byType(WindowsPinGate),findsNothing);
+    expect(find.text('Uzak Bilgisayar'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
 }
