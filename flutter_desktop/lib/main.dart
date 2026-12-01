@@ -77,6 +77,8 @@ import 'platform_management_ui.dart';
 import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
+import 'windows_vault.dart';
+import 'primary_windows_remembered_auth.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
 import 'remote_windows_dashboard.dart';
@@ -154,9 +156,13 @@ class NohutFalafelApp extends StatelessWidget {
     this.startServer = true,
     this.inposGateway,
     this.requirePin = false,
+    this.primaryOwnerVault,
   });
-  /// The real app asks for the 4-digit Windows PIN once per start; tests do not.
+  /// Legacy gate remains the production default until verified account migration.
   final bool requirePin;
+  /// Review-only injection of an already enrolled local owner record.
+  /// The production entry point does not provision or pass this vault.
+  final SecretRecordVault? primaryOwnerVault;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
@@ -177,6 +183,7 @@ class NohutFalafelApp extends StatelessWidget {
       startServer: startServer,
       inposGateway: inposGateway,
       requirePin: requirePin,
+      primaryOwnerVault: primaryOwnerVault,
     ),
   );
 }
@@ -188,8 +195,10 @@ class ManagerDesktop extends StatefulWidget {
     this.startServer = true,
     this.inposGateway,
     this.requirePin = false,
+    this.primaryOwnerVault,
   });
   final bool requirePin;
+  final SecretRecordVault? primaryOwnerVault;
   final InposGateway? inposGateway;
   final String? databaseFile;
   final bool startServer;
@@ -1719,10 +1728,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.requirePin
-      ? WindowsPinGate(lock: windowsPin, child: _desk(context))
-      : _desk(context);
+  Widget build(BuildContext context) {
+    if (!widget.requirePin) return _desk(context);
+    // Explicit review path only. A missing or invalid record must never
+    // fall through to the old PIN or an unlocked dashboard.
+    if (widget.primaryOwnerVault != null) {
+      return WindowsAccountGate(
+        auth: primaryOwnerAuth, remotePresentation: false,
+        authenticatedBuilder: _desk,
+      );
+    }
+    return WindowsPinGate(lock: windowsPin, child: _desk(context));
+  }
 
+  late final PrimaryWindowsRememberedAuth primaryOwnerAuth =
+      PrimaryWindowsRememberedAuth(localAuth, widget.primaryOwnerVault!);
   late final WindowsPinLock windowsPin = WindowsPinLock(localAuth);
 
   Widget _desk(BuildContext context) => AnimatedBuilder(
@@ -3705,7 +3725,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     ]),
     notificationHistory: NotificationHistoryPanel(store: store),
     accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (widget.requirePin) PinChangeCard(lock: windowsPin),
+      if (widget.requirePin && widget.primaryOwnerVault == null) PinChangeCard(lock: windowsPin),
       AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
           staffCloudInviteIssuer: _staffCloudInviteIssuer,
           staffCloudInviteInspector: _staffCloudInviteInspector,
