@@ -4,7 +4,7 @@ import { cloudLabels } from './cloud';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
-import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, type AuthResult } from './session';
+import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, legacyLoginCapabilities, type LoginCapabilities, type AuthResult } from './session';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -27,7 +27,8 @@ export function parseRoute(hash: string, home: string): { route: string; params:
 type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover';
 
 /** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
-export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void): HTMLElement {
+export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void, capabilities: LoginCapabilities = legacyLoginCapabilities): HTMLElement {
+  const simplifiedOwner = app.client === 'yonetici' && capabilities.ownerPinLogin;
   const card = h('div', { class: 'gate-card' });
   const message = h('p', { class: 'form-error', role: 'alert' });
   let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
@@ -55,7 +56,10 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
     }
     if (!r.ok) {
       say(authMessage(r.error));
-      if (r.error === 'owner_setup_required' && app.client === 'yonetici') { mode = 'owner'; draw(); say(authMessage(r.error)); }
+      if (r.error === 'owner_setup_required' && app.client === 'yonetici') {
+        if (simplifiedOwner) { say('Hesap PIN girişi henüz hazır değil. Yetkili destek ile iletişime geçin.'); }
+        else { mode = 'owner'; draw(); say(authMessage(r.error)); }
+      }
       else if (mode !== 'recover' && (r.error === 'password_required' || r.error === 'auth_required')) { mode = 'login'; draw(); say(authMessage(r.error)); }
       return;
     }
@@ -69,16 +73,19 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
     const tabs = mode === 'login' || mode === 'activate' || mode === 'owner' ? h('div', { class: 'tabs gate-tabs' },
       h('button', { class: `tab ${mode === 'login' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Giriş'),
       h('button', { class: `tab ${mode === 'activate' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'activate'; draw(); } }, 'İlk Aktivasyon'),
-      ...(app.client === 'yonetici'
+      ...(app.client === 'yonetici' && !simplifiedOwner
         ? [h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')]
         : [])) : null;
     const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
     let form: HTMLFormElement;
     if (mode === 'login') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
-      const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '6', autocomplete: 'off' });
+      const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: simplifiedOwner ? '5' : '6', autocomplete: 'off' });
       form = h('form', { class: 'form' }, u, p, button);
-      form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.login(u.value.trim(), p.value.trim()); }
+        finally { p.value = ''; }
+      }, button));
     } else if (mode === 'owner' || mode === 'recover') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const p = field('password', 'Sahip bulut şifresi', { type: 'password', autocomplete: 'current-password' });
@@ -116,7 +123,10 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button,
         h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Kullanıcı adı ve PIN ile giriş'));
-      form.addEventListener('submit', submit(() => client.unlock(n.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.unlock(n.value.trim()); }
+        finally { n.value = ''; }
+      }, button));
     } else {
       const n = field('pin', 'Yeni 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button);
@@ -134,7 +144,9 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       ...(tabs ? [tabs] : []),
       form,
       ...((mode === 'login' || mode === 'unlock') && app.client === 'yonetici'
-        ? [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
+        ? simplifiedOwner
+          ? [h('p', { class: 'muted small' }, 'PIN kurtarma henüz etkin değil. Yetkili destek ile iletişime geçin.')]
+          : [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
       ...((mode === 'login' || mode === 'unlock') && app.client === 'personel'
         ? [h('p', { class: 'muted small' }, 'PIN’inizi unuttuysanız işletme sahibine başvurun.')] : []),
       message,
@@ -185,11 +197,12 @@ export async function run(app: AppDef) {
     const state = await source.load(authed && lastAuth ? { accessToken: session.accessToken, deviceId: deviceId(), client: app.client === 'yonetici' ? 'yonetici' : 'personel', info: lastAuth.session } : null);
     if (state.kind === 'signedOut') {
       snapshot = null;
+      const capabilities = await session.loginCapabilities();
       root.replaceChildren(signIn(app, state.cloud, session, (r) => {
         authed = true;
         lastAuth = r;
         void load();
-      }));
+      }, capabilities));
       return;
     }
     if (state.kind === 'awaitingData') {
