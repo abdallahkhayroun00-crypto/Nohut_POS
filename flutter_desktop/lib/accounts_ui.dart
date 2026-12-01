@@ -400,8 +400,13 @@ class _AccountsPanelState extends State<AccountsPanel> {
     if (!mounted || approved == null || issuer == null ||
         widget.staffCloudInviteIssuer != issuer) return;
     await showStaffCloudInviteDialog(context, plan: approved, issue: issuer,
-      revalidate: () => CloudAccountLinkPlan.prepare(user: user, users: auth.users(),
-        employees: widget.employees, explicitAlias: approved.cloudUsername));
+      revalidate: () {
+        if (!mounted || widget.staffCloudInviteIssuer != issuer) {
+          throw const CloudAccountLinkException('stale_or_inactive_link');
+        }
+        return CloudAccountLinkPlan.prepare(user: user, users: auth.users(),
+          employees: widget.employees, explicitAlias: approved.cloudUsername);
+      });
   }
 
   Future<void> _passwordDialog(Json user) async {
