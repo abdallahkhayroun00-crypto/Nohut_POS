@@ -29,6 +29,8 @@ begin
   if has_function_privilege('anon','public.nohut_verify_existing_staff_first_link_owner(text,uuid)','EXECUTE')
      or has_function_privilege('anon','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
      or has_function_privilege('service_role','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
+     or has_function_privilege('anon','public.nohut_inspect_existing_staff_first_link(text,uuid,text,integer)','EXECUTE')
+     or has_function_privilege('service_role','public.nohut_inspect_existing_staff_first_link(text,uuid,text,integer)','EXECUTE')
      or has_function_privilege('authenticated','nohut_private.verify_staff_first_link_owner(text,uuid)','EXECUTE') then
     raise exception 'staff RPC privilege boundary invalid';
   end if;
@@ -51,7 +53,20 @@ begin
     perform public.nohut_issue_existing_staff_first_link(t,d,10,2,'scoped_rpc_staff',12,'Personel',array['tables.view']);
     raise exception 'aal1 issue accepted';
   exception when insufficient_privilege then null; end;
+  begin
+    perform public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12);
+    raise exception 'aal1 inspection accepted';
+  exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',s,'aal','aal2')::text,true);
+  result:=public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12);
+  if result is distinct from jsonb_build_object('status','not_found','restaurant_id',r,
+      'username','scoped_rpc_staff','pos_employee_id',12,'retry_allowed',false) then
+    raise exception 'absent inspection must never authorize retry';
+  end if;
+  begin
+    perform public.nohut_inspect_existing_staff_first_link(t,gen_random_uuid(),'scoped_rpc_staff',12);
+    raise exception 'wrong device inspection accepted';
+  exception when insufficient_privilege then null; end;
   result:=public.nohut_verify_existing_staff_first_link_owner(t,d);
   if result->>'status' is distinct from 'ok' or result->>'restaurant_id' is distinct from r::text
     or result->>'device_id' is distinct from d::text or result->>'aal' is distinct from 'aal2' then
@@ -64,6 +79,15 @@ begin
   result:=public.nohut_issue_existing_staff_first_link(t,d,10,2,'scoped_rpc_staff',12,'Personel',array['tables.view']);
   if result->>'invite_id' is null or result->>'code' is null or result->>'username' is distinct from 'scoped_rpc_staff' then
     raise exception 'scoped issuance receipt invalid';
+  end if;
+  result:=public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12);
+  if result is distinct from jsonb_build_object('status','pending','restaurant_id',r,
+      'username','scoped_rpc_staff','pos_employee_id',12,'retry_allowed',false) then
+    raise exception 'pending inspection leaked fields or wrong state';
+  end if;
+  if public.nohut_inspect_existing_staff_first_link(t,d,'other_alias',12)->>'status' is distinct from 'conflict'
+    or public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',13)->>'status' is distinct from 'conflict' then
+    raise exception 'identity mismatch inspection failed';
   end if;
   begin
     perform public.nohut_issue_existing_staff_first_link(t,d,10,2,'scoped_rpc_staff',12,'Personel',array['tables.view']);
@@ -78,6 +102,30 @@ begin
      or (select count(*) from nohut_private.cloud_activation_invites where restaurant_id=r and revoked_at is null)<>1
      or exists(select 1 from nohut_private.app_users where restaurant_id=r and not is_owner) then
     raise exception 'scoped RPC mutated unrelated state';
+  end if;
+end $$;
+-- Exercise state transitions on synthetic fixture only, not a production invite.
+do $$
+declare
+  r uuid:=current_setting('staff_rpc_ci.restaurant')::uuid;
+  d uuid:=current_setting('staff_rpc_ci.device')::uuid;
+  t text:=current_setting('staff_rpc_ci.token');
+begin
+  update nohut_private.cloud_activation_invites set failed_attempts=max_attempts where restaurant_id=r;
+  if public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12)->>'status' is distinct from 'locked' then
+    raise exception 'locked status missing';
+  end if;
+  update nohut_private.cloud_activation_invites set created_at=now()-interval '2 days',
+    expires_at=now()-interval '1 day' where restaurant_id=r;
+  if public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12)->>'status' is distinct from 'expired' then
+    raise exception 'expired status missing';
+  end if;
+  update nohut_private.cloud_activation_invites set revoked_at=now() where restaurant_id=r;
+  if public.nohut_inspect_existing_staff_first_link(t,d,'scoped_rpc_staff',12)->>'status' is distinct from 'revoked' then
+    raise exception 'revoked status missing';
+  end if;
+  if (select count(*) from nohut_private.cloud_activation_invites where restaurant_id=r)<>1 then
+    raise exception 'inspection created a new invite';
   end if;
 end $$;
 rollback;
