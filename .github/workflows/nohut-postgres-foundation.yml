@@ -61,6 +61,7 @@ jobs:
           psql_ci < supabase/review/staff-first-link/inspect-invite.review.sql
           psql_ci < supabase/review/staff-first-link/scoped-rpc.review.test.sql
           psql_ci < supabase/review/staff-first-link/renew-invite.review.sql
+          psql_ci < supabase/review/staff-first-link/renew-preview.review.sql
           psql_ci < supabase/review/staff-first-link/renew-invite.review.test.sql
           bash supabase/review/staff-first-link/concurrency.review.sh "$PG_CONTAINER" nohut_synthetic postgres
           echo 'PASS: PostgreSQL integrated synthetic tests (no live Supabase connection)' >> "$GITHUB_STEP_SUMMARY"
@@ -97,6 +98,7 @@ jobs:
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/inspect-invite.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/scoped-rpc.review.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/renew-invite.review.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/renew-preview.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/renew-invite.review.test.sql
           bash supabase/review/staff-first-link/concurrency.review.sh "$PG_CONTAINER" nohut_cloud_plain cloud_migrator
           echo 'PASS: private cloud functions as plain migration owner' >> "$GITHUB_STEP_SUMMARY"
