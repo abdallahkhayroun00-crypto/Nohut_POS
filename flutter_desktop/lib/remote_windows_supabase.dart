@@ -141,17 +141,31 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth, RemotePinRecovery {
   static const _ok = RemoteLoginResult(RemoteLoginStatus.authenticated);
 
   @override
-  Future<RemoteLoginResult> login(String identifier, String pin) async {
+  Future<RemoteLoginResult> login(String identifier, String pin) =>
+      _login(identifier, pin);
+
+  /// PIN-only re-entry for an already enrolled Windows device. An absent or
+  /// invalid vault never enrolls a new device or grants access. The server
+  /// still verifies the live session, owner permissions and device PIN.
+  Future<RemoteLoginResult> resumeWithPin(String pin) => _login(null, pin);
+
+  Future<RemoteLoginResult> _login(String? identifier, String pin) async {
     _clearAccess();
     _clearChallenge();
-    if (!validRemoteIdentifier(identifier) || !validRemotePin(pin)) return _refused;
+    if ((identifier != null && !validRemoteIdentifier(identifier)) ||
+        !validRemotePin(pin)) return _refused;
     try {
       final saved = await vault.load();
-      if (saved == null) return _challenge(identifier, pin);
-      final id = saved['device'], refresh = saved['refresh'];
+      if (saved == null) {
+        return identifier == null ? _refused : _challenge(identifier, pin);
+      }
+      final id = saved['device'], refresh = saved['refresh'],
+          username = saved['username'];
       if (id is! String || !_idPattern.hasMatch(id) || refresh is! String ||
-          refresh.isEmpty || ![saved['username'], saved['email']].any(
-            (v) => v is String && _norm(v) == _norm(identifier))) return _refused;
+          refresh.isEmpty || username is! String ||
+          !validRemoteIdentifier(username) ||
+          (identifier != null && ![username, saved['email']].any(
+            (v) => v is String && _norm(v) == _norm(identifier)))) return _refused;
       final tokens = _map(await _call('/auth/v1/token',
         query: {'grant_type': 'refresh_token'}, body: {'refresh_token': refresh}));
       final access = tokens['access_token'], rotated = tokens['refresh_token'];
