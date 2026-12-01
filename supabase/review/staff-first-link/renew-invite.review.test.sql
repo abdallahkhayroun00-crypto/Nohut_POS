@@ -6,7 +6,7 @@ declare
   r uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); u uuid:=gen_random_uuid();
   d uuid:=gen_random_uuid(); sid uuid:=gen_random_uuid(); fresh_sid uuid:=gen_random_uuid();
   emp uuid:=gen_random_uuid(); t text; first_receipt jsonb; next_receipt jsonb;
-  old_id uuid; new_id uuid; old_verifier text;
+  old_id uuid; new_id uuid; old_verifier text; preview jsonb;
 begin
   insert into nohut_private.restaurants(restaurant_id) values(r);
   insert into nohut_private.authority_epochs(restaurant_id,authority_epoch) values(r,e);
@@ -22,6 +22,20 @@ begin
   perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',fresh_sid,'aal','aal2')::text,true);
   first_receipt:=nohut_private.issue_existing_staff_first_link(t,d,10,2,'renew_ci_staff',12,'Personel',array['tables.view']);
   old_id:=(first_receipt->>'invite_id')::uuid;
+  preview:=public.nohut_preview_existing_staff_invite_renewal(t,d,'renew_ci_staff',12,'Personel',array['tables.view']);
+  if preview is distinct from jsonb_build_object('status','confirmation_required','restaurant_id',r,
+    'username','renew_ci_staff','pos_employee_id',12,'expected_invite_id',old_id,
+    'invite_state','pending','retry_allowed',false) then
+    raise exception 'preview response incorrect or leaked fields';
+  end if;
+  begin
+    perform public.nohut_preview_existing_staff_invite_renewal(t,d,'renew_ci_staff',12,'Personel',array['orders.create']);
+    raise exception 'preview accepted changed grants';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.nohut_preview_existing_staff_invite_renewal(t,d,'other_alias',12,'Personel',array['tables.view']);
+    raise exception 'preview accepted alias mismatch';
+  exception when unique_violation then null; end;
   select code_verifier into old_verifier from nohut_private.cloud_activation_invites where invite_id=old_id;
   begin
     perform nohut_private.renew_existing_staff_first_link(t,d,10,2,'renew_ci_staff',12,'Personel',array['tables.view'],old_id,false);
@@ -61,6 +75,11 @@ begin
     or (select count(*) from nohut_private.cloud_activation_attempts where restaurant_id=r)<>1 then
     raise exception 'renewal failed to preserve identity, old row or throttle history';
   end if;
+  preview:=public.nohut_preview_existing_staff_invite_renewal(t,d,'renew_ci_staff',12,'Personel',array['tables.view']);
+  if preview->>'expected_invite_id' is distinct from new_id::text
+     or public.nohut_inspect_existing_staff_first_link(t,d,'renew_ci_staff',12)->>'status' is distinct from 'pending' then
+    raise exception 'revoked generation incorrectly blocks inspection or preview';
+  end if;
   -- Lost acknowledgement: repeating the exact old request is refused.
   begin
     perform nohut_private.renew_existing_staff_first_link(t,d,10,2,'renew_ci_staff',12,'Personel',array['tables.view'],old_id,true);
@@ -72,12 +91,20 @@ begin
     perform nohut_private.renew_existing_staff_first_link(t,d,10,2,'renew_ci_staff',12,'Personel',array['tables.view'],new_id,true);
     raise exception 'existing cloud account renewal accepted';
   exception when unique_violation then null; end;
+  begin
+    perform public.nohut_preview_existing_staff_invite_renewal(t,d,'renew_ci_staff',12,'Personel',array['tables.view']);
+    raise exception 'preview accepted existing account';
+  exception when unique_violation then null; end;
   if (select count(*) from nohut_private.cloud_activation_invites where restaurant_id=r)<>2
      or (select count(*) from nohut_private.cloud_activation_invites where restaurant_id=r and revoked_at is null)<>1
      or not exists(select 1 from nohut_private.security_audit where restaurant_id=r and action='cloud_invite.renewed'
        and detail->>'previous_invite_id'=old_id::text and detail->>'invite_id'=new_id::text
        and not (detail ? 'code') and not (detail ? 'code_verifier')) then
     raise exception 'renewal audit or generation invariant failed';
+  end if;
+  if has_function_privilege('anon','public.nohut_preview_existing_staff_invite_renewal(text,uuid,text,integer,text,text[])','EXECUTE')
+     or has_function_privilege('service_role','public.nohut_preview_existing_staff_invite_renewal(text,uuid,text,integer,text,text[])','EXECUTE') then
+    raise exception 'preview exposed outside authenticated role';
   end if;
   if has_function_privilege('authenticated','nohut_private.renew_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[],uuid,boolean)','EXECUTE')
      or has_function_privilege('anon','nohut_private.renew_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[],uuid,boolean)','EXECUTE')
