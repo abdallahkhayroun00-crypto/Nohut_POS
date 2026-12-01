@@ -456,12 +456,9 @@ begin
 end $function$;
 
 -- Source: versioned-own-week.sql
--- Version stamps retain PostgreSQL microsecond precision; absent legacy stamps remain null.
+-- Preserve current RE-07/RE-07B definition and response shape; add version stamps and today only.
 create or replace function public.nohut_workforce_own_week(
-  p_device_id uuid,
-  p_client text,
-  p_permission_version bigint,
-  p_week_start date default null
+  p_device_id uuid, p_client text, p_permission_version bigint, p_week_start date default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   u nohut_private.app_users;
@@ -483,6 +480,10 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
   select * into u from nohut_private.app_users where user_id = auth.uid();
+  if not found then raise exception 'forbidden' using errcode = '42501'; end if;
+  if not nohut_private.is_projection_snapshot_visible(u.restaurant_id) then
+    raise exception 'initial_sync_not_active' using errcode = '55000';
+  end if;
   if not found or u.pos_employee_id is null then
     raise exception 'actor not linked' using errcode = '42501';
   end if;
@@ -522,70 +523,67 @@ begin
     'updatedAt', sh.local_updated_at,
     'start', sh.started_at,
     'end', sh.ended_at,
+    'source', sh.source,
     'breakMinutes', sh.break_minutes,
     'note', sh.note,
-    'source', sh.source,
     'voided', sh.voided
   ) order by sh.started_at), '[]'::jsonb)
   into work_json
   from nohut_private.shifts sh
   where sh.restaurant_id = u.restaurant_id and sh.employee_id = eid
-    and (sh.started_at at time zone 'Europe/Istanbul')::date between ws and we
-    and not sh.voided;
+    and not sh.voided
+    and (sh.started_at at time zone 'Europe/Istanbul')::date between ws and we;
 
   can_pay := nohut_private.authorize(auth.uid(), public.nohut_jwt_claim('session_id')::uuid,
-      p_device_id, p_client, 'payroll.self.view', p_permission_version) = 'ok';
+    p_device_id, p_client, 'payroll.self.view', p_permission_version) = 'ok';
 
-  if s.employee_id is not null then
-    status_json := jsonb_build_object(
-      'status', s.submission_status,
-      'minutes', s.worked_minutes,
-      'submittedAt', s.submitted_at
+  if can_pay and s.employee_id is not null then
+    pay_json := jsonb_build_object(
+      'payrollEligible', s.payroll_eligible,
+      'payType', s.pay_type,
+      'rateCents', s.rate_kurus,
+      'earnedCents', s.earned_kurus,
+      'paidCents', s.paid_kurus,
+      'advanceCents', s.advance_kurus,
+      'overpaidCents', s.overpaid_kurus,
+      'remainingCents', s.remaining_kurus,
+      'missingRateMinutes', s.missing_rate_minutes,
+      'rateComplete', s.rate_complete,
+      'financialStatus', s.financial_status,
+      'reviewStatus', s.review_status,
+      'dueDate', to_char(s.due_date, 'YYYY-MM-DD'),
+      'overdue', s.overdue,
+      'lastPaidOn', case when s.last_paid_on is null then null else to_char(s.last_paid_on, 'YYYY-MM-DD') end
     );
-    if can_pay and s.payroll_eligible then
-      pay_json := jsonb_build_object(
-        'payrollEligible', true,
-        'minutes', s.worked_minutes,
-        'earnedCents', s.earned_kurus,
-        'paidCents', s.paid_kurus,
-        'advanceCents', s.advance_kurus,
-        'remainingCents', s.remaining_kurus,
-        'financialStatus', s.financial_status,
-        'reviewStatus', s.review_status,
-        'overdue', s.overdue,
-        'lastPaidOn', case when s.last_paid_on is null then null else to_char(s.last_paid_on, 'YYYY-MM-DD') end,
-        'rate', case when s.pay_type is null then null else jsonb_build_object('payType', s.pay_type, 'rateCents', s.rate_kurus) end
-      );
-    else
-      pay_json := jsonb_build_object('payrollEligible', false);
-    end if;
-    fresh := nohut_private.sync_freshness(u.restaurant_id, s.source_revision, s.calculated_at);
   else
-    status_json := jsonb_build_object('status', 'Taslak', 'minutes', 0, 'submittedAt', null);
-    pay_json := case when can_pay and coalesce(emp.payroll_eligible, true)
-      then jsonb_build_object('payrollEligible', true, 'earnedCents', null, 'remainingCents', null, 'financialStatus', 'Çalışma kaydı yok')
-      else jsonb_build_object('payrollEligible', false) end;
-    fresh := nohut_private.sync_freshness(u.restaurant_id, null, null);
+    pay_json := null;
   end if;
+
+  status_json := jsonb_build_object(
+    'submission', coalesce(s.submission_status, 'Taslak'),
+    'submittedAt', s.submitted_at,
+    'workedMinutes', coalesce(s.worked_minutes, 0),
+    'plannedMinutes', coalesce(s.planned_minutes, 0)
+  );
+
+  fresh := nohut_private.projection_freshness(u.restaurant_id, 'workforce_summaries', s.source_revision, s.calculated_at);
 
   return jsonb_build_object(
     'today', to_char(today_day, 'YYYY-MM-DD'),
-    'weekStart', to_char(ws, 'YYYY-MM-DD'),
-    'syncMeta', fresh,
+    'employee', jsonb_build_object(
+      'id', u.pos_employee_id,
+      'name', emp.display_name,
+      'active', emp.active
+    ),
     'week', jsonb_build_object(
-      'employee', jsonb_build_object(
-        'id', u.pos_employee_id,
-        'name', emp.display_name,
-        'payrollEligible', coalesce(emp.payroll_eligible, true),
-        'payType', case when can_pay and coalesce(emp.payroll_eligible, true) then emp.pay_type else null end,
-        'payRateCents', case when can_pay and coalesce(emp.payroll_eligible, true) then emp.pay_rate_kurus else null end
-      ),
-      'status', status_json,
-      'plannedMinutes', coalesce(s.planned_minutes, 0),
+      'weekStart', to_char(ws, 'YYYY-MM-DD'),
+      'weekEnd', to_char(we, 'YYYY-MM-DD'),
       'plans', plans_json,
       'work', work_json,
+      'status', status_json,
       'pay', pay_json
-    )
+    ),
+    'syncMeta', fresh
   );
 end $$;
 

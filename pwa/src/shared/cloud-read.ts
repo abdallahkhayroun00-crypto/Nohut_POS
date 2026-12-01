@@ -85,14 +85,14 @@ export function toOwnWorkWeek(raw: any, employeeId: number): Snapshot['ownWorkWe
     Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
   const time = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
   const stamp = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
-  if (w?.employee?.id !== employeeId || !day(raw.today) || !day(raw.weekStart) ||
+  if (raw?.employee?.id !== employeeId || !day(raw.today) || !day(w?.weekStart) ||
       !Array.isArray(w.work) || !Array.isArray(w.plans)) return undefined;
   if (!w.work.every((x: any) => x && typeof x.id === 'string' && stamp(x.start) &&
       (x.end == null || stamp(x.end)) && Number.isInteger(x.breakMinutes) && x.breakMinutes >= 0 && x.voided === false) ||
       !w.plans.every((x: any) => x && typeof x.id === 'string' && day(x.date) && time(x.start) &&
       time(x.end) && typeof x.dayOff === 'boolean' && typeof x.endsNextDay === 'boolean' && x.cancelled === false)) return undefined;
   return {
-    weekStart: raw.weekStart, today: raw.today, stale: raw.syncMeta?.stale !== false,
+    weekStart: w.weekStart, today: raw.today, stale: raw.syncMeta?.stale !== false,
     work: w.work.map((x: any) => ({ id: x.id, start: x.start, end: x.end ?? undefined, breakMinutes: x.breakMinutes, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
       note: typeof x.note === 'string' ? x.note : undefined, source: typeof x.source === 'string' ? x.source : undefined })),
     plans: w.plans.map((x: any) => ({ id: x.id, date: x.date, start: x.start, end: x.end,
