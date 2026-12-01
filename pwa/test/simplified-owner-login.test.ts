@@ -49,3 +49,38 @@ describe('server-gated simplified owner login',()=>{
     expect(signIn(app,'reachable',s.client,on).textContent).toContain('Sahip Doğrulama');
   });
 });
+
+describe('TOTP recovery presentation (synthetic server contract)',()=>{
+  beforeEach(()=>localStorage.clear());
+  it('shows recovery only when server advertises it, resets without signing in',async()=>{
+    const calls: {url:string;body:any}[]=[];
+    const fake=(async(url:string,init?:RequestInit)=>{
+      calls.push({url,body:JSON.parse(String(init?.body))});
+      return new Response(JSON.stringify({status:'recovered'}));
+    }) as unknown as typeof fetch;
+    const client=new SessionClient('yonetici',fake),on=vi.fn();
+    localStorage.setItem('nohut.hasSession','1');
+    const root=signIn(app,'reachable',client,on,{ownerPinLogin:true,ownerPinRecovery:true});
+    const find=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='PIN Değiştir / PIN’imi Unuttum');
+    expect(find()).toBeDefined();
+    find()!.click();
+    expect(field(root,'password')).toBeNull();
+    field(root,'username')!.value='synthetic';field(root,'code')!.value='123456';
+    field(root,'pin')!.value='58291';field(root,'repeatPin')!.value='83924';
+    submit(root);expect(calls).toHaveLength(0);
+    field(root,'repeatPin')!.value='58291';submit(root);
+    await vi.waitFor(()=>expect(root.textContent).toContain('PIN değiştirildi'));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('/api/auth/owner-recover');
+    expect(calls[0]!.body).toMatchObject({username:'synthetic',code:'123456',pin:'58291',client:'yonetici'});
+    expect(calls[0]!.body.password).toBeUndefined();
+    expect(on).not.toHaveBeenCalled();
+    expect(localStorage.getItem('nohut.hasSession')).toBeNull();
+    expect(field(root,'code')).toBeNull();
+  });
+  it('does not expose recovery form when capability is disabled',()=>{
+    const s=stub(),root=signIn(app,'reachable',s.client,vi.fn(),cap);
+    expect(root.textContent).toContain('PIN kurtarma henüz etkin değil');
+    expect(field(root,'code')).toBeNull();
+  });
+});
