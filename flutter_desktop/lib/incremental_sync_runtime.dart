@@ -54,9 +54,26 @@ class IncrementalTypedTransport implements SyncTransport {
 /// Read the existing DPAPI agent vault on each attempted transaction, so a
 /// deliberate credential recovery does not require a second worker. No secrets
 /// are printed or copied into UI state.
-class VaultIncrementalTransport implements SyncTransport {
+abstract class ReconciliationCheckpoint {
+  Future<Map<String, dynamic>> checkpointForEpoch(String expectedEpoch);
+}
+
+class VaultIncrementalTransport implements SyncTransport, ReconciliationCheckpoint {
   VaultIncrementalTransport(this.vault);
   final WindowsVault vault;
+
+  @override
+  Future<Map<String, dynamic>> checkpointForEpoch(String expectedEpoch) async {
+    final credentials = await AgentCredentials.load(vault);
+    if (credentials == null ||
+        credentials.authorityEpoch.replaceAll('-', '').toLowerCase() != expectedEpoch) {
+      throw const AgentTransportException('authority_mismatch');
+    }
+    final transport = SupabaseAgentTransport(credentials);
+    try { return await transport.checkpoint(); }
+    finally { transport.close(); }
+  }
+
   @override
   Future<IngestResult> ingest(SyncTransaction tx) async {
     final AgentCredentials? credentials;
@@ -72,7 +89,7 @@ class VaultIncrementalTransport implements SyncTransport {
 /// One dedicated WAL connection, single flight, restart recovery and retry
 /// ticks. Keep the connection alive until an in-flight flush finishes.
 class IncrementalSyncRuntime extends ChangeNotifier {
-  IncrementalSyncRuntime(this.db, SyncTransport transport, {
+  IncrementalSyncRuntime(this.db, this.transport, {
     this.interval = const Duration(seconds: 5),
     this.debounce = const Duration(seconds: 2),
     DateTime Function()? clock,
@@ -88,6 +105,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
   }
 
   final Database db;
+  final SyncTransport transport;
   final SyncWorker worker;
   final Duration interval, debounce;
   final bool ownsDatabase;
@@ -98,6 +116,66 @@ class IncrementalSyncRuntime extends ChangeNotifier {
   bool get busy => _running != null;
   bool get active => outboxEnabled(db) && syncStateValue(db,'initial_sync_state') == 'active';
   SyncStatus get status => worker.status();
+
+  /// Explicit operator action only. Checkpoint comparison is read-only;
+  /// the original pending groups are then retried through the ordinary
+  /// idempotent worker, never acknowledged or altered by this method.
+  bool get canReconcile {
+    final error = status.lastError ?? '';
+    return !_closed && active && !busy && status.stopped &&
+        transport is ReconciliationCheckpoint &&
+        syncStateValue(db, 'remote_execution_blocked') == null &&
+        (error == 'transport: rpc_refused' || error.startsWith('Ağ:'));
+  }
+
+  Future<void> reconcileAndRetry() {
+    if (!canReconcile) return Future.value();
+    final next = Future<void>.microtask(() async {
+      try {
+        final originalError = status.lastError;
+        final epoch = syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase();
+        final ack = int.tryParse(syncStateValue(db, 'last_acked_seq') ?? '');
+        final revision = int.tryParse(syncStateValue(db, 'last_acked_revision') ?? '');
+        if (epoch == null || ack == null || revision == null || ack < 0 || revision < 0) {
+          runtimeError = 'Yerel onay bilgisi eksik; kayıtlar korunuyor.';
+          return;
+        }
+        final cp = await (transport as ReconciliationCheckpoint).checkpointForEpoch(epoch);
+        if (_closed) return;
+        if (!active || !status.stopped || status.lastError != originalError ||
+            syncStateValue(db, 'remote_execution_blocked') != null ||
+            syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() != epoch ||
+            syncStateValue(db, 'last_acked_seq') != '$ack' ||
+            syncStateValue(db, 'last_acked_revision') != '$revision' ||
+            cp['last_acked_seq'] != ack || cp['last_acked_revision'] != revision) {
+          runtimeError = 'Bulut ve yerel onay uyuşmuyor; kayıtlar korunuyor.';
+          return;
+        }
+        final range = db.select('SELECT min(seq) AS first_seq, max(seq) AS last_seq, count(*) AS n '
+            'FROM sync_outbox WHERE acked_at IS NULL').single;
+        final first = range['first_seq'], last = range['last_seq'];
+        if (first is! int || last is! int || first != ack + 1 ||
+            range['n'] != last - first + 1) {
+          runtimeError = 'Bekleyen sıra doğrulanamadı; kayıtlar korunuyor.';
+          return;
+        }
+        runtimeError = null;
+        await worker.flush(manual: true);
+      } catch (_) {
+        // Never print credentials, payloads or server error bodies.
+        runtimeError = 'Mutabakat tamamlanamadı; kayıtlar korunuyor.';
+        if (!_closed) {
+          try { setSyncState(db, 'sync_stopped', '1'); } catch (_) {}
+        }
+      } finally {
+        _running = null;
+        if (!_closed) notifyListeners();
+      }
+    });
+    _running = next;
+    notifyListeners();
+    return next;
+  }
 
   void start() {
     if (_closed || _periodic != null) return;
@@ -119,7 +197,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     final next = Future<void>.microtask(() async {
       try {
         if (!_closed && active) await worker.flush();
-        runtimeError = null;
+        if (!_closed && !status.stopped) runtimeError = null;
       } catch (_) {
         // Unanticipated local errors must remain visible, not repeatedly
         // retry an unknown transaction/ACK state.

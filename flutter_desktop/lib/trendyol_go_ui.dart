@@ -580,7 +580,7 @@ class TgoOrderCard extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
                 ),
             ],
-            if (printState != null)
+            if (printState != null || tgoManualPrintAllowed(order))
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Row(
@@ -596,17 +596,17 @@ class TgoOrderCard extends StatelessWidget {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        'Sipariş fişi · $printState',
+                        'Sipariş fişi · ${printState ?? 'Yazdırılmadı'}',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    if (printState == 'Kontrol gerekli' && onReprint != null)
+                    if (tgoManualPrintAllowed(order) && onReprint != null)
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact),
                         onPressed: onReprint,
                         icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Fişi Tekrar Yazdır'),
+                        label: Text(printState == 'Kontrol gerekli' ? 'Fişi Tekrar Yazdır' : 'Fiş Yazdır'),
                       ),
                   ],
                 ),

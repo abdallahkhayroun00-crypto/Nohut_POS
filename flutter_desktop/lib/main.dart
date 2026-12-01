@@ -3084,23 +3084,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     integration: tgo,
     businessDay: businessDay,
     initialSource: onlinePlatform,
-    // Only a ticket whose earlier send is uncertain can be sent again; the
-    // operator checks the printer first (same rule as the Masa print queue).
+    // Explicit local print for an unprinted or uncertain active ticket.
+    // Recheck live state after the operator confirmation; never requeue a confirmed ticket.
     onReprint: (order) async {
       if (!await confirmAction(
         context,
-        'Sipariş fişini tekrar yazdır?',
+        'Sipariş fişini yazdır?',
         'Önce yazıcıyı kontrol edin. Fiş zaten çıktıysa tekrar yazdırmayın.',
         confirm: 'Kontrol Ettim · Yazdır',
       )) return;
       final key = tgoOrderKey(order);
       _edit((data) {
         for (final current in mutableTgoOrders(data)) {
-          if (tgoOrderKey(current) == key &&
-              current['kitchenPrintState'] == 'Kontrol gerekli' &&
-              tgoKitchenActive(current)) {
-            current['kitchenPrintState'] = 'Bekliyor';
-            current['kitchenQueuedAt'] = DateTime.now().toUtc().toIso8601String();
+          if (tgoOrderKey(current) == key) {
+            queueTgoManualPrint(current, DateTime.now());
           }
         }
       });

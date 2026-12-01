@@ -70,9 +70,10 @@ class ReceiptPrinter {
       final kitchenOn = !paymentOnly;
       for (final order in mutableTgoOrders(next)) {
         if (order['kitchenPrintState'] != 'Bekliyor') continue;
-        if (!kitchenOn) break;
+        final manual = order['kitchenManualAt'] is String;
+        if (!kitchenOn && !manual) continue;
         final queuedAt = '${order['kitchenQueuedAt'] ?? ''}';
-        if (settings['autoPrintEnabledAt'] != null &&
+        if (!manual && settings['autoPrintEnabledAt'] != null &&
             queuedAt.compareTo('${settings['autoPrintEnabledAt']}') < 0) {
           continue;
         }
@@ -82,6 +83,7 @@ class ReceiptPrinter {
           return;
         }
         order['kitchenPrintState'] = 'Gönderiliyor';
+        order.remove('kitchenManualAt');
         if (!store.replace(next, snap.revision).ok) return;
         var outcome = 'Kuyruğa gönderildi';
         try {
