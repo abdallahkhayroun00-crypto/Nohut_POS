@@ -32,6 +32,31 @@ describe('cloud read', () => {
     expect(seen!.get('apikey')).toBe(cfg.publishableKey);
     expect(seen!.get('Authorization')).toBe('Bearer access-synthetic-1');
   });
+  it('reads only the linked employee week using current permission version and preserves own notes but drops payroll fields', async () => {
+    const user = { ...sess, info: { ...sess.info, grants: ['shifts.self'], permission_version: 7 } };
+    const reply = { today: '2026-11-30', employee: { id: 5 }, syncMeta: { stale: true },
+      week: { weekStart: '2026-11-30', work: [{ id: 'w1', start: '2026-11-30T07:00:00Z',
+        end: '2026-11-30T15:00:00Z', breakMinutes: 0, voided: false, note: 'private', updatedAt: '2026-11-30T15:00:00.123456+00:00' }],
+        plans: [{ id: 'p1', date: '2026-12-01', start: '05:00', end: '23:00',
+          dayOff: false, endsNextDay: false, cancelled: false }], pay: { earnedCents: 123 } } };
+    const f = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('nohut_workforce_own_week')) {
+        expect(JSON.parse(init!.body as string)).toEqual({ p_device_id: sess.deviceId,
+          p_client: 'personel', p_permission_version: 7, p_week_start: null });
+        return new Response(JSON.stringify(reply));
+      }
+      return new Response(JSON.stringify({ status: 'ok', state }));
+    }) as unknown as typeof fetch;
+    const result = await readSnapshot(cfg, user, f);
+    expect(result.ownWorkWeek?.work).toHaveLength(1);
+    expect(result.ownWorkWeek?.plans[0]?.end).toBe('23:00');
+    expect(result.ownWorkWeek?.stale).toBe(true);
+    expect(result.ownWorkWeek?.work[0]?.note).toBe('private');
+    expect(result.ownWorkWeek?.work[0]?.updatedAt).toBe('2026-11-30T15:00:00.123456+00:00');
+    expect(JSON.stringify(result.ownWorkWeek)).not.toMatch(/earnedCents/);
+    reply.employee.id = 99;
+    expect((await readSnapshot(cfg, user, f)).ownWorkWeek).toBeUndefined();
+  });
   it('tolerates garbage', () => { expect(toStaffState(null).orders).toEqual([]); });
 
   it('Yönetici also reads the overview; a refusal just omits it', async () => {

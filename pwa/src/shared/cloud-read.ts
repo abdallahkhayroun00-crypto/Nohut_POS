@@ -78,6 +78,29 @@ async function rpc(cfg: CloudConfig, s: ReadSession, fn: string, args: Record<st
   return (await res.json()) as { status?: string; state?: unknown; overview?: unknown };
 }
 
+/** Strictly self-scoped response; do not expose payroll or private notes here. */
+export function toOwnWorkWeek(raw: any, employeeId: number): Snapshot['ownWorkWeek'] {
+  const w = raw?.week;
+  const day = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+    Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+  const time = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  const stamp = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+  if (raw?.employee?.id !== employeeId || !day(raw.today) || !day(w?.weekStart) ||
+      !Array.isArray(w.work) || !Array.isArray(w.plans)) return undefined;
+  if (!w.work.every((x: any) => x && typeof x.id === 'string' && stamp(x.start) &&
+      (x.end == null || stamp(x.end)) && Number.isInteger(x.breakMinutes) && x.breakMinutes >= 0 && x.voided === false) ||
+      !w.plans.every((x: any) => x && typeof x.id === 'string' && day(x.date) && time(x.start) &&
+      time(x.end) && typeof x.dayOff === 'boolean' && typeof x.endsNextDay === 'boolean' && x.cancelled === false)) return undefined;
+  return {
+    weekStart: w.weekStart, today: raw.today, stale: raw.syncMeta?.stale !== false,
+    work: w.work.map((x: any) => ({ id: x.id, start: x.start, end: x.end ?? undefined, breakMinutes: x.breakMinutes, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
+      note: typeof x.note === 'string' ? x.note : undefined, source: typeof x.source === 'string' ? x.source : undefined })),
+    plans: w.plans.map((x: any) => ({ id: x.id, date: x.date, start: x.start, end: x.end,
+      dayOff: x.dayOff, endsNextDay: x.endsNextDay, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
+      note: typeof x.note === 'string' ? x.note : undefined })),
+  };
+}
+
 export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: typeof fetch = (...a) => fetch(...a), now = new Date()): Promise<Snapshot> {
   const data = await rpc(cfg, s, 'nohut_staff_state', { p_device_id: s.deviceId, p_client: s.client }, fetcher);
   if (data.status !== 'ok') throw new ReadRefused(String(data.status ?? 'unavailable'));
@@ -86,6 +109,18 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     // The server decides (dashboard.view); a refusal just means no dashboard for this person.
     const ov = await rpc(cfg, s, 'nohut_owner_overview', { p_device_id: s.deviceId, p_client: s.client, p_day: null }, fetcher).catch(() => null);
     if (ov?.status === 'ok') overview = toOverview(ov.overview);
+  }
+  let ownWorkWeek: Snapshot['ownWorkWeek'];
+  const employeeId = s.info.employee_id;
+  const permissionVersion = s.info.permission_version;
+  if (s.client === 'personel' && typeof employeeId === 'number' &&
+      typeof permissionVersion === 'number' && Number.isInteger(permissionVersion) &&
+      s.info.grants?.includes('shifts.self')) {
+    const work = await rpc(cfg, s, 'nohut_workforce_own_week', {
+      p_device_id: s.deviceId, p_client: s.client, p_permission_version: permissionVersion,
+      p_week_start: null,
+    }, fetcher).catch(() => null);
+    ownWorkWeek = toOwnWorkWeek(work, employeeId);
   }
   return {
     asOf: now.toISOString(),
@@ -101,5 +136,6 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     },
     staff: toStaffState(data.state),
     ...(overview ? { overview } : {}),
+    ...(ownWorkWeek ? { ownWorkWeek } : {}),
   };
 }

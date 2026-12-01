@@ -121,7 +121,7 @@ export function orderAction(
   return { requestId: ctx.requestId, expectedRevision: ctx.expectedRevision, staffId: ctx.staffId, orderId, action, ...extra };
 }
 
-export type CommandKind = 'order' | 'action' | 'platform' | 'shift' | 'print' | 'menu' | 'finance' | 'staff' | 'admin' | 'review';
+export type CommandKind = 'manualWork' | 'manualPlan' | 'order' | 'action' | 'platform' | 'shift' | 'print' | 'menu' | 'finance' | 'staff' | 'admin' | 'review';
 
 export type CommandState = 'confirmed' | 'pending' | 'rejected' | 'unavailable';
 

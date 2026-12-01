@@ -1,0 +1,45 @@
+name: Generate manual workforce migration candidate (isolated)
+on:
+  pull_request:
+    paths:
+      - 'supabase/review/manual-work-duration/**'
+      - '.github/workflows/nohut-manual-work-migration-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Generate candidate in temporary local directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/supabase/migrations"
+          (cd "$tmp" && supabase migration new manual_workforce)
+          f="$(find "$tmp/supabase/migrations" -maxdepth 1 -type f -name '*_manual_workforce.sql')"
+          test -n "$f"
+          name="$(basename "$f")"
+          [[ "$name" =~ ^[0-9]{14}_manual_workforce\.sql$ ]]
+          # Local candidate only. No network database, secrets, or production target.
+          cat supabase/review/manual-work-duration/remove-16h-cap.sql \
+              supabase/review/manual-work-duration/manual-work-commands.sql \
+              supabase/review/manual-work-duration/versioned-own-week.sql > "$f"
+          mkdir -p "$RUNNER_TEMP/nohut-candidate"
+          cp "$f" "$RUNNER_TEMP/nohut-candidate/$name"
+          echo "Generated migration filename: $name"
+          sha256sum "$RUNNER_TEMP/nohut-candidate/$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual-workforce-migration-candidate
+          path: ${{ runner.temp }}/nohut-candidate/
+          if-no-files-found: error
+          retention-days: 7

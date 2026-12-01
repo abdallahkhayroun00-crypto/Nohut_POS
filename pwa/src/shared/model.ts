@@ -244,6 +244,14 @@ export interface Snapshot {
   menuStatus?: { qrVersion?: string; qrPublishedAt?: string; qrState: 'published' | 'pending' | 'failed' | 'unknown' };
   /** Integration status as reported by the Windows POS. */
   integrations?: { name: string; state: 'Aktif' | 'Salt Okunur' | 'Onay Bekliyor' | 'Yapılandırılmadı'; detail?: string }[];
+  /** Self-only weekly workforce projection. Missing means unavailable, not zero. */
+  ownWorkWeek?: {
+    weekStart: string;
+    today: string;
+    stale: boolean;
+    work: { id: string; start: string; end?: string; breakMinutes: number; updatedAt?: string; note?: string; source?: string }[];
+    plans: { id: string; date: string; start: string; end: string; dayOff: boolean; endsNextDay: boolean; updatedAt?: string; note?: string }[];
+  };
   /** Own shift records (Personel) or everyone's (Yönetici, staff.view). */
   shifts?: { employeeId: number; employeeName: string; start: string; end?: string; corrected?: boolean }[];
   /** Audit trail (Yönetici, audit.view). */

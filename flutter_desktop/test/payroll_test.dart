@@ -44,7 +44,7 @@ void main() {
   test('missing rate is incomplete, never 0 TL; hours are kept', () {
     work(ayse, 'w-0001', '2026-11-17', '10:00', '18:00', breakMinutes: 30);
     final s = status(ayse);
-    expect(s['minutes'], 450);
+    expect(s['minutes'], 480);
     expect(s['earnedCents'], isNull);
     expect(s['rateComplete'], false);
     expect(s['remainingCents'], isNull);
@@ -163,7 +163,7 @@ void main() {
     final planned = (team['planned'] as List).cast<Map>();
     expect(planned.single['start'], '10:00');
     expect(planned.single.keys, isNot(contains('note')));
-    expect(team['actualMinutes'], 450);
+    expect(team['actualMinutes'], 480);
     expect((team['worked'] as List).single['employeeId'], ayse);
     expect(v['activeTables'], isA<int>());
   });

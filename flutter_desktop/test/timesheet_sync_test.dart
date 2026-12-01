@@ -22,7 +22,7 @@ void main() {
       'date': '2026-11-23', 'start': '09:00', 'end': '18:00', 'breakMinutes': 60}, actorId: 2, actorName: 'Synthetic staff', now: now);
     submitWeek(store, {'requestId': 'synthetic-submit', 'weekStart': '2026-11-23'}, actorId: 2, now: now);
     final edit = applyWorkCommand(store, {'action': 'work_save', 'requestId': 'synthetic-edit',
-      'id': first['id'], 'expectedUpdatedAt': first['updatedAt'], 'date': '2026-11-23', 'start': '09:00', 'end': '18:00', 'breakMinutes': 30},
+      'id': first['id'], 'expectedUpdatedAt': first['updatedAt'], 'date': '2026-11-23', 'start': '09:00', 'end': '19:00', 'breakMinutes': 30},
       actorId: 2, actorName: 'Synthetic staff', now: now);
     expect(weekStatus(store.read().data, 2, '2026-11-23')['status'], 'Değişti');
     submitWeek(store, {'requestId': 'synthetic-resubmit', 'weekStart': '2026-11-23'}, actorId: 2, now: now);
@@ -33,9 +33,9 @@ void main() {
     expect(events, hasLength(3));
     final row = (jsonDecode(events.last['payload_json'] as String) as List).single as Map;
     expect(row['id'], 'tw_2_2026-11-23');
-    expect((row['history'] as List).map((h) => h['minutes']), [480, 510, 0]);
-    expect(row['history'][0]['entries'][0]['breakMinutes'], 60);
-    expect(row['history'][1]['entries'][0]['breakMinutes'], 30);
+    expect((row['history'] as List).map((h) => h['minutes']), [540, 600, 0]);
+    expect(row['history'][0]['entries'][0]['breakMinutes'], 0);
+    expect(row['history'][1]['entries'][0]['breakMinutes'], 0);
     expect(row['noWork'], true);
     expect(weekStatus(store.read().data, 2, '2026-11-23')['status'], 'Çalışma yok');
   });

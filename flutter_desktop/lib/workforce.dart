@@ -164,14 +164,15 @@ Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
         final draft = <String, dynamic>{'date': date, 'start': start, 'end': end,
           'endsNextDay': endsNextDay, 'dayOff': dayOff};
         final span = dayOff ? 0 : planWindow(draft).$2.difference(planWindow(draft).$1).inMinutes;
-        if (span > 16 * 60) throw const FormatException('Vardiya 16 saatten uzun olamaz');
-        draft['breakMinutes'] = dayOff ? 0 : _break(payload['breakMinutes'], span);
+        if (!dayOff && span <= 0) throw const FormatException('Vardiya süresi geçersiz');
         draft['note'] = _text(payload['note'], 200, 'Not');
         final repeat = payload['repeatWeeks'] is int ? payload['repeatWeeks'] as int : 0;
         if (repeat < 0 || repeat > 8 || (payload['id'] != null && repeat > 0)) {
           throw const FormatException('Tekrar 0–8 hafta olmalı');
         }
         final editing = payload['id'] == null ? null : find(payload['id']);
+        // New plans have no deduction; retain historical deductions on edits.
+        draft['breakMinutes'] = dayOff ? 0 : _break(editing?['breakMinutes'], span);
         final warnings = <String>[];
         final saved = <String>[];
         for (var w = 0; w <= repeat; w++) {
@@ -216,7 +217,7 @@ Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
         var skipped = 0;
         for (final p in source) {
           final shift = DateTime.parse(to).difference(DateTime.parse(from)).inDays;
-          final c = {...p, 'date': addDays('${p['date']}', shift)};
+          final c = {...p, 'date': addDays('${p['date']}', shift), 'breakMinutes': 0};
           if (!manager && '${c['date']}'.compareTo(today) < 0) { skipped++; continue; }
           final clash = own().any((o) {
             if (o['dayOff'] == true || c['dayOff'] == true) return o['date'] == c['date'];
@@ -296,12 +297,13 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
         final a = instantOf(date, start);
         final b = instantOf(end.compareTo(start) <= 0 ? addDays(date, 1) : date, end);
         final span = b.difference(a).inMinutes;
-        if (span <= 0 || span > 16 * 60) throw const FormatException('Mesai 16 saatten uzun olamaz');
+        if (span <= 0) throw const FormatException('Mesai süresi geçersiz');
         if (b.isAfter(clock.add(const Duration(minutes: 5)))) throw const FormatException('Gelecek saat için mesai girilemez');
         if (a.isBefore(clock.subtract(const Duration(days: 400)))) throw const FormatException('Tarih çok eski');
-        final breakMinutes = _break(payload['breakMinutes'], span);
         final note = _text(payload['note'], 200, 'Not');
         final editing = payload['id'] == null ? null : find();
+        // Ignore obsolete client break fields; never rewrite historical deductions.
+        final breakMinutes = _break(editing?['breakMinutes'], span);
         final overlap = shiftsOf(s).any((x) => x['employeeId'] == emp['id'] && x['voided'] != true &&
             x['id'] != editing?['id'] && () {
               final c = DateTime.parse('${x['start']}');

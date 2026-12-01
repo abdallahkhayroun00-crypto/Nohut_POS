@@ -8,7 +8,8 @@ import type { Order } from '../shared/model';
 import { composer, openOrder, openReceipt, tableNumbers } from '../shared/orders';
 import { profileScreen } from '../shared/profile';
 import type { AppDef } from '../shared/runtime';
-import { type Ctx, actionButton, empty, h, ic, kpi, report, section, segmented } from '../shared/ui';
+import { manualEditor, type ManualKind, type ManualDraft } from './manual-work-editor';
+import { type Ctx, actionButton, empty, h, ic, kpi, openSheet, report, section, segmented } from '../shared/ui';
 
 const cart: CartLine[] = [];
 let cartKey = '';
@@ -240,52 +241,73 @@ function online(ctx: Ctx) {
 }
 
 function mesai(ctx: Ctx) {
+  const week = ctx.snap.ownWorkWeek;
+  if (week && ctx.snap.session.employeeId != null && ctx.can('shifts.self')) {
+    // Review-only UI: saving remains disabled until verified cutover.
+    const open = (kind: ManualKind, draft: ManualDraft) =>
+      openSheet(kind === 'work_save' ? 'Mesai' : 'Vardiya', manualEditor(kind, draft));
+    const add = (kind: ManualKind) =>
+      open(kind, { date: week.today, start: '', end: '' });
+    const localDay = (iso: string) => new Date(Date.parse(iso) + 3 * 3600000).toISOString().slice(0, 10);
+    const editWork = (w: typeof week.work[number]): HTMLElement | null => {
+      if (week.stale || !w.updatedAt || w.note === undefined || w.source !== 'manual' || !w.end) return null;
+      const end = w.end;
+      const span = Date.parse(end) - Date.parse(w.start);
+      if (span <= 0 || span > 86400000) return null;
+      const draft = { id: w.id, expectedUpdatedAt: w.updatedAt, date: localDay(w.start),
+        start: hhmm(w.start), end: hhmm(end), note: w.note };
+      return h('button', { type: 'button', class: 'btn', onclick: () => open('work_save', draft) }, 'Mesai Düzenle');
+    };
+    const editPlan = (p: typeof week.plans[number]): HTMLElement | null => {
+      if (week.stale || !p.updatedAt || p.note === undefined || p.date < week.today) return null;
+      const draft = { id: p.id, expectedUpdatedAt: p.updatedAt, date: p.date,
+        start: p.start, end: p.end, dayOff: p.dayOff, note: p.note };
+      return h('button', { type: 'button', class: 'btn', onclick: () => open('plan_save', draft) }, 'Vardiya Düzenle');
+    };
+    return h('div', {},
+      h('div', { class: 'card' },
+        h('strong', {}, 'Manuel Mesai'),
+        h('p', {}, 'Hafta: ' + week.weekStart),
+        h('p', { class: 'muted' }, week.stale ? 'Veri güncelliği doğrulanmadı.' : 'Senkronize hafta kaydı.'),
+        h('p', { class: 'muted' }, 'Uzaktan kayıt henüz etkin değil.')),
+      section('Mesai Geçmişim',
+        h('button', { type: 'button', class: 'btn', onclick: () => add('work_save') }, 'Mesai Ekle'),
+        week.work.length
+          ? h('div', { class: 'list' }, ...week.work.map(w => h('div', { class: 'list-row static' },
+            h('span', { class: 'grow' }, h('strong', {}, new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(new Date(w.start))),
+              h('small', {}, hhmm(w.start), ' – ', w.end ? hhmm(w.end) : 'Bitiş kaydı yok'),
+              w.breakMinutes > 0 ? h('small', { class: 'muted' }, 'Geçmiş kayıt kesintisi: ' + w.breakMinutes + ' dk') : null),
+            editWork(w))))
+          : empty('Bu hafta gösterilecek mesai kaydı yok.', 'clock')),
+      section('Vardiyalarım',
+        h('button', { type: 'button', class: 'btn', onclick: () => add('plan_save') }, 'Vardiya Ekle'),
+        week.plans.length
+          ? h('div', { class: 'list' }, ...week.plans.map(p => h('div', { class: 'list-row static' },
+            h('span', { class: 'grow' }, h('strong', {}, p.date),
+              h('small', {}, p.dayOff ? 'İzinli' : p.start + ' – ' + p.end + (p.endsNextDay ? ' (+1)' : ''))),
+            editPlan(p))))
+          : empty('Bu hafta gösterilecek vardiya yok.', 'clock')),
+    );
+  }
   const me = ctx.snap.session.employeeId;
-  const mine = (ctx.snap.shifts ?? []).filter((s) => s.employeeId === me);
-  const open = mine.find((s) => !s.end);
-  const mins = (s: { start: string; end?: string }) =>
-    Math.max(0, Math.floor(((s.end ? new Date(s.end) : ctx.now).getTime() - new Date(s.start).getTime()) / 60000));
-  const today = ctx.now.toISOString().slice(0, 10);
-  const weekAgo = new Date(ctx.now.getTime() - 7 * 86400000);
-  const todayMin = mine.filter((s) => s.start.slice(0, 10) === today).reduce((n, s) => n + mins(s), 0);
-  const weekMin = mine.filter((s) => new Date(s.start) >= weekAgo).reduce((n, s) => n + mins(s), 0);
+  const mine = me == null ? [] : (ctx.snap.shifts ?? []).filter((s) => s.employeeId === me);
   return h(
     'div',
     {},
-    h(
-      'div',
-      { class: `card shift-card ${open ? 'on' : ''}` },
-      h('span', { class: 'muted' }, open ? `Mesai ${hhmm(open.start)}'de başladı` : 'Mesai kapalı'),
-      h('strong', { class: 'big' }, open ? duration(mins(open)) : '—'),
-      actionButton(ctx, {
-        label: open ? 'Mesai Bitir' : 'Mesai Başlat',
-        op: 'shifts.self',
-        icon: open ? 'stop' : 'play',
-        primary: true,
-        onclick: async () => report(await ctx.send('shift', { requestId: newRequestId(), action: open ? 'clockOut' : 'clockIn', employeeId: me })),
-      }),
-    ),
-    h('div', { class: 'kpis' }, kpi('Bugün', duration(todayMin)), kpi('Son 7 gün', duration(weekMin))),
+    h('div', { class: 'card shift-card' },
+      h('strong', {}, 'Manuel Mesai'),
+      h('p', { class: 'muted' }, 'Mesai başlangıç ve bitiş saatleri elle girilir. Bu sürümde düzenleme henüz kullanılamıyor.')),
     section(
       'Mesai Geçmişim',
-      mine.length
-        ? h(
-            'div',
-            { class: 'list' },
-            ...mine
-              .slice()
-              .reverse()
-              .map((s) =>
-                h(
-                  'div',
-                  { class: 'list-row static' },
-                  h('span', { class: 'grow' }, h('strong', {}, shortDay(s.start.slice(0, 10))), h('small', {}, `${hhmm(s.start)} – ${s.end ? hhmm(s.end) : 'devam ediyor'}`)),
-                  s.corrected ? h('span', { class: 'tag gold', title: 'Yönetici düzeltmesi (kayıtlı)' }, 'Düzeltildi') : null,
-                  h('span', { class: 'amt' }, duration(mins(s))),
-                ),
-              ),
-          )
-        : empty('Mesai kaydı yok.', 'clock'),
+      ctx.snap.shifts == null
+        ? empty('Mesai verisi henüz alınamadı.', 'clock')
+        : mine.length
+          ? h('div', { class: 'list' }, ...mine.slice().reverse().map((s) =>
+              h('div', { class: 'list-row static' },
+                h('span', { class: 'grow' }, h('strong', {}, shortDay(s.start.slice(0, 10))),
+                  h('small', {}, hhmm(s.start), ' – ', s.end ? hhmm(s.end) : 'Bitiş kaydı yok')),
+                s.corrected ? h('span', { class: 'tag gold' }, 'Düzeltildi') : null)))
+          : empty('Gösterilecek mesai kaydı yok.', 'clock'),
     ),
   );
 }

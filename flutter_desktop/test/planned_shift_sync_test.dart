@@ -36,7 +36,8 @@ void main() {
     expect(row['cancelled'], true);
     expect(row['endsNextDay'], true);
     expect((row['history'] as List), hasLength(2));
-    expect(row['history'][0]['before']['breakMinutes'], 60);
+    expect(row['history'][0]['before']['breakMinutes'], 0);
+    expect(row['breakMinutes'], 0);
     expect(row['history'][1]['action'], 'iptal');
     expect(store.read().data['shifts'] ?? [], isEmpty);
     expect(store.read().data['finance']?['payrollPayments'] ?? [], isEmpty);

@@ -21,6 +21,14 @@ describe('authenticated cloud commands', () => {
     expect(() => commandPayload('platform', { requestId: id, platform: 'Trendyol Go', orderNumber: 'display-only', operation: 'accept' })).toThrow();
     expect(commandPayload('shift', { requestId: id, action: 'clockIn', employeeId: 99 }).payload).toEqual({ action: 'clockIn' });
   });
+  it('routes manual commands without employee identity or break fields', () => {
+    const work = { requestId: id, action: 'work_save', date: '2026-11-26', start: '05:00', end: '23:00' };
+    expect(commandPayload('manualWork', work)).toMatchObject({action: 'work_save', requestId: id});
+    expect(commandPayload('manualPlan', {...work, action: 'plan_save'}).action).toBe('plan_save');
+    for (const extra of [{employeeId: 3}, {staffId: 3}, {breakMinutes: 30}, {id: 'w1'}, {action: 'clockIn'}]) {
+      expect(() => commandPayload('manualWork', {...work, ...extra})).toThrow();
+    }
+  });
   it('requires explicit printer checks and preserves the QR publishing boundary', () => {
     expect(() => commandPayload('print', { requestId: id, action: 'reprint', orderId: 1 })).toThrow();
     expect(() => commandPayload('menu', { requestId: id, type: 'qr_publish' })).toThrow();

@@ -17,6 +17,9 @@ export function commandPayload(kind: CommandKind, input: object): { action: stri
   const requestId = p.requestId;
   if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) throw new Error('İstek kimliği geçersiz');
   delete p.requestId;
+  if ((kind === 'manualWork' || kind === 'manualPlan') && ('staffId' in p || 'employeeId' in p || 'breakMinutes' in p)) {
+    throw new Error('Manuel kayıt kimlik veya mola alanı içeremez');
+  }
   delete p.staffId; // Windows always uses command_actor(), never a UI selector.
   let action: string | undefined;
   if (kind === 'order') {
@@ -34,6 +37,12 @@ export function commandPayload(kind: CommandKind, input: object): { action: stri
       editLine: 'edit_order_line', delete: 'delete_order', printProductPayment: 'print_payment_receipt', printOrder: 'print_payment_receipt',
     };
     action = routes[String(p.action)];
+  } else if (kind === 'manualWork' || kind === 'manualPlan') {
+    action = kind === 'manualWork' ? 'work_save' : 'plan_save';
+    const fields = new Set(['action', 'date', 'start', 'end', 'note', 'id', 'expectedUpdatedAt',
+      ...(kind === 'manualPlan' ? ['dayOff', 'repeatWeeks', 'confirmOverlap'] : [])]);
+    if (p.action !== action || Object.keys(p).some(k => !fields.has(k)) ||
+        ('id' in p) !== ('expectedUpdatedAt' in p)) throw new Error('Manuel kayıt geçersiz');
   } else if (kind === 'shift') {
     action = 'clock_in_out';
     delete p.employeeId;

@@ -34,6 +34,7 @@ import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'shifts.dart';
+import 'workforce.dart' show applyWorkCommand, applyPlanCommand, WorkforceConflict, OverlapWarning;
 import 'staff_commands.dart';
 import 'trendyol_go_readonly.dart';
 
@@ -90,6 +91,9 @@ const _routes = <String, _Route>{
   'delete_order': _Route('orders.edit', 'action', actions: {'delete'}),
   'clock_in_out': _Route('shifts.self', 'shift', actions: {'clockIn', 'clockOut'}, ttl: Duration(minutes: 5)),
   'correct_shift': _Route('shifts.manage', 'shiftCorrect'),
+  // Manual workforce operations; cloud admission is a separate review gate.
+  'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}),
+  'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
@@ -194,9 +198,27 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   final employee = asMaps(state['employees']).where((e) => e['id'] == employeeId && e['active'] == true).firstOrNull;
   if (employeeId is! int || employee == null) return reject('actor_inactive', 'Personel hesabı aktif değil');
 
+  if (route.kind == 'manualWork' || route.kind == 'manualPlan') {
+    final allowedKeys = {'action', 'date', 'start', 'end', 'note', 'id', 'expectedUpdatedAt',
+      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap']};
+    if (payload.keys.any((k) => !allowedKeys.contains(k)) ||
+        (payload['id'] != null && (payload['id'] is! String || payload['expectedUpdatedAt'] is! String))) {
+      return reject('invalid_request', 'Manuel kayıt içeriği geçersiz');
+    }
+  }
   final body = Map<String, dynamic>.from(payload)
     ..['requestId'] = requestId
     ..['staffId'] = employeeId;
+  // PostgreSQL may render UTC with an offset and six fractional digits.
+  // Normalize only after hash verification; never round away microseconds.
+  if ((route.kind == 'manualWork' || route.kind == 'manualPlan') && body['id'] != null) {
+    final stamp = body['expectedUpdatedAt'] as String;
+    final version = DateTime.tryParse(stamp);
+    if (version == null || !version.isUtc) {
+      return reject('invalid_request', 'Kayıt sürümü geçersiz');
+    }
+    body['expectedUpdatedAt'] = version.toUtc().toIso8601String();
+  }
   // Cloud custom prices use exact kuruş. Convert only inside Windows after
   // checking the immutable cloud payload; LAN's existing TL API is unchanged.
   if (route.kind == 'order' && body['lines'] is List) {
@@ -249,6 +271,10 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       'order' => submitStaffOrder(store, body),
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
+      'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
+          actorName: '${c.employee['name']}', now: now),
+      'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
+          actorName: '${c.employee['name']}', manager: false, now: now),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeWrite' => FinanceSyncServer.managerWrite(store, {
@@ -258,6 +284,10 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       _ => submitStaffAction(store, body),
     }, guard: executionGuard);
     return RemoteCommandResult(CommandOutcome.confirmed, 'ok', Map<String, dynamic>.from(result));
+  } on WorkforceConflict catch (e) {
+    return RemoteCommandResult(CommandOutcome.conflict, 'conflict', {'message': e.message});
+  } on OverlapWarning catch (e) {
+    return RemoteCommandResult(CommandOutcome.conflict, 'overlap', {'message': e.message});
   } on FinanceVersionConflict {
     return RemoteCommandResult(CommandOutcome.conflict, 'conflict', {'message': 'Ödeme bilgisi değişti; yenileyip tekrar deneyin', 'revision': store.read().revision});
   } on PayrollConflict catch (e) {
