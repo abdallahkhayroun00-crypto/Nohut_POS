@@ -10,10 +10,10 @@ class CloudAccountLinkException implements Exception {
 }
 
 class CloudAccountLinkPlan {
-  CloudAccountLinkPlan._(this.localUsername, this.cloudUsername,
+  CloudAccountLinkPlan._(this.localUserId, this.localUsername, this.cloudUsername,
       this.employeeId, this.role, List<String> grants)
       : grants = List.unmodifiable(grants);
-  final String localUsername, cloudUsername, role;
+  final String localUserId, localUsername, cloudUsername, role;
   final int employeeId;
   final List<String> grants;
 
@@ -80,7 +80,7 @@ class CloudAccountLinkPlan {
       throw const CloudAccountLinkException('owner_only_grant');
     }
     final grants = raw.cast<String>().toSet().toList()..sort();
-    return CloudAccountLinkPlan._(localName, alias, id, role, grants);
+    return CloudAccountLinkPlan._(localId, localName, alias, id, role, grants);
   }
 
   /// Exact arguments of the existing owner + aal2 protected cloud invite RPC.
