@@ -68,11 +68,32 @@ export function validNewOwnerPin(pin: string): boolean {
     !['12121','10101','11211','12321','69696','13579','24680'].includes(pin);
 }
 
+export interface LoginCapabilities {
+  ownerPinLogin: boolean;
+  ownerPinRecovery: boolean;
+}
+export const legacyLoginCapabilities: LoginCapabilities = {ownerPinLogin:false,ownerPinRecovery:false};
+
 export class SessionClient {
   private access = '';
   constructor(private client: Client, private fetcher: typeof fetch = (...a) => fetch(...a), private base = '/api/auth') {}
 
   get accessToken() { return this.access; }
+
+  /** Presentation only; an unavailable or older server keeps the existing flow. */
+  async loginCapabilities(): Promise<LoginCapabilities> {
+    if (this.client !== 'yonetici') return legacyLoginCapabilities;
+    try {
+      const res = await this.fetcher(this.base+'/capabilities',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:deviceId(),client:this.client}),
+      });
+      if (!res.ok) return legacyLoginCapabilities;
+      const data = await res.json() as Record<string,unknown>;
+      return {ownerPinLogin:data.ownerPinLogin===true,ownerPinRecovery:data.ownerPinRecovery===true};
+    } catch { return legacyLoginCapabilities; }
+  }
 
   private async call(action: string, body: Record<string, unknown>, bearer = ''): Promise<AuthResult> {
     try {
