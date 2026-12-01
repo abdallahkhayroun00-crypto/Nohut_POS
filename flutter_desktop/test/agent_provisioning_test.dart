@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as hash;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/agent_provisioning.dart';
+import 'package:nohut_falafel_desktop/cloud_account_link_plan.dart';
 import 'package:nohut_falafel_desktop/supabase_agent_transport.dart';
 
 import 'support/synthetic_agent_secrets.dart';
@@ -26,6 +27,8 @@ class FakeSupabase {
   final calls = <String>[];
   final bodies = <String>[]; // everything the client sent (to prove no secret leaks)
   bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
+  int inviteCalls = 0;
+  bool loseInviteAck = false, wrongInviteIdentity = false;
   int qrPadding = 0;
   bool pendingTotp = false;
   final consumedTickets = <String>{};
@@ -99,6 +102,18 @@ class FakeSupabase {
           'status': 'ok', 'user_id': '30000000-0000-4000-8000-000000000003', 'session_id': '40000000-0000-4000-8000-000000000004',
           'device_id': registeredDevice, 'restaurant_id': wrongRestaurant ? '99999999-0000-4000-8000-000000000009' : restaurant,
           'aal': 'aal2', 'permission_version': 1,
+        });
+      }
+      if (path == '/rest/v1/rpc/nohut_issue_cloud_activation_invite') {
+        inviteCalls++;
+        if (loseInviteAck) return reply(503, {});
+        return reply(200, {
+          'invite_id': '60000000-0000-4000-8000-000000000006',
+          'username': body['p_username'],
+          'pos_employee_id': wrongInviteIdentity ? 999 : body['p_pos_employee_id'],
+          'role_template': body['p_role_template'],
+          'code': 'A1B2C3',
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 72)).toIso8601String(),
         });
       }
       if (path == '/rest/v1/rpc/nohut_register_windows_device') {
@@ -323,6 +338,71 @@ void main() {
         provisioner().provision(bundle: b, email: 'sahip@users.nohut.invalid', password: 'dogru-sifre-123', totpCode: '123456'),
         throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', 'network')));
     cloud = FakeSupabase()..server = await HttpServer.bind('127.0.0.1', 0); // so tearDown has a server to close
+  });
+
+  CloudAccountLinkPlan staffPlan({List<String> grants = const ['orders.create', 'shifts.self']}) {
+    final user = <String, dynamic>{
+      'userId': 'local-staff', 'username': 'sample1', 'employeeId': 12,
+      'role': 'Personel', 'active': true, 'isOwner': false, 'grants': grants,
+    };
+    return CloudAccountLinkPlan.prepare(user: user, users: [user],
+      employees: [{'id': 12, 'active': true}]);
+  }
+
+  Future<({String code, DateTime expiresAt})> invite(AgentCredentials agent, {
+    CloudAccountLinkPlan Function()? revalidate, String totp = '123456',
+  }) async {
+    final p = provisioner();
+    try {
+      return await p.issueExistingStaffCloudInvite(agent: agent, plan: staffPlan(),
+        revalidate: revalidate ?? () => staffPlan(), email: 'sahip@users.nohut.invalid',
+        password: 'dogru-sifre-123', totpCode: totp);
+    } finally {
+      p.close();
+    }
+  }
+  Matcher inviteFailure(String code) => throwsA(isA<ProvisioningException>().having((e) => e.code, 'code', code));
+
+  test('existing staff invitation preserves exact grants and local vault; signs out owner', () async {
+    final agent = await run();
+    final vaultBefore = jsonEncode(secrets.persisted);
+    final result = await invite(agent);
+    expect(result.code, 'A1B2C3');
+    expect(cloud.inviteCalls, 1);
+    final sent = cloud.bodies.map((b) => b.isEmpty ? {} : jsonDecode(b))
+        .whereType<Map>().singleWhere((b) => b.containsKey('p_grants'));
+    expect(sent, staffPlan().invitationArgs());
+    expect(jsonEncode(secrets.persisted), vaultBefore);
+    expect(cloud.loggedOut, jwt('aal2'));
+  });
+
+  test('staff invitation blocked on wrong restaurant, MFA, unregistered device or stale grants', () async {
+    final agent = await run();
+    cloud.wrongRestaurant = true;
+    await expectLater(invite(agent), inviteFailure('restaurant_mismatch'));
+    cloud.wrongRestaurant = false;
+    await expectLater(invite(agent, totp: '000000'), inviteFailure('mfa_rejected'));
+    await expectLater(invite(agent, revalidate: () => staffPlan(grants: [])),
+      inviteFailure('cloud_link_stale'));
+    final device = state.id;
+    state.id = null;
+    await expectLater(invite(agent), inviteFailure('not_owner_or_mfa'));
+    state.id = device;
+    cloud.registeredDevice = null;
+    await expectLater(invite(agent), inviteFailure('not_owner_or_mfa'));
+    expect(cloud.inviteCalls, 0);
+    expect(cloud.enrollCalls, 1);
+  });
+
+  test('lost or mismatched invitation response never causes an automatic second issuance', () async {
+    final agent = await run();
+    cloud.loseInviteAck = true;
+    await expectLater(invite(agent), inviteFailure('cloud_invite_outcome_unknown'));
+    expect(cloud.inviteCalls, 1);
+    cloud.loseInviteAck = false;
+    cloud.wrongInviteIdentity = true;
+    await expectLater(invite(agent), inviteFailure('cloud_invite_outcome_unknown'));
+    expect(cloud.inviteCalls, 2);
   });
 
   group('setup bundle', () {
