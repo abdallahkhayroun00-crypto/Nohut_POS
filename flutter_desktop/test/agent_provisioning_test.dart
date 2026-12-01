@@ -36,6 +36,7 @@ class FakeSupabase {
   bool malformedInviteList = false;
   bool loseInviteAck = false, wrongInviteIdentity = false, firstLinkUnavailable = false;
   int legacyInviteCalls = 0;
+  bool oldOwnerSessionUnavailable = false;
   int qrPadding = 0;
   bool pendingTotp = false;
   final consumedTickets = <String>{};
@@ -111,6 +112,7 @@ class FakeSupabase {
       }
       if (aal != 'aal2') return reply(403, {});
       if (path == '/rest/v1/rpc/nohut_windows_owner_session') {
+        if (oldOwnerSessionUnavailable) return reply(200, {'status': 'session_revoked'});
         if (registeredDevice != body['p_device_id']) return reply(200, {'status': 'device_revoked'});
         return reply(200, {
           'status': 'ok', 'user_id': '30000000-0000-4000-8000-000000000003', 'session_id': '40000000-0000-4000-8000-000000000004',
@@ -424,7 +426,10 @@ void main() {
   test('existing staff invitation preserves exact grants and local vault; signs out owner', () async {
     final agent = await run();
     final vaultBefore = jsonEncode(secrets.persisted);
+    cloud.oldOwnerSessionUnavailable = true;
+    final callsBefore = cloud.calls.length;
     final result = await invite(agent);
+    expect(cloud.calls.skip(callsBefore).any((c) => c.contains('nohut_windows_owner_session')), isFalse);
     expect(result.code, 'A1B2C3');
     expect(cloud.inviteCalls, 1);
     final sent = cloud.bodies.map((b) => b.isEmpty ? {} : jsonDecode(b))
