@@ -340,9 +340,9 @@ void main() {
     cloud = FakeSupabase()..server = await HttpServer.bind('127.0.0.1', 0); // so tearDown has a server to close
   });
 
-  CloudAccountLinkPlan staffPlan({List<String> grants = const ['orders.create', 'shifts.self']}) {
+  CloudAccountLinkPlan staffPlan({List<String> grants = const ['orders.create', 'shifts.self'], String userId = 'local-staff'}) {
     final user = <String, dynamic>{
-      'userId': 'local-staff', 'username': 'sample1', 'employeeId': 12,
+      'userId': userId, 'username': 'sample1', 'employeeId': 12,
       'role': 'Personel', 'active': true, 'isOwner': false, 'grants': grants,
     };
     return CloudAccountLinkPlan.prepare(user: user, users: [user],
@@ -383,6 +383,8 @@ void main() {
     cloud.wrongRestaurant = false;
     await expectLater(invite(agent, totp: '000000'), inviteFailure('mfa_rejected'));
     await expectLater(invite(agent, revalidate: () => staffPlan(grants: [])),
+      inviteFailure('cloud_link_stale'));
+    await expectLater(invite(agent, revalidate: () => staffPlan(userId: 'replacement')),
       inviteFailure('cloud_link_stale'));
     final device = state.id;
     state.id = null;
