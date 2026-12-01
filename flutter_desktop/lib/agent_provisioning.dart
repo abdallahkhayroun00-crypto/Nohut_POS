@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'cloud_account_link_plan.dart';
+import 'cloud_invite_dispatch_guard.dart';
 import 'order_sync_identity.dart' show newSyncUuid;
 import 'supabase_agent_transport.dart';
 import 'sync_worker.dart';
@@ -52,6 +53,8 @@ String provisioningMessage(Object e) {
       'ticket_rejected' => 'Kurulum paketinin süresi dolmuş veya daha önce kullanılmış. Yeni paket alın.',
       'restaurant_mismatch' => 'Hesap bu kurulum paketindeki işletmeye ait değil.',
       'cloud_link_stale' => 'Personel veya yetkiler değişti. Ön kontrolü yeniden yapın.',
+      'cloud_sync_not_ready' => 'Bulut senkronizasyonu tamamlanmadan davet oluşturulamaz.',
+      'cloud_invite_reconciliation_required' => 'Önceki davet doğrulanmadan yeni davet oluşturulamaz.',
       'cloud_invite_refused' => 'Bulut daveti reddedildi. Yerel hesap değişmedi.',
       'cloud_invite_outcome_unknown' => 'Davet sonucu doğrulanamadı. Yeniden oluşturmadan önce bulut durumunu kontrol edin.',
       'network' => 'İnternet bağlantısı yok veya sunucuya ulaşılamadı. Tekrar deneyin.',
@@ -344,6 +347,7 @@ class AgentProvisioner {
     required AgentCredentials agent,
     required CloudAccountLinkPlan plan,
     required CloudAccountLinkPlan Function() revalidate,
+    required CloudInviteDispatchGuard guard,
     required String email,
     required String password,
     required String totpCode,
@@ -364,11 +368,25 @@ class AgentProvisioner {
         if (session['restaurant_id'] != agent.restaurantId) {
           throw const ProvisioningException('restaurant_mismatch');
         }
+        final transport = SupabaseAgentTransport(agent,
+          allowLoopbackHttpForTests: allowLoopbackHttpForTests, timeout: timeout);
+        final Map<String, dynamic> checkpoint;
+        try {
+          checkpoint = await transport.checkpoint();
+        } finally {
+          transport.close();
+        }
         final fresh = revalidate();
         if (fresh.localUserId != plan.localUserId ||
             fresh.localUsername != plan.localUsername ||
             jsonEncode(fresh.invitationArgs()) != jsonEncode(plan.invitationArgs())) {
           throw const ProvisioningException('cloud_link_stale');
+        }
+        try {
+          guard.reserve(employeeId: fresh.employeeId, authorityEpoch: agent.authorityEpoch,
+            checkpoint: checkpoint);
+        } on CloudInviteGuardException catch (e) {
+          throw ProvisioningException(e.code);
         }
         final Map<String, dynamic> result;
         try {
@@ -390,6 +408,11 @@ class AgentProvisioner {
             invite is! String || !SetupBundle._uuid.hasMatch(invite) ||
             code is! String || !RegExp(r'^[A-Za-z0-9]{6}$').hasMatch(code) ||
             expiry == null || !expiry.isUtc || !expiry.isAfter(DateTime.now().toUtc())) {
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        try {
+          guard.confirm(fresh.employeeId);
+        } on Object catch (_) {
           throw const ProvisioningException('cloud_invite_outcome_unknown');
         }
         return (code: code, expiresAt: expiry);
