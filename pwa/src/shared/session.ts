@@ -127,6 +127,23 @@ export class SessionClient {
   ownerLogin(username: string, password: string, code: string, pin: string) {
     return this.call('owner-login', { username, password, code, pin, label: label() });
   }
+  /** Recovery is a separate action and never signs the browser in. */
+  async recoverOwnerPin(username: string, code: string, pin: string): Promise<{ok:true}|{ok:false;error:string}> {
+    if (this.client !== 'yonetici') return {ok:false,error:'invalid_credentials'};
+    try {
+      const res = await this.fetcher(this.base+'/owner-recover',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:deviceId(),client:this.client,username,code,pin}),
+      });
+      const data = await res.json() as Record<string,unknown>;
+      if (!res.ok || data.status !== 'recovered')
+        return {ok:false,error:String(data.error ?? 'unavailable')};
+      this.access='';
+      setFlag(false);
+      return {ok:true};
+    } catch { return {ok:false,error:'unavailable'}; }
+  }
   activate(username: string, code: string, pin: string) {
     return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), pin, label: label() });
   }
