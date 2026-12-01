@@ -1,5 +1,5 @@
 import 'order_reporting.dart';
-import 'package:nohut_core/management_sections.dart';
+import 'windows_management_sidebar.dart';
 import 'order_actions.dart';
 import 'product_customization.dart';
 import 'service_metrics.dart';
@@ -276,21 +276,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       orderFrom = istanbulDay(DateTime.now()),
       orderTo = istanbulDay(DateTime.now());
 
-  static const _sectionIcons = <IconData>[
-    Icons.dashboard_outlined, Icons.table_restaurant_outlined,
-    Icons.delivery_dining_outlined, Icons.toggle_on_outlined, Icons.star_outline, Icons.storefront_outlined,
-    Icons.menu_book_outlined, Icons.account_balance_wallet_outlined,
-    Icons.point_of_sale_outlined, Icons.bar_chart_outlined,
-    Icons.account_balance_wallet_outlined, Icons.trending_up_outlined,
-    Icons.settings_outlined,
-  ];
-  // Kasa & Ödemeler lives inside Masalar & Siparişler on Windows
-  // ("Ödeme Bekleyen" tab); the shared list keeps it for the Android app.
-  static final sections = [
-    for (var i=0;i<managementSections.length;i++)
-      if (managementSections[i].$1 != 'payments')
-        (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
-  ];
+  static final sections = windowsManagementSections;
 
   @override
   void initState() {
@@ -1852,122 +1838,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     },
   );
 
-  Widget _sidebar(bool condensed) => Material(
-    color: dark,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: const BoxDecoration(
-                  color: NohutBrand.cream,
-                  shape: BoxShape.circle,
-                ),
-                child: Image.asset(
-                  'assets/brand/nohut-logo.webp',
-                  width: 46,
-                  height: 46,
-                  semanticLabel: 'Nohut Falafel',
-                ),
-              ),
-              if (!condensed) ...[
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Nohut Falafel',
-                        style: TextStyle(
-                          fontFamily: NohutBrand.headingFont,
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      Text(
-                        'İŞLETME PANELİ',
-                        style: TextStyle(
-                          color: Color(0xffb4cebc),
-                          fontSize: 9,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            children: [
-              for (final item in sections)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Tooltip(
-                    message: item.$3,
-                    child: ListTile(
-                      key: ValueKey('navigation-${item.$1}'),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: condensed ? 15 : 12,
-                      ),
-                      dense: true,
-                      leading: Icon(
-                        item.$2,
-                        color: page == item.$1
-                            ? Colors.white
-                            : const Color(0xffbfd4c4),
-                      ),
-                      title: condensed
-                          ? null
-                          : Text(
-                              item.$3,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: page == item.$1
-                                    ? FontWeight.w800
-                                    : FontWeight.w500,
-                                fontSize: 12,
-                              ),
-                            ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      tileColor: page == item.$1
-                          ? const Color(0xff397757)
-                          : Colors.transparent,
-                      onTap: () {
-                        if (MediaQuery.sizeOf(context).width < 1050) {
-                          Navigator.of(context).pop();
-                        }
-                        _switch(item.$1);
-                      },
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (!condensed)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 0, 18, 24),
-            child: Text(
-              'Nohut Falafel · Afiyet olsun',
-              style: TextStyle(
-                color: Color(0xffa4c4af),
-                fontSize: 10,
-                height: 1.5,
-              ),
-            ),
-          ),
-      ],
-    ),
+  Widget _sidebar(bool condensed) => WindowsManagementSidebar(
+    page: page,
+    condensed: condensed,
+    canOpen: (_) => true,
+    onSelect: (next) {
+      if (MediaQuery.sizeOf(context).width < 1050) {
+        Navigator.of(context).pop();
+      }
+      _switch(next);
+    },
   );
 
   Widget _page(Json db) {
