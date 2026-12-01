@@ -52,6 +52,9 @@ jobs:
           psql_ci < supabase/functions/qr-publisher/sql/image-staging.review.sql
           psql_ci < supabase/functions/qr-publisher/sql/image-staging.review.test.sql
           bash supabase/functions/qr-publisher/sql/concurrency.review.sh "$PG_CONTAINER" nohut_synthetic postgres
+          psql_ci < supabase/review/staff-first-link/fresh-owner-auth-ci.stub.sql
+          psql_ci < supabase/review/staff-first-link/fresh-owner-proof.review.sql
+          psql_ci < supabase/review/staff-first-link/fresh-owner-proof.review.test.sql
           psql_ci < supabase/review/staff-first-link/first-link.review.sql
           psql_ci < supabase/review/staff-first-link/first-link.review.test.sql
           bash supabase/review/staff-first-link/concurrency.review.sh "$PG_CONTAINER" nohut_synthetic postgres
@@ -80,6 +83,9 @@ jobs:
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/image-staging.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/image-staging.review.test.sql
           bash supabase/functions/qr-publisher/sql/concurrency.review.sh "$PG_CONTAINER" nohut_cloud_plain cloud_migrator
+          run_pg -U postgres -d nohut_cloud_plain < supabase/review/staff-first-link/fresh-owner-auth-ci.stub.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/fresh-owner-proof.review.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/fresh-owner-proof.review.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/first-link.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/first-link.review.test.sql
           bash supabase/review/staff-first-link/concurrency.review.sh "$PG_CONTAINER" nohut_cloud_plain cloud_migrator
