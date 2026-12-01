@@ -359,8 +359,12 @@ class AgentProvisioner {
     return withOwnerMfa(url: agent.url, publishableKey: agent.publishableKey,
       email: email, password: password, totpCode: totpCode, action: (access) async {
         final headers = {'apikey': agent.publishableKey, 'Authorization': 'Bearer $access'};
-        final session = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_windows_owner_session'),
-          'POST', headers: headers, body: {'p_device_id': device});
+        // Scoped fresh-provider proof; no old persistent-session preflight.
+        // The issuance RPC repeats the same proof inside its transaction.
+        final session = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_verify_existing_staff_first_link_owner'),
+          'POST', headers: headers, body: {
+            'p_agent_token': agent.token, 'p_windows_device_id': device,
+          });
         if (session['_status'] != 200 || session['status'] != 'ok' ||
             session['aal'] != 'aal2' || session['device_id'] != device) {
           throw const ProvisioningException('not_owner_or_mfa');
