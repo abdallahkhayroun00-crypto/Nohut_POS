@@ -25,6 +25,9 @@ returns uuid language plpgsql volatile security definer set search_path = '' as 
 declare t uuid;
 begin
   if p_device_id is null then return null; end if;
+  -- Serialize with account PIN recovery; lock owner before any ticket row.
+  perform 1 from nohut_private.app_users where user_id=p_owner_id and active and is_owner for update;
+  if not found then return null; end if;
   if public.nohut_check_owner_pin_entry(p_owner_id,p_candidate) <> 'verified'
   then return null; end if;
   -- Never allow a revoked, foreign, or differently scoped device to re-enroll.
@@ -48,6 +51,8 @@ declare
 begin
   if p_session_id is null or p_pin is null or p_pin !~ '^[0-9]{5}$'
   then return 'refused'; end if;
+  perform 1 from nohut_private.app_users where user_id=p_owner_id and active and is_owner for update;
+  if not found then return 'refused'; end if;
   select * into t from nohut_private.owner_pin_enrollment_tickets
     where ticket_id=p_ticket_id for update;
   if not found or t.consumed_at is not null or t.expires_at<=clock_timestamp()
@@ -55,8 +60,6 @@ begin
   then return 'refused'; end if;
   -- Consumption and enrollment commit together; on a constraint failure the
   -- broker must discard the provider session and must not release any token.
-  perform 1 from nohut_private.app_users where user_id=p_owner_id and active and is_owner for update;
-  if not found then return 'refused'; end if;
   if exists(select 1 from nohut_private.sessions where session_id=p_session_id)
     or exists(select 1 from nohut_private.devices where device_id=p_device_id
       and (user_id<>p_owner_id or client<>'yonetici' or revoked_at is not null))
