@@ -32,6 +32,8 @@ class FakeSupabase {
   bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
   int inviteCalls = 0;
   int checkpointSeq = 51;
+  List<Object?> cloudAccounts = [], cloudInvites = [];
+  bool malformedInviteList = false;
   bool loseInviteAck = false, wrongInviteIdentity = false;
   int qrPadding = 0;
   bool pendingTotp = false;
@@ -114,6 +116,12 @@ class FakeSupabase {
           'device_id': registeredDevice, 'restaurant_id': wrongRestaurant ? '99999999-0000-4000-8000-000000000009' : restaurant,
           'aal': 'aal2', 'permission_version': 1,
         });
+      }
+      if (path == '/rest/v1/rpc/nohut_admin_users') {
+        return reply(200, cloudAccounts);
+      }
+      if (path == '/rest/v1/rpc/nohut_list_cloud_activation_invites') {
+        return reply(200, malformedInviteList ? {'unexpected': true} : cloudInvites);
       }
       if (path == '/rest/v1/rpc/nohut_issue_cloud_activation_invite') {
         inviteCalls++;
@@ -420,6 +428,24 @@ void main() {
     await expectLater(invite(agent), inviteFailure('not_owner_or_mfa'));
     expect(cloud.inviteCalls, 0);
     expect(cloud.enrollCalls, 1);
+  });
+
+  test('existing account or invite blocks first-link dispatch without changing local reservation', () async {
+    final agent = await run();
+    cloud.cloudAccounts = [{'username': 'other', 'employee_id': 12, 'active': false}];
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    cloud.cloudAccounts = [{'username': 'sample1', 'employee_id': 99}];
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    cloud.cloudAccounts = [];
+    cloud.cloudInvites = [{'username': 'other', 'pos_employee_id': 12, 'status': 'revoked'}];
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    cloud.cloudInvites = [{'username': 'sample1', 'pos_employee_id': 99, 'status': 'pending'}];
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    cloud.cloudInvites = [];
+    cloud.malformedInviteList = true;
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    expect(cloud.inviteCalls, 0);
+    expect(CloudInviteDispatchGuard(inviteDb).status(12), isNull);
   });
 
   test('sync checkpoint mismatch refuses without dispatch', () async {
