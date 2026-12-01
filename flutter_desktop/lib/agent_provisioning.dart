@@ -373,6 +373,74 @@ class AgentProvisioner {
       });
   }
 
+  /// Explicit replacement of exactly the generation the owner confirmed.
+  /// Review-only endpoint; no legacy fallback or automatic retry.
+  Future<({String code,DateTime expiresAt})> renewExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required CloudAccountLinkPlan Function() revalidate,
+    required CloudInviteDispatchGuard guard,
+    required String expectedInviteId,
+    required bool confirmed,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    if(!confirmed||!SetupBundle._uuid.hasMatch(expectedInviteId)){
+      throw const ProvisioningException('cloud_invite_reconciliation_required');
+    }
+    final device=await state.deviceId();
+    if(device==null||!SetupBundle._uuid.hasMatch(device)){
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url:agent.url,publishableKey:agent.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access)async{
+        final headers={'apikey':agent.publishableKey,'Authorization':'Bearer $access'};
+        final session=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_verify_existing_staff_first_link_owner'),
+          'POST',headers:headers,body:{'p_agent_token':agent.token,'p_windows_device_id':device});
+        if(session['_status']!=200||session['status']!='ok'||session['aal']!='aal2'||session['device_id']!=device){
+          throw const ProvisioningException('not_owner_or_mfa');
+        }
+        if(session['restaurant_id']!=agent.restaurantId)throw const ProvisioningException('restaurant_mismatch');
+        final transport=SupabaseAgentTransport(agent,allowLoopbackHttpForTests:allowLoopbackHttpForTests,timeout:timeout);
+        final Map<String,dynamic> checkpoint;
+        try{checkpoint=await transport.checkpoint();}finally{transport.close();}
+        final fresh=revalidate();
+        if(fresh.localUserId!=plan.localUserId||fresh.localUsername!=plan.localUsername||
+          jsonEncode(fresh.invitationArgs())!=jsonEncode(plan.invitationArgs())){
+          throw const ProvisioningException('cloud_link_stale');
+        }
+        try{
+          guard.reserve(employeeId:fresh.employeeId,authorityEpoch:agent.authorityEpoch,
+            checkpoint:checkpoint,expectedInviteId:expectedInviteId);
+        }on CloudInviteGuardException catch(e){throw ProvisioningException(e.code);}
+        final Map<String,dynamic> result;
+        try{
+          result=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_renew_existing_staff_first_link'),
+            'POST',headers:headers,body:{
+              ...(fresh.invitationArgs()..remove('p_expires_hours')),
+              'p_agent_token':agent.token,'p_windows_device_id':device,
+              'p_expected_seq':checkpoint['last_acked_seq'],
+              'p_expected_revision':checkpoint['last_acked_revision'],
+              'p_expected_invite_id':expectedInviteId,'p_confirm':true,
+            });
+        }on Object catch(_){throw const ProvisioningException('cloud_invite_outcome_unknown');}
+        if(result['_status']!=200)throw const ProvisioningException('cloud_invite_refused');
+        final code=result['code'],expires=result['expires_at'],invite=result['invite_id'];
+        final expiry=expires is String?DateTime.tryParse(expires):null;
+        if(result['username']!=fresh.cloudUsername||result['pos_employee_id']!=fresh.employeeId||
+          result['role_template']!=fresh.role||invite is! String||!SetupBundle._uuid.hasMatch(invite)||
+          invite.toLowerCase()==expectedInviteId.toLowerCase()||
+          code is! String||!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)||
+          expiry==null||!expiry.isUtc||!expiry.isAfter(DateTime.now().toUtc())){
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        try{guard.confirm(fresh.employeeId,expectedInviteId:expectedInviteId);}
+        on Object catch(_){throw const ProvisioningException('cloud_invite_outcome_unknown');}
+        return (code:code,expiresAt:expiry);
+      });
+  }
+
   /// Read-only recovery of an uncertain invitation. Does not clear the
   /// durable dispatch guard, regenerate a code or authorize a retry.
   Future<String> inspectExistingStaffCloudInvite({
