@@ -175,9 +175,11 @@ export class LoginBff {
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       switch (action) {
         // Presentation capability only. Cannot authenticate or grant anything.
-        // Only a server-wired broker can advertise the review PIN flow.
+        // Keep the deployed legacy gate visible until both new login and
+        // recovery are independently validated. Review injection alone must
+        // not advertise a production-ready replacement.
         case 'capabilities': return json(200, {
-          ownerPinLogin: client === 'yonetici' && !!this.ownerPinBroker,
+          ownerPinLogin: false,
           ownerPinRecovery: false,
         });
         case 'login': return await this.login(request, body, deviceId, client, ip);
@@ -341,7 +343,7 @@ export class LoginBff {
     if (verdict?.status === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
     if (verdict?.status !== 'activated') {
       this.throttle.fail(key);
-      await this.auth('logout', {}, t.access_token).catch(() => undefined);
+      await this.auth('logout?scope=local', {}, t.access_token).catch(() => undefined);
       throw new BffError(403, 'invalid_activation');
     }
     this.throttle.clear(key);
@@ -397,7 +399,7 @@ export class LoginBff {
       return json(403, { error: 'invalid_pin' }, rotated);
     }
     // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
-    await this.auth('logout', {}, t.access_token).catch(() => undefined);
+    await this.auth('logout?scope=local', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
   }
 
@@ -455,7 +457,7 @@ export class LoginBff {
     const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
     if (access.length >= 20) {
       await this.rpc('nohut_logout', { p_device_id: deviceId }, access).catch(() => undefined);
-      await this.auth('logout', {}, access).catch(() => undefined);
+      await this.auth('logout?scope=local', {}, access).catch(() => undefined);
     }
     return json(200, { ok: true }, clearCookie());
   }
