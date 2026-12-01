@@ -33,6 +33,10 @@ Physical screenshot confirms remote login UI reached; no successful owner authen
 
 - 2026-12-02 screenshot follow-up: owner reported recovery form unusable and visually cramped; screenshot shows the generic local validation rejection, not an HTTP or provider error. Existing #107 branch updated at 4167daf with responsive card, separated account/PIN sections, readable error container and distinct local checks for required identity/password/TOTP, PIN length/strength and mismatch. Synthetic widget regression at 7bc1ba5 covers weak/mismatched PIN without any auth call and valid submission to fake auth. No relaxation of MFA/PIN rules, no production credentials or data changed. CI and physical owner login remain pending; do not confuse PWA deployment #110 with native Windows auth.
 
+## Owner decision #111 — unified Windows/PWA login and Windows UI (2026-12-02)
+
+Owner explicitly authorizes ChatGPT to start implementation, not merely coordinate. Continue the existing #107 draft; no competing Claude #87 branch. Initial code increment: a877aa5 extracts the existing primary Windows sidebar and navigation catalogue without authority dependencies; 8f0e9d8 connects the primary to the shared component; 51c348c and 2eb0969 connect the secondary to a transitional shared shell exposing only supported read routes (overview/reports); 117672d adds navigation ordering and capability-gate tests. Other pages are intentionally disabled until their authorized adapters are implemented. This is NOT full dashboard parity, not a final release, and not a replacement for #87. No local PIN removal or Google Authenticator removal implemented yet; existing secure auth remains until replacement for AAL2 enrollment/recovery is verified. No production data, credentials, factors, QR or migrations changed. Next dependencies: shared page models/command adapters, primary offline trusted-account login, secure non-TOTP new-device/recovery contract for both PWAs and Windows, independent QA and exact-head CI. Keep #107 draft.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
