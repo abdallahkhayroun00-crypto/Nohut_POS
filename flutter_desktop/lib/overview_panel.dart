@@ -61,11 +61,12 @@ class OverviewPanel extends StatelessWidget {
         _Grid(minTileWidth: 210, children: [
           _Kpi(
             icon: Icons.payments_outlined,
-            label: 'Bugünkü Ciro',
+            label: 'Bugünkü Ciro · Brüt',
             value: formatTry(today.revenueCents),
             yesterday: percentChange(today.revenueCents, yesterday.revenueCents),
             lastWeek: percentChange(today.revenueCents, lastWeek.revenueCents),
             highlight: true,
+            comparison: _SalesComparison(sales: today, onDark: true),
           ),
           _Kpi(
             icon: Icons.receipt_long_outlined,
@@ -76,10 +77,11 @@ class OverviewPanel extends StatelessWidget {
           ),
           _Kpi(
             icon: Icons.shopping_basket_outlined,
-            label: 'Ortalama Sepet',
+            label: 'Ortalama Sepet · Brüt',
             value: formatTry(today.averageCents),
             yesterday: percentChange(today.averageCents, yesterday.averageCents),
             lastWeek: percentChange(today.averageCents, lastWeek.averageCents),
+            comparison: _SalesComparison(sales: today, average: true),
           ),
           _Kpi(
             icon: Icons.account_balance_wallet_outlined,
@@ -92,6 +94,10 @@ class OverviewPanel extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         _Reconciliation(r: dayReconciliation(state, businessDay)),
+        const SizedBox(height: 8),
+        const Text('Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
+          'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
+          style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 18),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
@@ -284,12 +290,14 @@ class _Kpi extends StatelessWidget {
     this.lastWeek,
     this.detail,
     this.highlight = false,
+    this.comparison,
   });
   final IconData icon;
   final String label, value;
   final String? detail;
   final double? yesterday, lastWeek;
   final bool highlight;
+  final Widget? comparison;
 
   @override
   Widget build(BuildContext context) {
@@ -319,6 +327,10 @@ class _Kpi extends StatelessWidget {
             child: Text(value, style: TextStyle(
               fontSize: 28, fontWeight: FontWeight.w900, color: fg)),
           ),
+          if (comparison != null) ...[
+            const SizedBox(height: 8),
+            comparison!,
+          ],
           const SizedBox(height: 6),
           if (detail != null)
             Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -340,6 +352,44 @@ class _Kpi extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Compare like-for-like channels without confusing net sales with profit.
+class _SalesComparison extends StatelessWidget {
+  const _SalesComparison({required this.sales,this.average=false,this.onDark=false});
+  final DaySales sales;
+  final bool average,onDark;
+
+  @override
+  Widget build(BuildContext context){
+    final muted=onDark?const Color(0xffBFD6C8):NohutBrand.muted;
+    final fg=onDark?Colors.white:NohutBrand.ink;
+    Widget line(String label,int? amount,{String? key})=>Padding(
+      padding:const EdgeInsets.symmetric(vertical:2),
+      child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Expanded(child:Text(label,style:TextStyle(fontSize:12,color:muted))),
+        const SizedBox(width:6),
+        Flexible(child:Text(amount==null?'—':formatTry(amount),
+          key:key==null?null:ValueKey(key),textAlign:TextAlign.right,
+          style:TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:fg))),
+      ]),
+    );
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      line('Masa + Gel-Al',average?sales.localAverageCents:sales.localRevenueCents,
+        key:average?'overview-local-average':'overview-local-revenue'),
+      if(!average)...[
+        line('Online brüt',sales.onlineGrossCents,key:'overview-online-gross'),
+        line('Online kesinti',sales.onlineDeductionCents,key:'overview-online-deduction'),
+        line('Online net katkı',sales.estimatedOnlineNetCents,key:'overview-online-net'),
+      ]else
+        line('Tümü (online dahil) · Brüt',sales.averageCents,key:'overview-all-gross-average'),
+      line('Tümü · Kesinti sonrası',average?sales.estimatedNetAverageCents:sales.estimatedNetRevenueCents,
+        key:average?'overview-all-net-average':'overview-all-net-revenue'),
+      if(sales.unknownDeductionSources.isNotEmpty)
+        Text('Kesinti oranı eksik: ${sales.unknownDeductionSources.join(', ')}',
+          style:TextStyle(fontSize:11,color:muted)),
+    ]);
   }
 }
 
@@ -451,7 +501,7 @@ class _ChannelMix extends StatelessWidget {
         if ((sales.channelOrders[c] ?? 0) > 0) c,
     ];
     return _Panel(
-      title: 'Kanal Dağılımı',
+      title: 'Kanal Dağılımı · Brüt',
       trailing: Text(formatTry(total), style: const TextStyle(
         fontWeight: FontWeight.w800, color: NohutBrand.green)),
       child: total <= 0
