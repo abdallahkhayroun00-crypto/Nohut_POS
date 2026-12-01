@@ -68,7 +68,8 @@ class _RemoteLoginState extends State<_RemoteLogin> {
 
   Future<void> _submitRecovery() async {
     final auth = widget.auth;
-    if (auth is! RemotePinRecovery || _busy) return;
+    if (auth == null || auth is! RemotePinRecovery || _busy) return;
+    final recovery = auth as RemotePinRecovery;
     if (!validRemoteIdentifier(_identifier.text) ||
         !validNewRemotePin(_pin.text) || _pin.text != _repeatPin.text ||
         _password.text.isEmpty || !validRemoteTotp(_totp.text) ||
@@ -81,7 +82,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     _pin.clear(); _repeatPin.clear(); _password.clear(); _totp.clear();
     setState(() { _busy = true; _message = ''; });
     try {
-      final result = await auth.recoverPin(identifier, pin, password, code, email: email);
+      final result = await recovery.recoverPin(identifier, pin, password, code, email: email);
       if (!mounted) return;
       setState(() {
         if (result.status == RemoteLoginStatus.authenticated) {
