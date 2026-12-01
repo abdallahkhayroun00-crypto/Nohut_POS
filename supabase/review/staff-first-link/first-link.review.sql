@@ -11,7 +11,6 @@ language plpgsql security invoker set search_path = '' as $$
 declare
   actor nohut_private.app_users%rowtype;
   agent nohut_private.windows_agents%rowtype;
-  session_info jsonb;
   uname text := lower(trim(coalesce(p_username, '')));
 begin
   actor := nohut_private.require_owner(auth.uid(), public.nohut_jwt_claim('aal'));
@@ -38,10 +37,11 @@ begin
   if actor.restaurant_id is distinct from agent.restaurant_id then
     raise exception 'first_link_authority_mismatch' using errcode='42501';
   end if;
-  session_info := public.nohut_windows_owner_session(p_windows_device_id);
-  if session_info->>'status' is distinct from 'ok'
-     or session_info->>'aal' is distinct from 'aal2'
-     or session_info->>'restaurant_id' is distinct from actor.restaurant_id::text then
+  -- A fresh provider AAL2 session need not be registered as a persistent
+  -- Nohut session. Verify proof inside this same transaction, under the
+  -- authority and identity locks, without enrolling or rotating anything.
+  if nohut_private.verify_staff_first_link_owner(p_agent_token,p_windows_device_id)
+     is distinct from actor.restaurant_id then
     raise exception 'first_link_owner_session_required' using errcode='42501';
   end if;
   if not exists (
