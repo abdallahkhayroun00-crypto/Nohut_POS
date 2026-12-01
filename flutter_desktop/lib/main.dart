@@ -214,6 +214,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final LocalAuth localAuth;
   // Stable callback identity across settings rebuilds; live readiness is
   // checked at each call and again immediately before dispatch.
+  late final _staffCloudInviteInspector = nohutTestBuild ? null :
+    releasedStaffCloudInviteInspector(store:store,auth:localAuth);
   late final _staffCloudInviteIssuer = nohutTestBuild ? null : releasedStaffCloudInviteIssuer(
     store: store, auth: localAuth, authorityReady: () {
       final runtime = _incrementalSync;
@@ -3703,6 +3705,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (widget.requirePin) PinChangeCard(lock: windowsPin),
       AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
           staffCloudInviteIssuer: _staffCloudInviteIssuer,
+          staffCloudInviteInspector: _staffCloudInviteInspector,
           yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     ]),
   );
