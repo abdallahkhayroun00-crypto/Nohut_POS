@@ -7,7 +7,9 @@ create table nohut_private.owner_pin_enrollment_tickets (
   user_id uuid not null references nohut_private.app_users(user_id),
   device_id uuid not null,
   expires_at timestamptz not null default (clock_timestamp()+interval '60 seconds'),
-  consumed_at timestamptz
+  consumed_at timestamptz,
+  consumed_session_id uuid unique references nohut_private.sessions(session_id),
+  check ((consumed_at is null) = (consumed_session_id is null))
 );
 alter table nohut_private.owner_pin_enrollment_tickets enable row level security;
 alter table nohut_private.owner_pin_enrollment_tickets force row level security;
@@ -61,7 +63,8 @@ begin
   then return 'refused'; end if;
   perform nohut_private.enroll_device(p_owner_id,p_device_id,p_session_id,'yonetici','PIN enrollment');
   perform nohut_private.set_pin(p_owner_id,p_device_id,p_session_id,p_pin);
-  update nohut_private.owner_pin_enrollment_tickets set consumed_at=clock_timestamp()
+  update nohut_private.owner_pin_enrollment_tickets
+    set consumed_at=clock_timestamp(), consumed_session_id=p_session_id
     where ticket_id=p_ticket_id;
   return 'enrolled';
 end $$;
@@ -69,3 +72,31 @@ revoke all on function public.nohut_begin_owner_pin_enrollment(uuid,uuid,text) f
 revoke all on function public.nohut_finish_owner_pin_enrollment(uuid,uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.nohut_begin_owner_pin_enrollment(uuid,uuid,text) to service_role;
 grant execute on function public.nohut_finish_owner_pin_enrollment(uuid,uuid,uuid,uuid,text) to service_role;
+
+-- Explicit provenance of a PIN-enrolled owner session. Distinct from MFA.
+-- The provider JWT subject/session, live application session, active owner,
+-- exact device and consumed ticket must all agree. No client-supplied user
+-- or session id; cannot be used to enroll another device or elevate to AAL2.
+create function public.nohut_owner_pin_session_status(p_device_id uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  sid uuid := public.nohut_jwt_claim('session_id')::uuid;
+begin
+  if uid is null or sid is null or p_device_id is null
+     or public.nohut_jwt_claim('aal') is distinct from 'aal1'
+  then return 'refused'; end if;
+  if nohut_private.session_status(uid,sid,p_device_id,'yonetici') <> 'ok'
+  then return 'refused'; end if;
+  if not exists (
+    select 1 from nohut_private.owner_pin_enrollment_tickets t
+    join nohut_private.app_users u on u.user_id=t.user_id
+    join nohut_private.devices d on d.device_id=t.device_id and d.user_id=t.user_id
+    where t.user_id=uid and t.device_id=p_device_id and t.consumed_session_id=sid
+      and t.consumed_at is not null and u.active and u.is_owner
+      and d.client='yonetici' and d.revoked_at is null and d.pin_verifier is not null
+  ) then return 'refused'; end if;
+  return 'pin_session';
+end $$;
+revoke all on function public.nohut_owner_pin_session_status(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.nohut_owner_pin_session_status(uuid) to authenticated;
