@@ -8,6 +8,9 @@ import 'package:crypto/crypto.dart' as hash;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/agent_provisioning.dart';
 import 'package:nohut_falafel_desktop/cloud_account_link_plan.dart';
+import 'package:nohut_falafel_desktop/cloud_invite_dispatch_guard.dart';
+import 'package:nohut_falafel_desktop/sync_outbox.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:nohut_falafel_desktop/supabase_agent_transport.dart';
 
 import 'support/synthetic_agent_secrets.dart';
@@ -28,6 +31,7 @@ class FakeSupabase {
   final bodies = <String>[]; // everything the client sent (to prove no secret leaks)
   bool hasTotp = true, aal1OnVerify = false, loseRegisterAck = false, wrongRestaurant = false;
   int inviteCalls = 0;
+  int checkpointSeq = 51;
   bool loseInviteAck = false, wrongInviteIdentity = false;
   int qrPadding = 0;
   bool pendingTotp = false;
@@ -95,6 +99,13 @@ class FakeSupabase {
         loggedOut = bearer;
         return reply(204, null);
       }
+      if (path == '/rest/v1/rpc/nohut_agent_checkpoint') {
+        final token = body['p_token'];
+        if (token is! String || hash.sha256.convert(utf8.encode(token)).toString() != enrolledTokenSha) {
+          return reply(403, {});
+        }
+        return reply(200, {'last_acked_seq': checkpointSeq, 'last_acked_revision': 8394});
+      }
       if (aal != 'aal2') return reply(403, {});
       if (path == '/rest/v1/rpc/nohut_windows_owner_session') {
         if (registeredDevice != body['p_device_id']) return reply(200, {'status': 'device_revoked'});
@@ -159,6 +170,7 @@ void main() {
   late FakeSupabase cloud;
   late SyntheticAgentSecrets secrets;
   late MemState state;
+  late Database inviteDb;
 
   SetupBundle bundle({String ticket = goodTicket}) => SetupBundle.parse(
         jsonEncode({'v': 1, 'restaurant': restaurant, 'epoch': epoch, 'ticket': ticket}),
@@ -177,8 +189,18 @@ void main() {
     await cloud.start();
     secrets = SyntheticAgentSecrets();
     state = MemState();
+    inviteDb = sqlite3.openInMemory();
+    createSyncTables(inviteDb);
+    setSyncState(inviteDb, 'authority_epoch', epoch.replaceAll('-', ''));
+    setSyncState(inviteDb, 'outbox_enabled', '1');
+    setSyncState(inviteDb, 'initial_sync_state', 'active');
+    setSyncState(inviteDb, 'last_acked_seq', '51');
+    setSyncState(inviteDb, 'last_acked_revision', '8394');
   });
-  tearDown(() => cloud.stop());
+  tearDown(() async {
+    inviteDb.dispose();
+    await cloud.stop();
+  });
 
   Future<bool> enroll(Future<String?> Function(String) prompt, {Future<bool> Function()? restart}) async {
     final p = provisioner();
@@ -355,6 +377,7 @@ void main() {
     final p = provisioner();
     try {
       return await p.issueExistingStaffCloudInvite(agent: agent, plan: staffPlan(),
+        guard: CloudInviteDispatchGuard(inviteDb),
         revalidate: revalidate ?? () => staffPlan(), email: 'sahip@users.nohut.invalid',
         password: 'dogru-sifre-123', totpCode: totp);
     } finally {
@@ -372,6 +395,9 @@ void main() {
     final sent = cloud.bodies.map((b) => b.isEmpty ? {} : jsonDecode(b))
         .whereType<Map>().singleWhere((b) => b.containsKey('p_grants'));
     expect(sent, staffPlan().invitationArgs());
+    expect(CloudInviteDispatchGuard(inviteDb).status(12), 'issued');
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    expect(cloud.inviteCalls, 1);
     expect(jsonEncode(secrets.persisted), vaultBefore);
     expect(cloud.loggedOut, jwt('aal2'));
   });
@@ -396,15 +422,23 @@ void main() {
     expect(cloud.enrollCalls, 1);
   });
 
-  test('lost or mismatched invitation response never causes an automatic second issuance', () async {
+  test('sync checkpoint mismatch refuses without dispatch', () async {
+    final agent = await run();
+    cloud.checkpointSeq = 50;
+    await expectLater(invite(agent), inviteFailure('cloud_sync_not_ready'));
+    expect(cloud.inviteCalls, 0);
+    expect(CloudInviteDispatchGuard(inviteDb).status(12), isNull);
+  });
+
+  test('lost invitation response blocks even a later manual second issuance', () async {
     final agent = await run();
     cloud.loseInviteAck = true;
     await expectLater(invite(agent), inviteFailure('cloud_invite_outcome_unknown'));
     expect(cloud.inviteCalls, 1);
     cloud.loseInviteAck = false;
-    cloud.wrongInviteIdentity = true;
-    await expectLater(invite(agent), inviteFailure('cloud_invite_outcome_unknown'));
-    expect(cloud.inviteCalls, 2);
+    expect(CloudInviteDispatchGuard(inviteDb).status(12), 'dispatch_started');
+    await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
+    expect(cloud.inviteCalls, 1);
   });
 
   group('setup bundle', () {
