@@ -4,6 +4,16 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## P0 incident: stopped incremental sync / Trendyol kitchen receipt (2026-12-01)
+
+Owner-directed narrow ChatGPT continuation on existing draft #104; no competing branch. Owner reported 36 pending changes and last ACK 2026-11-30 21:20:04 TRT, with other receipts printing. Those are reported observations, not a live database inspection.
+
+- Implemented: explicit local print of active accepted unprinted/uncertain Trendyol tickets; no retry of spooled/in-flight tickets, no global receipt-policy changes. Synthetic regression added in the original PR.
+- Implemented at 9095139: read-only local last ACK and first/last pending sequence metadata in stopped-sync status; allowlisted diagnostic codes only. Diagnostic regression at d6bef62. No reset/resume action added.
+- Next: verify latest-head Windows analysis/tests/build and independent review. Compare local sequence range with authenticated read-only agent checkpoint (same restaurant and authority); do not export payloads or credentials. Determine exact stop reason before any repair. Unknown outcome must remain stopped; no outbox deletion, ACK advancement, initial sync restart or authority reset.
+- Physical gate: install only reviewed build preserving existing database and vault; inspect Tanı kodu, Yerel son ACK and Bekleyen sıra. Test one active eligible Trendyol ticket on XP-237B after checking paper; spool ACK is not proof of paper.
+- Cloud Save work remains deferred until incident reconciliation. No production operations, QR changes or financial transactions performed by this increment.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
