@@ -9,19 +9,31 @@ import 'package:nohut_falafel_desktop/sync_outbox.dart';
 
 const epoch = '11111111111141118111111111111111';
 const stamp = '2026-11-30T14:05:21Z';
-class Sink implements SyncTransport {
+class Sink implements SyncTransport, ReconciliationCheckpoint {
   final seen = <SyncTransaction>[];
   bool loseAck = false;
+  int cloudAck = 0, cloudRevision = 0;
+  int checkpointCalls = 0;
+  bool refuse = false;
+  @override
+  Future<Map<String, dynamic>> checkpointForEpoch(String expectedEpoch) async {
+    expect(expectedEpoch, epoch);
+    checkpointCalls++;
+    return {'last_acked_seq': cloudAck, 'last_acked_revision': cloudRevision};
+  }
   final committed = <String,String>{};
   @override
   Future<IngestResult> ingest(SyncTransaction tx) async {
     seen.add(tx);
+    if (refuse) throw const SyncRejectedException('rpc_refused');
     final previous = committed[tx.txId];
     if (previous != null) {
       if (previous != tx.bodySha256) return const IngestResult(IngestStatus.conflict);
       return IngestResult(IngestStatus.duplicate, ackedThroughSeq: tx.lastSeq);
     }
     committed[tx.txId] = tx.bodySha256;
+    cloudAck = tx.lastSeq;
+    cloudRevision = tx.sourceRevision;
     if (loseAck) {
       loseAck = false;
       throw const SyncNetworkException('lost_ack');
@@ -96,6 +108,62 @@ void main() {
     expect(sink.seen.first.bodySha256,sink.seen.last.bodySha256);
     expect(sink.committed,hasLength(1));
     expect(runtime.status.pending,0);
+  });
+  test('RPC refusal retries exact pending group only after matching checkpoint', () async {
+    put(db,8);
+    await runtime.tick();
+    put(db,9);
+    sink.refuse = true;
+    await runtime.tick();
+    expect(runtime.status.stopped,true);
+    expect(runtime.status.pending,1);
+    final raw = pendingOutbox(db).single['payload_sha256'];
+    final failed = sink.seen.last.bodySha256;
+    sink.refuse = false;
+    await runtime.reconcileAndRetry();
+    expect(sink.checkpointCalls,1);
+    expect(sink.seen.last.bodySha256,failed);
+    expect(db.select('SELECT payload_sha256 FROM sync_outbox WHERE seq=2').single['payload_sha256'],raw);
+    expect(runtime.status.stopped,false);
+    expect(runtime.status.pending,0);
+    expect(syncStateValue(db,'last_acked_seq'),'2');
+  });
+  test('mismatched cloud ACK or revision cannot resume or acknowledge', () async {
+    put(db,8);
+    await runtime.tick();
+    put(db,9);
+    sink.refuse = true;
+    await runtime.tick();
+    sink.refuse = false;
+    final sent = sink.seen.length;
+    sink.cloudAck = 2;
+    await runtime.reconcileAndRetry();
+    expect(sink.seen,hasLength(sent));
+    expect(runtime.status.stopped,true);
+    sink.cloudAck = 1;
+    sink.cloudRevision = 999;
+    await runtime.reconcileAndRetry();
+    expect(sink.seen,hasLength(sent));
+    expect(runtime.status.pending,1);
+    expect(syncStateValue(db,'last_acked_seq'),'1');
+    expect(runtime.status.stopped,true);
+  });
+  test('restore and non-RPC conflict cannot be manually retried', () async {
+    put(db,8);
+    await runtime.tick();
+    put(db,9);
+    sink.refuse = true;
+    await runtime.tick();
+    final sent = sink.seen.length;
+    setSyncState(db,'remote_execution_blocked','restore_reconciliation_required');
+    await runtime.reconcileAndRetry();
+    expect(sink.checkpointCalls,0);
+    db.execute("DELETE FROM sync_state WHERE key='remote_execution_blocked'");
+    setSyncState(db,'last_sync_error','conflict: payload conflict');
+    await runtime.reconcileAndRetry();
+    expect(sink.checkpointCalls,0);
+    expect(sink.seen,hasLength(sent));
+    expect(runtime.status.pending,1);
   });
   test('unsupported event stops, retains pending, sends nothing', () async {
     put(db,8,type:'tgoOperationAudit');

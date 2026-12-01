@@ -137,6 +137,22 @@ void main() {
         'Bekliyor');
   });
 
+  test('explicit local print bypasses payment-only and old auto timestamp once, not the backlog', () async {
+    final requested = {...package(), 'kitchenPrintState': 'Bekliyor'};
+    expect(queueTgoManualPrint(requested, DateTime.utc(2026,12,1)), true);
+    await run({'printerName': 'XP-237B', 'receiptPolicy': 'onPayment',
+      'autoPrintEnabledAt': '2026-12-02T00:00:00Z'}, [
+      {...package(number: '102'), 'kitchenPrintState': 'Bekliyor'}, requested,
+    ]);
+    expect(sent, hasLength(1));
+    expect(sent.single.$1, contains('101'));
+    final orders = tgoOrders(store.read().data);
+    expect(orders.first['kitchenPrintState'], 'Bekliyor');
+    expect(orders.last['kitchenPrintState'], 'Kuyruğa gönderildi');
+    expect(queueTgoManualPrint(orders.last, DateTime.utc(2026,12,1)), false);
+    expect(queueTgoManualPrint(package(status: 'Cancelled'), DateTime.utc(2026,12,1)), false);
+  });
+
   test('does not print tickets queued before auto-print was enabled',
       () async {
     await run({

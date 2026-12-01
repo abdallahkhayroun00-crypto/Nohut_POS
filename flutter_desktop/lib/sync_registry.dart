@@ -304,8 +304,6 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'closed': 'order row',
   'guestChecks': 'order row',
   'id': 'nested row id',
-  'kitchenPrintState': 'trendyolGoOrders row',
-  'kitchenQueuedAt': 'trendyolGoOrders row',
   'confirmed': 'marketPrices import row',
   'customCategories': 'marketPrices settings',
   'depotId': 'marketPrices tracked row',
