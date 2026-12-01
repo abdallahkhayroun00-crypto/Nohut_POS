@@ -339,6 +339,40 @@ class AgentProvisioner {
     }
   }
 
+  /// Fresh MFA preview returns only the exact generation to confirm.
+  /// A preview never authorizes a retry or reserves a local operation.
+  Future<({String inviteId,String state})> previewExistingStaffInviteRenewal({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device=await state.deviceId();
+    if(device==null||!SetupBundle._uuid.hasMatch(device)){
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url:agent.url,publishableKey:agent.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access) async {
+        final result=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_preview_existing_staff_invite_renewal'),
+          'POST',headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},body:{
+            ...(plan.invitationArgs()..remove('p_expires_hours')),
+            'p_agent_token':agent.token,'p_windows_device_id':device,
+          });
+        const fields={'_status','status','restaurant_id','username','pos_employee_id',
+          'expected_invite_id','invite_state','retry_allowed'};
+        final id=result['expected_invite_id'], inviteState=result['invite_state'];
+        if(result['_status']!=200||result.keys.toSet().difference(fields).isNotEmpty||
+          result['status']!='confirmation_required'||result['restaurant_id']!=agent.restaurantId||
+          result['username']!=plan.cloudUsername||result['pos_employee_id']!=plan.employeeId||
+          result['retry_allowed']!=false||id is! String||!SetupBundle._uuid.hasMatch(id)||
+          !const {'pending','expired','locked'}.contains(inviteState)){
+          throw const ProvisioningException('cloud_invite_reconciliation_required');
+        }
+        return (inviteId:id,state:inviteState as String);
+      });
+  }
+
   /// Read-only recovery of an uncertain invitation. Does not clear the
   /// durable dispatch guard, regenerate a code or authorize a retry.
   Future<String> inspectExistingStaffCloudInvite({
