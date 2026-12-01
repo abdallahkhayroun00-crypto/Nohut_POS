@@ -63,6 +63,7 @@ import 'local_accounts.dart';
 import 'payroll.dart' show ensureOwnerPayrollDefault;
 import 'lan_auth_gate.dart';
 import 'accounts_ui.dart';
+import 'staff_cloud_invite_service.dart';
 import 'notification_events.dart';
 import 'notifications_ui.dart';
 import 'agent_setup_ui.dart';
@@ -3693,6 +3694,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.requirePin) PinChangeCard(lock: windowsPin),
       AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
+          staffCloudInviteIssuer: nohutTestBuild ? null : releasedStaffCloudInviteIssuer(
+            store: store, auth: localAuth, authorityReady: () {
+              final runtime = _incrementalSync;
+              return mounted && runtime != null && !_incrementalStartupFailed &&
+                runtime.active && !runtime.busy && runtime.runtimeError == null;
+            }),
           yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     ]),
   );
