@@ -23,7 +23,10 @@ class _RemoteWindowsDashboardState extends State<RemoteWindowsDashboard> {
   late Future<RemoteJson> _data;
   @override
   void initState() { super.initState(); _data = widget.loadOverview(); }
-  void _refresh() => setState(() => _data = widget.loadOverview());
+  void _refresh() {
+    final next = Future<RemoteJson>.sync(widget.loadOverview);
+    setState(() { _data = next; });
+  }
 
   String _money(Object? raw) => raw is int ? '${(raw / 100).toStringAsFixed(2)} ₺' : '—';
   String _count(Object? raw) => raw is int && raw >= 0 ? '$raw' : '—';
