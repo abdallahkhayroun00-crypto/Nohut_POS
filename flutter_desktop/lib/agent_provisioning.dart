@@ -21,6 +21,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'cloud_account_link_plan.dart';
+import 'cloud_invite_dispatch_guard.dart';
 import 'order_sync_identity.dart' show newSyncUuid;
 import 'supabase_agent_transport.dart';
 import 'sync_worker.dart';
@@ -50,6 +52,11 @@ String provisioningMessage(Object e) {
       'not_owner_or_mfa' => 'Bu işlem yalnızca MFA ile giriş yapmış işletme sahibi tarafından yapılabilir.',
       'ticket_rejected' => 'Kurulum paketinin süresi dolmuş veya daha önce kullanılmış. Yeni paket alın.',
       'restaurant_mismatch' => 'Hesap bu kurulum paketindeki işletmeye ait değil.',
+      'cloud_link_stale' => 'Personel veya yetkiler değişti. Ön kontrolü yeniden yapın.',
+      'cloud_sync_not_ready' => 'Bulut senkronizasyonu tamamlanmadan davet oluşturulamaz.',
+      'cloud_invite_reconciliation_required' => 'Önceki davet doğrulanmadan yeni davet oluşturulamaz.',
+      'cloud_invite_refused' => 'Bulut daveti reddedildi. Yerel hesap değişmedi.',
+      'cloud_invite_outcome_unknown' => 'Davet sonucu doğrulanamadı. Yeniden oluşturmadan önce bulut durumunu kontrol edin.',
       'network' => 'İnternet bağlantısı yok veya sunucuya ulaşılamadı. Tekrar deneyin.',
       _ => 'Kurulum tamamlanamadı (${e.code}).',
     };
@@ -330,6 +337,263 @@ class AgentProvisioner {
       } on Object catch (_) {}
       access = '';
     }
+  }
+
+  /// Fresh MFA preview returns only the exact generation to confirm.
+  /// A preview never authorizes a retry or reserves a local operation.
+  Future<({String inviteId,String state})> previewExistingStaffInviteRenewal({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device=await state.deviceId();
+    if(device==null||!SetupBundle._uuid.hasMatch(device)){
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url:agent.url,publishableKey:agent.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access) async {
+        final result=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_preview_existing_staff_invite_renewal'),
+          'POST',headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},body:{
+            ...(plan.invitationArgs()..remove('p_expires_hours')),
+            'p_agent_token':agent.token,'p_windows_device_id':device,
+          });
+        const fields={'_status','status','restaurant_id','username','pos_employee_id',
+          'expected_invite_id','invite_state','retry_allowed'};
+        final id=result['expected_invite_id'], inviteState=result['invite_state'];
+        if(result['_status']!=200||result.keys.toSet().difference(fields).isNotEmpty||
+          result['status']!='confirmation_required'||result['restaurant_id']!=agent.restaurantId||
+          result['username']!=plan.cloudUsername||result['pos_employee_id']!=plan.employeeId||
+          result['retry_allowed']!=false||id is! String||!SetupBundle._uuid.hasMatch(id)||
+          !const {'pending','expired','locked'}.contains(inviteState)){
+          throw const ProvisioningException('cloud_invite_reconciliation_required');
+        }
+        return (inviteId:id,state:inviteState as String);
+      });
+  }
+
+  /// Explicit replacement of exactly the generation the owner confirmed.
+  /// Review-only endpoint; no legacy fallback or automatic retry.
+  Future<({String code,DateTime expiresAt})> renewExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required CloudAccountLinkPlan Function() revalidate,
+    required CloudInviteDispatchGuard guard,
+    required String expectedInviteId,
+    required bool confirmed,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    if(!confirmed||!SetupBundle._uuid.hasMatch(expectedInviteId)){
+      throw const ProvisioningException('cloud_invite_reconciliation_required');
+    }
+    final device=await state.deviceId();
+    if(device==null||!SetupBundle._uuid.hasMatch(device)){
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url:agent.url,publishableKey:agent.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access)async{
+        final headers={'apikey':agent.publishableKey,'Authorization':'Bearer $access'};
+        final session=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_verify_existing_staff_first_link_owner'),
+          'POST',headers:headers,body:{'p_agent_token':agent.token,'p_windows_device_id':device});
+        if(session['_status']!=200||session['status']!='ok'||session['aal']!='aal2'||session['device_id']!=device){
+          throw const ProvisioningException('not_owner_or_mfa');
+        }
+        if(session['restaurant_id']!=agent.restaurantId)throw const ProvisioningException('restaurant_mismatch');
+        final transport=SupabaseAgentTransport(agent,allowLoopbackHttpForTests:allowLoopbackHttpForTests,timeout:timeout);
+        final Map<String,dynamic> checkpoint;
+        try{checkpoint=await transport.checkpoint();}finally{transport.close();}
+        final fresh=revalidate();
+        if(fresh.localUserId!=plan.localUserId||fresh.localUsername!=plan.localUsername||
+          jsonEncode(fresh.invitationArgs())!=jsonEncode(plan.invitationArgs())){
+          throw const ProvisioningException('cloud_link_stale');
+        }
+        try{
+          guard.reserve(employeeId:fresh.employeeId,authorityEpoch:agent.authorityEpoch,
+            checkpoint:checkpoint,expectedInviteId:expectedInviteId);
+        }on CloudInviteGuardException catch(e){throw ProvisioningException(e.code);}
+        final Map<String,dynamic> result;
+        try{
+          result=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_renew_existing_staff_first_link'),
+            'POST',headers:headers,body:{
+              ...(fresh.invitationArgs()..remove('p_expires_hours')),
+              'p_agent_token':agent.token,'p_windows_device_id':device,
+              'p_expected_seq':checkpoint['last_acked_seq'],
+              'p_expected_revision':checkpoint['last_acked_revision'],
+              'p_expected_invite_id':expectedInviteId,'p_confirm':true,
+            });
+        }on Object catch(_){throw const ProvisioningException('cloud_invite_outcome_unknown');}
+        if(result['_status']!=200)throw const ProvisioningException('cloud_invite_refused');
+        final code=result['code'],expires=result['expires_at'],invite=result['invite_id'];
+        final expiry=expires is String?DateTime.tryParse(expires):null;
+        if(result['username']!=fresh.cloudUsername||result['pos_employee_id']!=fresh.employeeId||
+          result['role_template']!=fresh.role||invite is! String||!SetupBundle._uuid.hasMatch(invite)||
+          invite.toLowerCase()==expectedInviteId.toLowerCase()||
+          code is! String||!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)||
+          expiry==null||!expiry.isUtc||!expiry.isAfter(DateTime.now().toUtc())){
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        try{guard.confirm(fresh.employeeId,expectedInviteId:expectedInviteId);}
+        on Object catch(_){throw const ProvisioningException('cloud_invite_outcome_unknown');}
+        return (code:code,expiresAt:expiry);
+      });
+  }
+
+  /// Read-only recovery of an uncertain invitation. Does not clear the
+  /// durable dispatch guard, regenerate a code or authorize a retry.
+  Future<String> inspectExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device = await state.deviceId();
+    if (device == null || !SetupBundle._uuid.hasMatch(device)) {
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url: agent.url, publishableKey: agent.publishableKey,
+      email: email, password: password, totpCode: totpCode, action: (access) async {
+        final result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_inspect_existing_staff_first_link'),
+          'POST', headers: {'apikey':agent.publishableKey,'Authorization':'Bearer $access'}, body: {
+            'p_agent_token':agent.token, 'p_windows_device_id':device,
+            'p_username':plan.cloudUsername, 'p_pos_employee_id':plan.employeeId,
+          });
+        const allowed = {'not_found','pending','locked','expired','revoked',
+          'account_active','account_inactive','conflict'};
+        const fields = {'_status','status','restaurant_id','username','pos_employee_id','retry_allowed'};
+        if (result['_status'] != 200 ||
+            result.keys.toSet().difference(fields).isNotEmpty ||
+            result['restaurant_id'] != agent.restaurantId ||
+            result['username'] != plan.cloudUsername ||
+            result['pos_employee_id'] != plan.employeeId ||
+            result['retry_allowed'] != false ||
+            !allowed.contains(result['status'])) {
+          throw const ProvisioningException('cloud_invite_reconciliation_required');
+        }
+        return result['status'] as String;
+      });
+  }
+
+  /// Prepared staff link, fresh owner AAL2 and the same registered Windows
+  /// restaurant. No local activation reset, registration, or automatic retry.
+  /// The caller must revalidate the live local link and sync readiness just
+  /// before issuing; this method alone is not an activation UI.
+  Future<({String code, DateTime expiresAt})> issueExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required CloudAccountLinkPlan Function() revalidate,
+    required CloudInviteDispatchGuard guard,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device = await state.deviceId();
+    if (device == null || !SetupBundle._uuid.hasMatch(device)) {
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url: agent.url, publishableKey: agent.publishableKey,
+      email: email, password: password, totpCode: totpCode, action: (access) async {
+        final headers = {'apikey': agent.publishableKey, 'Authorization': 'Bearer $access'};
+        // Scoped fresh-provider proof; no old persistent-session preflight.
+        // The issuance RPC repeats the same proof inside its transaction.
+        final session = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_verify_existing_staff_first_link_owner'),
+          'POST', headers: headers, body: {
+            'p_agent_token': agent.token, 'p_windows_device_id': device,
+          });
+        if (session['_status'] != 200 || session['status'] != 'ok' ||
+            session['aal'] != 'aal2' || session['device_id'] != device) {
+          throw const ProvisioningException('not_owner_or_mfa');
+        }
+        if (session['restaurant_id'] != agent.restaurantId) {
+          throw const ProvisioningException('restaurant_mismatch');
+        }
+        final transport = SupabaseAgentTransport(agent,
+          allowLoopbackHttpForTests: allowLoopbackHttpForTests, timeout: timeout);
+        final Map<String, dynamic> checkpoint;
+        try {
+          checkpoint = await transport.checkpoint();
+        } finally {
+          transport.close();
+        }
+        // Read-only collision check under the same verified owner session.
+        // This is not an atomic server-side lock; the eventual production UI
+        // still requires a reviewed server-side first-link contract.
+        Future<void> requireNoExisting(String rpc, String employeeKey) async {
+          final result = await _json(agent.url.replace(path: '/rest/v1/rpc/$rpc'),
+            'POST', headers: headers, body: {});
+          final rows = result['_list'];
+          if (result['_status'] != 200 || rows is! List) {
+            throw const ProvisioningException('cloud_invite_reconciliation_required');
+          }
+          for (final row in rows) {
+            if (row is! Map || row['username'] is! String ||
+                (row[employeeKey] != null && row[employeeKey] is! int)) {
+              throw const ProvisioningException('cloud_invite_reconciliation_required');
+            }
+            if (row[employeeKey] == plan.employeeId ||
+                (row['username'] as String).trim().toLowerCase() == plan.cloudUsername) {
+              // Includes inactive accounts and historical invitations. Never
+              // silently reset, revoke, or replace a previous cloud identity.
+              throw const ProvisioningException('cloud_invite_reconciliation_required');
+            }
+          }
+        }
+        await requireNoExisting('nohut_admin_users', 'employee_id');
+        await requireNoExisting('nohut_list_cloud_activation_invites', 'pos_employee_id');
+        final fresh = revalidate();
+        if (fresh.localUserId != plan.localUserId ||
+            fresh.localUsername != plan.localUsername ||
+            jsonEncode(fresh.invitationArgs()) != jsonEncode(plan.invitationArgs())) {
+          throw const ProvisioningException('cloud_link_stale');
+        }
+        try {
+          guard.reserve(employeeId: fresh.employeeId, authorityEpoch: agent.authorityEpoch,
+            checkpoint: checkpoint);
+        } on CloudInviteGuardException catch (e) {
+          throw ProvisioningException(e.code);
+        }
+        final Map<String, dynamic> result;
+        try {
+          // First-link only. Never fall back to the legacy issuer, which can
+          // revoke an earlier invite. This endpoint is a review contract and
+          // must be deployed and independently verified before UI enablement.
+          final args = fresh.invitationArgs()..remove('p_expires_hours');
+          result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_issue_existing_staff_first_link'),
+            'POST', headers: headers, body: {
+              ...args,
+              'p_agent_token': agent.token,
+              'p_windows_device_id': device,
+              'p_expected_seq': checkpoint['last_acked_seq'],
+              'p_expected_revision': checkpoint['last_acked_revision'],
+            });
+        } on Object catch (_) {
+          // The server may have committed before the response was lost.
+          // Never reissue automatically or expose a raw response/secret.
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        if (result['_status'] != 200) {
+          throw const ProvisioningException('cloud_invite_refused');
+        }
+        final code = result['code'], expires = result['expires_at'], invite = result['invite_id'];
+        final expiry = expires is String ? DateTime.tryParse(expires) : null;
+        if (result['username'] != fresh.cloudUsername ||
+            result['pos_employee_id'] != fresh.employeeId ||
+            result['role_template'] != fresh.role ||
+            invite is! String || !SetupBundle._uuid.hasMatch(invite) ||
+            code is! String || !RegExp(r'^[A-Za-z0-9]{6}$').hasMatch(code) ||
+            expiry == null || !expiry.isUtc || !expiry.isAfter(DateTime.now().toUtc())) {
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        try {
+          guard.confirm(fresh.employeeId);
+        } on Object catch (_) {
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        return (code: code, expiresAt: expiry);
+      });
   }
 
   /// Bind only an existing authorized Windows device to the fresh MFA session.
