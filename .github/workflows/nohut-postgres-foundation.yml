@@ -52,6 +52,8 @@ jobs:
           psql_ci < supabase/functions/qr-publisher/sql/image-staging.review.sql
           psql_ci < supabase/functions/qr-publisher/sql/image-staging.review.test.sql
           bash supabase/functions/qr-publisher/sql/concurrency.review.sh "$PG_CONTAINER" nohut_synthetic postgres
+          psql_ci < supabase/review/staff-first-link/first-link.review.sql
+          psql_ci < supabase/review/staff-first-link/first-link.review.test.sql
           echo 'PASS: PostgreSQL integrated synthetic tests (no live Supabase connection)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cloud primitives under migration owner without BYPASSRLS
@@ -77,4 +79,6 @@ jobs:
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/image-staging.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/functions/qr-publisher/sql/image-staging.review.test.sql
           bash supabase/functions/qr-publisher/sql/concurrency.review.sh "$PG_CONTAINER" nohut_cloud_plain cloud_migrator
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/first-link.review.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/first-link.review.test.sql
           echo 'PASS: private cloud functions as plain migration owner' >> "$GITHUB_STEP_SUMMARY"
