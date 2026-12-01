@@ -16,6 +16,7 @@ import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'staff_cloud_invite_dialog.dart';
 import 'staff_cloud_invite_inspection.dart';
+import 'staff_cloud_invite_renewal.dart';
 import 'supabase_agent_transport.dart';
 import 'sync_outbox.dart';
 import 'windows_agent_setup.dart';
@@ -153,4 +154,85 @@ StaffCloudInviteInspector? releasedStaffCloudInviteInspector({
       return status;
     }finally{p.close();}
   };
+}
+
+/// Explicit renewal has the same closed release gate as initial issuance.
+/// Both preview and confirmation re-read the local identity and sync fence.
+/// The transport reserves the exact previous generation before mutation.
+StaffCloudInviteRenewal? releasedStaffCloudInviteRenewal({
+  required PosStore store,
+  required LocalAuth auth,
+  required bool Function() authorityReady,
+}) {
+  if (!staffCloudFirstLinkReleased || !Platform.isWindows) return null;
+  final file=FirstSyncController.agentVaultFile(store.filePath);
+  final vault=WindowsVault(file);
+  final guard=CloudInviteDispatchGuard(store.authDatabase);
+  CloudAccountLinkPlan fresh(CloudAccountLinkPlan plan,CloudAccountLinkPlan Function() revalidate){
+    final db=store.authDatabase;
+    if(!authorityReady()||!outboxEnabled(db)||syncStateValue(db,'initial_sync_state')!='active'||
+      syncStateValue(db,'sync_stopped')=='1'||syncStateValue(db,'last_sync_error')!=null||
+      syncStateValue(db,'remote_execution_blocked')!=null||
+      db.select('SELECT 1 FROM sync_outbox WHERE acked_at IS NULL LIMIT 1').isNotEmpty){
+      throw const ProvisioningException('cloud_sync_not_ready');
+    }
+    if(!const {'issued','dispatch_started'}.contains(guard.status(plan.employeeId))){
+      throw const ProvisioningException('cloud_invite_reconciliation_required');
+    }
+    final ui=revalidate(),users=auth.users();
+    final matches=users.where((u)=>u['userId']==plan.localUserId).toList();
+    if(matches.length!=1)throw const ProvisioningException('cloud_link_stale');
+    final live=CloudAccountLinkPlan.prepare(user:matches.single,users:users,
+      employees:asMaps(store.read().data['employees']),explicitAlias:plan.cloudUsername);
+    for(final candidate in [ui,live]){
+      if(candidate.localUserId!=plan.localUserId||candidate.localUsername!=plan.localUsername||
+        jsonEncode(candidate.invitationArgs())!=jsonEncode(plan.invitationArgs())){
+        throw const ProvisioningException('cloud_link_stale');
+      }
+    }
+    return live;
+  }
+  Future<AgentCredentials> load() async{
+    final AgentCredentials? agent;
+    try{agent=await AgentCredentials.load(vault);}
+    catch(_){throw const ProvisioningException('cloud_sync_not_ready');}
+    final epoch=syncStateValue(store.authDatabase,'authority_epoch');
+    if(agent==null||epoch==null||epoch.replaceAll('-','').toLowerCase()!=
+      agent.authorityEpoch.replaceAll('-','').toLowerCase()){
+      throw const ProvisioningException('cloud_sync_not_ready');
+    }
+    return agent;
+  }
+  AgentProvisioner provisioner()=>AgentProvisioner(secrets:WindowsAgentSecrets(vault),
+    state:FileProvisioningState(File('${file.path}.device')));
+  return (
+    preview:({required plan,required revalidate,required email,required password,required totpCode})async{
+      fresh(plan,revalidate);
+      final agent=await load();
+      fresh(plan,revalidate);
+      final p=provisioner();
+      try{
+        final result=await p.previewExistingStaffInviteRenewal(agent:agent,plan:plan,
+          email:email,password:password,totpCode:totpCode);
+        fresh(plan,revalidate);
+        if(guard.renewalStatus(plan.employeeId,result.inviteId)!=null){
+          throw const ProvisioningException('cloud_invite_reconciliation_required');
+        }
+        return result;
+      }finally{p.close();}
+    },
+    renew:({required plan,required revalidate,required expectedInviteId,required confirmed,
+      required email,required password,required totpCode})async{
+      if(!confirmed)throw const ProvisioningException('cloud_invite_reconciliation_required');
+      fresh(plan,revalidate);
+      final agent=await load();
+      fresh(plan,revalidate);
+      final p=provisioner();
+      try{
+        return await p.renewExistingStaffCloudInvite(agent:agent,plan:plan,
+          revalidate:()=>fresh(plan,revalidate),guard:guard,expectedInviteId:expectedInviteId,
+          confirmed:confirmed,email:email,password:password,totpCode:totpCode);
+      }finally{p.close();}
+    },
+  );
 }

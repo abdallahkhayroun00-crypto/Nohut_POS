@@ -216,6 +216,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   // checked at each call and again immediately before dispatch.
   late final _staffCloudInviteInspector = nohutTestBuild ? null :
     releasedStaffCloudInviteInspector(store:store,auth:localAuth);
+  late final _staffCloudInviteRenewal = nohutTestBuild ? null : releasedStaffCloudInviteRenewal(
+    store:store,auth:localAuth,authorityReady:(){
+      final runtime=_incrementalSync;
+      return mounted&&runtime!=null&&!_incrementalStartupFailed&&
+        runtime.active&&!runtime.busy&&runtime.runtimeError==null;
+    });
   late final _staffCloudInviteIssuer = nohutTestBuild ? null : releasedStaffCloudInviteIssuer(
     store: store, auth: localAuth, authorityReady: () {
       final runtime = _incrementalSync;
@@ -3706,6 +3712,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
           staffCloudInviteIssuer: _staffCloudInviteIssuer,
           staffCloudInviteInspector: _staffCloudInviteInspector,
+          staffCloudInviteRenewal: _staffCloudInviteRenewal,
           yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     ]),
   );
