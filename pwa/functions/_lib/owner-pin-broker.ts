@@ -24,19 +24,29 @@ export interface ProviderOwnerSession {
   aal: 'aal1';
 }
 
+export interface OwnerPinProfile {
+  status: string;
+  username: string;
+  is_owner: boolean;
+  has_pin: boolean;
+  mfa: boolean;
+  permission_version?: number;
+  grants?: string[];
+  role?: string;
+  employee_id?: number;
+}
+
 export interface OwnerPinBrokerPorts {
   begin(ownerId: string, deviceId: string, candidate: string): Promise<string | null>;
   issueExistingOwnerSession(ownerId: string, email: string): Promise<ProviderOwnerSession>;
   finish(ticketId: string, ownerId: string, deviceId: string, sessionId: string, pin: string): Promise<string>;
-  whoami(accessToken: string, deviceId: string): Promise<{
-    status: string; username: string; is_owner: boolean; has_pin: boolean; mfa: boolean;
-  }>;
+  whoami(accessToken: string, deviceId: string): Promise<OwnerPinProfile>;
   revokeSession(accessToken: string, deviceId: string): Promise<void>;
 }
 
 export type OwnerPinBrokerResult =
   | { ok: false; error: 'invalid_credentials' | 'unavailable' }
-  | { ok: true; session: ProviderOwnerSession };
+  | { ok: true; session: ProviderOwnerSession; profile: OwnerPinProfile };
 
 export class OwnerPinBroker {
   constructor(private readonly identity: OwnerPinIdentity, private readonly ports: OwnerPinBrokerPorts) {}
@@ -68,7 +78,7 @@ export class OwnerPinBroker {
       if (who.status !== 'ok' || who.username !== id.username ||
           who.is_owner !== true || who.has_pin !== true || who.mfa !== false) return unavailable;
       completed = true;
-      return { ok: true, session: issued };
+      return { ok: true, session: issued, profile: who };
     } catch {
       return unavailable;
     } finally {
