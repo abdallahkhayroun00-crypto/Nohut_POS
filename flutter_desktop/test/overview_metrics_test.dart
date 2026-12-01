@@ -122,7 +122,7 @@ void main() {
   test('platform snapshots, delivered status and Trendyol mirror match Finans', () {
     final s=state();
     s['settings']={'platformDeductionRates':{'Trendyol Go':38.4,'Migros Yemek':25}};
-    (s['orders'] as List).addAll([
+    (s['orders'] as List<Json>).addAll(<Json>[
       {...order(10,'Migros Yemek',at(day,11),[('Synthetic',100,1)]),
         'status':'Delivered','platformSnapshot':{'orderTotal':250}},
       {...order(11,'Yemeksepeti',at(day,12),[('Synthetic',200,1)]),'status':'New'},
