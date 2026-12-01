@@ -22,6 +22,8 @@ class SyntheticServer {
   final calls = <String>[];
   bool owner = true, mfa = true, hasPin = false;
   String verdict = 'ok';
+  bool rejectTotp = false;
+  String expectedPin = '83924';
   Future<RemoteReply> send(Uri url, String method, Map<String, String> headers, Object? raw) async {
     final path = url.path;
     calls.add(path);
@@ -39,6 +41,7 @@ class SyntheticServer {
       'factors': [{'id': factor, 'factor_type': 'totp', 'status': 'verified'}],
     });
     if (path.endsWith('/challenge')) return (status: 200, data: {'id': challenge});
+    if (path.endsWith('/verify') && rejectTotp) return (status: 403, data: null);
     if (path.endsWith('/verify')) return (status: 200, data: {
       'access_token': 'synthetic-mfa-access', 'refresh_token': 'synthetic-refresh',
     });
@@ -55,7 +58,7 @@ class SyntheticServer {
     }
     if (path.endsWith('/nohut_set_pin')) {
       hasPin = true;
-      expect(b['p_pin'], '83924');
+      expect(b['p_pin'], expectedPin);
       return (status: 204, data: null);
     }
     if (path.endsWith('/nohut_verify_pin')) return (status: 200, data: verdict);
@@ -119,6 +122,29 @@ void main() {
     expect(v.data, isNull);
     expect(s.calls, contains('/rest/v1/rpc/nohut_logout'));
     await expectLater(a.overview(), throwsA(isA<RemoteRequestError>()));
+  });
+
+  test('PIN recovery requires fresh MFA and preserves existing device identity', () async {
+    final s = SyntheticServer(), v = MemoryVault();
+    final a = api(v, s);
+    await enroll(a);
+    final before = s.calls.where((p) => p.endsWith('/nohut_set_pin')).length;
+    final saved = {...v.data!};
+    final recovery = RemoteWindowsSupabase(base: Uri.parse('https://synthetic.supabase.co'),
+      publicKey: publicKey, vault: v, send: s.send,
+      uuid: () => throw StateError('must reuse existing device'));
+    s.rejectTotp = true;
+    expect((await recovery.recoverPin('owner','58291','synthetic-password','123456',
+      email:'owner@example.invalid')).status, RemoteLoginStatus.refused);
+    expect(v.data, saved);
+    expect(s.calls.where((p) => p.endsWith('/nohut_set_pin')).length, before);
+    s.rejectTotp = false;
+    s.expectedPin = '58291';
+    expect((await recovery.recoverPin('owner','58291','synthetic-password','123456',
+      email:'owner@example.invalid')).status, RemoteLoginStatus.authenticated);
+    expect(v.data!['device'], device);
+    expect(s.calls.where((p) => p.endsWith('/nohut_set_pin')).length, before + 1);
+    expect((await recovery.overview())['orderCount'], 3);
   });
 
   test('trusted reopen verifies PIN and does not return data on wrong PIN', () async {

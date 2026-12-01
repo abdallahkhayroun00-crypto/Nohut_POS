@@ -68,7 +68,7 @@ class DpapiRemoteSessionVault implements RemoteSessionVault {
 
 /// No password, TOTP, PIN or access token is persisted. A refresh token is
 /// kept only in a separate current-Windows-user DPAPI vault.
-class RemoteWindowsSupabase implements RemoteWindowsAuth {
+class RemoteWindowsSupabase implements RemoteWindowsAuth, RemotePinRecovery {
   RemoteWindowsSupabase({required this.base, required this.publicKey,
     required this.vault, RemoteSend? send, String Function()? uuid,
     this.allowCommands = false})
@@ -88,6 +88,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   String? _identifier, _pendingPin, _access, _device;
   RemoteJson? _session;
   DateTime? _challengeUntil;
+  String? _recoveryDevice;
 
   static bool isPublicKey(String key) {
     if (key.startsWith('sb_publishable_')) return key.length > 20;
@@ -134,7 +135,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   }
 
   void _clearAccess() { _access = null; _device = null; _session = null; }
-  void _clearChallenge() { _identifier = null; _pendingPin = null; _challengeUntil = null; }
+  void _clearChallenge() { _identifier = null; _pendingPin = null; _challengeUntil = null; _recoveryDevice = null; }
   static const _refused = RemoteLoginResult(RemoteLoginStatus.refused);
   static const _unavailable = RemoteLoginResult(RemoteLoginStatus.unavailable);
   static const _ok = RemoteLoginResult(RemoteLoginStatus.authenticated);
@@ -186,9 +187,38 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   }
 
   @override
+  Future<RemoteLoginResult> recoverPin(String identifier, String newPin,
+      String password, String totp, {String? email}) async {
+    _clearAccess();
+    _clearChallenge();
+    if (!validRemoteIdentifier(identifier) || !validNewRemotePin(newPin) ||
+        password.isEmpty || !validRemoteTotp(totp)) return _refused;
+    try {
+      final saved = await vault.load();
+      if (saved != null) {
+        final id = saved['device'];
+        if (id is! String || !_idPattern.hasMatch(id) ||
+            ![saved['username'], saved['email']].any(
+              (v) => v is String && _norm(v) == _norm(identifier))) return _refused;
+        final accountEmail = identifier.contains('@') ? identifier : (email ?? '').trim();
+        if (saved['email'] is! String || _norm(saved['email'] as String) != _norm(accountEmail)) {
+          return _refused;
+        }
+        _recoveryDevice = id;
+      }
+      _challenge(identifier, newPin);
+      return await verifyOwner(password, totp, email: email);
+    } catch (_) {
+      return _unavailable;
+    } finally {
+      _clearChallenge();
+    }
+  }
+
+  @override
   Future<RemoteLoginResult> verifyOwner(String password, String totp,
       {String? email}) async {
-    final identifier = _identifier, pin = _pendingPin;
+    final identifier = _identifier, pin = _pendingPin, recoveryDevice = _recoveryDevice;
     if (identifier == null || pin == null ||
         _challengeUntil?.isAfter(DateTime.now()) != true ||
         password.isEmpty || !validRemoteTotp(totp)) {
@@ -222,7 +252,7 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       final stepped = mfa['access_token'], refresh = mfa['refresh_token'];
       if (stepped is! String || refresh is! String || stepped.isEmpty || refresh.isEmpty) throw const FormatException('invalid_token');
       access = stepped;
-      final device = _uuid();
+      final device = recoveryDevice ?? _uuid();
       if (!_idPattern.hasMatch(device)) throw const FormatException('invalid_device');
       // This is explicitly the existing non-authoritative manager capability,
       // not a privileged Windows installation or agent enrollment.

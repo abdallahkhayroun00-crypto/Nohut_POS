@@ -27,6 +27,10 @@ ChatGPT narrow owner-requested claim: compare today's Masa + Gel-Al and all-chan
 
 ChatGPT narrow release-packaging claim following merged #97 and owner request. The installer already exposes Uzak Bilgisayar with --remote; the ordinary Windows compile omitted NOHUT_REMOTE_WINDOWS_OWNER, so configuredRemoteWindowsOwner returned null. Enable that explicit define only in ordinary release compilation; keep the default false for unconfigured builds, TEST unconditionally refused in the factory, owner MFA/trusted device checks and no command writes. Add synthetic build-configuration tests with and without TEST. No new database/agent enrollment, QR publisher or API config changes. Read-only live schema preflight found the ten existing remote auth/report RPC signatures present, authenticated EXECUTE true and anon EXECUTE false. This proves availability of functions, not live owner login, tenant authorization or freshness. Physical acceptance: launch Uzak Bilgisayar on second PC, authenticate with existing cloud owner and new-device MFA, compare dashboard against main cashier and confirm sync freshness. Do not launch Ana Kasa or copy its database/vault onto second PC. CI and independent review pending.
 
+## Owner request — Uzak Bilgisayar PIN recovery (2026-12-02)
+
+Physical screenshot confirms remote login UI reached; no successful owner authentication shown. Extend #107 with optional PIN recovery capability: fresh existing provider password + verified TOTP, exact saved username/email and device ID when present, new strong five-digit PIN and confirmation, reuse same trusted device, no account-wide reset or primary local PIN change. Existing nohut_set_pin enforces recent password auth. Synthetic regression covers failed MFA retaining prior vault and successful same-device PIN replacement; no real credential or server write performed. CI and physical verification pending.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.

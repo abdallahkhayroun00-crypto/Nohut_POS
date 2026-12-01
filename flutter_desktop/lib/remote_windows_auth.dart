@@ -21,6 +21,19 @@ abstract interface class RemoteWindowsAuth {
   Future<void> cancel();
 }
 
+/// Optional capability; recovery must verify fresh provider password + TOTP.
+abstract interface class RemotePinRecovery {
+  Future<RemoteLoginResult> recoverPin(String identifier, String newPin,
+      String password, String totp, {String? email});
+}
+
+bool validNewRemotePin(String value) =>
+    validRemotePin(value) &&
+    !RegExp(r'^(.)\1{4}$').hasMatch(value) &&
+    !'0123456789'.contains(value) &&
+    !'9876543210'.contains(value) &&
+    !const {'12121','10101','11211','12321','69696','13579','24680'}.contains(value);
+
 bool validRemoteIdentifier(String value) {
   final v = value.trim();
   return v.isNotEmpty && v.length <= 254 && !RegExp(r'[\x00-\x20\x7f]').hasMatch(v);
