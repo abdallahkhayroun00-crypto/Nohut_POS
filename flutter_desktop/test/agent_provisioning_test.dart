@@ -44,6 +44,9 @@ class FakeSupabase {
   bool oldOwnerSessionUnavailable = false;
   bool unsafeInspectRetry = false, inspectLeaksField = false;
   int inspectCalls = 0;
+  int renewCalls=0;
+  bool loseRenewAck=false;
+  String currentInviteId='60000000-0000-4000-8000-000000000006';
   int qrPadding = 0;
   bool pendingTotp = false;
   final consumedTickets = <String>{};
@@ -159,6 +162,25 @@ class FakeSupabase {
           'retry_allowed': unsafeInspectRetry,
           if (inspectLeaksField) 'code': 'TESTXX',
         });
+      }
+      if (path == '/rest/v1/rpc/nohut_preview_existing_staff_invite_renewal' ||
+          path == '/rest/v1/rpc/nohut_renew_existing_staff_first_link') {
+        final token=body['p_agent_token'];
+        if(token is! String||hash.sha256.convert(utf8.encode(token)).toString()!=enrolledTokenSha||
+          body['p_windows_device_id']!=registeredDevice) return reply(403,{});
+        if(path.endsWith('renewal')) return reply(200,{
+          'status':'confirmation_required','restaurant_id':restaurant,
+          'username':body['p_username'],'pos_employee_id':body['p_pos_employee_id'],
+          'expected_invite_id':currentInviteId,'invite_state':'pending','retry_allowed':false,
+        });
+        renewCalls++;
+        if(body['p_expected_invite_id']!=currentInviteId||body['p_confirm']!=true||
+          body['p_expected_seq']!=checkpointSeq||body['p_expected_revision']!=8394) return reply(409,{});
+        currentInviteId='70000000-0000-4000-8000-000000000007';
+        if(loseRenewAck)return reply(503,{});
+        return reply(200,{'invite_id':currentInviteId,'username':body['p_username'],
+          'pos_employee_id':body['p_pos_employee_id'],'role_template':body['p_role_template'],
+          'code':'C2D3E4','expires_at':DateTime.now().toUtc().add(const Duration(hours:72)).toIso8601String()});
       }
       if (path == '/rest/v1/rpc/nohut_issue_cloud_activation_invite') {
         legacyInviteCalls++;
@@ -632,6 +654,31 @@ void main() {
       reopened?.dispose();
       dir.deleteSync(recursive:true);
     }
+  });
+
+  test('renewal preview binds exact generation and lost renewal ACK blocks repeat', () async {
+    final agent=await run();
+    await invite(agent);
+    final p=provisioner();
+    final guard=CloudInviteDispatchGuard(inviteDb);
+    try{
+      final preview=await p.previewExistingStaffInviteRenewal(agent:agent,plan:staffPlan(),
+        email:'sahip@users.nohut.invalid',password:'dogru-sifre-123',totpCode:'123456');
+      expect(preview.state,'pending');
+      Future<({String code,DateTime expiresAt})> renew(bool confirmed)=>p.renewExistingStaffCloudInvite(
+        agent:agent,plan:staffPlan(),revalidate:()=>staffPlan(),guard:guard,
+        expectedInviteId:preview.inviteId,confirmed:confirmed,
+        email:'sahip@users.nohut.invalid',password:'dogru-sifre-123',totpCode:'123456');
+      await expectLater(renew(false),inviteFailure('cloud_invite_reconciliation_required'));
+      expect(cloud.renewCalls,0);
+      cloud.loseRenewAck=true;
+      await expectLater(renew(true),inviteFailure('cloud_invite_outcome_unknown'));
+      expect(guard.renewalStatus(12,preview.inviteId),'dispatch_started');
+      await expectLater(renew(true),inviteFailure('cloud_invite_reconciliation_required'));
+      expect(cloud.renewCalls,1);
+      expect(cloud.legacyInviteCalls,0);
+      expect(guard.status(12),'issued');
+    }finally{p.close();}
   });
 
   group('setup bundle', () {
