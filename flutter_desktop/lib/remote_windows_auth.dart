@@ -21,6 +21,13 @@ abstract interface class RemoteWindowsAuth {
   Future<void> cancel();
 }
 
+/// Optional remembered-account capability. The display name is not proof of
+/// authentication; resumeWithPin must validate the trusted device and PIN.
+abstract interface class RememberedWindowsAuth {
+  Future<String?> rememberedUsername();
+  Future<RemoteLoginResult> resumeWithPin(String pin);
+}
+
 /// Optional capability; recovery must verify fresh provider password + TOTP.
 abstract interface class RemotePinRecovery {
   Future<RemoteLoginResult> recoverPin(String identifier, String newPin,
