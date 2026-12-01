@@ -112,6 +112,41 @@ void main() {
     expect(find.byKey(const ValueKey('remote-identifier')), findsOneWidget);
   });
 
+  testWidgets('shared account gate preserves original POS presentation and builds it only on success', (tester) async {
+    final auth = FakeRememberedAuth();
+    var builds = 0;
+    await tester.pumpWidget(MaterialApp(home: WindowsAccountGate(
+      auth: auth, remotePresentation: false,
+      authenticatedBuilder: (_) {
+        builds++;
+        return const Scaffold(body: Text('Original POS fixture'));
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Nohut POS'), findsOneWidget);
+    expect(find.text('Uzak Bilgisayar'), findsNothing);
+    expect(find.byKey(const ValueKey('remote-identifier')), findsNothing);
+    expect(builds, 0);
+    Future<void> submit(String pin) async {
+      await tester.enterText(find.byKey(const ValueKey('remote-pin')), pin);
+      await tester.tap(find.byKey(const ValueKey('remote-submit')));
+      await tester.pumpAndSettle();
+    }
+    await submit('1234');
+    expect(auth.resumes, 0);
+    expect(builds, 0);
+    await submit('58291');
+    expect(auth.resumes, 1);
+    expect(builds, 0);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await submit('58291');
+    expect(find.text('Original POS fixture'), findsOneWidget);
+    expect(find.text('Uzak Bilgisayar'), findsNothing);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const ValueKey('pin-entry')), findsNothing);
+    expect(builds, greaterThan(0));
+  });
+
   testWidgets('new owner device requires password and TOTP before dashboard', (tester) async {
     final auth = FakeRemoteAuth()..next = const RemoteLoginResult(
       RemoteLoginStatus.verificationRequired, verification: RemoteVerificationKind.ownerTotp);
