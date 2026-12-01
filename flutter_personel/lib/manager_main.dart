@@ -79,27 +79,35 @@ class _OwnerPair extends StatefulWidget {
 }
 class _OwnerPairState extends State<_OwnerPair> {
   final code=TextEditingController(),user=TextEditingController(),pin=TextEditingController();
-  bool busy=false,scanning=false;
+  final password=TextEditingController(),totp=TextEditingController();
+  bool busy=false,scanning=false,newCloudDevice=false,skipUnlock=false;
   String? error;
   @override
-  void dispose(){code.dispose();user.dispose();pin.dispose();super.dispose();}
-  /// Username + 5-digit PIN through the cloud: works from any country.
+  void dispose(){code.dispose();user.dispose();pin.dispose();password.dispose();totp.dispose();super.dispose();}
+  bool get trustedUnlock => !newCloudDevice && !skipUnlock && widget.api.cloud?.needsUnlock == true;
   Future<void> signIn() async {
     if(busy)return;
-    if(user.text.trim().length<3 || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text)){
-      setState(()=>error='Kullanıcı adınızı ve 5 haneli PIN’inizi girin.');
+    if((!trustedUnlock && user.text.trim().length<3) || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text) ||
+        (newCloudDevice && (password.text.isEmpty || !RegExp(r'^[0-9]{6}$').hasMatch(totp.text)))){
+      setState(()=>error='Giriş bilgilerini ve 5 haneli PIN’i eksiksiz girin.');
       return;
     }
     setState((){busy=true;error=null;});
     try {
-      await widget.api.login(user.text,pin.text);
+      if(trustedUnlock){
+        await widget.api.unlockOwnerDevice(pin.text);
+      }else if(newCloudDevice){
+        await widget.api.loginOwnerDevice(user.text,password.text,totp.text,pin.text);
+      }else{
+        await widget.api.login(user.text,pin.text);
+      }
       if(mounted) await widget.onPaired();
     } on FormatException catch (e) {
       if(mounted)setState(()=>error=e.message);
     } catch (_) {
       if(mounted)setState(()=>error='Bulut bağlantısı kurulamadı.');
     } finally {
-      if(mounted)setState(()=>busy=false);
+      if(mounted){password.clear();totp.clear();pin.clear();setState(()=>busy=false);}
     }
   }
   Future<void> pair(String raw) async {
@@ -128,18 +136,28 @@ class _OwnerPairState extends State<_OwnerPair> {
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             const Text('Her yerden giriş',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
             const SizedBox(height:4),
-            Text('Kullanıcı adı ve 5 haneli PIN. İnternet yeterli; restoran Wi-Fi’si gerekmez.',
+            Text(trustedUnlock?'Güvenilen cihaz: 5 haneli PIN ile açın.':newCloudDevice?'Yeni cihaz için mevcut sahip şifresi ve bulut doğrulama kodu gerekir. Sonrasında PIN kullanılır.':'Kullanıcı adı ve 5 haneli PIN. Yeni sahip cihazı için aşağıdaki doğrulamayı seçin.',
               style:TextStyle(color:nc.muted,fontSize:13)),
             const SizedBox(height:12),
-            TextField(key:const ValueKey('owner-cloud-user'),controller:user,autocorrect:false,
+            if(!trustedUnlock) TextField(key:const ValueKey('owner-cloud-user'),controller:user,autocorrect:false,
               textInputAction:TextInputAction.next,
               decoration:const InputDecoration(labelText:'Kullanıcı adı',prefixIcon:Icon(Icons.person_outline))),
+            if(newCloudDevice) ...[
+              const SizedBox(height:10),
+              TextField(controller:password,obscureText:true,autocorrect:false,enableSuggestions:false,
+                decoration:const InputDecoration(labelText:'Sahip bulut şifresi')),
+              const SizedBox(height:10),
+              TextField(controller:totp,obscureText:true,maxLength:6,keyboardType:TextInputType.number,
+                decoration:const InputDecoration(labelText:'Bulut doğrulama kodu (6 hane)')),
+            ],
             const SizedBox(height:10),
             TextField(key:const ValueKey('owner-cloud-pin'),controller:pin,obscureText:true,maxLength:5,
               keyboardType:TextInputType.number,onSubmitted:(_)=>signIn(),
               decoration:const InputDecoration(labelText:'PIN (5 hane)',prefixIcon:Icon(Icons.lock_outline),counterText:'')),
             FilledButton.icon(key:const ValueKey('owner-cloud-submit'),onPressed:busy?null:signIn,
-              icon:const Icon(Icons.login),label:const Text('Giriş Yap')),
+              icon:const Icon(Icons.login),label:Text(trustedUnlock?'Aç':newCloudDevice?'Cihazı Yetkilendir':'Giriş Yap')),
+            TextButton(onPressed:busy?null:()=>setState((){newCloudDevice=!newCloudDevice;skipUnlock=true;error=null;password.clear();totp.clear();pin.clear();}),
+                child:Text(newCloudDevice?'Kullanıcı adı ve PIN ile giriş':'Yeni sahip cihazını doğrula')),
           ]))),
           if(widget.api.cloud!=null) const SizedBox(height:12),
           Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(

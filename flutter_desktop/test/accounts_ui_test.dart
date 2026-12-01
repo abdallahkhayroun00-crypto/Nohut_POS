@@ -107,4 +107,48 @@ void main() {
     expect(auditLine({'at': 'not a date', 'action': 'weird.new', 'target': null}, {}),
         'not a date · weird.new');
   });
+  testWidgets('link an existing account, exclude linked or inactive staff, revoke old session', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    final auth = LocalAuth(db, iterations: 1000);
+    late String id, token;
+    await tester.runAsync(() async {
+      await auth.createUser(username:'sahip',password:'owner-pass-1',role:'Yönetici',isOwner:true);
+      await auth.createUser(username:'bagli',password:'staff-pass-2',role:'Personel',employeeId:8);
+      id = await auth.createUser(username:'ornek',password:'staff-pass-1',role:'Personel');
+      token = (await auth.login(username:'ornek',password:'staff-pass-1',
+          deviceId:'phone-device-0001-abcdef',client:'personel')).token;
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: AccountsPanel(auth:auth, employees:const [
+        {'id':7,'name':'Ayşe','active':true},
+        {'id':8,'name':'Bağlı çalışan','active':true},
+        {'id':9,'name':'Pasif çalışan','active':false},
+        {'id':10,'name':'Çift kayıt A','active':true},
+        {'id':10,'name':'Çift kayıt B','active':true},
+      ])))));
+    await tester.tap(find.descendant(of:find.byKey(const ValueKey('user-ornek')),matching:find.byTooltip('İşlemler')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Personel ile eşleştir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('employee-link-select')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pasif çalışan'),findsNothing);
+    expect(find.text('Çift kayıt A'),findsNothing);
+    expect(find.text('Çift kayıt B'),findsNothing);
+    await tester.tap(find.text('Ayşe').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bağla'));
+    await tester.pumpAndSettle();
+    expect(auth.users().singleWhere((u)=>u['userId']==id)['employeeId'],7);
+    expect(auth.check(token,'personel').status,'revoked');
+    expect(auth.audit().any((a)=>a['action']=='user.employee_link' && a['target']==id),isTrue);
+    await tester.tap(find.descendant(of:find.byKey(const ValueKey('user-ornek')),matching:find.byTooltip('İşlemler')));
+    await tester.pumpAndSettle();
+    expect(find.text('Personel ile eşleştir'),findsNothing);
+  });
+
 }

@@ -306,12 +306,76 @@ class LocalAuth {
     }
     final id = _uuid();
     final hash = await _hash(password);
-    db.execute('INSERT INTO auth_users(user_id,username,employee_id,role,is_owner,password_hash,grants,created_at) '
-        'VALUES(?,?,?,?,?,?,?,?)',
-        [id, name, employeeId, role, isOwner ? 1 : 0, hash,
-          jsonEncode((defaultGrants(role).toList()..sort())), _now()]);
-    _audit('user.create', actor: actor, target: id, detail: {'role': role, 'owner': isOwner});
-    return id;
+    // Recheck all uniqueness predicates after the asynchronous password hash.
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      if (!hasUsers && !isOwner) throw const LocalAuthException('owner_first');
+      if (isOwner && db.select('SELECT 1 FROM auth_users WHERE is_owner=1').isNotEmpty) {
+        throw const LocalAuthException('owner_exists');
+      }
+      if (db.select('SELECT 1 FROM auth_users WHERE username=?', [name]).isNotEmpty) {
+        throw const LocalAuthException('username_taken', 'Bu kullanıcı adı kullanılıyor.');
+      }
+      if (employeeId != null) _checkEmployeeLink(employeeId);
+      db.execute('INSERT INTO auth_users(user_id,username,employee_id,role,is_owner,password_hash,grants,created_at) '
+          'VALUES(?,?,?,?,?,?,?,?)',
+          [id, name, employeeId, role, isOwner ? 1 : 0, hash,
+            jsonEncode((defaultGrants(role).toList()..sort())), _now()]);
+      _audit('user.create', actor: actor, target: id,
+          detail: {'role': role, 'owner': isOwner, 'employeeId': employeeId});
+      db.execute('COMMIT');
+      return id;
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  // The real POS stores employee profiles in the state_snapshot core.
+  // Standalone LocalAuth databases (auth-only fixtures) have no POS core.
+  void _checkEmployeeLink(int employeeId, {String? exceptUser}) {
+    if (employeeId <= 0) throw const LocalAuthException('invalid_employee');
+    if (db.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name='state_snapshot'").isNotEmpty) {
+      final rows = db.select('SELECT payload FROM state_snapshot WHERE id=1');
+      final state = rows.length == 1 ? jsonDecode(rows.single['payload'] as String) : null;
+      final employees = state is Map ? state['employees'] : null;
+      final matches = employees is List
+          ? employees.where((e) => e is Map && e['id'] == employeeId).toList() : [];
+      if (matches.length != 1 || (matches.single as Map)['active'] == false) {
+        throw const LocalAuthException('invalid_employee', 'Aktif personel kaydı doğrulanamadı.');
+      }
+    }
+    if (db.select('SELECT 1 FROM auth_users WHERE employee_id=? AND (? IS NULL OR user_id<>?)',
+        [employeeId, exceptUser, exceptUser]).isNotEmpty) {
+      throw const LocalAuthException('employee_already_linked', 'Bu personel zaten bir kullanıcı hesabına bağlı.');
+    }
+  }
+
+  /// Link an existing, unlinked account once. Never reassign a historical
+  /// identity or replace an existing employee profile, role or credential.
+  /// Called from the existing Windows-only account administration surface.
+  void linkEmployee(String userId, int employeeId, {String? actor}) {
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      final u = _user(userId) ?? (throw const LocalAuthException('unknown_user'));
+      if (u['active'] != 1) throw const LocalAuthException('inactive');
+      _checkEmployeeLink(employeeId, exceptUser: userId);
+      if (u['employee_id'] != null && u['employee_id'] != employeeId) {
+        throw const LocalAuthException('employee_reassignment_refused', 'Mevcut personel bağlantısı değiştirilemez.');
+      }
+      if (u['employee_id'] == employeeId) {
+        db.execute('COMMIT');
+        return;
+      }
+      db.execute('UPDATE auth_users SET employee_id=? WHERE user_id=?', [employeeId, userId]);
+      _bump(userId);
+      revokeSessions(userId, actor: actor);
+      _audit('user.employee_link', actor: actor, target: userId, detail: {'employeeId': employeeId});
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
   }
 
   /// A free login name from a person's display name ("Ayşe Yılmaz" becomes

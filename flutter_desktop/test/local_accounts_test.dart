@@ -315,4 +315,48 @@ void main() {
         pin: '48207', deviceId: dev2, client: 'personel');
     expect(r.context.ok, isTrue);
   });
+  test('existing unlinked account links once without changing credentials or grants', () async {
+    final (owner, staff) = await seed();
+    final id = await auth.createUser(username:'yeni', password:'sentetik-sifre-3', role:'Personel');
+    final old = db.select('SELECT * FROM auth_users WHERE user_id=?',[id]).single;
+    auth.linkEmployee(id, 3, actor:owner);
+    final linked = db.select('SELECT * FROM auth_users WHERE user_id=?',[id]).single;
+    expect(linked['employee_id'],3);
+    for (final key in ['user_id','password_hash','role','grants']) {
+      expect(linked[key],old[key]);
+    }
+    auth.linkEmployee(id,3,actor:owner);
+    expect(() => auth.linkEmployee(id,4,actor:owner),throwsA(isA<LocalAuthException>()));
+    expect(() => auth.linkEmployee(staff,3,actor:owner),throwsA(isA<LocalAuthException>()));
+    expect(db.select('SELECT employee_id FROM auth_users WHERE user_id=?',[staff]).single['employee_id'],2);
+  });
+
+  test('new accounts cannot share existing employee even when inactive or concurrently created', () async {
+    final (owner, staff) = await seed();
+    auth.setActive(staff,false,actor:owner);
+    await expectLater(auth.createUser(username:'tekrar',password:'sentetik-sifre',role:'Personel',employeeId:2),
+      throwsA(isA<LocalAuthException>().having((e)=>e.code,'code','employee_already_linked')));
+    Future<bool> attempt(String name) async {
+      try {
+        await auth.createUser(username:name,password:'sentetik-sifre',role:'Personel',employeeId:8);
+        return true;
+      } on LocalAuthException {return false;}
+    }
+    expect((await Future.wait([attempt('birinci'),attempt('ikinci')])).where((v)=>v),hasLength(1));
+  });
+
+  test('real POS core rejects absent, inactive or duplicated personel IDs', () async {
+    final (owner, _) = await seed();
+    db.execute('CREATE TABLE state_snapshot(id INTEGER PRIMARY KEY,payload TEXT NOT NULL)');
+    db.execute('INSERT INTO state_snapshot VALUES(1,?)',[jsonEncode({'employees':[
+      {'id':3,'active':true},{'id':4,'active':false},{'id':5},{'id':5}
+    ]})]);
+    for(final id in [4,5,99]) {
+      await expectLater(auth.createUser(username:'ornek$id',password:'sentetik-sifre',role:'Personel',employeeId:id),
+        throwsA(isA<LocalAuthException>().having((e)=>e.code,'code','invalid_employee')));
+    }
+    auth.linkEmployee(owner,3);
+    expect(auth.ownerEmployeeIds(),[3]);
+  });
+
 }

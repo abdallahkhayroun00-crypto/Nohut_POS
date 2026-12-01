@@ -24,7 +24,8 @@ class AgentInitialSyncTransport implements InitialSyncTransport {
     } on SyncNetworkException catch (e) {
       throw InitialSyncNetworkException(e.message);
     } on AgentTransportException catch (e) {
-      throw InitialSyncException(e.code, 'Bulut isteği reddetti ($method: ${e.code}).');
+      throw InitialSyncException(e.code, e.code == 'remote_migration_conflict'
+          ? initialSyncConflictMessage : 'Bulut isteği reddetti ($method: ${e.code}).');
     }
     if (r is! Map) throw InitialSyncException('invalid_response', 'Bulut yanıtı okunamadı ($method).');
     return Map<String, Object?>.from(r);
@@ -69,6 +70,15 @@ class AgentInitialSyncTransport implements InitialSyncTransport {
   @override
   Future<Map<String, Object?>> abort({required String migrationId, String? reason}) =>
       _call('nohut_agent_abort_initial_sync', {'p_migration_id': migrationId, 'p_reason': reason});
+
+  @override
+  Future<Map<String, Object?>> recoverUnbound({required String migrationId, required int snapshotRevision,
+      required int snapshotSeq, required String manifestSha256, required String localAuthorityEpoch}) =>
+      _call('nohut_agent_recover_unbound_initial_sync', {
+        'p_migration_id': migrationId, 'p_snapshot_revision': snapshotRevision,
+        'p_snapshot_seq': snapshotSeq, 'p_manifest_sha256': manifestSha256,
+        'p_local_authority_epoch': localAuthorityEpoch,
+      });
 
   @override
   Future<Map<String, Object?>> status({String? migrationId}) =>

@@ -66,6 +66,8 @@ import 'accounts_ui.dart';
 import 'notification_events.dart';
 import 'notifications_ui.dart';
 import 'agent_setup_ui.dart';
+import 'shared_integration_owner_ui.dart';
+import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'incremental_sync_runtime.dart';
 import 'incremental_sync_status.dart';
@@ -216,12 +218,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     fallback: PendingPlatformControl(tgo: tgo),
     api: () {
       final c = tgo.credentials;
-      if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
+      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
       return TgoReviewApi(c.supplierId, tgoHttpGet(c));
     },
     admin: () {
       final c = tgo.credentials;
-      if (!TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
+      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
           c == null || !c.valid) return null;
       return TgoMealAdmin(c);
     },
@@ -359,7 +361,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       store,
       apiFactory: () {
         final c = tgo.credentials;
-        if (!TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) {
+        if (!tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) {
           return null;
         }
         return TgoReviewApi(c.supplierId, tgoHttpGet(c));
@@ -3672,6 +3674,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     store: store,
     qrSync: qrSync,
     tgoIntegration: tgo,
+    secondaryIntegrationPanel: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? SecondaryIntegrationPanel(agentFile: FirstSyncController.agentVaultFile(store.filePath)) : null,
+    importSavedTrendyolConfig: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? () => confirmSavedIntegrationImport(context, agentFile: FirstSyncController.agentVaultFile(store.filePath), databaseFile: store.filePath, trendyolVault: tgo.vault, google: false) : null,
+    importSavedGoogleConfig: sharedIntegrationImportEnabled && !nohutTestBuild && defaultTargetPlatform == TargetPlatform.windows ? () => confirmSavedIntegrationImport(context, agentFile: FirstSyncController.agentVaultFile(store.filePath), databaseFile: store.filePath, trendyolVault: tgo.vault, google: true) : null,
     onTestOnlineSound: (platform) => unawaited(
       onlineSound.play(platform, 0).catchError((Object _) {}),
     ),

@@ -122,6 +122,13 @@ export function createTrendyolProxyHandler({
       return jsonResponse(403, { status: 'denied' });
     }
 
+    // The runtime config always sets verificationOnly. Full mode is available
+    // solely to injected synthetic tests until the production safety gate changes.
+    if (config.verificationOnly !== false &&
+        body.action !== 'verify' && body.action !== 'store_status_read') {
+      return jsonResponse(503, { status: 'proxy_disabled' });
+    }
+
     if (READ_ACTIONS.has(body.action)) {
       const retryAfterSeconds = checkReadRateLimit(agent.restaurantId.toLowerCase());
       if (retryAfterSeconds !== null) {

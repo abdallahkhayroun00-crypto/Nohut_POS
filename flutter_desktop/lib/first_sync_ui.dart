@@ -57,6 +57,7 @@ class FirstSyncController extends ChangeNotifier {
     required this.backup,
     required this.transport,
     DateTime Function()? clock,
+    this.requireCloudAuthority = false,
   }) : _clock = clock ?? (() => DateTime.now().toUtc()) {
     createInitialSyncTables(db);
     plan = currentInitialSyncPlan(db);
@@ -69,6 +70,7 @@ class FirstSyncController extends ChangeNotifier {
       FirstSyncController(
         db: store.authDatabase,
         store: store,
+        requireCloudAuthority: true,
         backup: () => backups.runNow(reason: 'first_sync'),
         transport: () async {
           if (!Platform.isWindows) return null;
@@ -89,9 +91,11 @@ class FirstSyncController extends ChangeNotifier {
   /// Null while no Windows agent is enrolled.
   final Future<InitialSyncTransport?> Function() transport;
   final DateTime Function() _clock;
+  final bool requireCloudAuthority;
 
   SnapshotBuild? build;
   int? builtRevision;
+  String? builtAuthorityEpoch;
   InitialSyncPlan? plan;
   bool busy = false, connected = false;
   String message = '';
@@ -131,12 +135,13 @@ class FirstSyncController extends ChangeNotifier {
   /// Step 2: identities, then a snapshot of the current revision.
   Future<void> prepare() => _guard(() async => _prepareNow());
 
-  void _prepareNow() {
+  void _prepareNow({String? cloudEpoch}) {
     store.prepareCloudOrderIdentities();
     final snap = store.read();
+    builtAuthorityEpoch = cloudEpoch ?? syncStateValue(db, 'authority_epoch') ?? 'unplanned';
     build = buildSnapshotCategories(db, state: snap.data, revision: snap.revision,
         sourceUpdatedAt: snap.updatedAt,
-        authorityEpoch: syncStateValue(db, 'authority_epoch') ?? 'unplanned',
+        authorityEpoch: builtAuthorityEpoch!,
         now: _clock());
     builtRevision = snap.revision;
     message = '';
@@ -148,25 +153,54 @@ class FirstSyncController extends ChangeNotifier {
       message = 'Anlık görüntü zaten donduruldu; yeniden dondurulmaz.';
       return;
     }
+    final t = await transport();
+    String? cloudEpoch;
+    if (t != null) {
+      final remote = await t.status();
+      if (blocksNewInitialSync(remote)) {
+        orphanedOwnPlan = plan?.status == 'aborted' && remote['migration_id'] == plan?.migrationId;
+        message = orphanedOwnPlan
+            ? 'Bu bilgisayarın eski, boş planı bulutta açık kalmış. "Eski planı güvenle kapat" ile kapatın.'
+            : initialSyncConflictMessage;
+        return;
+      }
+      final value = remote['authority_epoch'];
+      if (value is String) {
+        cloudEpoch = value.replaceAll('-', '').toLowerCase();
+        if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(cloudEpoch)) {
+          throw const InitialSyncException('invalid_cloud_authority', 'Bulut yetki dönemi doğrulanamadı.');
+        }
+        if (remote['checkpoint'] != null &&
+            syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() != cloudEpoch) {
+          throw const InitialSyncException('authority_recovery_required', 'Bulut senkronizasyon geçmişi var. Destek ile doğrulayın.');
+        }
+      } else if (requireCloudAuthority) {
+        throw const InitialSyncException('missing_cloud_authority', 'Bulut yetki dönemi okunamadı.');
+      }
+    } else if (requireCloudAuthority) {
+      throw const InitialSyncException('cloud_connection_required', 'Bulut bağlantısı olmadan plan dondurulamaz.');
+    }
     var b = build, rev = builtRevision;
-    if (b == null || rev == null) {
+    if (b == null || rev == null || (cloudEpoch != null && builtAuthorityEpoch != cloudEpoch)) {
       // The preview was lost (e.g. a failed attempt): prepare again, then freeze that exact snapshot.
-      _prepareNow();
+      _prepareNow(cloudEpoch: cloudEpoch);
       b = build;
       rev = builtRevision;
       if (b == null || rev == null) return;
     }
     try {
-      planInitialSync(db, snapshotRevision: rev, categories: b.categories, clock: _clock);
+      planInitialSync(db, snapshotRevision: rev, categories: b.categories, clock: _clock,
+          cloudAuthorityEpoch: cloudEpoch);
     } on InitialSyncException catch (e) {
       if (e.code != 'stale_snapshot') rethrow;
       // The POS changed since the preview. One bounded retry on a fresh snapshot, never over a frozen plan.
       build = null;
       builtRevision = null;
-      _prepareNow();
+      _prepareNow(cloudEpoch: cloudEpoch);
       final b2 = build, rev2 = builtRevision;
       if (b2 == null || rev2 == null) return;
-      planInitialSync(db, snapshotRevision: rev2, categories: b2.categories, clock: _clock);
+      planInitialSync(db, snapshotRevision: rev2, categories: b2.categories, clock: _clock,
+          cloudAuthorityEpoch: cloudEpoch);
     }
     message = 'Anlık görüntü donduruldu. Şimdi yedek alıp başlatabilirsiniz.';
   });
@@ -241,6 +275,44 @@ class FirstSyncController extends ChangeNotifier {
     await start();
   }
 
+  /// Set when a freeze found this computer's own, locally closed plan still
+  /// open in the cloud (the stuck shape after an older client auto-closed it).
+  bool orphanedOwnPlan = false;
+
+  /// True when the guarded recovery may be offered.
+  bool get recoverable {
+    final p = plan;
+    if (p == null || !InitialSyncRunner.canRecover(p)) return false;
+    return p.status == 'aborted' ? orphanedOwnPlan : true;
+  }
+
+  /// Owner-pressed, after confirmation: takes a verified backup, then safely
+  /// retires an unbound plan (see [InitialSyncRunner.recoverUnboundPlan]).
+  Future<void> recover() => _guard(() async {
+    final t = await transport();
+    if (t == null) {
+      message = 'Bulut bağlantısı yok; hiçbir şey değiştirilmedi.';
+      return;
+    }
+    final b = await backup();
+    final m = b.manifest;
+    if (!b.ok || m == null) {
+      message = 'Yedek alınamadı; hiçbir şey değiştirilmedi: ${b.message}';
+      return;
+    }
+    final r = await InitialSyncRunner(db, t, clock: _clock)
+        .recoverUnboundPlan(backup: VerifiedBackup(backupId: m.backupId, revision: m.revision));
+    if (currentInitialSyncPlan(db)?.lastError == 'unbound_local_epoch') {
+      orphanedOwnPlan = false;
+      build = null;
+      builtRevision = null;
+      builtAuthorityEpoch = null;
+      uploaded = 0;
+      total = 0;
+    }
+    message = r.message;
+  });
+
   Future<void> cancel() => _guard(() async {
     final t = await transport();
     if (t == null) {
@@ -305,6 +377,21 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
             crossAxisAlignment: CrossAxisAlignment.start, children: children)),
       ])),
     );
+  }
+
+  Future<void> _confirmRecover() async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Eski planı güvenle kapat'),
+      content: const Text('Bu plan, bulutun tanımadığı bir yetki dönemiyle dondurulmuş ve hiçbir veri gönderilmemiş. '
+          'Önce şifreli yedek alınıp doğrulanır. Bulut planı yalnızca boşsa kapatılır; bilgisayardaki siparişler, '
+          'menü ve kasa kayıtları değişmez. Ardından ilk senkronizasyonu yeniden başlatırsınız.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('first-sync-recover-confirm'),
+          onPressed: () => Navigator.pop(ctx, true), child: const Text('Kapat')),
+      ],
+    ));
+    if (ok == true) await c.recover();
   }
 
   Widget _summary(SnapshotBuild b) {
@@ -414,6 +501,13 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
               ]),
           ],
         ]),
+      if (c.recoverable)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            key: const ValueKey('first-sync-recover'),
+            onPressed: c.busy ? null : _confirmRecover,
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('Eski planı güvenle kapat')))),
       if (c.busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
       if (c.reconciliation != null)
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(c.reconciliation!.summary,

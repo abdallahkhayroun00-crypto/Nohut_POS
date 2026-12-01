@@ -12,9 +12,12 @@ import 'review_repository.dart';
 import 'review_sync_service.dart';
 import 'tgo_review_api.dart';
 import 'trendyol_go_readonly.dart';
+import 'trendyol_saved_config.dart';
 
 class TgoSettingsPanel extends StatefulWidget {
-  const TgoSettingsPanel({super.key, required this.integration});
+  const TgoSettingsPanel({super.key, required this.integration, this.importSavedConfig});
+  /// Inject only after the trusted owner-MFA endpoint is deployed.
+  final Future<int> Function()? importSavedConfig;
   final TrendyolGoReadonly integration;
   @override
   State<TgoSettingsPanel> createState() => _TgoSettingsPanelState();
@@ -22,7 +25,7 @@ class TgoSettingsPanel extends StatefulWidget {
 
 class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
   late final TextEditingController supplier, apiKey, apiSecret, email;
-  bool visible = false, saving = false, prefilled = false;
+  bool visible = false, saving = false, prefilled = false, sharing = false;
   void _hydrateCredentials() {
     if (prefilled || !mounted) return;
     final c = widget.integration.credentials;
@@ -88,6 +91,25 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<void> _shareSaved() async {
+    final action = widget.importSavedConfig;
+    if (action == null || sharing) return;
+    final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Buluta Güvenli Kaydet'),
+      content: const Text('Windows kasasında zaten kayıtlı Trendyol API bilgileri güvenli bulut kasasına aktarılacak. Yerel kayıt korunur; yeniden API bilgisi girmeniz gerekmez.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context,false),child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(context,true),child: const Text('Sahip olarak doğrula'))],
+    ));
+    if (approved != true || !mounted) return;
+    setState(() => sharing = true);
+    try {
+      await action();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kayıtlı API bilgileri bulutta güvenli olarak kaydedildi.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(savedConfigMessage(e))));
+    } finally { if (mounted) setState(() => sharing = false); }
   }
 
   @override
@@ -183,6 +205,9 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
                     icon: const Icon(Icons.save),
                     label: const Text('Güvenli Kaydet'),
                   ),
+                  if (widget.importSavedConfig != null)
+                    OutlinedButton.icon(onPressed: sharing || saving || s.credentials?.valid != true ? null : _shareSaved,
+                      icon: const Icon(Icons.cloud_upload_outlined), label: Text(sharing ? 'Kaydediliyor…' : 'Buluta Güvenli Kaydet')),
                   OutlinedButton.icon(
                     onPressed:
                         !TrendyolGoReadonly.liveSyncEnabled ||

@@ -78,7 +78,18 @@ void main() {
 
   setUp(() async {
     dir = Directory.systemTemp.createTempSync('nohut-qr-remote');
-    store = PosStore(databaseFile: '${dir.path}/db');
+    // Linked accounts must refer to real synthetic employee profiles.
+    // Seed at creation to preserve the revision-zero assumptions in LAN tests.
+    debugSeedEmployees = [
+      {'id': 2, 'name': 'Ayşe', 'active': true},
+      {'id': 3, 'name': 'Mert', 'active': true},
+      {'id': 4, 'name': 'Selin', 'active': true},
+    ];
+    try {
+      store = PosStore(databaseFile: '${dir.path}/db');
+    } finally {
+      debugSeedEmployees = null;
+    }
     auth = LocalAuth(store.authDatabase, iterations: 1000);
     await auth.createUser(username: 'sahip', password: 'owner-pass-1', role: 'Yönetici', isOwner: true);
     staffId = await auth.createUser(username: 'ayse', password: 'staff-pass-1', role: 'Personel', employeeId: 2);

@@ -73,6 +73,96 @@ function req(action: string, body: Record<string, unknown>, opts: { cookie?: str
 }
 const cookieOf = (r: Response) => (r.headers.get('Set-Cookie') ?? '').split(';')[0] ?? '';
 
+describe('Existing owner identity bridge', () => {
+  const ownerId = '30000000-0000-4000-8000-000000000003';
+  const ownerEnv = {...env, NOHUT_OWNER_USERNAME: 'owner1',
+    NOHUT_OWNER_LOCAL_USERNAME: 'Öwner1', NOHUT_OWNER_EMAIL: 'owner@example.test',
+    NOHUT_OWNER_USER_ID: ownerId};
+  function ownerFixture({wrongUuid = false, owner = true, mfa = true} = {}) {
+    const calls: string[] = [];
+    const passwords: string[] = [];
+    let pinSet = false;
+    const ok = (b: unknown) => new Response(JSON.stringify(b), {status:200});
+    const fetcher = async (url: string, init?: RequestInit) => {
+      const path = url.replace(env.SUPABASE_URL, '');
+      calls.push(path);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (path === '/auth/v1/token?grant_type=password') {
+        passwords.push(body.password);
+        return body.email === 'owner@example.test' && body.password === 'synthetic-strong-owner-password'
+          ? ok({access_token:'owner-access-before-mfa',refresh_token:'owner-refresh-before-mfa'})
+          : new Response('{}',{status:400});
+      }
+      if(path === '/auth/v1/user') return ok({id: wrongUuid ? DEV : ownerId,
+        factors: mfa ? [{id:'factor-1',factor_type:'totp',status:'verified'}] : []});
+      if(path === '/auth/v1/factors/factor-1/challenge') return ok({id:'challenge'});
+      if(path === '/auth/v1/factors/factor-1/verify') return body.code === '123456'
+        ? ok({access_token:'owner-access-after-mfa',refresh_token:'owner-refresh-after-mfa'})
+        : new Response('{}',{status:400});
+      if(path === '/rest/v1/rpc/nohut_register_device') return new Response(null,{status:204});
+      if(path === '/rest/v1/rpc/nohut_set_pin') {
+        pinSet = body.p_pin === '58291'; return new Response(null,{status:204});
+      }
+      if(path === '/rest/v1/rpc/nohut_whoami') return ok({status:'ok',username:'owner1',
+        role:'Yönetici',is_owner:owner,mfa:true,has_pin:pinSet,employee_id:12});
+      if(path === '/auth/v1/token?grant_type=refresh_token') return ok({
+        access_token:'owner-access-after-unlock',refresh_token:'owner-refresh-after-unlock'});
+      if(path === '/rest/v1/rpc/nohut_verify_pin') return ok(body.p_pin === '58291' ? 'ok' : 'wrong');
+      if(path === '/auth/v1/logout' || path === '/rest/v1/rpc/nohut_logout') return new Response(null,{status:204});
+      return new Response('{}',{status:404});
+    };
+    return {fetcher,calls,passwords};
+  }
+  const input = {client:'yonetici',username:'Öwner1',password:'synthetic-strong-owner-password',
+    code:'123456',pin:'58291'};
+  it('maps only the explicit local alias to the same existing owner, then unlocks with PIN', async () => {
+    const s = ownerFixture();
+    const bff = new LoginBff(ownerEnv,s.fetcher);
+    const r = await bff.handle(req('owner-login',input),'owner-login');
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).session.employee_id).toBe(12);
+    expect(s.passwords).toEqual(['synthetic-strong-owner-password']);
+    expect(s.calls).not.toContain('/auth/v1/signup');
+    expect(s.calls).not.toContain('/auth/v1/token?grant_type=refresh_token');
+    const unlocked = await bff.handle(req('unlock',{client:'yonetici',pin:'58291'},{cookie:cookieOf(r)}),'unlock');
+    expect(unlocked.status).toBe(200);
+    expect(s.passwords).toHaveLength(1);
+  });
+  it('blocks owner aliases from employee signup and PIN-only login without touching provider', async () => {
+    const s=ownerFixture();
+    const bff=new LoginBff(ownerEnv,s.fetcher);
+    for (const username of ['Öwner1','owner1']) {
+      expect((await bff.handle(req('activate',{username,code:'K7M2P9',pin:'58291'}),'activate')).status).toBe(403);
+      expect((await bff.handle(req('login',{username,pin:'58291'}),'login')).status).toBe(401);
+    }
+    expect(s.calls).toEqual([]);
+  });
+  it('refuses unknown alias, wrong UUID, missing MFA and wrong TOTP; no cookie or PIN', async () => {
+    for (const [opts,body] of [[{}, {...input,username:'another'}],[{wrongUuid:true},input],
+      [{mfa:false},input],[{}, {...input,code:'000000'}],[{}, {...input,client:'personel'}]] as const) {
+      const s=ownerFixture(opts);
+      const r=await new LoginBff(ownerEnv,s.fetcher).handle(req('owner-login',body),'owner-login');
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect(r.headers.get('Set-Cookie')).toBeNull();
+      expect(s.calls).not.toContain('/rest/v1/rpc/nohut_register_device');
+      expect(s.calls).not.toContain('/rest/v1/rpc/nohut_set_pin');
+    }
+  });
+  it('database non-owner is refused even with configured provider identity', async () => {
+    const s=ownerFixture({owner:false});
+    const r=await new LoginBff(ownerEnv,s.fetcher).handle(req('owner-login',input),'owner-login');
+    expect(r.status).toBe(403);
+    expect(r.headers.get('Set-Cookie')).toBeNull();
+    expect(s.calls).not.toContain('/rest/v1/rpc/nohut_set_pin');
+  });
+  it('employee activation still requires no real email, even with owner mapping configured', async () => {
+    const s=fakeSupabase();
+    const bff=new LoginBff(ownerEnv,s.fetcher);
+    expect((await bff.handle(req('activate',{username:'yeni',code:'K7M2P9',pin:'58291'}),'activate')).status).toBe(200);
+    expect(s.calls).toContain('/auth/v1/signup');
+  });
+});
+
 describe('Login BFF', () => {
   it('login sets only an HttpOnly refresh cookie and returns the session', async () => {
     const s = fakeSupabase();

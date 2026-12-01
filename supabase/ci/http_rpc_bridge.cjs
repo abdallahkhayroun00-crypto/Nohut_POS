@@ -29,6 +29,7 @@ const methods={
   nohut_agent_upload_snapshot_batch:['p_token','p_migration_id','p_batch_id','p_category','p_item_count','p_body_sha256','p_events'],
   nohut_agent_activate_initial_sync:['p_token','p_migration_id','p_expected_batches','p_expected_manifest_sha256'],
   nohut_agent_migration_status:['p_token','p_migration_id'],
+  nohut_agent_recover_unbound_initial_sync:['p_token','p_migration_id','p_snapshot_revision','p_snapshot_seq','p_manifest_sha256','p_local_authority_epoch'],
   nohut_daily_report_view:['p_device_id','p_client','p_permission_version','p_day'],
   nohut_notifications_list:['p_device_id','p_client','p_permission_version','p_limit'],
 };

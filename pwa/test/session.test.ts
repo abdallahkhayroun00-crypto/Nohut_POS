@@ -65,4 +65,17 @@ describe('session client', () => {
     expect(b.calls[0]!.auth).toBeNull();
     expect(b.calls[1]!.auth).toBe('Bearer access-synthetic-1');
   });
+  it('a disabled account clears the active session and remembered flag', async () => {
+    for (const client of ['personel', 'yonetici'] as const) {
+      const b = bff({ login: { status: 200, body: ok }, unlock: { status: 403, body: { error: 'inactive' } } });
+      const c = new SessionClient(client, b.fetcher);
+      expect((await c.login('deniz','58291')).ok).toBe(true);
+      expect(hasStoredSession()).toBe(true);
+      expect(await c.unlock('58291')).toEqual({ ok: false, error: 'inactive', status: 403 });
+      expect(c.accessToken).toBe('');
+      expect(hasStoredSession()).toBe(false);
+      expect(authMessage('inactive')).toContain('devre dışı');
+    }
+  });
+
 });

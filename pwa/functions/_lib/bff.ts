@@ -13,6 +13,11 @@ export interface BffEnv {
   SUPABASE_PUBLISHABLE_KEY?: string;
   /** Domain of the provider e-mail used for usernames. Default users.nohut.invalid */
   NOHUT_LOGIN_DOMAIN?: string;
+  // Server-side deployment configuration. Never derive an owner identity by transliteration.
+  NOHUT_OWNER_USERNAME?: string;
+  NOHUT_OWNER_LOCAL_USERNAME?: string;
+  NOHUT_OWNER_EMAIL?: string;
+  NOHUT_OWNER_USER_ID?: string;
 }
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
@@ -166,6 +171,7 @@ export class LoginBff {
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       switch (action) {
         case 'login': return await this.login(body, deviceId, client, ip);
+        case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
@@ -196,11 +202,75 @@ export class LoginBff {
     }
   }
 
+  private ownerAlias(input: string): boolean {
+    const normalize = (s: string) => s.trim().normalize('NFC').toLowerCase();
+    const alias = this.env.NOHUT_OWNER_USERNAME ?? '';
+    const local = this.env.NOHUT_OWNER_LOCAL_USERNAME ?? '';
+    return !!alias && (normalize(input) === normalize(alias) ||
+        (!!local && normalize(input) === normalize(local)));
+  }
+
+  /** Existing owner: new device requires existing strong provider password
+   *  and TOTP. Daily unlock uses the device PIN, never the provider password.
+   *  The UUID and aliases are explicitly configured, not supplied by clients. */
+  private async ownerLogin(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+    const alias = this.env.NOHUT_OWNER_USERNAME ?? '';
+    const email = this.env.NOHUT_OWNER_EMAIL ?? '';
+    const uid = this.env.NOHUT_OWNER_USER_ID ?? '';
+    if (!USERNAME.test(alias) || !email.includes('@') || !UUID.test(uid))
+      throw new BffError(503, 'not_configured');
+    const password = String(body.password ?? '');
+    const code = String(body.code ?? '');
+    const pin = String(body.pin ?? '');
+    if (client !== 'yonetici' || !this.ownerAlias(String(body.username ?? '')) ||
+        !password || password.length > 512 || !/^[0-9]{6}$/.test(code) || !/^[0-9]{5}$/.test(pin))
+      throw new BffError(401, 'invalid_credentials');
+    const throttleKey = 'owner-login|' + alias;
+    if (this.throttle.blocked(throttleKey) || this.throttle.blocked(throttleKey + '|' + ip))
+      throw new BffError(429, 'too_many_attempts');
+    let access = '';
+    try {
+      const t = await this.auth('token?grant_type=password', { email, password });
+      access = t.access_token;
+      if (typeof access !== 'string' || !access) throw new BffError(401, 'invalid_credentials');
+      const u = await this.auth('user', undefined, access, 'GET');
+      if (u?.id !== uid) throw new BffError(403, 'invalid_credentials');
+      const factor = (Array.isArray(u?.factors) ? u.factors : [])
+        .find((f: any) => f?.factor_type === 'totp' && f?.status === 'verified');
+      if (typeof factor?.id !== 'string') throw new BffError(403, 'mfa_not_enrolled');
+      const challenge = await this.auth('factors/' + encodeURIComponent(factor.id) + '/challenge', {}, access);
+      const verified = await this.auth('factors/' + encodeURIComponent(factor.id) + '/verify',
+        { challenge_id: challenge.id, code }, access);
+      access = verified.access_token;
+      if (typeof access !== 'string' || !access || typeof verified.refresh_token !== 'string')
+        throw new BffError(401, 'invalid_credentials');
+      // Register only the configured provider UUID, and check database-derived
+      // owner role and aal2 before issuing any session to the caller.
+      const checked = await this.auth('user', undefined, access, 'GET');
+      if (checked?.id !== uid) throw new BffError(403, 'invalid_credentials');
+      await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: String(body.label ?? '').slice(0,60) }, access);
+      const w = await this.whoami(access, deviceId, client);
+      if (w.is_owner !== true || w.mfa !== true || w.username !== alias)
+        throw new BffError(403, 'invalid_credentials');
+      await this.rpc('nohut_set_pin', { p_device_id: deviceId, p_pin: pin }, access);
+      const ready = await this.whoami(access, deviceId, client);
+      this.throttle.clear(throttleKey);
+      this.throttle.clear(throttleKey + '|' + ip);
+      return json(200, { session: ready, accessToken: access, expiresIn: verified.expires_in ?? 3600 }, setCookie(verified.refresh_token));
+    } catch (e) {
+      this.throttle.fail(throttleKey);
+      this.throttle.fail(throttleKey + '|' + ip);
+      if (access) await this.auth('logout', {}, access).catch(() => undefined);
+      throw e;
+    }
+  }
+
   /** Username + PIN (first login on a phone, or re-login). Registers this
    *  device and sets its daily PIN to the same value, then returns the session. */
   private async login(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const username = String(body.username ?? '').trim().toLowerCase();
     const pin = String(body.pin ?? '');
+    if (this.ownerAlias(username)) throw new BffError(401, 'owner_setup_required');
     if (!USERNAME.test(username) || !/^[0-9]{5,6}$/.test(pin)) throw new BffError(401, 'invalid_credentials');
     const t = await this.passwordTokens(username, await this.derive(pin, username), ip);
     const label = String(body.label ?? '').slice(0, 60);
@@ -224,6 +294,7 @@ export class LoginBff {
     const username = String(body.username ?? '').trim().toLowerCase();
     const code = String(body.code ?? '').trim().toUpperCase();
     const pin = String(body.pin ?? '');
+    if (this.ownerAlias(username)) throw new BffError(403, 'owner_setup_required');
     if (!USERNAME.test(username) || !/^[A-Z0-9]{6}$/.test(code)) throw new BffError(400, 'bad_request');
     if (!/^[0-9]{5}$/.test(pin)) throw new BffError(400, 'weak_pin');
     const password = await this.derive(pin, username);
@@ -292,6 +363,7 @@ export class LoginBff {
     if (body.currentPin != null) {
       const w = await this.whoami(access, deviceId, client);
       const username = String(w.username);
+      if (this.ownerAlias(username)) throw new BffError(403, 'owner_setup_required');
       // A wrong current PIN keeps the session: 403, so the page stays on the form.
       const t = await this.passwordTokens(username, await this.derive(String(body.currentPin), username), ip).catch((e: unknown) => {
         if (e instanceof BffError && e.status === 401) throw new BffError(403, 'invalid_credentials');
