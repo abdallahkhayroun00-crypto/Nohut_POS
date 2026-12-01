@@ -54,6 +54,12 @@ jobs:
       - name: Isolated TEST build rules (test / 00000, no live actions)
         working-directory: flutter_desktop
         run: flutter test test/test_build_test.dart --dart-define=NOHUT_TEST_BUILD=true
+      - name: Remote owner build configuration (synthetic, no network)
+        working-directory: flutter_desktop
+        run: flutter test test/remote_windows_build_test.dart --dart-define=NOHUT_REMOTE_WINDOWS_OWNER=true --dart-define=NOHUT_SUPABASE_URL=https://synthetic.supabase.co --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_only
+      - name: TEST cannot enable remote owner even with build defines
+        working-directory: flutter_desktop
+        run: flutter test test/remote_windows_build_test.dart --dart-define=NOHUT_TEST_BUILD=true --dart-define=NOHUT_REMOTE_WINDOWS_OWNER=true --dart-define=NOHUT_SUPABASE_URL=https://synthetic.supabase.co --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_only
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -89,7 +95,7 @@ jobs:
         env:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-        run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+        run: flutter build windows --release "--dart-define=NOHUT_REMOTE_WINDOWS_OWNER=true" "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
       - name: Bundle the Visual C++ runtime
         shell: pwsh
         run: |

@@ -39,6 +39,8 @@ class _RemoteLoginState extends State<_RemoteLogin> {
   final _password = TextEditingController();
   final _email = TextEditingController();
   final _totp = TextEditingController();
+  final _repeatPin = TextEditingController();
+  bool _recovering = false;
   RemoteVerificationKind? _verification;
   bool _busy = false, _authenticated = false;
   String _message = '';
@@ -50,7 +52,52 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     _password.dispose();
     _email.dispose();
     _totp.dispose();
+    _repeatPin.dispose();
     super.dispose();
+  }
+
+  void _toggleRecovery(bool enabled) {
+    if (_busy) return;
+    _pin.clear();
+    _repeatPin.clear();
+    _password.clear();
+    _email.clear();
+    _totp.clear();
+    setState(() { _recovering = enabled; _message = ''; _verification = null; });
+  }
+
+  Future<void> _submitRecovery() async {
+    final auth = widget.auth;
+    if (auth == null || auth is! RemotePinRecovery || _busy) return;
+    final recovery = auth as RemotePinRecovery;
+    if (!validRemoteIdentifier(_identifier.text) ||
+        !validNewRemotePin(_pin.text) || _pin.text != _repeatPin.text ||
+        _password.text.isEmpty || !validRemoteTotp(_totp.text) ||
+        (!_identifier.text.contains('@') && !_email.text.trim().contains('@'))) {
+      setState(() => _message = 'Sahip bilgilerini, 6 haneli doğrulama kodunu ve eşleşen güçlü 5 haneli yeni PIN girin.');
+      return;
+    }
+    final identifier = _identifier.text.trim(), pin = _pin.text,
+      password = _password.text, code = _totp.text, email = _email.text.trim();
+    _pin.clear(); _repeatPin.clear(); _password.clear(); _totp.clear();
+    setState(() { _busy = true; _message = ''; });
+    try {
+      final result = await recovery.recoverPin(identifier, pin, password, code, email: email);
+      if (!mounted) return;
+      setState(() {
+        if (result.status == RemoteLoginStatus.authenticated) {
+          _authenticated = true; _recovering = false; _identifier.clear(); _email.clear();
+        } else {
+          _message = result.status == RemoteLoginStatus.unavailable
+            ? 'Sonuç doğrulanamadı. Yeni PIN ile giriş yapmayı kontrol edin; otomatik tekrar yapılmadı.'
+            : 'Sahip doğrulaması veya PIN değişikliği reddedildi.';
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'İşlem doğrulanamadı. Otomatik tekrar yapılmadı.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -156,6 +203,33 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                   if (widget.auth == null || widget.authenticatedBuilder == null) ...[
                     const Text('Bulut girişi henüz etkin değil.', key: ValueKey('remote-unavailable'), textAlign: TextAlign.center),
                   ] else ...[
+                    if (_recovering) ...[
+                      const Text('PIN Değiştir / PIN’imi Unuttum', textAlign: TextAlign.center),
+                      TextField(key: const ValueKey('recovery-identifier'), controller: _identifier,
+                        enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı veya E-posta'),
+                        onChanged: (_) => setState(() {})),
+                      if (!_identifier.text.contains('@'))
+                        TextField(key: const ValueKey('recovery-email'), controller: _email,
+                          enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Sahip e-posta adresi')),
+                      TextField(key: const ValueKey('recovery-password'), controller: _password,
+                        enabled: !_busy, obscureText: true, decoration: const InputDecoration(labelText: 'Sahip bulut şifresi')),
+                      TextField(key: const ValueKey('recovery-totp'), controller: _totp,
+                        enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                        decoration: const InputDecoration(labelText: 'Google Authenticator (6 hane)')),
+                      TextField(key: const ValueKey('recovery-pin'), controller: _pin,
+                        enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                        decoration: const InputDecoration(labelText: 'Yeni PIN (5 haneli)')),
+                      TextField(key: const ValueKey('recovery-repeat'), controller: _repeatPin,
+                        enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                        decoration: const InputDecoration(labelText: 'Yeni PIN tekrar')),
+                      const SizedBox(height: 12),
+                      FilledButton(key: const ValueKey('recovery-submit'), onPressed: _busy ? null : _submitRecovery,
+                        child: Text(_busy ? 'Doğrulanıyor…' : 'Doğrula ve PIN’i Değiştir')),
+                      TextButton(onPressed: _busy ? null : () => _toggleRecovery(false), child: const Text('Girişe Dön')),
+                    ] else ...[
                     if (_verification == null) ...[
                       TextField(key: const ValueKey('remote-identifier'), controller: _identifier,
                         enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı veya E-posta')),
@@ -188,6 +262,10 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                       })),
                     if (_verification != null)
                       TextButton(onPressed: _busy ? null : _cancel, child: const Text('Vazgeç')),
+                    if (_verification == null && widget.auth is RemotePinRecovery)
+                      TextButton(key: const ValueKey('recovery-open'), onPressed: _busy ? null : () => _toggleRecovery(true),
+                        child: const Text('PIN Değiştir / PIN’imi Unuttum')),
+                    ],
                     if (_message.isNotEmpty) Text(_message, textAlign: TextAlign.center),
                   ],
                   const SizedBox(height: 8),
