@@ -15,6 +15,7 @@ import 'local_accounts.dart';
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'staff_cloud_invite_dialog.dart';
+import 'staff_cloud_invite_inspection.dart';
 
 const _sectionNames = {
   'menu': 'Menü', 'sync': 'Bulut & Senkronizasyon', 'backup': 'Yedekleme',
@@ -59,7 +60,8 @@ const operationNames = {
 
 class AccountsPanel extends StatefulWidget {
   const AccountsPanel({super.key, required this.auth, required this.employees,
-    this.yoneticiUrl, this.staffCloudInviteIssuer});
+    this.yoneticiUrl, this.staffCloudInviteIssuer, this.staffCloudInviteInspector});
+  final StaffCloudInviteInspector? staffCloudInviteInspector;
   /// Unset in production until the reviewed server contract and recovery gates
   /// are verified. Never substitute local PIN/account reset for cloud issuance.
   final StaffCloudInviteIssuer? staffCloudInviteIssuer;
@@ -342,7 +344,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
     String? error;
     CloudAccountLinkPlan? plan;
     final issuer = widget.staffCloudInviteIssuer;
-    final approved = await showDialog<CloudAccountLinkPlan>(context: context, builder: (c) => StatefulBuilder(
+    final inspector = widget.staffCloudInviteInspector;
+    final approved = await showDialog<({CloudAccountLinkPlan plan,bool inspect})>(context: context, builder: (c) => StatefulBuilder(
       builder: (context, update) => AlertDialog(
         title: const Text('Bulut hesabını eşleştir — ön kontrol'),
         content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
@@ -390,23 +393,36 @@ class _AccountsPanelState extends State<AccountsPanel> {
               }
             });
           }, child: const Text('Ön kontrol')),
+          if (plan != null && inspector != null)
+            TextButton(key: const ValueKey('cloud-invite-inspect'),
+              onPressed: () => Navigator.pop(c, (plan:plan!,inspect:true)),
+              child: const Text('Davet Durumunu Kontrol Et')),
           if (plan != null && issuer != null)
             FilledButton(key: const ValueKey('cloud-invite-continue'),
-              onPressed: () => Navigator.pop(c, plan),
+              onPressed: () => Navigator.pop(c, (plan:plan!,inspect:false)),
               child: const Text('Sahip doğrulamasına geç')),
         ],
       ),
     ));
-    if (!mounted || approved == null || issuer == null ||
-        widget.staffCloudInviteIssuer != issuer) return;
-    await showStaffCloudInviteDialog(context, plan: approved, issue: issuer,
-      revalidate: () {
-        if (!mounted || widget.staffCloudInviteIssuer != issuer) {
-          throw const CloudAccountLinkException('stale_or_inactive_link');
-        }
-        return CloudAccountLinkPlan.prepare(user: user, users: auth.users(),
-          employees: widget.employees, explicitAlias: approved.cloudUsername);
-      });
+    if (!mounted || approved == null) return;
+    CloudAccountLinkPlan freshPlan() {
+      if (!mounted || (approved.inspect
+          ? widget.staffCloudInviteInspector != inspector
+          : widget.staffCloudInviteIssuer != issuer)) {
+        throw const CloudAccountLinkException('stale_or_inactive_link');
+      }
+      return CloudAccountLinkPlan.prepare(user:user,users:auth.users(),
+        employees:widget.employees,explicitAlias:approved.plan.cloudUsername);
+    }
+    if (approved.inspect) {
+      if (inspector == null || widget.staffCloudInviteInspector != inspector) return;
+      await showStaffCloudInviteInspection(context,plan:approved.plan,
+        inspect:inspector,revalidate:freshPlan);
+    } else {
+      if (issuer == null || widget.staffCloudInviteIssuer != issuer) return;
+      await showStaffCloudInviteDialog(context,plan:approved.plan,
+        issue:issuer,revalidate:freshPlan);
+    }
   }
 
   Future<void> _passwordDialog(Json user) async {
