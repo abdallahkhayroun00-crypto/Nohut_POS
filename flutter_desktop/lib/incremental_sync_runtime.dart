@@ -132,6 +132,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     if (!canReconcile) return Future.value();
     final next = Future<void>.microtask(() async {
       try {
+        final originalError = status.lastError;
         final epoch = syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase();
         final ack = int.tryParse(syncStateValue(db, 'last_acked_seq') ?? '');
         final revision = int.tryParse(syncStateValue(db, 'last_acked_revision') ?? '');
@@ -141,7 +142,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
         }
         final cp = await (transport as ReconciliationCheckpoint).checkpointForEpoch(epoch);
         if (_closed) return;
-        if (!active || !status.stopped ||
+        if (!active || !status.stopped || status.lastError != originalError ||
             syncStateValue(db, 'remote_execution_blocked') != null ||
             syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() != epoch ||
             syncStateValue(db, 'last_acked_seq') != '$ack' ||
@@ -196,7 +197,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     final next = Future<void>.microtask(() async {
       try {
         if (!_closed && active) await worker.flush();
-        runtimeError = null;
+        if (!_closed && !status.stopped) runtimeError = null;
       } catch (_) {
         // Unanticipated local errors must remain visible, not repeatedly
         // retry an unknown transaction/ACK state.
