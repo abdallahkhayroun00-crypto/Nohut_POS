@@ -13,6 +13,11 @@ import 'package:nohut_falafel_desktop/sync_outbox.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:nohut_falafel_desktop/supabase_agent_transport.dart';
 
+import 'package:nohut_falafel_desktop/local_accounts.dart';
+import 'package:nohut_falafel_desktop/pos_store.dart';
+import 'package:nohut_falafel_desktop/pos_logic.dart';
+import 'package:nohut_falafel_desktop/staff_cloud_invite_service.dart';
+
 import 'support/synthetic_agent_secrets.dart';
 
 const restaurant = '10000000-0000-4000-8000-000000000001';
@@ -154,7 +159,12 @@ class FakeSupabase {
             body.containsKey('p_expires_hours')) {
           return reply(403, {});
         }
-        if (loseInviteAck) return reply(503, {});
+        if (loseInviteAck) {
+          // Simulate a committed invitation whose response was lost.
+          cloudInvites.add({'username': body['p_username'],
+            'pos_employee_id': body['p_pos_employee_id'], 'status': 'pending'});
+          return reply(503, {});
+        }
         return reply(200, {
           'invite_id': '60000000-0000-4000-8000-000000000006',
           'username': body['p_username'],
@@ -513,6 +523,71 @@ void main() {
     expect(CloudInviteDispatchGuard(inviteDb).status(12), 'dispatch_started');
     await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
     expect(cloud.inviteCalls, 1);
+  });
+
+  test('composed service preserves local login and refuses reissue after committed lost response and restart', () async {
+    final agent = await run();
+    final dir = Directory.systemTemp.createTempSync('nohut-staff-compose-');
+    final dbPath = '${dir.path}/synthetic.sqlite3';
+    debugSeedEmployees = [{'id':12,'name':'Synthetic Staff','active':true,
+      'role':'Personel','payType':'Saatlik','hourlyRate':100}];
+    final store = PosStore(databaseFile:dbPath);
+    debugSeedEmployees = null;
+    var closed = false;
+    PosStore? reopened;
+    try {
+      final auth = LocalAuth(store.authDatabase,iterations:1000);
+      await auth.createUser(username:'sample1',password:'staff-pass-1',role:'Personel',employeeId:12);
+      final login = await auth.login(username:'sample1',password:'staff-pass-1',
+        deviceId:'synthetic-phone-0001',client:'personel');
+      final db = store.authDatabase;
+      setSyncState(db,'authority_epoch',epoch.replaceAll('-',''));
+      setSyncState(db,'outbox_enabled','1');
+      setSyncState(db,'initial_sync_state','active');
+      setSyncState(db,'last_acked_seq','51');
+      setSyncState(db,'last_acked_revision','8394');
+      final user = auth.users().single;
+      final plan = CloudAccountLinkPlan.prepare(user:user,users:auth.users(),
+        employees:asMaps(store.read().data['employees']));
+      var loads = 0;
+      var ready = false;
+      final issuer = composeStaffCloudInviteIssuer(store:store,auth:auth,
+        authorityReady:()=>ready,loadAgent:() async {loads++;return agent;},
+        createProvisioner:provisioner);
+      Future<({String code,DateTime expiresAt})> submit() => issuer(plan:plan,
+        revalidate:()=>plan,email:'sahip@users.nohut.invalid',
+        password:'dogru-sifre-123',totpCode:'123456');
+      await expectLater(submit(),inviteFailure('cloud_sync_not_ready'));
+      expect(loads,0);
+      ready=true;
+      cloud.loseInviteAck=true;
+      await expectLater(submit(),inviteFailure('cloud_invite_outcome_unknown'));
+      expect(cloud.inviteCalls,1);
+      expect(cloud.cloudInvites,hasLength(1));
+      expect(CloudInviteDispatchGuard(db).status(12),'dispatch_started');
+      expect(auth.check(login.token,'personel').status,'ok');
+      expect(auth.users().single['grants'],user['grants']);
+      store.dispose();
+      closed=true;
+      reopened=PosStore(databaseFile:dbPath);
+      final restoredAuth=LocalAuth(reopened.authDatabase,iterations:1000);
+      final afterRestart=composeStaffCloudInviteIssuer(store:reopened,auth:restoredAuth,
+        authorityReady:()=>true,loadAgent:() async {loads++;return agent;},
+        createProvisioner:provisioner);
+      cloud.loseInviteAck=false;
+      await expectLater(afterRestart(plan:plan,revalidate:()=>plan,
+        email:'sahip@users.nohut.invalid',password:'dogru-sifre-123',totpCode:'123456'),
+        inviteFailure('cloud_invite_reconciliation_required'));
+      expect(cloud.inviteCalls,1);
+      expect(cloud.legacyInviteCalls,0);
+      expect(cloud.cloudInvites,hasLength(1));
+      expect(loads,1);
+    } finally {
+      debugSeedEmployees=null;
+      if (!closed) store.dispose();
+      reopened?.dispose();
+      dir.deleteSync(recursive:true);
+    }
   });
 
   group('setup bundle', () {
