@@ -8,6 +8,8 @@
 // No secret is needed: only the Supabase URL and the PUBLISHABLE key.
 // Accounts are signed in as `<username>@<NOHUT_LOGIN_DOMAIN>` in Supabase Auth.
 
+import type { OwnerPinBroker } from './owner-pin-broker';
+
 export interface BffEnv {
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
@@ -103,6 +105,8 @@ export class LoginBff {
     private env: BffEnv,
     private fetcher: Fetcher = fetch,
     private throttle = new Throttle(),
+    // Review-only injection. Pages production entrypoint does not supply this.
+    private readonly ownerPinBroker?: OwnerPinBroker,
   ) {}
 
   private get base(): string {
@@ -277,7 +281,13 @@ export class LoginBff {
         throw new BffError(401, 'invalid_credentials');
       // A previously enrolled owner may use the normal login form as well
       // as the PIN-only gate. Never derive a provider password for an owner.
-      if (!readCookie(request)) throw new BffError(401, 'owner_setup_required');
+      if (!readCookie(request)) {
+        if (!this.ownerPinBroker) throw new BffError(401, 'owner_setup_required');
+        const result = await this.ownerPinBroker.enroll({username,pin,deviceId,client});
+        if (!result.ok) throw new BffError(result.error === 'unavailable' ? 503 : 401, result.error);
+        return json(200, {session:result.profile,accessToken:result.session.accessToken,
+          expiresIn:result.session.expiresIn}, setCookie(result.session.refreshToken));
+      }
       return this.unlock(request, body, deviceId, client, ip, true);
     }
     if (!USERNAME.test(username) || !/^[0-9]{5,6}$/.test(pin)) throw new BffError(401, 'invalid_credentials');
@@ -333,6 +343,15 @@ export class LoginBff {
     return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }
 
+  private async validOwnerEntry(w: any, access: string, deviceId: string): Promise<boolean> {
+    if (w.is_owner !== true || w.username !== this.env.NOHUT_OWNER_USERNAME || w.has_pin !== true) return false;
+    if (w.mfa === true) return true;
+    // AAL1 is not MFA. Only the review-injected path accepts the exact
+    // separately verified PIN-enrolled session for routine app access.
+    return !!this.ownerPinBroker && w.mfa === false &&
+      await this.rpc('nohut_owner_pin_session_status',{p_device_id:deviceId},access) === 'pin_session';
+  }
+
   /** Reopen or idle unlock: PIN before token. The refresh token is rotated
    *  either way; the access token is released only after the PIN is ok. */
   private async unlock(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string, requireOwner = false) {
@@ -352,9 +371,7 @@ export class LoginBff {
         const provider = await this.auth('user', undefined, t.access_token, 'GET');
         const owner = await this.whoami(t.access_token, deviceId, client);
         if (provider?.id !== this.env.NOHUT_OWNER_USER_ID ||
-            owner.is_owner !== true || owner.mfa !== true ||
-            owner.username !== this.env.NOHUT_OWNER_USERNAME ||
-            owner.has_pin !== true) {
+            !await this.validOwnerEntry(owner,t.access_token,deviceId)) {
           return json(403, { error: 'invalid_credentials' }, rotated);
         }
       } catch {
@@ -365,8 +382,7 @@ export class LoginBff {
     if (verdict === 'ok') {
       this.throttle.clear(`pin|${ip}|${deviceId}`);
       const w = await this.whoami(t.access_token, deviceId, client);
-      if (requireOwner && (w.is_owner !== true || w.mfa !== true ||
-          w.username !== this.env.NOHUT_OWNER_USERNAME || w.has_pin !== true))
+      if ((requireOwner || w.is_owner === true) && !await this.validOwnerEntry(w,t.access_token,deviceId))
         return json(403, { error: 'invalid_credentials' }, rotated);
       return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, rotated);
     }
