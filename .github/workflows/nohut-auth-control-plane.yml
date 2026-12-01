@@ -40,6 +40,9 @@ jobs:
           psql_ci -d nohut_synthetic < supabase/ci/supabase_auth_stub.sql   # Supabase provides auth.uid() itself
           for f in supabase/migrations/*.sql; do echo "apply $f"; psql_ci -d nohut_synthetic < "$f"; done
           for t in supabase/tests/*.sql; do echo "test $t"; psql_ci -d nohut_synthetic < "$t"; done
+          psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/attempt-budget.review.sql
+          psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/attempt-budget.review.test.sql
+
       - name: Catalogue in the database equals docs/contracts/v1/permissions.json
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -70,4 +73,6 @@ jobs:
           psql_ci -U migrator -d nohut_plain < auth_api_test_plain.sql
           psql_ci -U migrator -d nohut_plain < windows_owner_session_test_plain.sql
           psql_ci -U migrator -d nohut_plain < windows_installation_approval_test_plain.sql
+          psql_ci -U migrator -d nohut_plain < supabase/review/owner-pin-entry/attempt-budget.review.sql
+          psql_ci -U migrator -d nohut_plain < supabase/review/owner-pin-entry/attempt-budget.review.test.sql
           echo 'PASS: auth control plane (superuser and plain owner), catalogue matches contract' >> "$GITHUB_STEP_SUMMARY"
