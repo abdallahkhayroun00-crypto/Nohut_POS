@@ -48,7 +48,7 @@ export const authErrors: Record<string, string> = {
   invalid_credentials: 'Giriş bilgileri hatalı.',
   owner_setup_required: 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
   mfa_not_enrolled: 'Önce Windows üzerinden bulut doğrulamasını kurun.',
-  invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
+  invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş, iptal edilmiş veya kilitlenmiş. Windows yöneticisinden geçerli yeni kod isteyin.',
   too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   weak_pin: 'PIN 5 haneli rakam olmalı.',
   invalid_pin: 'PIN hatalı.',

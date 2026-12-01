@@ -71,7 +71,7 @@ export function makeCan(snap: Snapshot, client: Client) {
 function statusChip(ctx: Ctx): HTMLElement {
   const f = freshness(ctx.snap.asOf, ctx.now, ctx.snap.posOnline);
   const cls = !ctx.snap.posOnline ? 'off' : f.level === 'fresh' ? 'ok' : 'warn';
-  const text = !ctx.snap.posOnline ? 'Kasa çevrimdışı' : f.level === 'fresh' ? 'Kasa bağlı' : f.label;
+  const text = !ctx.snap.posOnline ? (ctx.snap.fetchedAt ? 'Kasa durumu doğrulanmadı' : 'Kasa çevrimdışı') : f.level === 'fresh' ? 'Kasa bağlı' : f.label;
   return h('span', { class: `chip ${cls}`, role: 'status', title: `Son senkronizasyon: ${f.label}` }, h('span', { class: 'dot' }), text);
 }
 
@@ -98,7 +98,7 @@ export function shell(
     banners.push(h('div', { class: 'banner fixture' }, 'ÖRNEK VERİ — geliştirme ve test görünümü. Gerçek restoran verisi değildir.'));
   const f = freshness(ctx.snap.asOf, ctx.now, ctx.snap.posOnline);
   if (!ctx.snap.posOnline)
-    banners.push(h('div', { class: 'banner off' }, ic('alert', 18), `${f.label}. Kasa gerektiren işlemler kapalı.`));
+    banners.push(h('div', { class: 'banner off' }, ic('alert', 18), `${ctx.snap.fetchedAt && !ctx.snap.asOf ? 'Son senkronizasyon doğrulanmadı' : f.label}. Kasa gerektiren işlemler kapalı.`));
   else if (f.level === 'stale') banners.push(h('div', { class: 'banner warn' }, ic('clock', 18), `Veriler güncel olmayabilir — ${f.label}`));
   if (ctx.snap.pendingCommands > 0)
     banners.push(h('div', { class: 'banner info' }, ic('queue', 18), `${ctx.snap.pendingCommands} işlem kasanın onayını bekliyor`));

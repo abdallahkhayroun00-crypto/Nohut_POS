@@ -5,6 +5,7 @@ import { newRequestId } from '../shared/commands';
 import { categoryLabel, duration, hhmm, money, shortDay } from '../shared/format';
 import { menuScreen } from '../shared/menu';
 import type { OverviewOrder } from '../shared/model';
+import { channelComparison } from '../shared/overview-channels';
 import { findOperation, operations } from '../shared/permissions';
 import { profileScreen } from '../shared/profile';
 import type { AppDef } from '../shared/runtime';
@@ -18,7 +19,7 @@ const menuState = { q: '' };
 
 const pct = (d: number | null, what = 'önceki döneme') => (d === null ? 'karşılaştırma verisi yok' : `${d > 0 ? '+' : ''}${d.toLocaleString('tr-TR')}% ${what} göre`);
 const tone = (d: number | null) => (d === null ? undefined : d >= 0 ? 'good' : 'bad');
-const today = (ctx: Ctx) => ctx.snap.overview?.day ?? ctx.snap.asOf.slice(0, 10);
+const today = (ctx: Ctx) => ctx.snap.overview?.day || new Date(ctx.now.getTime() + 3 * 3600000).toISOString().slice(0, 10);
 
 function genel(ctx: Ctx) {
   const o = ctx.snap.overview;
@@ -29,11 +30,13 @@ function genel(ctx: Ctx) {
   // Today is still in progress: show yesterday's full figure, not a % that
   // compares a partial day with a whole one.
   const prev = sum(inRange(rows, samePeriodBefore('day', [day, day])));
-  const local = o.orders.filter((x) => !x.cancelled);
-  const gross = rows.length ? t.grossCents : local.reduce((n, x) => n + x.totalCents, 0) + o.online.reduce((n, x) => n + x.totalCents, 0);
-  const platform = o.online.reduce((n, x) => n + x.totalCents, 0);
+  const c = channelComparison(o.channelSales ?? (ctx.fixtures && rows.some(r => r.day === day) ? {
+    localGrossCents: t.grossCents - t.platformCents, localOrderCount: t.masaCount + t.gelalCount,
+    onlineGrossCents: t.platformCents, onlineOrderCount: t.onlineCount, onlineDeductionCents: null,
+  } : undefined));
+  const amount = (v: number | null) => v === null ? '—' : money(v);
+  const count = (v: number | null) => v === null ? '—' : String(v);
   const outstanding = o.openAccounts.reduce((n, x) => n + (x.dueCents ?? 0), 0);
-  const count = o.orderCount + o.online.length;
   const activeTables = ctx.snap.staff.orders.filter((x) => x.source === 'Masa').length;
   const pickups = ctx.snap.staff.orders.filter((x) => x.source === 'Gel-Al' && !x.deliveredAt).length;
   const peaks = peakHours(o.hourly);
@@ -44,25 +47,34 @@ function genel(ctx: Ctx) {
     h(
       'div',
       { class: 'status-strip' },
-      h('span', { class: `dot-label ${ctx.snap.posOnline ? 'ok' : 'off'}` }, ctx.snap.posOnline ? 'Restoran açık · kasa bağlı' : 'Kasa çevrimdışı'),
-      h('span', { class: 'muted' }, `${shortDay(day)} · son senkronizasyon ${hhmm(ctx.snap.asOf)}`),
+      h('span', { class: `dot-label ${ctx.snap.posOnline ? 'ok' : 'off'}` }, ctx.snap.posOnline ? 'Kasa bağlı' : 'Kasa durumu doğrulanmadı'),
+      h('span', { class: 'muted' }, `${shortDay(day)} · ${ctx.snap.asOf ? 'son senkronizasyon ' + hhmm(ctx.snap.asOf) : 'son senkronizasyon doğrulanmadı'}`),
     ),
     h(
       'div',
       { class: 'kpis hero-kpis' },
-      kpi('Brüt satış', money(gross), prev.grossCents ? `Dün: ${money(prev.grossCents)}` : undefined),
+      kpi('Bugünkü Ciro · Brüt', amount(c.gross), prev.grossCents ? `Dün: ${money(prev.grossCents)}` : undefined),
       kpi('Kasa tahsilatı', money(o.cashCents + o.cardCents), `Nakit ${money(o.cashCents)} · Kart ${money(o.cardCents)}`),
-      kpi('Platform satışı', money(platform), `${o.online.length} sipariş`),
+      kpi('Online brüt', amount(c.online), `${count(c.onlineOrders)} sipariş`),
       kpi('Açık bakiye', money(outstanding), `${o.openAccounts.length} hesap`, outstanding ? 'gold' : undefined),
     ),
     h(
       'div',
       { class: 'kpis' },
-      kpi('Sipariş', String(count), prev.orderCount ? `Dün: ${prev.orderCount}` : undefined),
-      kpi('Ortalama sipariş', money(count ? Math.round(gross / count) : 0)),
+      kpi('Sipariş', count(c.count), prev.orderCount ? `Dün: ${prev.orderCount}` : undefined),
+      kpi('Ortalama Sepet · Brüt', amount(c.grossAverage)),
       kpi('İade', money(t.refundCents)),
       kpi('Aktif masa / Gel-Al', `${activeTables} / ${pickups}`),
     ),
+    section('Masa + Gel-Al / Online karşılaştırması',
+      h('div', { class: 'kpis' },
+        kpi('Masa + Gel-Al', amount(c.local)),
+        kpi('Online kesinti', amount(c.deduction)),
+        kpi('Online net katkı', amount(c.onlineNet)),
+        kpi('Tümü · Kesinti sonrası', amount(c.net)),
+        kpi('Masa + Gel-Al · Ortalama', amount(c.localAverage)),
+        kpi('Tümü · Kesinti sonrası ortalama', amount(c.netAverage))),
+      h('p', { class: 'muted small' }, 'Kesinti sonrası tutarlar tahmindir; kâr, banka ödemesi veya aylık manuel gelir değildir. —: doğrulanmış günlük veri veya kesinti oranı eksik.')),
     est !== undefined
       ? h(
           'div',

@@ -81,7 +81,10 @@ function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed:
       const c = field('code', 'Aktivasyon kodu (6 karakter)', { maxlength: '7', autocapitalize: 'characters' });
       const n = field('pin', 'Seçeceğiniz 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, u, c, n, button);
-      form.addEventListener('submit', submit(() => client.activate(u.value.trim(), c.value, n.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.activate(u.value.trim(), c.value, n.value.trim()); }
+        finally { c.value = ''; n.value = ''; }
+      }, button));
     } else if (mode === 'unlock') {
       const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button,

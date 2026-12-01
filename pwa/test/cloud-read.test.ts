@@ -19,6 +19,8 @@ describe('cloud read', () => {
     expect(snap.staff.orders[0]!.batches[0]!.lines[0]!.price).toBe(125.5);
     expect(snap.staff.localMenu[0]!.id).toBe(42);
     expect(snap.posOnline).toBe(false);
+    expect(snap.asOf).toBe('');
+    expect(Number.isFinite(Date.parse(snap.fetchedAt!))).toBe(true);
     expect(snap.session.name).toBe('deniz');
   });
   it('refuses non-ok statuses and auth failures', async () => {
