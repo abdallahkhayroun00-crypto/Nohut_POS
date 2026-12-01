@@ -26,6 +26,16 @@ class FakeRemoteAuth implements RemoteWindowsAuth {
   Future<void> cancel() async { cancels++; }
 }
 
+class FakeRecoveryAuth extends FakeRemoteAuth implements RemotePinRecovery {
+  int recoveries = 0;
+  @override
+  Future<RemoteLoginResult> recoverPin(String identifier, String newPin,
+      String password, String totp, {String? email}) async {
+    recoveries++;
+    return next;
+  }
+}
+
 Future<void> enterLogin(WidgetTester tester) async {
   await tester.enterText(find.byKey(const ValueKey('remote-identifier')), 'synthetic@example.invalid');
   await tester.enterText(find.byKey(const ValueKey('remote-pin')), '12345');
@@ -91,6 +101,45 @@ void main() {
     auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
     await tester.tap(find.byKey(const ValueKey('remote-submit')));
     await tester.pumpAndSettle();
+    expect(find.text('Synthetic dashboard'), findsOneWidget);
+  });
+
+  testWidgets('recovery explains weak and mismatched PIN before invoking auth', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final auth = FakeRecoveryAuth();
+    await tester.pumpWidget(RemoteWindowsApp(auth: auth,
+      authenticatedBuilder: (_) => const Text('Synthetic dashboard')));
+    await tester.tap(find.byKey(const ValueKey('recovery-open')));
+    await tester.pumpAndSettle();
+    Future<void> fill(String field, String value) async {
+      final finder = find.byKey(ValueKey(field));
+      await tester.ensureVisible(finder);
+      await tester.enterText(finder, value);
+    }
+    Future<void> submit() async {
+      final finder = find.byKey(const ValueKey('recovery-submit'));
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    await fill('recovery-identifier', 'synthetic@example.invalid');
+    await tester.pumpAndSettle();
+    await fill('recovery-password', 'synthetic-password');
+    await fill('recovery-totp', '123456');
+    await fill('recovery-pin', '12345');
+    await fill('recovery-repeat', '12345');
+    await submit();
+    expect(find.text('Yeni PIN çok kolay. Ardışık, tekrarlı veya yaygın PIN kullanmayın.'), findsOneWidget);
+    expect(auth.recoveries, 0);
+    await fill('recovery-pin', '58291');
+    await submit();
+    expect(find.text('Yeni PIN ve PIN tekrarı eşleşmiyor.'), findsOneWidget);
+    expect(auth.recoveries, 0);
+    await fill('recovery-repeat', '58291');
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await submit();
+    expect(auth.recoveries, 1);
     expect(find.text('Synthetic dashboard'), findsOneWidget);
   });
 
