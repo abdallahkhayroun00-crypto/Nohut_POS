@@ -15,35 +15,47 @@ begin
     or p_pos_employee_id is null or p_pos_employee_id<=0 then
     raise exception 'invalid_first_link' using errcode='22023';
   end if;
-  -- One MVCC statement for both identity sources; the result is a snapshot,
-  -- never authorization to retry an uncertain dispatch. No cross-tenant
-  -- account, invite identifier, verifier, code or grants are returned.
+  -- One MVCC snapshot. Revoked, unconsumed generations with the exact
+  -- same identity are harmless history; conflicting aliases or consumed
+  -- generations without a matching account are never hidden.
+  with matched_users as (
+    select u.username,u.pos_employee_id,u.is_owner,u.active
+      from nohut_private.app_users u where u.restaurant_id=rid
+        and (u.username=uname or u.pos_employee_id=p_pos_employee_id)
+  ), matched_invites as (
+    select i.username,i.pos_employee_id,i.consumed_at,i.revoked_at,
+      i.expires_at,i.failed_attempts,i.max_attempts
+      from nohut_private.cloud_activation_invites i where i.restaurant_id=rid
+        and (i.username=uname or i.pos_employee_id=p_pos_employee_id)
+  )
   select
-    (select count(*) from nohut_private.app_users u where u.restaurant_id=rid
-       and (u.username=uname or u.pos_employee_id=p_pos_employee_id)),
-    (select count(*) from nohut_private.cloud_activation_invites i where i.restaurant_id=rid
-       and (i.username=uname or i.pos_employee_id=p_pos_employee_id)),
+    (select count(*) from matched_users),
+    (select count(*) from matched_invites),
     (select case when u.is_owner then 'conflict' when u.active then 'account_active' else 'account_inactive' end
-       from nohut_private.app_users u where u.restaurant_id=rid and u.username=uname
-         and u.pos_employee_id=p_pos_employee_id),
-    (select case when i.consumed_at is not null then 'consumed'
-      when i.revoked_at is not null then 'revoked'
-      when i.expires_at<=statement_timestamp() then 'expired'
-      when i.failed_attempts>=i.max_attempts then 'locked'
-      else 'pending' end
-       from nohut_private.cloud_activation_invites i where i.restaurant_id=rid
-         and i.username=uname and i.pos_employee_id=p_pos_employee_id
-       order by i.created_at desc,i.invite_id limit 1)
+      from matched_users u where u.username=uname and u.pos_employee_id=p_pos_employee_id),
+    case
+      when exists(select 1 from matched_invites i where i.username<>uname or i.pos_employee_id<>p_pos_employee_id)
+        or (select count(*) from matched_invites i where i.consumed_at is not null)>1
+        or (select count(*) from matched_invites i where i.consumed_at is null and i.revoked_at is null)>1
+        or (exists(select 1 from matched_invites i where i.consumed_at is not null)
+          and exists(select 1 from matched_invites i where i.consumed_at is null and i.revoked_at is null))
+        then 'conflict'
+      when exists(select 1 from matched_invites i where i.consumed_at is not null) then 'consumed'
+      when exists(select 1 from matched_invites i where i.consumed_at is null and i.revoked_at is null)
+        then (select case when i.expires_at<=statement_timestamp() then 'expired'
+          when i.failed_attempts>=i.max_attempts then 'locked' else 'pending' end
+          from matched_invites i where i.consumed_at is null and i.revoked_at is null limit 1)
+      when exists(select 1 from matched_invites) then 'revoked'
+      else null
+    end
   into n_users,n_invites,account_state,invite_state;
   result_state:=case
-    when n_users>1 or n_invites>1 then 'conflict'
-    when n_users=1 and account_state is null then 'conflict'
-    when n_invites=1 and invite_state is null then 'conflict'
-    when account_state='conflict' then 'conflict'
-    when n_users=1 and n_invites=1 and invite_state<>'consumed' then 'conflict'
+    when n_users>1 or (n_users=1 and account_state is null) then 'conflict'
+    when account_state='conflict' or invite_state='conflict' then 'conflict'
+    when n_users=1 and n_invites>0 and invite_state<>'consumed' then 'conflict'
     when n_users=1 then account_state
     when invite_state='consumed' then 'conflict'
-    when n_invites=1 then invite_state
+    when n_invites>0 then invite_state
     else 'not_found'
   end;
   return jsonb_build_object('status',result_state,'restaurant_id',rid,
