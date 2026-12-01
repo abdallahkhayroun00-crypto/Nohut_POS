@@ -415,8 +415,18 @@ class AgentProvisioner {
         }
         final Map<String, dynamic> result;
         try {
-          result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_issue_cloud_activation_invite'),
-            'POST', headers: headers, body: fresh.invitationArgs());
+          // First-link only. Never fall back to the legacy issuer, which can
+          // revoke an earlier invite. This endpoint is a review contract and
+          // must be deployed and independently verified before UI enablement.
+          final args = fresh.invitationArgs()..remove('p_expires_hours');
+          result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_issue_existing_staff_first_link'),
+            'POST', headers: headers, body: {
+              ...args,
+              'p_agent_token': agent.token,
+              'p_windows_device_id': device,
+              'p_expected_seq': checkpoint['last_acked_seq'],
+              'p_expected_revision': checkpoint['last_acked_revision'],
+            });
         } on Object catch (_) {
           // The server may have committed before the response was lost.
           // Never reissue automatically or expose a raw response/secret.
