@@ -70,11 +70,23 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     final auth = widget.auth;
     if (auth == null || auth is! RemotePinRecovery || _busy) return;
     final recovery = auth as RemotePinRecovery;
-    if (!validRemoteIdentifier(_identifier.text) ||
-        !validNewRemotePin(_pin.text) || _pin.text != _repeatPin.text ||
-        _password.text.isEmpty || !validRemoteTotp(_totp.text) ||
-        (!_identifier.text.contains('@') && !_email.text.trim().contains('@'))) {
-      setState(() => _message = 'Sahip bilgilerini, 6 haneli doğrulama kodunu ve eşleşen güçlü 5 haneli yeni PIN girin.');
+    final validation = !validRemoteIdentifier(_identifier.text)
+        ? 'Kullanıcı adınızı veya e-posta adresinizi girin.'
+        : (!_identifier.text.contains('@') && !_email.text.trim().contains('@'))
+            ? 'Geçerli sahip e-posta adresini girin.'
+            : _password.text.isEmpty
+                ? 'Sahip bulut şifresini girin.'
+                : !validRemoteTotp(_totp.text)
+                    ? 'Google Authenticator kodu 6 rakam olmalıdır.'
+                    : !validRemotePin(_pin.text)
+                        ? 'Yeni PIN tam 5 rakam olmalıdır.'
+                        : !validNewRemotePin(_pin.text)
+                            ? 'Yeni PIN çok kolay. Ardışık, tekrarlı veya yaygın PIN kullanmayın.'
+                            : _pin.text != _repeatPin.text
+                                ? 'Yeni PIN ve PIN tekrarı eşleşmiyor.'
+                                : null;
+    if (validation != null) {
+      setState(() => _message = validation);
       return;
     }
     final identifier = _identifier.text.trim(), pin = _pin.text,
@@ -185,47 +197,70 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Card(
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+              child: Padding(
+              padding: const EdgeInsets.all(28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.cloud_outlined, size: 56),
+                  Icon(_recovering ? Icons.lock_reset_outlined : Icons.cloud_outlined,
+                      size: 40, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 16),
-                  Text('Uzak Bilgisayar', textAlign: TextAlign.center,
+                  Text(_recovering ? 'PIN Değiştir' : 'Uzak Bilgisayar', textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 12),
-                  const Text('İnternet üzerinden mevcut işletmenize bağlanın.', textAlign: TextAlign.center),
+                  Text(_recovering
+                      ? 'Sahip hesabınızı doğrulayın ve bu cihaz için yeni PIN belirleyin.'
+                      : 'İnternet üzerinden mevcut işletmenize bağlanın.', textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   if (widget.auth == null || widget.authenticatedBuilder == null) ...[
                     const Text('Bulut girişi henüz etkin değil.', key: ValueKey('remote-unavailable'), textAlign: TextAlign.center),
                   ] else ...[
                     if (_recovering) ...[
-                      const Text('PIN Değiştir / PIN’imi Unuttum', textAlign: TextAlign.center),
+                      Text('1. Sahip hesabı', style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 10),
                       TextField(key: const ValueKey('recovery-identifier'), controller: _identifier,
                         enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı veya E-posta'),
                         onChanged: (_) => setState(() {})),
-                      if (!_identifier.text.contains('@'))
+                      if (!_identifier.text.contains('@')) ...[
+                        const SizedBox(height: 14),
                         TextField(key: const ValueKey('recovery-email'), controller: _email,
-                          enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Sahip e-posta adresi')),
+                          enabled: !_busy, autocorrect: false, keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(labelText: 'Sahip e-posta adresi')),
+                      ],
+                      const SizedBox(height: 14),
                       TextField(key: const ValueKey('recovery-password'), controller: _password,
                         enabled: !_busy, obscureText: true, decoration: const InputDecoration(labelText: 'Sahip bulut şifresi')),
+                      const SizedBox(height: 14),
                       TextField(key: const ValueKey('recovery-totp'), controller: _totp,
                         enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
                         decoration: const InputDecoration(labelText: 'Google Authenticator (6 hane)')),
+                      const SizedBox(height: 22),
+                      Text('2. Yeni cihaz PIN’i', style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 10),
                       TextField(key: const ValueKey('recovery-pin'), controller: _pin,
                         enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
                         decoration: const InputDecoration(labelText: 'Yeni PIN (5 haneli)')),
+                      const SizedBox(height: 14),
                       TextField(key: const ValueKey('recovery-repeat'), controller: _repeatPin,
                         enabled: !_busy, obscureText: true, keyboardType: TextInputType.number,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
                         decoration: const InputDecoration(labelText: 'Yeni PIN tekrar')),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
+                      Text('Ardışık veya tekrarlı rakamlardan kaçının.',
+                        style: Theme.of(context).textTheme.bodySmall),
+                      const SizedBox(height: 20),
                       FilledButton(key: const ValueKey('recovery-submit'), onPressed: _busy ? null : _submitRecovery,
                         child: Text(_busy ? 'Doğrulanıyor…' : 'Doğrula ve PIN’i Değiştir')),
                       TextButton(onPressed: _busy ? null : () => _toggleRecovery(false), child: const Text('Girişe Dön')),
@@ -266,11 +301,26 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                       TextButton(key: const ValueKey('recovery-open'), onPressed: _busy ? null : () => _toggleRecovery(true),
                         child: const Text('PIN Değiştir / PIN’imi Unuttum')),
                     ],
-                    if (_message.isNotEmpty) Text(_message, textAlign: TextAlign.center),
+                    if (_message.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(_message, key: const ValueKey('remote-auth-message'),
+                            style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer)),
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 8),
                   const Text('Bu mod ana kasa oluşturmaz veya yerel verileri değiştirmez.', textAlign: TextAlign.center),
                 ],
+              ),
               ),
             ),
           ),
