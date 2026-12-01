@@ -365,7 +365,8 @@ class AgentProvisioner {
           throw const ProvisioningException('restaurant_mismatch');
         }
         final fresh = revalidate();
-        if (fresh.localUsername != plan.localUsername ||
+        if (fresh.localUserId != plan.localUserId ||
+            fresh.localUsername != plan.localUsername ||
             jsonEncode(fresh.invitationArgs()) != jsonEncode(plan.invitationArgs())) {
           throw const ProvisioningException('cloud_link_stale');
         }
