@@ -160,6 +160,25 @@ void main() {
     expect((await a.overview())['orderCount'], 3);
   });
 
+  test('PIN-only reopen requires an enrolled device and a valid server PIN', () async {
+    final s = SyntheticServer(), v = MemoryVault();
+    final fresh = api(v, s);
+    expect((await fresh.resumeWithPin('83924')).status, RemoteLoginStatus.refused);
+    expect(s.calls, isEmpty);
+    await enroll(fresh);
+    final reopened = api(v, s);
+    s.verdict = 'wrong';
+    expect((await reopened.resumeWithPin('11111')).status, RemoteLoginStatus.refused);
+    await expectLater(reopened.overview(), throwsA(isA<RemoteRequestError>()));
+    s.verdict = 'ok';
+    expect((await reopened.resumeWithPin('83924')).status, RemoteLoginStatus.authenticated);
+    expect((await reopened.overview())['orderCount'], 3);
+    s.owner = false;
+    expect((await reopened.resumeWithPin('83924')).status, RemoteLoginStatus.refused);
+    expect(v.data, isNull);
+    await expectLater(reopened.overview(), throwsA(isA<RemoteRequestError>()));
+  });
+
   test('non-owner or missing MFA cannot obtain remote access or persist tokens', () async {
     for (final missingOwner in [true, false]) {
       final s = SyntheticServer()..owner = !missingOwner..mfa = missingOwner;
