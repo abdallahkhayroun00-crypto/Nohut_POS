@@ -31,6 +31,24 @@ StaffCloudInviteIssuer? releasedStaffCloudInviteIssuer({
   required bool Function() authorityReady,
 }) {
   if (!staffCloudFirstLinkReleased || !Platform.isWindows) return null;
+  final file = FirstSyncController.agentVaultFile(store.filePath);
+  final vault = WindowsVault(file);
+  return composeStaffCloudInviteIssuer(
+    store: store, auth: auth, authorityReady: authorityReady,
+    loadAgent: () => AgentCredentials.load(vault),
+    createProvisioner: () => AgentProvisioner(secrets: WindowsAgentSecrets(vault),
+      state: FileProvisioningState(File('${file.path}.device'))));
+}
+
+/// Shared composition; injection exists for disposable synthetic tests only.
+/// The production caller above is the only live application entry point.
+StaffCloudInviteIssuer composeStaffCloudInviteIssuer({
+  required PosStore store,
+  required LocalAuth auth,
+  required bool Function() authorityReady,
+  required Future<AgentCredentials?> Function() loadAgent,
+  required AgentProvisioner Function() createProvisioner,
+}) {
   return ({required plan, required revalidate, required email,
       required password, required totpCode}) async {
     final db = store.authDatabase;
@@ -69,15 +87,12 @@ StaffCloudInviteIssuer? releasedStaffCloudInviteIssuer({
     if (guard.status(plan.employeeId) != null) {
       throw const ProvisioningException('cloud_invite_reconciliation_required');
     }
-    final file = FirstSyncController.agentVaultFile(store.filePath);
-    final vault = WindowsVault(file);
     final AgentCredentials? agent;
-    try { agent = await AgentCredentials.load(vault); }
+    try { agent = await loadAgent(); }
     catch (_) { throw const ProvisioningException('cloud_sync_not_ready'); }
     if (agent == null) throw const ProvisioningException('cloud_sync_not_ready');
     freshPlan();
-    final provisioner = AgentProvisioner(secrets: WindowsAgentSecrets(vault),
-      state: FileProvisioningState(File('${file.path}.device')));
+    final provisioner = createProvisioner();
     try {
       // Provisioner verifies owner, server checkpoint and reserves the
       // employee atomically just before dispatch, with no legacy fallback.
