@@ -46,8 +46,12 @@ export class ReviewOwnerSessionIssuer implements OwnerPinBrokerPorts {
     return result;
   }
   async whoami(accessToken:string,deviceId:string) {
-    return this.call('/rest/v1/rpc/nohut_whoami',this.config.publicKey,accessToken,'POST',
+    const who = await this.call('/rest/v1/rpc/nohut_whoami',this.config.publicKey,accessToken,'POST',
       {p_device_id:deviceId,p_client:'yonetici'});
+    const status = await this.call('/rest/v1/rpc/nohut_owner_pin_session_status',this.config.publicKey,accessToken,'POST',
+      {p_device_id:deviceId});
+    if(status!=='pin_session') throw new Error('invalid_pin_session_provenance');
+    return who;
   }
   async revokeSession(accessToken:string,deviceId:string): Promise<void> {
     try {
