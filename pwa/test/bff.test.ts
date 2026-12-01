@@ -129,6 +129,38 @@ describe('Existing owner identity bridge', () => {
     expect(unlocked.status).toBe(200);
     expect(s.passwords).toHaveLength(1);
   });
+  it('enrolled owner can use the normal username and PIN form without a new verification challenge', async () => {
+    const s = ownerFixture();
+    const bff = new LoginBff(ownerEnv,s.fetcher);
+    const enrolled = await bff.handle(req('owner-login',input),'owner-login');
+    expect(enrolled.status).toBe(200);
+    const before = s.calls.length;
+    const wrong = await bff.handle(req('login',{client:'yonetici',username:'owner1',pin:'83924'},
+      {cookie:cookieOf(enrolled)}),'login');
+    expect(wrong.status).toBe(403);
+    expect((await wrong.json()).accessToken).toBeUndefined();
+    const right = await bff.handle(req('login',{client:'yonetici',username:'Öwner1',pin:'58291'},
+      {cookie:cookieOf(wrong)}),'login');
+    expect(right.status).toBe(200);
+    expect((await right.json()).session.is_owner).toBe(true);
+    const calls = s.calls.slice(before);
+    expect(calls).toContain('/rest/v1/rpc/nohut_verify_pin');
+    expect(calls).not.toContain('/auth/v1/token?grant_type=password');
+    expect(calls).not.toContain('/auth/v1/factors/factor-1/challenge');
+    expect(calls).not.toContain('/rest/v1/rpc/nohut_set_pin');
+    expect(calls).not.toContain('/rest/v1/rpc/nohut_register_device');
+  });
+  it('normal owner login never releases a token to a mismatched provider or non-owner cookie', async () => {
+    for (const options of [{wrongUuid:true},{owner:false}]) {
+      const s = ownerFixture(options);
+      const bff = new LoginBff(ownerEnv,s.fetcher);
+      const r = await bff.handle(req('login',{client:'yonetici',username:'owner1',pin:'58291'},
+        {cookie:COOKIE+'=synthetic-foreign-cookie'}),'login');
+      expect(r.status).toBe(403);
+      expect((await r.json()).accessToken).toBeUndefined();
+      expect(s.calls).not.toContain('/rest/v1/rpc/nohut_verify_pin');
+    }
+  });
   it('replaces only the browser PIN after fresh owner verification; failed TOTP does not write a PIN', async () => {
     const s = ownerFixture();
     const bff = new LoginBff(ownerEnv,s.fetcher);
