@@ -418,7 +418,7 @@ void main() {
     final sent = cloud.bodies.map((b) => b.isEmpty ? {} : jsonDecode(b))
         .whereType<Map>().singleWhere((b) => b.containsKey('p_grants'));
     expect(sent, {
-      ...staffPlan().invitationArgs()..remove('p_expires_hours'),
+      ...(staffPlan().invitationArgs()..remove('p_expires_hours')),
       'p_agent_token': agent.token,
       'p_windows_device_id': state.id,
       'p_expected_seq': 51,
