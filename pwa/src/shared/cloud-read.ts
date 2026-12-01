@@ -4,6 +4,7 @@
 import type { CloudConfig } from './cloud';
 import type { OwnerOverview, OverviewOrder, Snapshot, StaffState } from './model';
 import type { SessionInfo } from './session';
+import { readChannelSales } from './overview-channels';
 
 export class ReadRefused extends Error {
   constructor(readonly code: string) { super(code); }
@@ -60,6 +61,7 @@ export function toOverview(raw: any): OwnerOverview {
   });
   const hourly = list(o.hourly).map((n) => num(n));
   return {
+    channelSales: readChannelSales(o),
     day: String(o.day ?? ''), cashCents: num(o.cashCents), cardCents: num(o.cardCents), orderCount: num(o.orderCount),
     orders: list(o.orders).map(order), openAccounts: list(o.openAccounts).map(order), online: list(o.online).map(order),
     staff: [], hourly: hourly.length === 24 ? hourly : Array.from({ length: 24 }, () => 0), reviews: [],
@@ -123,7 +125,9 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     ownWorkWeek = toOwnWorkWeek(work, employeeId);
   }
   return {
-    asOf: now.toISOString(),
+    // The current staff/overview contract supplies no verified common source watermark.
+    asOf: '',
+    fetchedAt: now.toISOString(),
     revision: 0,
     // The cloud copy cannot know whether the Windows POS is up; never claim it is.
     posOnline: false,

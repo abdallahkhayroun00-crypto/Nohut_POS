@@ -82,6 +82,7 @@ describe('Existing owner identity bridge', () => {
     const calls: string[] = [];
     const passwords: string[] = [];
     let pinSet = false;
+    let actualPin = '';
     const ok = (b: unknown) => new Response(JSON.stringify(b), {status:200});
     const fetcher = async (url: string, init?: RequestInit) => {
       const path = url.replace(env.SUPABASE_URL, '');
@@ -101,14 +102,14 @@ describe('Existing owner identity bridge', () => {
         : new Response('{}',{status:400});
       if(path === '/rest/v1/rpc/nohut_register_device') return new Response(null,{status:204});
       if(path === '/rest/v1/rpc/nohut_set_pin') {
-        pinSet = body.p_pin === '58291'; return new Response(null,{status:204});
+        actualPin = body.p_pin; pinSet = /^[0-9]{5}$/.test(actualPin); return new Response(null,{status:204});
       }
       if(path === '/rest/v1/rpc/nohut_whoami') return ok({status:'ok',username:'owner1',
         role:'Yönetici',is_owner:owner,mfa:true,has_pin:pinSet,employee_id:12});
       if(path === '/auth/v1/token?grant_type=refresh_token') return ok({
         access_token:'owner-access-after-unlock',refresh_token:'owner-refresh-after-unlock'});
-      if(path === '/rest/v1/rpc/nohut_verify_pin') return ok(body.p_pin === '58291' ? 'ok' : 'wrong');
-      if(path === '/auth/v1/logout' || path === '/rest/v1/rpc/nohut_logout') return new Response(null,{status:204});
+      if(path === '/rest/v1/rpc/nohut_verify_pin') return ok(body.p_pin === actualPin ? 'ok' : 'wrong');
+      if(path === '/auth/v1/logout' || path === '/auth/v1/logout?scope=local' || path === '/rest/v1/rpc/nohut_logout') return new Response(null,{status:204});
       return new Response('{}',{status:404});
     };
     return {fetcher,calls,passwords};
@@ -127,6 +128,26 @@ describe('Existing owner identity bridge', () => {
     const unlocked = await bff.handle(req('unlock',{client:'yonetici',pin:'58291'},{cookie:cookieOf(r)}),'unlock');
     expect(unlocked.status).toBe(200);
     expect(s.passwords).toHaveLength(1);
+  });
+  it('replaces only the browser PIN after fresh owner verification; failed TOTP does not write a PIN', async () => {
+    const s = ownerFixture();
+    const bff = new LoginBff(ownerEnv,s.fetcher);
+    const first = await bff.handle(req('owner-login',input),'owner-login');
+    expect(first.status).toBe(200);
+    const writes = () => s.calls.filter(x => x.endsWith('/nohut_set_pin')).length;
+    const failed = await bff.handle(req('owner-login',{...input,code:'000000',pin:'83924'}),'owner-login');
+    expect(failed.status).toBe(401);
+    expect(failed.headers.get('Set-Cookie')).toBeNull();
+    expect(writes()).toBe(1);
+    expect(s.calls).toContain('/auth/v1/logout?scope=local');
+    const reset = await bff.handle(req('owner-login',{...input,pin:'83924'}),'owner-login');
+    expect(reset.status).toBe(200);
+    expect(writes()).toBe(2);
+    expect(s.calls).not.toContain('/auth/v1/signup');
+    const old = await bff.handle(req('unlock',{client:'yonetici',pin:'58291'},{cookie:cookieOf(reset)}),'unlock');
+    expect(old.status).toBe(403);
+    const renewed = await bff.handle(req('unlock',{client:'yonetici',pin:'83924'},{cookie:cookieOf(reset)}),'unlock');
+    expect(renewed.status).toBe(200);
   });
   it('blocks owner aliases from employee signup and PIN-only login without touching provider', async () => {
     const s=ownerFixture();

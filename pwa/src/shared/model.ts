@@ -149,7 +149,17 @@ export interface OverviewOrder {
   owner?: string;
 }
 
+/** Daily Windows-equivalent sales, not collections or settlement. Null means unknown. */
+export interface ChannelSales {
+  localGrossCents: number;
+  localOrderCount: number;
+  onlineGrossCents: number | null;
+  onlineOrderCount: number | null;
+  onlineDeductionCents: number | null;
+}
+
 export interface OwnerOverview {
+  channelSales?: ChannelSales;
   day: string;
   cashCents: number;
   cardCents: number;
@@ -229,7 +239,10 @@ export interface Session {
 
 /** One synchronized view, always with the time it describes. */
 export interface Snapshot {
+  /** Empty when the server has not provided a trustworthy source timestamp. */
   asOf: string;
+  /** HTTP fetch time is not a source synchronization time. */
+  fetchedAt?: string;
   revision: number;
   /** Is the Windows POS (the authority) online right now? */
   posOnline: boolean;

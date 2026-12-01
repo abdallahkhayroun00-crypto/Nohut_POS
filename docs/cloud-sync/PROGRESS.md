@@ -23,6 +23,14 @@ Owner-directed narrow ChatGPT continuation on existing draft #104; no competing 
 
 ChatGPT narrow owner-requested claim: compare today's Masa + Gel-Al and all-channel sales/average basket. Reuse Finans deliveryNetEstimates, including platform snapshot gross base, effective configured deductions and delivered live orders only. Unknown rate remains unknown, no monthly manual income allocated to daily sales; gross ciro and cash reconciliation unchanged in meaning. Card 1 shows local, online gross/deduction/net contribution and estimated all-channel net; card 3 shows local and all-channel gross/net average. No data writes, QR changes or financial transactions. Coordinate with Claude's #87 redesign (comment 7323222545); preserve these metrics when rebasing that visual branch. Synthetic tests added; CI pending.
 
+## Owner request — PWA parity for #104–106 (2026-12-01)
+
+ChatGPT narrow PWA consumer claim, no competing backend migration. #104: cloud read no longer mislabels fetch time as last sync; unknown primary status is explicit, recovery remains Windows-only. #105: retain existing BFF activation and same identity contract; clear submitted code/PIN and communicate revoked/renewed codes. Actual first-link issuer remains gated on Windows and review-only SQL. #106: display local and online gross/deduction/net/average without duplicate legacy platform mirrors; strict optional same-day channelSales consumer, missing verified data remains unknown. Current nohut_owner_overview has no delivered-platform invoice/deduction summary; do not derive it from overlapping orders/online arrays or monthly finance. Backend dependency: publish exact daySales/platform_net values from Windows through authorized projection (day, localGrossCents, localOrderCount, onlineGrossCents, onlineOrderCount, onlineDeductionCents nullable) with proven source watermark, tenant/permission validation and regression before real totals are shown. Existing legacy local gross only is displayed. Synthetic consumer tests added; CI pending. No production deployment, QR or credential changes.
+
+## Owner request — PWA owner PIN recovery (2026-12-02)
+
+Extend #109 with explicit PIN Değiştir / PIN’imi Unuttum from Yönetici login and trusted-device unlock. Reuse existing configured owner identity and owner-login BFF (fresh provider password + verified TOTP, same browser device ID, no signup/password change or account-wide PIN reset), matching strong five-digit PIN, clear secret fields, prevent concurrent form actions, require final owner/AAL2/PIN response before cookie. Failure logout scoped to attempted provider session. Personel displays contact-owner guidance, no owner-MFA bypass or duplicate activation. Synthetic BFF and happy-dom gate tests added. No live account changed, no production deployment; CI and physical owner login pending.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.

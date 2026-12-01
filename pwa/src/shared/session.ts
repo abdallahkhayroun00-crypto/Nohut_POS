@@ -48,7 +48,7 @@ export const authErrors: Record<string, string> = {
   invalid_credentials: 'Giriş bilgileri hatalı.',
   owner_setup_required: 'Yeni yönetici cihazı için sahip doğrulamasını kullanın.',
   mfa_not_enrolled: 'Önce Windows üzerinden bulut doğrulamasını kurun.',
-  invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
+  invalid_activation: 'Aktivasyon kodu geçersiz, süresi dolmuş, iptal edilmiş veya kilitlenmiş. Windows yöneticisinden geçerli yeni kod isteyin.',
   too_many_attempts: 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   weak_pin: 'PIN 5 haneli rakam olmalı.',
   invalid_pin: 'PIN hatalı.',
@@ -61,6 +61,12 @@ export const authErrors: Record<string, string> = {
   unavailable: 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
 };
 export const authMessage = (code: string) => authErrors[code] ?? 'İşlem tamamlanamadı.';
+
+export function validNewOwnerPin(pin: string): boolean {
+  return /^[0-9]{5}$/.test(pin) && !/^(.)\1{4}$/.test(pin) &&
+    !'0123456789'.includes(pin) && !'9876543210'.includes(pin) &&
+    !['12121','10101','11211','12321','69696','13579','24680'].includes(pin);
+}
 
 export class SessionClient {
   private access = '';

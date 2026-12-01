@@ -254,13 +254,15 @@ export class LoginBff {
         throw new BffError(403, 'invalid_credentials');
       await this.rpc('nohut_set_pin', { p_device_id: deviceId, p_pin: pin }, access);
       const ready = await this.whoami(access, deviceId, client);
+      if (ready.is_owner !== true || ready.mfa !== true || ready.username !== alias || ready.has_pin !== true)
+        throw new BffError(403, 'invalid_credentials');
       this.throttle.clear(throttleKey);
       this.throttle.clear(throttleKey + '|' + ip);
       return json(200, { session: ready, accessToken: access, expiresIn: verified.expires_in ?? 3600 }, setCookie(verified.refresh_token));
     } catch (e) {
       this.throttle.fail(throttleKey);
       this.throttle.fail(throttleKey + '|' + ip);
-      if (access) await this.auth('logout', {}, access).catch(() => undefined);
+      if (access) await this.auth('logout?scope=local', {}, access).catch(() => undefined);
       throw e;
     }
   }

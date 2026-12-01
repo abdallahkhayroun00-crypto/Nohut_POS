@@ -4,7 +4,7 @@ import { cloudLabels } from './cloud';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
-import { SessionClient, authMessage, deviceId, hasStoredSession, type AuthResult } from './session';
+import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, type AuthResult } from './session';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -24,29 +24,42 @@ export function parseRoute(hash: string, home: string): { route: string; params:
   return { route: route || home, params: new URLSearchParams(query ?? '') };
 }
 
-type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner';
+type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover';
 
 /** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
-function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void): HTMLElement {
+export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void): HTMLElement {
   const card = h('div', { class: 'gate-card' });
   const message = h('p', { class: 'form-error', role: 'alert' });
   let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
   const say = (t: string) => { message.textContent = t; };
+  let busy = false;
+  const navigate = (next: GateMode) => { if (!busy) { mode = next; say(''); draw(); } };
   const field = (name: string, label: string, attrs: Record<string, string> = {}) =>
     h('input', { name, placeholder: label, 'aria-label': label, autocomplete: 'off', ...attrs });
 
   const submit = (fn: () => Promise<AuthResult>, button: HTMLButtonElement) => async (e: Event) => {
     e.preventDefault();
+    if (busy) return;
     say('');
-    button.disabled = true;
-    const r = await fn();
-    button.disabled = false;
+    busy = true;
+    const controls = Array.from(card.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button'));
+    const disabled = controls.map(x => x.disabled);
+    controls.forEach(x => { x.disabled = true; });
+    let r: AuthResult;
+    try { r = await fn(); }
+    catch { r = { ok: false, error: 'unavailable', status: 0 }; }
+    finally {
+      busy = false;
+      controls.forEach((x, i) => { x.disabled = disabled[i] ?? false; });
+      button.disabled = false;
+    }
     if (!r.ok) {
       say(authMessage(r.error));
       if (r.error === 'owner_setup_required' && app.client === 'yonetici') { mode = 'owner'; draw(); say(authMessage(r.error)); }
-      else if (r.error === 'password_required' || r.error === 'auth_required') { mode = 'login'; draw(); say(authMessage(r.error)); }
+      else if (mode !== 'recover' && (r.error === 'password_required' || r.error === 'auth_required')) { mode = 'login'; draw(); say(authMessage(r.error)); }
       return;
     }
+    if (mode === 'recover' && (r.session.is_owner !== true || r.session.has_pin !== true)) { say('Sahip doğrulaması tamamlanamadı.'); return; }
     if (r.session.has_pin === false) { pending = r; mode = 'pin'; draw(); return; }
     onAuthed(r);
   };
@@ -59,29 +72,46 @@ function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed:
       ...(app.client === 'yonetici'
         ? [h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')]
         : [])) : null;
-    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
+    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
     let form: HTMLFormElement;
     if (mode === 'login') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '6', autocomplete: 'off' });
       form = h('form', { class: 'form' }, u, p, button);
       form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value.trim()), button));
-    } else if (mode === 'owner') {
+    } else if (mode === 'owner' || mode === 'recover') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const p = field('password', 'Sahip bulut şifresi', { type: 'password', autocomplete: 'current-password' });
-      const c = field('code', 'Bulut doğrulama kodu (6 hane)', { type: 'password', inputmode: 'numeric', maxlength: '6' });
-      const n = field('pin', '5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
-      form = h('form', { class: 'form' }, u, p, c, n, button);
-      form.addEventListener('submit', submit(async () => {
+      const recovery = mode === 'recover';
+      const c = field('code', 'Google Authenticator (6 hane)', { type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const n = field('pin', recovery ? 'Yeni PIN (5 haneli)' : '5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      const repeat = field('repeatPin', 'Yeni PIN tekrar', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' },
+        ...(recovery ? [h('h2', {}, 'PIN Değiştir / PIN’imi Unuttum'),
+          h('p', { class: 'muted' }, 'Sahip bulut şifresi ve Google Authenticator ile yalnızca bu tarayıcının PIN’ini değiştirin.')] : []),
+        u, p, c, n, ...(recovery ? [repeat] : []), button,
+        ...(recovery ? [h('button', { class: 'btn ghost wide', type: 'button', onclick: () => navigate('login') }, 'Girişe Dön')] : []));
+      const perform = submit(async () => {
         try { return await client.ownerLogin(u.value.trim(), p.value, c.value.trim(), n.value.trim()); }
-        finally { p.value = ''; c.value = ''; n.value = ''; }
-      }, button));
+        finally { p.value = ''; c.value = ''; n.value = ''; repeat.value = ''; }
+      }, button);
+      form.addEventListener('submit', (e) => {
+        if (recovery && (!validNewOwnerPin(n.value.trim()) || n.value.trim() !== repeat.value.trim())) {
+          e.preventDefault();
+          say('Eşleşen, güçlü 5 haneli yeni PIN girin.');
+          return;
+        }
+        void perform(e);
+      });
     } else if (mode === 'activate') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const c = field('code', 'Aktivasyon kodu (6 karakter)', { maxlength: '7', autocapitalize: 'characters' });
       const n = field('pin', 'Seçeceğiniz 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, u, c, n, button);
-      form.addEventListener('submit', submit(() => client.activate(u.value.trim(), c.value, n.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.activate(u.value.trim(), c.value, n.value.trim()); }
+        finally { c.value = ''; n.value = ''; }
+      }, button));
     } else if (mode === 'unlock') {
       const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button,
@@ -103,6 +133,10 @@ function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed:
       h('h1', {}, app.name),
       ...(tabs ? [tabs] : []),
       form,
+      ...((mode === 'login' || mode === 'unlock') && app.client === 'yonetici'
+        ? [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
+      ...((mode === 'login' || mode === 'unlock') && app.client === 'personel'
+        ? [h('p', { class: 'muted small' }, 'PIN’inizi unuttuysanız işletme sahibine başvurun.')] : []),
       message,
       h('p', { class: `chip ${cloud === 'reachable' ? 'ok' : 'off'} inline` }, h('span', { class: 'dot' }), `Bulut: ${cloudLabels[cloud]}`),
     );
