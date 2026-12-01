@@ -1,5 +1,6 @@
 import { describe,expect,it } from 'vitest';
 import { OwnerPinBroker } from '../functions/_lib/owner-pin-broker';
+import { LoginBff, Throttle } from '../functions/_lib/bff';
 import { ReviewOwnerSessionIssuer } from '../functions/_lib/owner-session-issuer.review';
 
 const ownerId='f1000000-0000-4000-8000-000000000002';
@@ -33,6 +34,8 @@ function fixture(failure?: 'pin'|'admin'|'jwt'|'finish'|'whoami'|'provenance') {
       return ok({access_token:jwt,refresh_token:'synthetic-refresh',expires_in:3600,user});
     }
     if(path.endsWith('/auth/v1/user')) return ok(user);
+    if(path.endsWith('/auth/v1/token?grant_type=refresh_token')) return ok({access_token:jwt,refresh_token:'synthetic-rotated',expires_in:3600});
+    if(path.endsWith('/nohut_verify_pin')) return ok(body.p_pin==='58291'?'ok':'wrong');
     if(path.endsWith('/nohut_finish_owner_pin_enrollment')){
       expect(body.p_session_id).toBe(sessionId);
       return ok(failure==='finish'?'refused':'enrolled');
@@ -42,7 +45,7 @@ function fixture(failure?: 'pin'|'admin'|'jwt'|'finish'|'whoami'|'provenance') {
     if(path.endsWith('/nohut_logout')||path.endsWith('/logout?scope=local')) return new Response(null,{status:204});
     throw Error('unexpected synthetic path');
   };
-  return {calls,broker:new OwnerPinBroker(identity,new ReviewOwnerSessionIssuer(config,send))};
+  return {calls,send,broker:new OwnerPinBroker(identity,new ReviewOwnerSessionIssuer(config,send))};
 }
 describe('review provider session bridge',()=>{
   it('only exchanges a server-generated one-use link after PIN proof and returns authentic provider AAL1',async()=>{
@@ -66,5 +69,44 @@ describe('review provider session bridge',()=>{
       expect((await f.broker.enroll(input)).ok).toBe(false);
       expect(f.calls.at(-1)).toBe('/auth/v1/logout?scope=local');
     }
+  });
+});
+
+describe('review-only first and returning PWA login',()=>{
+  const origin='https://synthetic.pages.dev';
+  const env={SUPABASE_URL:config.base,SUPABASE_PUBLISHABLE_KEY:config.publicKey,
+    NOHUT_OWNER_USERNAME:identity.username,NOHUT_OWNER_EMAIL:config.ownerEmail,NOHUT_OWNER_USER_ID:ownerId};
+  const req=(path:string,body:Record<string,unknown>,cookie?:string)=>new Request(origin+'/api/auth/'+path,{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body),
+  });
+  it('normal login enrolls a new device, then PIN-only unlocks the same session',async()=>{
+    const f=fixture();
+    const bff=new LoginBff(env,f.send,new Throttle(),f.broker);
+    const first=await bff.handle(req('login',input),'login');
+    expect(first.status).toBe(200);
+    const initial=await first.json() as any;
+    expect(initial.session.mfa).toBe(false);
+    expect(initial.session.is_owner).toBe(true);
+    expect(initial.refreshToken).toBeUndefined();
+    expect(first.headers.get('Set-Cookie')).toContain('HttpOnly');
+    const cookie=first.headers.get('Set-Cookie')!.split(';')[0];
+    const next=await bff.handle(req('unlock',{deviceId,client:'yonetici',pin:'58291'},cookie),'unlock');
+    expect(next.status).toBe(200);
+    expect((await next.json() as any).session.is_owner).toBe(true);
+    expect(f.calls.filter(x=>x.endsWith('/admin/generate_link'))).toHaveLength(1);
+  });
+  it('production constructor without reviewed broker retains legacy setup requirement',async()=>{
+    const f=fixture();
+    const result=await new LoginBff(env,f.send).handle(req('login',input),'login');
+    expect(result.status).toBe(401);
+    expect((await result.json() as any).error).toBe('owner_setup_required');
+    expect(f.calls).toEqual([]);
+  });
+  it('no PIN session provenance means no token or cookie on new-device login',async()=>{
+    const f=fixture('provenance');
+    const result=await new LoginBff(env,f.send,new Throttle(),f.broker).handle(req('login',input),'login');
+    expect(result.status).toBe(503);
+    expect(result.headers.get('Set-Cookie')).toBeNull();
+    expect((await result.json() as any).accessToken).toBeUndefined();
   });
 });
