@@ -9,7 +9,7 @@ const ticketId='f1000000-0000-4000-8000-000000000006';
 const config={base:'https://synthetic.supabase.co',publicKey:'synthetic-publishable-key',serviceKey:'synthetic-server-role-key',ownerId,ownerEmail:'owner@example.invalid'};
 const identity={ownerId,username:'owner1',email:config.ownerEmail,pepperHex:'00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f'};
 const input={username:'owner1',pin:'58291',deviceId,client:'yonetici'};
-function fixture(failure?: 'pin'|'admin'|'jwt'|'finish'|'whoami') {
+function fixture(failure?: 'pin'|'admin'|'jwt'|'finish'|'whoami'|'provenance') {
   const calls:string[]=[];
   const ok=(x:unknown)=>new Response(JSON.stringify(x),{status:200});
   const jwt='synthetic.'+btoa(JSON.stringify({sub:ownerId,role:'authenticated',aal:failure==='jwt'?'aal2':'aal1',session_id:sessionId,exp:Math.floor(Date.now()/1000)+3600})).replace(/=/g,'')+'.synthetic';
@@ -38,6 +38,7 @@ function fixture(failure?: 'pin'|'admin'|'jwt'|'finish'|'whoami') {
       return ok(failure==='finish'?'refused':'enrolled');
     }
     if(path.endsWith('/nohut_whoami')) return ok({status:'ok',username:'owner1',is_owner:failure!=='whoami',has_pin:true,mfa:false});
+    if(path.endsWith('/nohut_owner_pin_session_status')) return ok(failure==='provenance'?'refused':'pin_session');
     if(path.endsWith('/nohut_logout')||path.endsWith('/logout?scope=local')) return new Response(null,{status:204});
     throw Error('unexpected synthetic path');
   };
@@ -49,7 +50,7 @@ describe('review provider session bridge',()=>{
     const r=await f.broker.enroll(input);
     expect(r.ok).toBe(true);
     if(r.ok){expect(r.session.aal).toBe('aal1');expect(r.session.sessionId).toBe(sessionId);}
-    expect(f.calls).toEqual(['/rest/v1/rpc/nohut_begin_owner_pin_enrollment','/auth/v1/admin/users/'+ownerId,'/auth/v1/admin/generate_link','/auth/v1/verify','/auth/v1/user','/rest/v1/rpc/nohut_finish_owner_pin_enrollment','/rest/v1/rpc/nohut_whoami']);
+    expect(f.calls).toEqual(['/rest/v1/rpc/nohut_begin_owner_pin_enrollment','/auth/v1/admin/users/'+ownerId,'/auth/v1/admin/generate_link','/auth/v1/verify','/auth/v1/user','/rest/v1/rpc/nohut_finish_owner_pin_enrollment','/rest/v1/rpc/nohut_whoami','/rest/v1/rpc/nohut_owner_pin_session_status']);
   });
   it('refuses PIN and preflight identity mismatch before provider token exchange',async()=>{
     for(const failure of ['pin','admin'] as const){
@@ -60,7 +61,7 @@ describe('review provider session bridge',()=>{
     }
   });
   it('revokes the specific provider session when validation or registration fails',async()=>{
-    for(const failure of ['jwt','finish','whoami'] as const){
+    for(const failure of ['jwt','finish','whoami','provenance'] as const){
       const f=fixture(failure);
       expect((await f.broker.enroll(input)).ok).toBe(false);
       expect(f.calls.at(-1)).toBe('/auth/v1/logout?scope=local');
