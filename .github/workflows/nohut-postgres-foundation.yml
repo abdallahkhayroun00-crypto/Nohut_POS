@@ -42,6 +42,8 @@ jobs:
           for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
           for f in supabase/tests/*.sql; do psql_ci < "$f"; done
           # Regression tests run against the actual migrated schema in disposable CI.
+          psql_ci < supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
+          psql_ci < supabase/review/sync-utc-recovery/order-tombstone-utc.review.test.sql
           psql_ci < supabase/review/manual-work-duration/remove-16h-cap.test.sql
           psql_ci < supabase/review/manual-work-duration/manual-work-commands.test.sql
           psql_ci < supabase/tests/workforce_read_rpcs_test.sql
@@ -67,6 +69,8 @@ jobs:
           for f in supabase/tests/*.sql; do
             run_pg -U cloud_migrator -d nohut_cloud_plain < "$f"
           done
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
+          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/sync-utc-recovery/order-tombstone-utc.review.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/remove-16h-cap.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/manual-work-commands.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/tests/workforce_read_rpcs_test.sql
