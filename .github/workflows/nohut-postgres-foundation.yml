@@ -29,26 +29,6 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
-      # Temporary, incident-branch-only packaging; no remote link or secrets.
-      - name: Generate versioned UTC repair candidate (disposable only)
-        if: github.event_name == 'pull_request' && github.head_ref == 'chatgpt/incident-sync-diagnostics-tgo-print'
-        run: |
-          set -euo pipefail
-          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
-          cli() { npx --yes --package=supabase@2.75.0 supabase "$@"; }
-          cli --version
-          cli migration new --help
-          cli migration new nohut_order_tombstone_utc
-          shopt -s nullglob
-          files=(supabase/migrations/*_nohut_order_tombstone_utc.sql)
-          test "${#files[@]}" -eq 1
-          candidate="${files[0]}"
-          test ! -s "$candidate"
-          cp supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql "$candidate"
-          cmp "$candidate" supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
-          printf 'CLI-generated candidate: %s\n' "$candidate" | tee -a "$GITHUB_STEP_SUMMARY"
-          sha256sum "$candidate" | tee -a "$GITHUB_STEP_SUMMARY"
-          # Subsequent existing migration loops exercise it in both disposable DBs.
       - name: Apply migration and verify fail-closed schema
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -62,7 +42,6 @@ jobs:
           for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
           for f in supabase/tests/*.sql; do psql_ci < "$f"; done
           # Regression tests run against the actual migrated schema in disposable CI.
-          psql_ci < supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
           psql_ci < supabase/review/sync-utc-recovery/order-tombstone-utc.review.test.sql
           psql_ci < supabase/review/manual-work-duration/remove-16h-cap.test.sql
           psql_ci < supabase/review/manual-work-duration/manual-work-commands.test.sql
@@ -89,7 +68,6 @@ jobs:
           for f in supabase/tests/*.sql; do
             run_pg -U cloud_migrator -d nohut_cloud_plain < "$f"
           done
-          run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/sync-utc-recovery/order-tombstone-utc.review.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/remove-16h-cap.test.sql
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/manual-work-duration/manual-work-commands.test.sql
