@@ -1,5 +1,6 @@
 // Review candidate: no live command channel until the release gates pass.
 import { h } from '../shared/ui';
+import type { ManualJournal } from './manual-work-journal';
 import { newRequestId, type CommandChannel, type CommandResult } from '../shared/commands';
 
 export type ManualKind = 'work_save' | 'plan_save';
@@ -38,11 +39,15 @@ export function manualPayload(kind: ManualKind, d: ManualDraft) {
  * The caller supplies an authenticated, release-gated channel.
  */
 export function manualCommandSubmit(kind: ManualKind, channel: CommandChannel,
-  makeId: () => string = newRequestId) {
+  makeId: () => string = newRequestId, journal?: ManualJournal) {
   let active: string | undefined;
   let checking = false;
   let confirmed: CommandResult | undefined;
   const checkStatus = async (): Promise<CommandResult> => {
+    if (!active && journal) {
+      try { active = (await journal.read()) ?? undefined; }
+      catch { return { state: 'pending', message: 'Bekleyen kayıt doğrulanamadı.' }; }
+    }
     const id = active;
     if (!id) return { state: 'unavailable', message: 'Kontrol edilecek kayıt yok.' };
     if (confirmed) return confirmed;
@@ -52,6 +57,7 @@ export function manualCommandSubmit(kind: ManualKind, channel: CommandChannel,
     try {
       const result = await channel.status(id);
       if (result.requestId === id && result.state === 'confirmed') {
+        if (journal) await journal.clear(id);
         confirmed = result;
         return result;
       }
@@ -65,21 +71,39 @@ export function manualCommandSubmit(kind: ManualKind, channel: CommandChannel,
     if (payload.action !== kind) return { state: 'rejected', message: 'Kayıt türü geçersiz' };
     const id = makeId();
     active = id;
+    if (journal) {
+      try {
+        const claim = await journal.claim(id);
+        active = claim.id;
+        if (!claim.created) return { state: 'pending', requestId: claim.id, message: 'Önceki kayıt doğrulanmayı bekliyor.' };
+      } catch {
+        active = undefined;
+        return { state: 'unavailable', message: 'Güvenli kayıt saklama kullanılamıyor; işlem gönderilmedi.' };
+      }
+    }
     try {
       const result = await channel.send(kind === 'work_save' ? 'manualWork' : 'manualPlan', { ...payload, requestId: id });
-      if (result.state === 'unavailable' || result.state === 'rejected') { active = undefined; return result; }
+      if ((result.state === 'unavailable' || result.state === 'rejected') &&
+          (result.requestId === undefined || result.requestId === id)) {
+        if (journal) await journal.clear(id);
+        active = undefined; return result;
+      }
       if (result.requestId !== id) return { state: 'pending', requestId: id, message: 'Kayıt kimliği doğrulanamadı.' };
-      if (result.state === 'confirmed') { confirmed = result; return result; }
+      if (result.state === 'confirmed') {
+        if (journal) await journal.clear(id);
+        confirmed = result; return result;
+      }
       return await checkStatus();
     } catch {
       return { state: 'pending', requestId: id, message: 'Kayıt sonucu belirsiz; tekrar göndermeden önce kontrol edin.' };
     }
   };
-  return Object.assign(send, { checkStatus });
+  return Object.assign(send, { checkStatus, recover: journal ? checkStatus : undefined });
 }
 
 type ManualSubmit = ((payload: ReturnType<typeof manualPayload>) => Promise<CommandResult>) & {
   checkStatus?: () => Promise<CommandResult>;
+  recover?: () => Promise<CommandResult>;
 };
 
 /** No break, employee selector, approval or clock controls. */
@@ -118,7 +142,18 @@ export function manualEditor(kind: ManualKind, initial: ManualDraft,
     kind === 'plan_save' ? h('label', {}, 'İzinli gün', off) : null,
     h('label', {}, 'Başlangıç', start), h('label', {}, 'Bitiş', end),
     h('label', {}, 'Not (isteğe bağlı)', note), status, save, check);
-  let locked = false;
+  let locked = Boolean(submit?.recover);
+  if (submit?.recover) {
+    save.disabled = true;
+    void submit.recover().then(result => {
+      if (result.state === 'unavailable') { locked = false; save.disabled = false; return; }
+      status.textContent = result.state === 'confirmed' ? 'Kaydedildi' : result.message;
+      check.hidden = result.state !== 'pending' || !submit.checkStatus;
+    }).catch(() => {
+      status.textContent = 'Bekleyen kayıt doğrulanamadı.';
+      check.hidden = !submit.checkStatus;
+    });
+  }
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!submit || locked) return;
