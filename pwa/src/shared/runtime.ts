@@ -29,6 +29,7 @@ type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover';
 /** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
 export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void, capabilities: LoginCapabilities = legacyLoginCapabilities): HTMLElement {
   const simplifiedOwner = app.client === 'yonetici' && capabilities.ownerPinLogin;
+  const totpRecovery = simplifiedOwner && capabilities.ownerPinRecovery;
   const card = h('div', { class: 'gate-card' });
   const message = h('p', { class: 'form-error', role: 'alert' });
   let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
@@ -86,6 +87,39 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
         try { return await client.login(u.value.trim(), p.value.trim()); }
         finally { p.value = ''; }
       }, button));
+    } else if (mode === 'recover' && totpRecovery) {
+      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
+      const c = field('code', 'Google Authenticator (6 hane)', { type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const n = field('pin', 'Yeni PIN (5 haneli)', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      const repeat = field('repeatPin', 'Yeni PIN tekrar', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, h('h2', {}, 'PIN Değiştir / PIN’imi Unuttum'),
+        h('p', { class: 'muted' }, 'Google Authenticator kodunuzla hesap PIN’inizi yenileyin. Diğer yönetici oturumları kapatılır.'),
+        u, c, n, repeat, button,
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: () => navigate('login') }, 'Girişe Dön'));
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (busy) return;
+        if (!u.value.trim() || !/^[0-9]{6}$/.test(c.value.trim()) ||
+            !validNewOwnerPin(n.value.trim()) || n.value.trim() !== repeat.value.trim()) {
+          say('Kullanıcı adı, geçerli doğrulama kodu ve eşleşen güçlü 5 haneli PIN girin.');
+          return;
+        }
+        busy = true;
+        say('');
+        const controls = Array.from(card.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button'));
+        const disabled = controls.map(x => x.disabled);
+        controls.forEach(x => { x.disabled = true; });
+        try {
+          const result = await client.recoverOwnerPin(u.value.trim(), c.value.trim(), n.value.trim());
+          if (!result.ok) { say(authMessage(result.error)); return; }
+          mode = 'login'; draw(); say('PIN değiştirildi. Yeni PIN ile giriş yapın.');
+        } catch { say(authMessage('unavailable')); }
+        finally {
+          c.value = ''; n.value = ''; repeat.value = '';
+          busy = false;
+          controls.forEach((x, i) => { x.disabled = disabled[i] ?? false; });
+        }
+      });
     } else if (mode === 'owner' || mode === 'recover') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const p = field('password', 'Sahip bulut şifresi', { type: 'password', autocomplete: 'current-password' });
@@ -144,7 +178,7 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       ...(tabs ? [tabs] : []),
       form,
       ...((mode === 'login' || mode === 'unlock') && app.client === 'yonetici'
-        ? simplifiedOwner
+        ? simplifiedOwner && !totpRecovery
           ? [h('p', { class: 'muted small' }, 'PIN kurtarma henüz etkin değil. Yetkili destek ile iletişime geçin.')]
           : [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
       ...((mode === 'login' || mode === 'unlock') && app.client === 'personel'
