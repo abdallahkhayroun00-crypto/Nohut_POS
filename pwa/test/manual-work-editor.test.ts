@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
+import { manualJournal } from '../src/personel/manual-work-journal';
 import { manualCommandSubmit, manualEditor, manualPayload } from '../src/personel/manual-work-editor';
 
 const draft = { date: '2026-11-30', start: '05:00', end: '23:00' };
@@ -62,5 +63,40 @@ describe('manual editor queue adapter', () => {
     expect((await submit(payload)).state).toBe('pending');
     expect((await submit(payload)).requestId).toBe(id);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('durable manual request recovery', () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  const other = '10000000-0000-4000-8000-000000000002';
+  const scope = { project: 'synthetic', actorId: id, deviceId: other };
+  const lock = async <T,>(_name: string, fn: () => T) => fn();
+  it('recovers across editor close, reload and manual operation kind without resending', async () => {
+    const storage = new Map<string,string>();
+    const port = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string,v: string) => { storage.set(k,v); },
+      removeItem: (k: string) => { storage.delete(k); } };
+    const send = vi.fn(async () => { throw new Error('lost ACK'); });
+    const status = vi.fn(async () => ({state: 'confirmed' as const, requestId: id, message: 'saved'}));
+    const first = manualCommandSubmit('work_save', {send,status}, () => id, manualJournal(scope,port,lock));
+    expect((await first(manualPayload('work_save',draft))).state).toBe('pending');
+    expect([...storage.values()]).toEqual([id]);
+    const second = manualCommandSubmit('plan_save', {send,status}, () => other, manualJournal(scope,port,lock));
+    expect((await second(manualPayload('plan_save',draft))).requestId).toBe(id);
+    expect((await second.checkStatus()).state).toBe('confirmed');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledWith(id);
+    expect(storage.size).toBe(0);
+  });
+  it('storage failure sends nothing; different actor never reads another pending ID', async () => {
+    const storage = new Map<string,string>();
+    const port = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string,v: string) => { storage.set(k,v); },
+      removeItem: (k: string) => { storage.delete(k); } };
+    await manualJournal(scope,port,lock).claim(id);
+    expect(await manualJournal({...scope,actorId:other},port,lock).read()).toBeNull();
+    const send = vi.fn();
+    const journal = manualJournal(scope,{...port,getItem: () => {throw Error('blocked');}},lock);
+    const submit = manualCommandSubmit('work_save',{send},()=>id,journal);
+    expect((await submit(manualPayload('work_save',draft))).state).toBe('unavailable');
+    expect(send).not.toHaveBeenCalled();
   });
 });

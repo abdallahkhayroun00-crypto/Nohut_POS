@@ -99,6 +99,7 @@ export function authenticatedCommands(
       try {
         const result = await rpc('nohut_enqueue_command', { p_request_id: command.requestId,
           p_action: command.action, p_payload: command.payload });
+        if (result.request_id !== command.requestId) throw new Error('İstek kimliği doğrulanamadı');
         if (result.status === 'conflict') return { state: 'rejected', requestId: command.requestId, message: 'İstek kimliği başka içerikle kullanılmış' };
         if (result.status !== 'accepted' && result.status !== 'duplicate') throw new Error('Geçersiz komut yanıtı');
         return { state: 'pending', requestId: command.requestId, message: 'Kasadan işlem onayı bekleniyor' };
@@ -111,10 +112,12 @@ export function authenticatedCommands(
     },
     async status(requestId): Promise<CommandResult> {
       const result = await rpc('nohut_command_status', { p_request_id: requestId });
+      if (result.request_id !== requestId) return { state: 'pending', requestId, message: 'İstek kimliği doğrulanamadı' };
       if (result.state === 'confirmed') return { state: 'confirmed', requestId, message: 'Kasada tamamlandı' };
       if (result.state === 'pending' || result.state === 'processing') return { state: 'pending', requestId, message: 'Kasadan işlem onayı bekleniyor' };
-      return { state: 'rejected', requestId, message: result.state === 'reconciliation_required'
-        ? 'Sonuç belirsiz; kasadan kontrol edin. Otomatik tekrar yapılmadı.' : 'İşlem tamamlanmadı; kasadan kontrol edin' };
+      if (result.state === 'reconciliation_required') return { state: 'pending', requestId,
+        message: 'Sonuç belirsiz; kasadan kontrol edin. Otomatik tekrar yapılmadı.' };
+      return { state: 'rejected', requestId, message: 'İşlem tamamlanmadı; kasadan kontrol edin' };
     },
   };
 }
