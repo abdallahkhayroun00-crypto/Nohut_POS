@@ -34,7 +34,8 @@ class FakeSupabase {
   int checkpointSeq = 51;
   List<Object?> cloudAccounts = [], cloudInvites = [];
   bool malformedInviteList = false;
-  bool loseInviteAck = false, wrongInviteIdentity = false;
+  bool loseInviteAck = false, wrongInviteIdentity = false, firstLinkUnavailable = false;
+  int legacyInviteCalls = 0;
   int qrPadding = 0;
   bool pendingTotp = false;
   final consumedTickets = <String>{};
@@ -124,7 +125,21 @@ class FakeSupabase {
         return reply(200, malformedInviteList ? {'unexpected': true} : cloudInvites);
       }
       if (path == '/rest/v1/rpc/nohut_issue_cloud_activation_invite') {
+        legacyInviteCalls++;
+        return reply(403, {});
+      }
+      if (path == '/rest/v1/rpc/nohut_issue_existing_staff_first_link') {
         inviteCalls++;
+        if (firstLinkUnavailable) return reply(404, {});
+        final token = body['p_agent_token'];
+        if (token is! String ||
+            hash.sha256.convert(utf8.encode(token)).toString() != enrolledTokenSha ||
+            body['p_windows_device_id'] != registeredDevice ||
+            body['p_expected_seq'] != checkpointSeq ||
+            body['p_expected_revision'] != 8394 ||
+            body.containsKey('p_expires_hours')) {
+          return reply(403, {});
+        }
         if (loseInviteAck) return reply(503, {});
         return reply(200, {
           'invite_id': '60000000-0000-4000-8000-000000000006',
@@ -402,7 +417,14 @@ void main() {
     expect(cloud.inviteCalls, 1);
     final sent = cloud.bodies.map((b) => b.isEmpty ? {} : jsonDecode(b))
         .whereType<Map>().singleWhere((b) => b.containsKey('p_grants'));
-    expect(sent, staffPlan().invitationArgs());
+    expect(sent, {
+      ...staffPlan().invitationArgs()..remove('p_expires_hours'),
+      'p_agent_token': agent.token,
+      'p_windows_device_id': state.id,
+      'p_expected_seq': 51,
+      'p_expected_revision': 8394,
+    });
+    expect(cloud.legacyInviteCalls, 0);
     expect(CloudInviteDispatchGuard(inviteDb).status(12), 'issued');
     await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
     expect(cloud.inviteCalls, 1);
@@ -454,6 +476,15 @@ void main() {
     await expectLater(invite(agent), inviteFailure('cloud_sync_not_ready'));
     expect(cloud.inviteCalls, 0);
     expect(CloudInviteDispatchGuard(inviteDb).status(12), isNull);
+  });
+
+  test('missing guarded first-link endpoint fails closed without legacy fallback', () async {
+    final agent = await run();
+    cloud.firstLinkUnavailable = true;
+    await expectLater(invite(agent), inviteFailure('cloud_invite_refused'));
+    expect(cloud.inviteCalls, 1);
+    expect(cloud.legacyInviteCalls, 0);
+    expect(CloudInviteDispatchGuard(inviteDb).status(12), 'dispatch_started');
   });
 
   test('lost invitation response blocks even a later manual second issuance', () async {
