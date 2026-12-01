@@ -170,7 +170,7 @@ export class LoginBff {
       if (!UUID.test(deviceId) || !CLIENTS.has(client)) throw new BffError(400, 'bad_request');
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       switch (action) {
-        case 'login': return await this.login(body, deviceId, client, ip);
+        case 'login': return await this.login(request, body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
@@ -269,10 +269,17 @@ export class LoginBff {
 
   /** Username + PIN (first login on a phone, or re-login). Registers this
    *  device and sets its daily PIN to the same value, then returns the session. */
-  private async login(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+  private async login(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const username = String(body.username ?? '').trim().toLowerCase();
     const pin = String(body.pin ?? '');
-    if (this.ownerAlias(username)) throw new BffError(401, 'owner_setup_required');
+    if (this.ownerAlias(username)) {
+      if (client !== 'yonetici' || !/^[0-9]{5}$/.test(pin))
+        throw new BffError(401, 'invalid_credentials');
+      // A previously enrolled owner may use the normal login form as well
+      // as the PIN-only gate. Never derive a provider password for an owner.
+      if (!readCookie(request)) throw new BffError(401, 'owner_setup_required');
+      return this.unlock(request, body, deviceId, client, ip, true);
+    }
     if (!USERNAME.test(username) || !/^[0-9]{5,6}$/.test(pin)) throw new BffError(401, 'invalid_credentials');
     const t = await this.passwordTokens(username, await this.derive(pin, username), ip);
     const label = String(body.label ?? '').slice(0, 60);
@@ -328,7 +335,7 @@ export class LoginBff {
 
   /** Reopen or idle unlock: PIN before token. The refresh token is rotated
    *  either way; the access token is released only after the PIN is ok. */
-  private async unlock(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+  private async unlock(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string, requireOwner = false) {
     const refresh = readCookie(request);
     if (!refresh) throw new BffError(401, 'auth_required');
     const pin = String(body.pin ?? '');
@@ -338,10 +345,29 @@ export class LoginBff {
     try { t = await this.auth('token?grant_type=refresh_token', { refresh_token: refresh }); }
     catch { return json(401, { error: 'auth_required' }, clearCookie()); }
     const rotated = setCookie(t.refresh_token);
+    // Before consuming a PIN attempt, bind the cookie to the configured
+    // owner and current device. A staff cookie must not unlock an owner.
+    if (requireOwner) {
+      try {
+        const provider = await this.auth('user', undefined, t.access_token, 'GET');
+        const owner = await this.whoami(t.access_token, deviceId, client);
+        if (provider?.id !== this.env.NOHUT_OWNER_USER_ID ||
+            owner.is_owner !== true || owner.mfa !== true ||
+            owner.username !== this.env.NOHUT_OWNER_USERNAME ||
+            owner.has_pin !== true) {
+          return json(403, { error: 'invalid_credentials' }, rotated);
+        }
+      } catch {
+        return json(403, { error: 'invalid_credentials' }, rotated);
+      }
+    }
     const verdict = await this.rpc('nohut_verify_pin', { p_device_id: deviceId, p_pin: pin }, t.access_token);
     if (verdict === 'ok') {
       this.throttle.clear(`pin|${ip}|${deviceId}`);
       const w = await this.whoami(t.access_token, deviceId, client);
+      if (requireOwner && (w.is_owner !== true || w.mfa !== true ||
+          w.username !== this.env.NOHUT_OWNER_USERNAME || w.has_pin !== true))
+        return json(403, { error: 'invalid_credentials' }, rotated);
       return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, rotated);
     }
     if (verdict === 'wrong') {
