@@ -42,6 +42,8 @@ class FakeSupabase {
   bool loseInviteAck = false, wrongInviteIdentity = false, firstLinkUnavailable = false;
   int legacyInviteCalls = 0;
   bool oldOwnerSessionUnavailable = false;
+  bool unsafeInspectRetry = false, inspectLeaksField = false;
+  int inspectCalls = 0;
   int qrPadding = 0;
   bool pendingTotp = false;
   final consumedTickets = <String>{};
@@ -142,6 +144,21 @@ class FakeSupabase {
       }
       if (path == '/rest/v1/rpc/nohut_list_cloud_activation_invites') {
         return reply(200, malformedInviteList ? {'unexpected': true} : cloudInvites);
+      }
+      if (path == '/rest/v1/rpc/nohut_inspect_existing_staff_first_link') {
+        inspectCalls++;
+        final token = body['p_agent_token'];
+        if (token is! String ||
+            hash.sha256.convert(utf8.encode(token)).toString() != enrolledTokenSha ||
+            body['p_windows_device_id'] != registeredDevice) return reply(403, {});
+        return reply(200, {
+          'status': cloudInvites.isEmpty ? 'not_found' : 'pending',
+          'restaurant_id': wrongRestaurant ? '99999999-0000-4000-8000-000000000009' : restaurant,
+          'username': body['p_username'],
+          'pos_employee_id': body['p_pos_employee_id'],
+          'retry_allowed': unsafeInspectRetry,
+          if (inspectLeaksField) 'code': 'TESTXX',
+        });
       }
       if (path == '/rest/v1/rpc/nohut_issue_cloud_activation_invite') {
         legacyInviteCalls++;
@@ -523,6 +540,33 @@ void main() {
     expect(CloudInviteDispatchGuard(inviteDb).status(12), 'dispatch_started');
     await expectLater(invite(agent), inviteFailure('cloud_invite_reconciliation_required'));
     expect(cloud.inviteCalls, 1);
+  });
+
+  test('fresh MFA inspection reads committed lost invite without clearing guard or reissuing', () async {
+    final agent = await run();
+    final p = provisioner();
+    Future<String> inspect() => p.inspectExistingStaffCloudInvite(agent:agent,
+      plan:staffPlan(),email:'sahip@users.nohut.invalid',password:'dogru-sifre-123',totpCode:'123456');
+    try {
+      expect(await inspect(),'not_found');
+      expect(cloud.inviteCalls,0);
+      cloud.loseInviteAck=true;
+      await expectLater(invite(agent),inviteFailure('cloud_invite_outcome_unknown'));
+      expect(await inspect(),'pending');
+      expect(CloudInviteDispatchGuard(inviteDb).status(12),'dispatch_started');
+      cloud.unsafeInspectRetry=true;
+      await expectLater(inspect(),inviteFailure('cloud_invite_reconciliation_required'));
+      cloud.unsafeInspectRetry=false;
+      cloud.inspectLeaksField=true;
+      await expectLater(inspect(),inviteFailure('cloud_invite_reconciliation_required'));
+      cloud.inspectLeaksField=false;
+      cloud.wrongRestaurant=true;
+      await expectLater(inspect(),inviteFailure('cloud_invite_reconciliation_required'));
+      expect(cloud.inviteCalls,1);
+      expect(cloud.legacyInviteCalls,0);
+      expect(cloud.loggedOut,jwt('aal2'));
+      expect(CloudInviteDispatchGuard(inviteDb).status(12),'dispatch_started');
+    } finally { p.close(); }
   });
 
   test('composed service preserves local login and refuses reissue after committed lost response and restart', () async {
