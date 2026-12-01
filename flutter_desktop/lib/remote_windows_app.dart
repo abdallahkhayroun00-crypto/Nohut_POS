@@ -21,19 +21,24 @@ class RemoteWindowsApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Nohut Falafel · Uzak Bilgisayar',
     theme: NohutBrand.theme(),
-    home: _RemoteLogin(auth: auth, authenticatedBuilder: authenticatedBuilder),
+    home: WindowsAccountGate(auth: auth, authenticatedBuilder: authenticatedBuilder),
   );
 }
 
-class _RemoteLogin extends StatefulWidget {
-  const _RemoteLogin({this.auth, this.authenticatedBuilder});
+/// Shared presentation only. The caller must supply a verified account
+/// adapter appropriate to the destination; remote auth alone is not
+/// authorization to run the primary Windows authority.
+class WindowsAccountGate extends StatefulWidget {
+  const WindowsAccountGate({super.key, this.auth, this.authenticatedBuilder,
+    this.remotePresentation = true});
   final RemoteWindowsAuth? auth;
   final WidgetBuilder? authenticatedBuilder;
+  final bool remotePresentation;
   @override
-  State<_RemoteLogin> createState() => _RemoteLoginState();
+  State<WindowsAccountGate> createState() => _RemoteLoginState();
 }
 
-class _RemoteLoginState extends State<_RemoteLogin> {
+class _RemoteLoginState extends State<WindowsAccountGate> {
   final _identifier = TextEditingController();
   final _pin = TextEditingController();
   final _password = TextEditingController();
@@ -232,6 +237,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
   @override
   Widget build(BuildContext context) {
     if (_authenticated && widget.authenticatedBuilder != null) {
+      if (!widget.remotePresentation) return widget.authenticatedBuilder!(context);
       return Scaffold(
         appBar: AppBar(title: const Text('Uzak Bilgisayar'), actions: [
           TextButton(onPressed: _busy ? null : _cancel, child: const Text('Çıkış Yap')),
@@ -260,12 +266,12 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                   Icon(_recovering ? Icons.lock_reset_outlined : Icons.cloud_outlined,
                       size: 40, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 16),
-                  Text(_recovering ? 'PIN Değiştir' : 'Uzak Bilgisayar', textAlign: TextAlign.center,
+                  Text(_recovering ? 'PIN Değiştir' : (widget.remotePresentation ? 'Uzak Bilgisayar' : 'Nohut POS'), textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 12),
                   Text(_recovering
                       ? 'Sahip hesabınızı doğrulayın ve bu cihaz için yeni PIN belirleyin.'
-                      : 'İnternet üzerinden mevcut işletmenize bağlanın.', textAlign: TextAlign.center),
+                      : (widget.remotePresentation ? 'İnternet üzerinden mevcut işletmenize bağlanın.' : 'Hesabınızla giriş yapın.'), textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   if (widget.auth == null || widget.authenticatedBuilder == null) ...[
                     const Text('Bulut girişi henüz etkin değil.', key: ValueKey('remote-unavailable'), textAlign: TextAlign.center),
