@@ -44,6 +44,39 @@ class _RemoteLoginState extends State<_RemoteLogin> {
   RemoteVerificationKind? _verification;
   bool _busy = false, _authenticated = false;
   String _message = '';
+  String? _rememberedUsername;
+  bool _loadingAccount = false, _accountReadFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.auth is RememberedWindowsAuth) {
+      _loadingAccount = true;
+      _loadRememberedAccount();
+    }
+  }
+
+  Future<void> _loadRememberedAccount() async {
+    final auth = widget.auth;
+    if (auth is! RememberedWindowsAuth) return;
+    try {
+      final name = await (auth as RememberedWindowsAuth).rememberedUsername();
+      if (!mounted) return;
+      setState(() {
+        _rememberedUsername = name;
+        _loadingAccount = false;
+        _accountReadFailed = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _rememberedUsername = null;
+        _loadingAccount = false;
+        _accountReadFailed = true;
+        _message = 'Güvenilir cihaz bilgisi okunamadı. Uygulamayı yeniden açın.';
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -58,6 +91,9 @@ class _RemoteLoginState extends State<_RemoteLogin> {
 
   void _toggleRecovery(bool enabled) {
     if (_busy) return;
+    if (enabled && _rememberedUsername != null) {
+      _identifier.text = _rememberedUsername!;
+    }
     _pin.clear();
     _repeatPin.clear();
     _password.clear();
@@ -114,9 +150,10 @@ class _RemoteLoginState extends State<_RemoteLogin> {
 
   Future<void> _submit() async {
     final auth = widget.auth;
-    if (auth == null || _busy || _authenticated) return;
+    if (auth == null || _busy || _authenticated || _loadingAccount || _accountReadFailed) return;
+    final remembered = _rememberedUsername != null && auth is RememberedWindowsAuth;
     if (_verification == null &&
-        (!validRemoteIdentifier(_identifier.text) || !validRemotePin(_pin.text))) {
+        ((!remembered && !validRemoteIdentifier(_identifier.text)) || !validRemotePin(_pin.text))) {
       setState(() => _message = 'Kullanıcı adı veya e-posta ve 5 haneli PIN girin.');
       return;
     }
@@ -130,7 +167,9 @@ class _RemoteLoginState extends State<_RemoteLogin> {
       final result = switch (_verification) {
         RemoteVerificationKind.ownerTotp => await auth.verifyOwner(_password.text, _totp.text, email: _email.text.trim()),
         RemoteVerificationKind.deviceApproval => await auth.checkDeviceApproval(),
-        null => await auth.login(_identifier.text.trim(), _pin.text),
+        null => remembered
+          ? await (auth as RememberedWindowsAuth).resumeWithPin(_pin.text)
+          : await auth.login(_identifier.text.trim(), _pin.text),
       };
       if (!mounted) return;
       setState(() {
@@ -152,6 +191,9 @@ class _RemoteLoginState extends State<_RemoteLogin> {
             break;
         }
       });
+      if (remembered && result.status == RemoteLoginStatus.refused) {
+        await _loadRememberedAccount();
+      }
     } catch (_) {
       if (mounted) setState(() => _message = 'Bulut bağlantısı kurulamadı.');
     } finally {
@@ -179,7 +221,10 @@ class _RemoteLoginState extends State<_RemoteLogin> {
         _password.clear();
         _email.clear();
         _totp.clear();
-        setState(() { _verification = null; _authenticated = false; _busy = false; _message = ''; });
+        setState(() {
+          _verification = null; _authenticated = false; _busy = false; _message = '';
+          _rememberedUsername = null;
+        });
       }
     }
   }
@@ -224,6 +269,15 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                   const SizedBox(height: 24),
                   if (widget.auth == null || widget.authenticatedBuilder == null) ...[
                     const Text('Bulut girişi henüz etkin değil.', key: ValueKey('remote-unavailable'), textAlign: TextAlign.center),
+                  ] else if (_loadingAccount) ...[
+                    const Center(child: CircularProgressIndicator()),
+                  ] else if (_accountReadFailed) ...[
+                    Text(_message, textAlign: TextAlign.center,
+                      key: const ValueKey('remote-auth-message')),
+                    TextButton(onPressed: () {
+                      setState(() => _loadingAccount = true);
+                      _loadRememberedAccount();
+                    }, child: const Text('Tekrar Dene')),
                   ] else ...[
                     if (_recovering) ...[
                       Text('1. Sahip hesabı', style: Theme.of(context).textTheme.titleSmall),
@@ -266,8 +320,13 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                       TextButton(onPressed: _busy ? null : () => _toggleRecovery(false), child: const Text('Girişe Dön')),
                     ] else ...[
                     if (_verification == null) ...[
-                      TextField(key: const ValueKey('remote-identifier'), controller: _identifier,
-                        enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı veya E-posta')),
+                      if (_rememberedUsername != null)
+                        Text(_rememberedUsername!, key: const ValueKey('remembered-account'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium)
+                      else
+                        TextField(key: const ValueKey('remote-identifier'), controller: _identifier,
+                          enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Kullanıcı adı veya E-posta')),
                       const SizedBox(height: 12),
                       TextField(key: const ValueKey('remote-pin'), controller: _pin, enabled: !_busy,
                         obscureText: true, keyboardType: TextInputType.number,
