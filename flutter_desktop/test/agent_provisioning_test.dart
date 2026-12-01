@@ -118,6 +118,18 @@ class FakeSupabase {
           'aal': 'aal2', 'permission_version': 1,
         });
       }
+      if (path == '/rest/v1/rpc/nohut_verify_existing_staff_first_link_owner') {
+        final token = body['p_agent_token'];
+        if (token is! String ||
+            hash.sha256.convert(utf8.encode(token)).toString() != enrolledTokenSha ||
+            registeredDevice != body['p_windows_device_id']) {
+          return reply(403, {});
+        }
+        return reply(200, {
+          'status': 'ok', 'aal': 'aal2', 'device_id': registeredDevice,
+          'restaurant_id': wrongRestaurant ? '99999999-0000-4000-8000-000000000009' : restaurant,
+        });
+      }
       if (path == '/rest/v1/rpc/nohut_admin_users') {
         return reply(200, cloudAccounts);
       }
