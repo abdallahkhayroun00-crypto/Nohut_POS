@@ -603,7 +603,10 @@ void main() {
     PosStore? reopened;
     try {
       final auth = LocalAuth(store.authDatabase,iterations:1000);
-      await auth.createUser(username:'sample1',password:'staff-pass-1',role:'Personel',employeeId:12);
+      await auth.createUser(username:'synthetic_owner',password:'owner-pass-1',
+        role:'Yönetici',isOwner:true);
+      final staffId=await auth.createUser(username:'sample1',password:'staff-pass-1',
+        role:'Personel',employeeId:12);
       final login = await auth.login(username:'sample1',password:'staff-pass-1',
         deviceId:'synthetic-phone-0001',client:'personel');
       final db = store.authDatabase;
@@ -612,7 +615,7 @@ void main() {
       setSyncState(db,'initial_sync_state','active');
       setSyncState(db,'last_acked_seq','51');
       setSyncState(db,'last_acked_revision','8394');
-      final user = auth.users().single;
+      final user = auth.users().singleWhere((u)=>u['userId']==staffId);
       final plan = CloudAccountLinkPlan.prepare(user:user,users:auth.users(),
         employees:asMaps(store.read().data['employees']));
       var loads = 0;
@@ -632,7 +635,8 @@ void main() {
       expect(cloud.cloudInvites,hasLength(1));
       expect(CloudInviteDispatchGuard(db).status(12),'dispatch_started');
       expect(auth.check(login.token,'personel').status,'ok');
-      expect(auth.users().single['grants'],user['grants']);
+      expect(auth.users().singleWhere((u)=>u['userId']==staffId)['grants'],user['grants']);
+      expect(auth.users().where((u)=>u['isOwner']==true),hasLength(1));
       store.dispose();
       closed=true;
       reopened=PosStore(databaseFile:dbPath);
