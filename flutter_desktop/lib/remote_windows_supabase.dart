@@ -68,7 +68,7 @@ class DpapiRemoteSessionVault implements RemoteSessionVault {
 
 /// No password, TOTP, PIN or access token is persisted. A refresh token is
 /// kept only in a separate current-Windows-user DPAPI vault.
-class RemoteWindowsSupabase implements RemoteWindowsAuth, RemotePinRecovery {
+class RemoteWindowsSupabase implements RemoteWindowsAuth, RemotePinRecovery, RememberedWindowsAuth {
   RemoteWindowsSupabase({required this.base, required this.publicKey,
     required this.vault, RemoteSend? send, String Function()? uuid,
     this.allowCommands = false})
@@ -147,7 +147,22 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth, RemotePinRecovery {
   /// PIN-only re-entry for an already enrolled Windows device. An absent or
   /// invalid vault never enrolls a new device or grants access. The server
   /// still verifies the live session, owner permissions and device PIN.
+  @override
   Future<RemoteLoginResult> resumeWithPin(String pin) => _login(null, pin);
+
+  @override
+  Future<String?> rememberedUsername() async {
+    final saved = await vault.load();
+    if (saved == null) return null;
+    final id = saved['device'], refresh = saved['refresh'],
+        username = saved['username'];
+    if (id is! String || !_idPattern.hasMatch(id) ||
+        refresh is! String || refresh.isEmpty ||
+        username is! String || !validRemoteIdentifier(username)) {
+      throw const FormatException('invalid_saved_device');
+    }
+    return username;
+  }
 
   Future<RemoteLoginResult> _login(String? identifier, String pin) async {
     _clearAccess();
