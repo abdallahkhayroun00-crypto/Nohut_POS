@@ -10,6 +10,7 @@ import 'dart:io';
 import 'remote_windows_auth.dart';
 import 'order_sync_identity.dart' show newSyncUuid;
 import 'windows_vault.dart';
+import 'test_build.dart';
 
 typedef RemoteJson = Map<String, dynamic>;
 typedef RemoteReply = ({int status, Object? data});
@@ -363,17 +364,18 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
   }
 }
 
-/// Isolated candidate; off by default. No agent credential or primary
-/// database path is read. Explicitly disabled in test-build mode by caller.
+/// Isolated owner read mode, explicitly enabled by the Windows release build.
+/// No agent credential or primary database path is read. TEST is always denied.
 RemoteWindowsSupabase? configuredRemoteWindowsOwner() {
   const enabled = bool.fromEnvironment('NOHUT_REMOTE_WINDOWS_OWNER', defaultValue: false);
   const url = String.fromEnvironment('NOHUT_SUPABASE_URL');
   const key = String.fromEnvironment('NOHUT_SUPABASE_PUBLISHABLE_KEY');
-  if (!enabled || !Platform.isWindows || url.isEmpty || key.isEmpty) return null;
+  if (nohutTestBuild || !enabled || !Platform.isWindows || url.isEmpty || key.isEmpty) return null;
   final root = Platform.environment['APPDATA'];
   if (root == null || root.isEmpty) return null;
   try {
     return RemoteWindowsSupabase(base: Uri.parse(url), publicKey: key,
+      allowCommands: false,
       vault: DpapiRemoteSessionVault(WindowsVault(File('$root\\NohutFalafelRemote\\owner-session.dpapi'))));
   } catch (_) { return null; }
 }

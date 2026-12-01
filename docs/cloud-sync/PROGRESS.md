@@ -23,6 +23,10 @@ Owner-directed narrow ChatGPT continuation on existing draft #104; no competing 
 
 ChatGPT narrow owner-requested claim: compare today's Masa + Gel-Al and all-channel sales/average basket. Reuse Finans deliveryNetEstimates, including platform snapshot gross base, effective configured deductions and delivered live orders only. Unknown rate remains unknown, no monthly manual income allocated to daily sales; gross ciro and cash reconciliation unchanged in meaning. Card 1 shows local, online gross/deduction/net contribution and estimated all-channel net; card 3 shows local and all-channel gross/net average. No data writes, QR changes or financial transactions. Coordinate with Claude's #87 redesign (comment 7323222545); preserve these metrics when rebasing that visual branch. Synthetic tests added; CI pending.
 
+## Owner request — second Windows cloud viewing (2026-12-01)
+
+ChatGPT narrow release-packaging claim following merged #97 and owner request. The installer already exposes Uzak Bilgisayar with --remote; the ordinary Windows compile omitted NOHUT_REMOTE_WINDOWS_OWNER, so configuredRemoteWindowsOwner returned null. Enable that explicit define only in ordinary release compilation; keep the default false for unconfigured builds, TEST unconditionally refused in the factory, owner MFA/trusted device checks and no command writes. Add synthetic build-configuration tests with and without TEST. No new database/agent enrollment, QR publisher or API config changes. Read-only live schema preflight found the ten existing remote auth/report RPC signatures present, authenticated EXECUTE true and anon EXECUTE false. This proves availability of functions, not live owner login, tenant authorization or freshness. Physical acceptance: launch Uzak Bilgisayar on second PC, authenticate with existing cloud owner and new-device MFA, compare dashboard against main cashier and confirm sync freshness. Do not launch Ana Kasa or copy its database/vault onto second PC. CI and independent review pending.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
