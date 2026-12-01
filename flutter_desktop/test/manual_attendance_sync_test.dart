@@ -8,7 +8,7 @@ import 'package:nohut_falafel_desktop/workforce.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
-  test('manual create/edit/void outbox retains exact break and correction history', () {
+  test('manual create/edit/void outbox ignores obsolete break inputs and retains correction history', () {
     final dir = Directory.systemTemp.createTempSync('nohut-manual-sync');
     final store = PosStore(databaseFile: '${dir.path}/db');
     final db = sqlite3.open(store.filePath);
@@ -32,13 +32,13 @@ void main() {
     expect(events, hasLength(3));
     final firstRow = (jsonDecode(events.first['payload_json'] as String) as List).single as Map;
     final last = (jsonDecode(events.last['payload_json'] as String) as List).single as Map;
-    expect(workMinutes(Map<String,dynamic>.from(firstRow)), 480);
+    expect(workMinutes(Map<String,dynamic>.from(firstRow)), 540);
     expect(last['id'], firstRow['id']);
-    expect(last['breakMinutes'], 30);
+    expect(last['breakMinutes'], 0);
     expect(last['voided'], true);
     expect((last['corrections'] as List), hasLength(2));
-    expect(last['corrections'][0]['before']['breakMinutes'], 60);
-    expect(last['corrections'][0]['after']['breakMinutes'], 30);
+    expect(last['corrections'][0]['before']['breakMinutes'], 0);
+    expect(last['corrections'][0]['after']['breakMinutes'], 0);
     expect(workMinutes(Map<String,dynamic>.from(last)), 0);
   });
 }
