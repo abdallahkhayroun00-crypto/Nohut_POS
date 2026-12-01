@@ -26,6 +26,23 @@ class FakeRemoteAuth implements RemoteWindowsAuth {
   Future<void> cancel() async { cancels++; }
 }
 
+class FakeRememberedAuth extends FakeRemoteAuth implements RememberedWindowsAuth {
+  String? username = 'synthetic-owner';
+  int resumes = 0;
+  @override
+  Future<String?> rememberedUsername() async => username;
+  @override
+  Future<RemoteLoginResult> resumeWithPin(String pin) async {
+    resumes++;
+    return next;
+  }
+  @override
+  Future<void> cancel() async {
+    await super.cancel();
+    username = null;
+  }
+}
+
 class FakeRecoveryAuth extends FakeRemoteAuth implements RemotePinRecovery {
   int recoveries = 0;
   @override
@@ -68,6 +85,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Synthetic dashboard'), findsNothing);
     expect(auth.cancels, 1);
+  });
+
+  testWidgets('remembered account displays PIN only and requires server success', (tester) async {
+    final auth = FakeRememberedAuth();
+    await tester.pumpWidget(RemoteWindowsApp(auth: auth,
+      authenticatedBuilder: (_) => const Text('Synthetic dashboard')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('remote-identifier')), findsNothing);
+    expect(find.text('synthetic-owner'), findsOneWidget);
+    Future<void> submit() async {
+      await tester.enterText(find.byKey(const ValueKey('remote-pin')), '58291');
+      await tester.tap(find.byKey(const ValueKey('remote-submit')));
+      await tester.pumpAndSettle();
+    }
+    await submit();
+    expect(auth.resumes, 1);
+    expect(auth.logins, 0);
+    expect(find.text('Synthetic dashboard'), findsNothing);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await submit();
+    expect(auth.resumes, 2);
+    expect(find.text('Synthetic dashboard'), findsOneWidget);
+    await tester.tap(find.text('Çıkış Yap'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('remote-identifier')), findsOneWidget);
   });
 
   testWidgets('new owner device requires password and TOTP before dashboard', (tester) async {
