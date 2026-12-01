@@ -19,6 +19,10 @@ Owner-directed narrow ChatGPT continuation on existing draft #104; no competing 
 - Physical gate: install only reviewed build preserving existing database and vault; inspect Tanı kodu, Yerel son ACK and Bekleyen sıra. Test one active eligible Trendyol ticket on XP-237B after checking paper; spool ACK is not proof of paper.
 - Cloud Save work remains deferred until incident reconciliation. No production operations, QR changes or financial transactions performed by this increment.
 
+## Owner request — Genel Bakış channel comparison (2026-12-01)
+
+ChatGPT narrow owner-requested claim: compare today's Masa + Gel-Al and all-channel sales/average basket. Reuse Finans deliveryNetEstimates, including platform snapshot gross base, effective configured deductions and delivered live orders only. Unknown rate remains unknown, no monthly manual income allocated to daily sales; gross ciro and cash reconciliation unchanged in meaning. Card 1 shows local, online gross/deduction/net contribution and estimated all-channel net; card 3 shows local and all-channel gross/net average. No data writes, QR changes or financial transactions. Coordinate with Claude's #87 redesign (comment 7323222545); preserve these metrics when rebasing that visual branch. Synthetic tests added; CI pending.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.

@@ -86,6 +86,59 @@ void main() {
     expect(today.averageCents, 29000);
   });
 
+  test('local and all-channel average and revenue use Finans deductions', () {
+    final s=state();
+    s['settings']={'platformDeductionRates':{'Trendyol Go':38.4}};
+    final sales=daySales(s,day);
+    expect(sales.localRevenueCents,66000);
+    expect(sales.localOrders,3);
+    expect(sales.localAverageCents,22000);
+    expect(sales.onlineGrossCents,50000);
+    expect(sales.onlineDeductionCents,19200);
+    expect(sales.estimatedOnlineNetCents,30800);
+    expect(sales.estimatedNetRevenueCents,96800);
+    expect(sales.averageCents,29000);
+    expect(sales.estimatedNetAverageCents,24200);
+    final early=daySales(s,day,untilMinute:12*60);
+    expect(early.estimatedNetRevenueCents,32000);
+    expect(early.onlineDeductionCents,0);
+  });
+
+  test('unknown deduction stays unknown, verified zero is valid', () {
+    final s=state();
+    s['settings']={'platformDeductionRates':{}};
+    var sales=daySales(s,day);
+    expect(sales.unknownDeductionSources,['Trendyol Go']);
+    expect(sales.estimatedNetRevenueCents,isNull);
+    expect(sales.estimatedNetAverageCents,isNull);
+    expect(sales.localAverageCents,22000);
+    s['settings']={'platformDeductionRates':{'Trendyol Go':0}};
+    sales=daySales(s,day);
+    expect(sales.estimatedNetRevenueCents,116000);
+    expect(sales.estimatedNetAverageCents,29000);
+    expect(daySales(emptyPosState(),day).estimatedNetRevenueCents,0);
+  });
+
+  test('platform snapshots, delivered status and Trendyol mirror match Finans', () {
+    final s=state();
+    s['settings']={'platformDeductionRates':{'Trendyol Go':38.4,'Migros Yemek':25}};
+    (s['orders'] as List<Json>).addAll(<Json>[
+      {...order(10,'Migros Yemek',at(day,11),[('Synthetic',100,1)]),
+        'status':'Delivered','platformSnapshot':{'orderTotal':250}},
+      {...order(11,'Yemeksepeti',at(day,12),[('Synthetic',200,1)]),'status':'New'},
+      {...order(12,'Trendyol Go',at(day,12),[('Synthetic',500,1)]),'status':'Delivered'},
+      {...order(13,'Migros Yemek',at(day,12),[('Synthetic',999,1)]),
+        'status':'Delivered','testPackage':true},
+    ]);
+    final sales=daySales(s,day);
+    expect(sales.channelCents['Migros Yemek'],25000);
+    expect(sales.onlineGrossCents,75000);
+    expect(sales.onlineDeductionCents,25450);
+    expect(sales.estimatedNetRevenueCents,115550);
+    expect(sales.orders,5);
+    expect(sales.estimatedNetAverageCents,23110);
+  });
+
   test('comparison can stop at the same time of day', () {
     final yesterday = daySales(state(), '2026-11-19', untilMinute: 13 * 60);
     expect(yesterday.orders, 1);

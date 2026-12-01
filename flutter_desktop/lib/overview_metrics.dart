@@ -1,5 +1,6 @@
 import 'operations.dart';
 import 'order_reporting.dart';
+import 'platform_net.dart';
 import 'pos_logic.dart';
 import 'trendyol_go_readonly.dart';
 
@@ -12,9 +13,38 @@ class DaySales {
     required this.orders,
     required this.channelCents,
     required this.channelOrders,
+    this.deliveryEstimates = const [],
   });
   final int revenueCents, orders;
   final Map<String, int> channelCents, channelOrders;
+  final List<DeliveryNetEstimate> deliveryEstimates;
+  int get localRevenueCents => (channelCents['Masa'] ?? 0) + (channelCents['Gel-Al'] ?? 0);
+  int get localOrders => (channelOrders['Masa'] ?? 0) + (channelOrders['Gel-Al'] ?? 0);
+  int get localAverageCents => localOrders == 0 ? 0 : (localRevenueCents / localOrders).round();
+  int get onlineGrossCents => revenueCents - localRevenueCents;
+  List<String> get unknownDeductionSources => [
+    for(final p in deliveryEstimates)
+      if(p.grossCents > 0 && p.deductionCents == null) p.source,
+  ];
+  int? get onlineDeductionCents {
+    // Never assume a missing platform rate is zero.
+    if(onlineGrossCents == 0) return 0;
+    if(unknownDeductionSources.isNotEmpty ||
+      deliveryEstimates.fold<int>(0,(sum,p)=>sum+p.grossCents)!=onlineGrossCents) return null;
+    return deliveryEstimates.fold<int>(0,(sum,p)=>sum+(p.deductionCents ?? 0));
+  }
+  int? get estimatedOnlineNetCents {
+    final deduction=onlineDeductionCents;
+    return deduction==null?null:onlineGrossCents-deduction;
+  }
+  int? get estimatedNetRevenueCents {
+    final online=estimatedOnlineNetCents;
+    return online==null?null:localRevenueCents+online;
+  }
+  int? get estimatedNetAverageCents {
+    final net=estimatedNetRevenueCents;
+    return net==null?null:orders==0?0:(net/orders).round();
+  }
   int get averageCents => orders == 0 ? 0 : (revenueCents / orders).round();
 }
 
@@ -52,23 +82,24 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
       continue;
     }
     final source = '${o['source'] ?? ''}';
-    if (source == 'Trendyol Go' || !cents.containsKey(source)) continue;
-    final platform = source != 'Masa' && source != 'Gel-Al';
-    if (platform && o['status'] != 'Delivered') continue;
+    if (source != 'Masa' && source != 'Gel-Al') continue;
     if (!include(o['createdAt'])) continue;
     final amount = orderTotalCents(o);
     if (amount >= 0) add(source, amount);
   }
-  for (final o in tgoOrders(state)) {
-    if (!tgoCountsAsSale(o) || !include(o['createdAt'])) continue;
-    final amount = o['totalCents'];
-    if (amount is int && amount >= 0) add('Trendyol Go', amount);
+  // Use the exact same delivered-order invoice base and configured rates
+  // as Finans. Monthly manual amounts cannot be allocated to a day.
+  final estimates = deliveryNetEstimates(state, include);
+  for(final p in estimates){
+    cents[p.source]=p.grossCents;
+    counts[p.source]=p.orderCount;
   }
   return DaySales(
     revenueCents: cents.values.fold(0, (a, b) => a + b),
     orders: counts.values.fold(0, (a, b) => a + b),
     channelCents: cents,
     channelOrders: counts,
+    deliveryEstimates: List.unmodifiable(estimates),
   );
 }
 
