@@ -27,6 +27,17 @@ class CloudInviteDispatchGuard {
 
   String? status(int employeeId) => syncStateValue(db, _key(employeeId));
 
+  String _renewalKey(int employeeId, String inviteId) {
+    _key(employeeId);
+    if (!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(inviteId)) {
+      throw const CloudInviteGuardException('cloud_invite_reconciliation_required');
+    }
+    return 'cloud_staff_renewal_v1:$employeeId:$inviteId';
+  }
+
+  String? renewalStatus(int employeeId, String inviteId) =>
+      syncStateValue(db, _renewalKey(employeeId, inviteId));
+
   /// Call after an authenticated agent checkpoint read and fresh owner MFA,
   /// immediately before the invite RPC. The checkpoint is scoped by the
   /// authenticated agent token, not by a caller-supplied restaurant ID.
@@ -36,8 +47,9 @@ class CloudInviteDispatchGuard {
     required int employeeId,
     required String authorityEpoch,
     required Map<String, dynamic> checkpoint,
+    String? expectedInviteId,
   }) {
-    final key = _key(employeeId);
+    final key = expectedInviteId == null ? _key(employeeId) : _renewalKey(employeeId, expectedInviteId);
     db.execute('BEGIN IMMEDIATE');
     try {
       final epoch = syncStateValue(db, 'authority_epoch');
@@ -61,6 +73,12 @@ class CloudInviteDispatchGuard {
           db.select('SELECT 1 FROM sync_outbox WHERE acked_at IS NULL LIMIT 1').isNotEmpty) {
         throw const CloudInviteGuardException('cloud_sync_not_ready');
       }
+      // Renewal is a separate explicit operation against a known generation,
+      // never a way to clear or bypass an uncertain first-link reservation.
+      if (expectedInviteId != null &&
+          !const {'dispatch_started','issued'}.contains(status(employeeId))) {
+        throw const CloudInviteGuardException('cloud_invite_reconciliation_required');
+      }
       if (syncStateValue(db, key) != null) {
         throw const CloudInviteGuardException('cloud_invite_reconciliation_required');
       }
@@ -77,8 +95,8 @@ class CloudInviteDispatchGuard {
 
   /// Call only for a fully validated receipt. No secret or receipt body is
   /// stored. Even a confirmed invitation may not be silently reissued.
-  void confirm(int employeeId) {
-    final key = _key(employeeId);
+  void confirm(int employeeId, {String? expectedInviteId}) {
+    final key = expectedInviteId == null ? _key(employeeId) : _renewalKey(employeeId, expectedInviteId);
     db.execute('UPDATE sync_state SET value=? WHERE key=? AND value=?',
       ['issued', key, 'dispatch_started']);
     if (db.updatedRows != 1) {
