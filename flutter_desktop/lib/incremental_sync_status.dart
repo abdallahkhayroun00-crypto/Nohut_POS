@@ -69,6 +69,12 @@ class IncrementalSyncStatusCard extends StatelessWidget {
               SelectableText('Yerel son ACK: ${localAck ?? "—"}'),
               SelectableText('Bekleyen sıra: ${pendingRange?['first_seq'] ?? "—"} – ${pendingRange?['last_seq'] ?? "—"}'),
               const Text('Kayıtlar silinmedi. İlk senkronizasyonu yeniden başlatmayın.'),
+              if (runtime.canReconcile)
+                OutlinedButton.icon(
+                  onPressed: () { runtime.reconcileAndRetry(); },
+                  icon: const Icon(Icons.verified_outlined),
+                  label: const Text('Mutabakatı Doğrula ve Yeniden Dene')),
+
             ],
           ],
         )));
