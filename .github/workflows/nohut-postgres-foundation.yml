@@ -29,6 +29,26 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
+      # Temporary, incident-branch-only packaging; no remote link or secrets.
+      - name: Generate versioned UTC repair candidate (disposable only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'chatgpt/incident-sync-diagnostics-tgo-print'
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          cli() { npx --yes --package=supabase@2.75.0 supabase "$@"; }
+          cli --version
+          cli migration new --help
+          cli migration new nohut_order_tombstone_utc
+          shopt -s nullglob
+          files=(supabase/migrations/*_nohut_order_tombstone_utc.sql)
+          test "${#files[@]}" -eq 1
+          candidate="${files[0]}"
+          test ! -s "$candidate"
+          cp supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql "$candidate"
+          cmp "$candidate" supabase/review/sync-utc-recovery/order-tombstone-utc.review.sql
+          printf 'CLI-generated candidate: %s\n' "$candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Subsequent existing migration loops exercise it in both disposable DBs.
       - name: Apply migration and verify fail-closed schema
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
