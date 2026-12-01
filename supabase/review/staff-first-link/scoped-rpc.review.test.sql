@@ -24,6 +24,15 @@ begin
   perform set_config('staff_rpc_ci.session',fresh_sid::text,true);
   perform set_config('staff_rpc_ci.token',t,true);
 end $$;
+do $$
+begin
+  if has_function_privilege('anon','public.nohut_verify_existing_staff_first_link_owner(text,uuid)','EXECUTE')
+     or has_function_privilege('anon','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
+     or has_function_privilege('service_role','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
+     or has_function_privilege('authenticated','nohut_private.verify_staff_first_link_owner(text,uuid)','EXECUTE') then
+    raise exception 'staff RPC privilege boundary invalid';
+  end if;
+end $$;
 set local role authenticated;
 do $$
 declare
@@ -33,12 +42,6 @@ declare
   s uuid:=current_setting('staff_rpc_ci.session')::uuid;
   t text:=current_setting('staff_rpc_ci.token'); result jsonb;
 begin
-  if has_function_privilege('anon','public.nohut_verify_existing_staff_first_link_owner(text,uuid)','EXECUTE')
-     or has_function_privilege('anon','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
-     or has_function_privilege('service_role','public.nohut_issue_existing_staff_first_link(text,uuid,bigint,bigint,text,integer,text,text[])','EXECUTE')
-     or has_function_privilege('authenticated','nohut_private.verify_staff_first_link_owner(text,uuid)','EXECUTE') then
-    raise exception 'staff RPC privilege boundary invalid';
-  end if;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',s,'aal','aal1')::text,true);
   begin
     perform public.nohut_verify_existing_staff_first_link_owner(t,d);
