@@ -376,6 +376,31 @@ class AgentProvisioner {
         } finally {
           transport.close();
         }
+        // Read-only collision check under the same verified owner session.
+        // This is not an atomic server-side lock; the eventual production UI
+        // still requires a reviewed server-side first-link contract.
+        Future<void> requireNoExisting(String rpc, String employeeKey) async {
+          final result = await _json(agent.url.replace(path: '/rest/v1/rpc/$rpc'),
+            'POST', headers: headers, body: {});
+          final rows = result['_list'];
+          if (result['_status'] != 200 || rows is! List) {
+            throw const ProvisioningException('cloud_invite_reconciliation_required');
+          }
+          for (final row in rows) {
+            if (row is! Map || row['username'] is! String ||
+                (row[employeeKey] != null && row[employeeKey] is! int)) {
+              throw const ProvisioningException('cloud_invite_reconciliation_required');
+            }
+            if (row[employeeKey] == plan.employeeId ||
+                (row['username'] as String).trim().toLowerCase() == plan.cloudUsername) {
+              // Includes inactive accounts and historical invitations. Never
+              // silently reset, revoke, or replace a previous cloud identity.
+              throw const ProvisioningException('cloud_invite_reconciliation_required');
+            }
+          }
+        }
+        await requireNoExisting('nohut_admin_users', 'employee_id');
+        await requireNoExisting('nohut_list_cloud_activation_invites', 'pos_employee_id');
         final fresh = revalidate();
         if (fresh.localUserId != plan.localUserId ||
             fresh.localUsername != plan.localUsername ||
