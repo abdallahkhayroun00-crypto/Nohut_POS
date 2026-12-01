@@ -79,7 +79,7 @@ import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
-import 'remote_windows_dashboard.dart';
+import 'remote_windows_management_shell.dart';
 
 part 'order_composer.dart';
 
@@ -92,7 +92,7 @@ void main([List<String> arguments = const []]) {
   if (isRemoteWindowsLaunch(arguments)) {
     final api = nohutTestBuild ? null : configuredRemoteWindowsOwner();
     runApp(RemoteWindowsApp(auth: api, authenticatedBuilder: api == null ? null :
-      (_) => RemoteWindowsDashboard(api: api)));
+      (_) => RemoteWindowsManagementShell(api: api)));
     return;
   }
   if (nohutTestBuild) {
