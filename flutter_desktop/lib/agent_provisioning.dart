@@ -21,6 +21,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'cloud_account_link_plan.dart';
 import 'order_sync_identity.dart' show newSyncUuid;
 import 'supabase_agent_transport.dart';
 import 'sync_worker.dart';
@@ -50,6 +51,9 @@ String provisioningMessage(Object e) {
       'not_owner_or_mfa' => 'Bu işlem yalnızca MFA ile giriş yapmış işletme sahibi tarafından yapılabilir.',
       'ticket_rejected' => 'Kurulum paketinin süresi dolmuş veya daha önce kullanılmış. Yeni paket alın.',
       'restaurant_mismatch' => 'Hesap bu kurulum paketindeki işletmeye ait değil.',
+      'cloud_link_stale' => 'Personel veya yetkiler değişti. Ön kontrolü yeniden yapın.',
+      'cloud_invite_refused' => 'Bulut daveti reddedildi. Yerel hesap değişmedi.',
+      'cloud_invite_outcome_unknown' => 'Davet sonucu doğrulanamadı. Yeniden oluşturmadan önce bulut durumunu kontrol edin.',
       'network' => 'İnternet bağlantısı yok veya sunucuya ulaşılamadı. Tekrar deneyin.',
       _ => 'Kurulum tamamlanamadı (${e.code}).',
     };
@@ -330,6 +334,182 @@ class AgentProvisioner {
       } on Object catch (_) {}
       access = '';
     }
+  }
+
+  /// Prepared staff link, fresh owner AAL2 and the same registered Windows
+  /// restaurant. No local activation reset, registration, or automatic retry.
+  /// The caller must revalidate the live local link and sync readiness just
+  /// before issuing; this method alone is not an activation UI.
+  Future<({String code, DateTime expiresAt})> issueExistingStaffCloudInvite({
+    required AgentCredentials agent,
+    required CloudAccountLinkPlan plan,
+    required CloudAccountLinkPlan Function() revalidate,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final device = await state.deviceId();
+    if (device == null || !SetupBundle._uuid.hasMatch(device)) {
+      throw const ProvisioningException('not_owner_or_mfa');
+    }
+    return withOwnerMfa(url: agent.url, publishableKey: agent.publishableKey,
+      email: email, password: password, totpCode: totpCode, action: (access) async {
+        final headers = {'apikey': agent.publishableKey, 'Authorization': 'Bearer $access'};
+        final session = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_windows_owner_session'),
+          'POST', headers: headers, body: {'p_device_id': device});
+        if (session['_status'] != 200 || session['status'] != 'ok' ||
+            session['aal'] != 'aal2' || session['device_id'] != device) {
+          throw const ProvisioningException('not_owner_or_mfa');
+        }
+        if (session['restaurant_id'] != agent.restaurantId) {
+          throw const ProvisioningException('restaurant_mismatch');
+        }
+        final fresh = revalidate();
+        if (fresh.localUsername != plan.localUsername ||
+            jsonEncode(fresh.invitationArgs()) != jsonEncode(plan.invitationArgs())) {
+          throw const ProvisioningException('cloud_link_stale');
+        }
+        final Map<String, dynamic> result;
+        try {
+          result = await _json(agent.url.replace(path: '/rest/v1/rpc/nohut_issue_cloud_activation_invite'),
+            'POST', headers: headers, body: fresh.invitationArgs());
+        } on Object catch (_) {
+          // The server may have committed before the response was lost.
+          // Never reissue automatically or expose a raw response/secret.
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        if (result['_status'] != 200) {
+          throw const ProvisioningException('cloud_invite_refused');
+        }
+        final code = result['code'], expires = result['expires_at'], invite = result['invite_id'];
+        final expiry = expires is String ? DateTime.tryParse(expires) : null;
+        if (result['username'] != fresh.cloudUsername ||
+            result['pos_employee_id'] != fresh.employeeId ||
+            result['role_template'] != fresh.role ||
+            invite is! String || !SetupBundle._uuid.hasMatch(invite) ||
+            code is! String || !RegExp(r'^[A-Za-z0-9]{6}
+  Future<void> bindIntegrationSession({required AgentCredentials agent,required String deviceId,required String access}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_integration_bind'),'POST',headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},body:{'p_device_id':deviceId,'p_agent_token':agent.token});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
+  /// Native secondary registration only, no agent enrollment or epoch rotation.
+  Future<void> registerSecondaryIntegrationDevice({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String ticket}) async {
+    final res=await _json(url.replace(path:'/rest/v1/rpc/nohut_register_windows_device'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_device_id':deviceId,'p_label':'Nohut POS Ek Windows','p_ticket':ticket.trim()});
+    if(res['_status']!=200&&res['_status']!=204)throw const ProvisioningException('ticket_rejected');
+  }
+
+  Future<void> approveSecondaryIntegrationDevice({required AgentCredentials agent,required String primaryDevice,
+    required String access,required String secondaryDevice,required String fingerprint}) async {
+    final res=await _json(agent.url.replace(path:'/rest/v1/rpc/nohut_shared_secondary_approve'),'POST',
+      headers:{'apikey':agent.publishableKey,'Authorization':'Bearer $access'},
+      body:{'p_primary_device':primaryDevice,'p_agent_token':agent.token,'p_secondary_device':secondaryDevice,'p_fingerprint':fingerprint});
+    if(res['_status']!=200||res['status']!='ok')throw const ProvisioningException('not_owner_or_mfa');
+  }
+
+  Future<bool> verifySecondaryIntegration({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof,required bool google}) async {
+    final res=await _json(url.replace(path:google?'/functions/v1/google-shared-config':'/functions/v1/trendyol-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'verify'});
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured'] is! bool)throw const ProvisioningException('not_owner_or_mfa');
+    return res['configured']==true;
+  }
+
+  Future<({int count,double? rating})> secondaryGoogleSummary({required Uri url,required String publishableKey,
+    required String access,required String deviceId,required String proof}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_summary'});
+    final count=res['totalReviewCount'],rating=res['averageRating'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      count is! int||count<0||(count==0?rating!=null:(rating is! num||!rating.isFinite||rating<1||rating>5)))throw const ProvisioningException('not_owner_or_mfa');
+    return(count:count,rating:rating is num?rating.toDouble():null);
+  }
+
+  Future<({List<Map<String,dynamic>> rows,String? next})> secondaryGoogleReviewPage({
+    required Uri url,required String publishableKey,required String access,
+    required String deviceId,required String proof,String? pageToken}) async {
+    final res=await _json(url.replace(path:'/functions/v1/google-shared-config'),'POST',
+      headers:{'apikey':publishableKey,'Authorization':'Bearer $access','x-nohut-device-id':deviceId,'x-nohut-secondary-token':proof},
+      body:{'version':1,'action':'review_page',if(pageToken!=null)'pageToken':pageToken});
+    final rows=res['reviews'],next=res['nextPageToken'];
+    if(res['_status']!=200||res['status']!='ok'||res['version']!=1||res['configured']!=true||
+      rows is! List||rows.length>20||(next!=null&&(next is! String||next.length>2048)))throw const ProvisioningException('not_owner_or_mfa');
+    final mapped=<Map<String,dynamic>>[];
+    for(final r in rows){
+      if(r is! Map||r['reviewId'] is! String||r['stars'] is! int||(r['stars'] as int)<1||(r['stars'] as int)>5||
+       r['comment'] is! String||(r['reply']!=null&&r['reply'] is! String))throw const ProvisioningException('not_owner_or_mfa');
+      mapped.add({'reviewId':r['reviewId'],'stars':r['stars'],'comment':r['comment'],'updatedAt':r['updatedAt'],'reply':r['reply']});
+    }
+    return(rows:mapped,next:next as String?);
+  }
+
+  /// Runs the whole one-time setup. Throws [ProvisioningException] with a
+  /// stable code; nothing sensitive is ever included in an exception.
+  Future<AgentCredentials> provision({
+    required SetupBundle bundle,
+    required String email,
+    required String password,
+    required String totpCode,
+  }) async {
+    final base=bundle.url;
+    final key={'apikey':bundle.publishableKey};
+    return withOwnerMfa<AgentCredentials>(url:base,publishableKey:bundle.publishableKey,
+      email:email,password:password,totpCode:totpCode,action:(access) async {
+      // 3. Register this PC with the single-use ticket (idempotent device id).
+      var device = await state.deviceId();
+      if (device == null) {
+        device = newSyncUuid();
+        await state.saveDeviceId(device);
+      }
+      Future<Map<String, dynamic>> rpc(String name, Map<String, Object?> args) =>
+          _json(base.replace(path: '/rest/v1/rpc/$name'), 'POST', headers: {...key, 'Authorization': 'Bearer $access'}, body: args);
+
+      var session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      if (session['status'] != 'ok') {
+        // Not registered yet (or a lost registration ACK): register, then re-check.
+        final reg = await rpc('nohut_register_windows_device', {'p_device_id': device, 'p_label': 'Nohut POS Windows', 'p_ticket': bundle.ticket});
+        if (reg['_status'] != 200 && reg['_status'] != 204) {
+          final again = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+          if (again['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+        }
+        session = await rpc('nohut_windows_owner_session', {'p_device_id': device});
+      }
+      if (session['status'] == 'forbidden' || session['status'] == 'mfa_required') throw const ProvisioningException('not_owner_or_mfa');
+      if (session['status'] != 'ok') throw const ProvisioningException('ticket_rejected');
+      if (session['restaurant_id'] != bundle.restaurantId) throw const ProvisioningException('restaurant_mismatch');
+      final version = session['permission_version'];
+      if (version is! int) throw const ProvisioningException('credentials_rejected');
+
+      // 4. Enroll the scoped agent (durable pending request; retry-safe).
+      final token = access;
+      final setup = WindowsAgentSetup(
+        url: bundle.url,
+        publishableKey: bundle.publishableKey,
+        deviceId: device,
+        restaurantId: bundle.restaurantId,
+        authorityEpoch: bundle.authorityEpoch,
+        accessToken: () async => token,
+        secrets: secrets,
+        allowLoopbackHttpForTests: allowLoopbackHttpForTests,
+        client: _client,
+        timeout: timeout,
+      );
+      return await setup.enrollOrRotate(permissionVersion: version);
+    });
+
+  }
+}
+).hasMatch(code) ||
+            expiry == null || !expiry.isUtc || !expiry.isAfter(DateTime.now().toUtc())) {
+          throw const ProvisioningException('cloud_invite_outcome_unknown');
+        }
+        return (code: code, expiresAt: expiry);
+      });
   }
 
   /// Bind only an existing authorized Windows device to the fresh MFA session.
