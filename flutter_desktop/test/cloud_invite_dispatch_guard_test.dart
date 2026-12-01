@@ -110,4 +110,24 @@ void main() {
     expect(guard.status(12), 'issued');
     expect(guard.status(13), isNull);
   });
+  test('renewal reservation is generation-bound and survives restart', () {
+    const old = '60000000-0000-4000-8000-000000000006';
+    void renew() => guard.reserve(employeeId:12,authorityEpoch:epoch,
+      checkpoint:checkpoint,expectedInviteId:old);
+    expect(renew,failure('cloud_invite_reconciliation_required'));
+    reserve();
+    renew();
+    expect(guard.status(12),'dispatch_started');
+    expect(guard.renewalStatus(12,old),'dispatch_started');
+    db.dispose();
+    db=sqlite3.open('${directory.path}/test.sqlite');
+    guard=CloudInviteDispatchGuard(db);
+    expect(renew,failure('cloud_invite_reconciliation_required'));
+    guard.confirm(12,expectedInviteId:old);
+    expect(guard.renewalStatus(12,old),'issued');
+    expect(guard.status(12),'dispatch_started');
+    expect(renew,failure('cloud_invite_reconciliation_required'));
+    expect(()=>reserve(),failure('cloud_invite_reconciliation_required'));
+  });
+
 }
