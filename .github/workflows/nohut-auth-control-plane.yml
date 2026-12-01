@@ -46,6 +46,8 @@ jobs:
           psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/credential-verifier.review.test.sql
           psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/session-ticket.review.sql
           psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/session-ticket.review.test.sql
+          psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/totp-recovery.review.sql
+          psql_ci -d nohut_synthetic < supabase/review/owner-pin-entry/totp-recovery.review.test.sql
 
       - name: Catalogue in the database equals docs/contracts/v1/permissions.json
         env:
@@ -99,4 +101,11 @@ jobs:
           open('owner_pin_ticket_plain.sql', 'w').write(s[:a] + s[b:])
           PY
           psql_ci -U migrator -d nohut_plain < owner_pin_ticket_plain.sql
+          psql_ci -U migrator -d nohut_plain < supabase/review/owner-pin-entry/totp-recovery.review.sql
+          python3 - <<'PY'
+          s = open('supabase/review/owner-pin-entry/totp-recovery.review.test.sql').read()
+          a = s.index('insert into nohut_private.restaurants'); b = s.index(';', a) + 1
+          open('owner_totp_recovery_plain.sql', 'w').write(s[:a] + s[b:])
+          PY
+          psql_ci -U migrator -d nohut_plain < owner_totp_recovery_plain.sql
           echo 'PASS: auth control plane (superuser and plain owner), catalogue matches contract' >> "$GITHUB_STEP_SUMMARY"
