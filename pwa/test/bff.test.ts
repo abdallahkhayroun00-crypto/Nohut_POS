@@ -43,7 +43,7 @@ function fakeSupabase() {
       if (body.p_code === 'K7M2P9' && body.p_pin === '58291') { pin = body.p_pin; return ok({ status: 'activated', pos_employee_id: 12 }); }
       return ok({ status: body.p_code === 'LOCKED9' ? 'too_many_attempts' : 'invalid_activation' });
     }
-    if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
+    if (path === '/auth/v1/logout?scope=local') return new Response(null, { status: 204 });
     if (path === '/auth/v1/user' && init?.method === 'PUT') { passwordChanged = body.password; return ok({}); }
     if (path === '/auth/v1/user') return ok({ factors: [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }] });
     if (path === '/auth/v1/factors/factor-1/challenge') return ok({ id: 'challenge-1' });
@@ -332,6 +332,8 @@ describe('Login BFF', () => {
     const out = await new LoginBff(env, s.fetcher).handle(req('logout', {}, { bearer: 'access-token-synthetic-9' }), 'logout');
     expect(out.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect(s.calls).toContain('/rest/v1/rpc/nohut_logout');
+    expect(s.calls).toContain('/auth/v1/logout?scope=local');
+    expect(s.calls).not.toContain('/auth/v1/logout');
     const none = await new LoginBff({}, s.fetcher).handle(req('login', { username: 'deniz', pin: '00000' }), 'login');
     expect(none.status).toBe(503);
     expect(readCookie(new Request(ORIGIN, { headers: { Cookie: `a=b; ${COOKIE}=abc` } }))).toBe('abc');
