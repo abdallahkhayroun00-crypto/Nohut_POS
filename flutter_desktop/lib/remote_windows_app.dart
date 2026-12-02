@@ -47,6 +47,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
   final _email = TextEditingController();
   final _totp = TextEditingController();
   final _repeatPin = TextEditingController();
+  final _deviceCode = TextEditingController();
   bool _recovering = false;
   RemoteVerificationKind? _verification;
   bool _busy = false, _authenticated = false;
@@ -120,6 +121,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
     _email.dispose();
     _totp.dispose();
     _repeatPin.dispose();
+    _deviceCode.dispose();
     super.dispose();
   }
 
@@ -130,6 +132,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
     }
     _pin.clear();
     _repeatPin.clear();
+    _deviceCode.clear();
     _password.clear();
     _email.clear();
     _totp.clear();
@@ -196,11 +199,17 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
       setState(() => _message = 'Şifre ve 6 haneli doğrulama kodunu girin.');
       return;
     }
+    if (_verification == RemoteVerificationKind.deviceConfirmation &&
+        (auth is! WindowsDeviceConfirmation || !RegExp(r'^[0-9]{4}$').hasMatch(_deviceCode.text))) {
+      setState(() => _message = 'Cihaz onay kodu 4 rakam olmalıdır.');
+      return;
+    }
     setState(() { _busy = true; _message = ''; });
     try {
       final result = switch (_verification) {
         RemoteVerificationKind.ownerTotp => await auth.verifyOwner(_password.text, _totp.text, email: _email.text.trim()),
         RemoteVerificationKind.deviceApproval => await auth.checkDeviceApproval(),
+        RemoteVerificationKind.deviceConfirmation => await (auth as WindowsDeviceConfirmation).confirmNewDevice(_deviceCode.text),
         null => remembered
           ? await (auth as RememberedWindowsAuth).resumeWithPin(_pin.text)
           : await auth.login(_identifier.text.trim(), _pin.text),
@@ -236,6 +245,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
         _password.clear();
         _email.clear();
         _totp.clear();
+        _deviceCode.clear();
         setState(() => _busy = false);
       }
     }
@@ -256,6 +266,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
         _email.clear();
         _totp.clear();
         setState(() {
+          _deviceCode.clear();
           _verification = null; _authenticated = false; _busy = false; _message = '';
           _rememberedUsername = null;
         });
@@ -379,6 +390,13 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
                         obscureText: true, keyboardType: TextInputType.number,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
                         decoration: const InputDecoration(labelText: 'Doğrulama kodu (6 haneli)')),
+                    ] else if (_verification == RemoteVerificationKind.deviceConfirmation) ...[
+                      const Text('Yeni cihaz onayı gerekli.'),
+                      TextField(key: const ValueKey('device-confirmation-code'), controller: _deviceCode,
+                        enabled: !_busy && widget.auth is WindowsDeviceConfirmation,
+                        obscureText: true, keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                        decoration: const InputDecoration(labelText: 'Cihaz Onay Kodu (4 haneli)')),
                     ] else ...[
                       const Text('Yeni cihaz onayı gerekli. Güvenilir cihazdan onaylayın.'),
                     ],
@@ -387,6 +405,7 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
                       child: Text(_busy ? 'Kontrol ediliyor…' : switch (_verification) {
                         RemoteVerificationKind.ownerTotp => 'Doğrula',
                         RemoteVerificationKind.deviceApproval => 'Onayı Kontrol Et',
+                        RemoteVerificationKind.deviceConfirmation => 'Cihazı Onayla',
                         null => 'Giriş Yap',
                       })),
                     if (_verification != null)
