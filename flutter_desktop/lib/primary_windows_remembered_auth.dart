@@ -61,7 +61,7 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
     // enrolled identity can enter, using the existing LocalAuth PIN verifier.
     try {
       if (await rememberedUsername() != identifier.trim()) return _refused;
-      return resumeWithPin(pin);
+      return await resumeWithPin(pin);
     } catch (_) { return _refused; }
   }
 
