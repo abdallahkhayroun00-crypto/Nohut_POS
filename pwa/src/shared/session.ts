@@ -71,6 +71,8 @@ export function validNewOwnerPin(pin: string): boolean {
 export interface LoginCapabilities {
   ownerPinLogin: boolean;
   ownerPinRecovery: boolean;
+  /** Review-only UI flag. A live server must not advertise it before secure enrollment exists. */
+  ownerDeviceConfirmation?: boolean;
 }
 export const legacyLoginCapabilities: LoginCapabilities = {ownerPinLogin:false,ownerPinRecovery:false};
 
@@ -91,7 +93,8 @@ export class SessionClient {
       });
       if (!res.ok) return legacyLoginCapabilities;
       const data = await res.json() as Record<string,unknown>;
-      return {ownerPinLogin:data.ownerPinLogin===true,ownerPinRecovery:data.ownerPinRecovery===true};
+      return {ownerPinLogin:data.ownerPinLogin===true,ownerPinRecovery:data.ownerPinRecovery===true,
+        ...(data.ownerDeviceConfirmation===true ? {ownerDeviceConfirmation:true} : {})};
     } catch { return legacyLoginCapabilities; }
   }
 
