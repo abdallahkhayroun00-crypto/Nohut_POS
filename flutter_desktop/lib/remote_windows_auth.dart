@@ -4,7 +4,7 @@ library;
 
 enum RemoteLoginStatus { authenticated, verificationRequired, refused, unavailable }
 
-enum RemoteVerificationKind { ownerTotp, deviceApproval }
+enum RemoteVerificationKind { ownerTotp, deviceApproval, deviceConfirmation }
 
 class RemoteLoginResult {
   const RemoteLoginResult(this.status, {this.verification});
@@ -19,6 +19,14 @@ abstract interface class RemoteWindowsAuth {
   Future<RemoteLoginResult> verifyOwner(String password, String totp, {String? email});
   Future<RemoteLoginResult> checkDeviceApproval();
   Future<void> cancel();
+}
+
+/// Review-only presentation capability. The adapter must independently
+/// authenticate the account and validate its pending device challenge.
+/// A code must never be compared in the UI or substitute for provider auth.
+/// No production adapter implements this capability yet.
+abstract interface class WindowsDeviceConfirmation {
+  Future<RemoteLoginResult> confirmNewDevice(String code);
 }
 
 /// Optional remembered-account capability. The display name is not proof of
