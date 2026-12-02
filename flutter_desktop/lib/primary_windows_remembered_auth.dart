@@ -25,7 +25,7 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
     }
     // Do not use the display name or a vault entry alone as authority.
     final matches = auth.db.select(
-      'SELECT 1 FROM auth_sessions s JOIN auth_devices d ON d.device_id=s.device_id '
+      'SELECT d.pin_hash, u.permission_version FROM auth_sessions s JOIN auth_devices d ON d.device_id=s.device_id '
       'JOIN auth_users u ON u.user_id=s.user_id '
       'WHERE s.token_sha256=? AND s.user_id=? AND s.device_id=? '
       'AND d.user_id=s.user_id AND d.client=? AND s.revoked_at IS NULL '
@@ -36,7 +36,10 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
     if (matches.length != 1 || (state != 'ok' && state != 'locked')) {
       throw const FormatException('Güvenilir Windows oturumu geçersiz.');
     }
-    return r;
+    // Compare verifier generations only in memory; never persist or log
+    // the verifier or its digest. A rotated PIN invalidates the open UI.
+    return {...r, 'pinGeneration': LocalAuth.sha256Hex(matches.single['pin_hash'] as String),
+      'permissionVersion': matches.single['permission_version']};
   }
 
   @override
@@ -61,7 +64,7 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
   }
 
   bool _sameRecord(Map<String,dynamic> a,Map<String,dynamic> b) =>
-      const ['version','token','userId','deviceId','username'].every((key)=>a[key]==b[key]);
+      const ['version','token','userId','deviceId','username','pinGeneration','permissionVersion'].every((key)=>a[key]==b[key]);
 
   @override
   bool sessionStillAuthorized() {
