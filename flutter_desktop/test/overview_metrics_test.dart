@@ -123,12 +123,19 @@ void main() {
     await showOverview();
     expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(96800));
     expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
+    final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));
+    expect(tester.widget<Text>(rate).data, '%38,4');
+    final first = find.byKey(const ValueKey('overview-kpi-Bugünkü Net Ciro · Tahmini'));
+    final second = find.byKey(const ValueKey('overview-kpi-Sipariş'));
+    expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
+
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
       formatTry(116000));
     s['settings'] = {'platformDeductionRates': {}};
     await showOverview();
     expect(headline('Bugünkü Net Ciro · Tahmini'), '—');
     expect(headline('Net Ortalama Sepet · Tahmini'), '—');
+    expect(tester.widget<Text>(rate).data, 'Belirtilmedi');
   });
 
   test('unknown deduction stays unknown, verified zero is valid', () {
