@@ -832,10 +832,10 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
   }
 
   void save({bool withdraw = false}) {
-    final value = withdraw ? record?['grossCents'] as int? : amount;
+    final value = withdraw ? (record?['grossCents'] as int?) : amount;
     final rawCount = count.text.trim();
-    final orders = withdraw ? record?['orderCount'] as int?
-        : rawCount.isEmpty ? null : int.tryParse(rawCount);
+    final orders = withdraw ? (record?['orderCount'] as int?)
+        : (rawCount.isEmpty ? null : int.tryParse(rawCount));
     if (value == null || (!withdraw && rawCount.isNotEmpty &&
         (!RegExp(r'^\d+$').hasMatch(rawCount) || orders == null))) {
       setState(() => error = 'Geçerli bir brüt tutar ve sipariş adedi girin.');
