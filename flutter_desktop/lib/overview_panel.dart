@@ -359,12 +359,18 @@ class _Kpi extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Icon(icon, size: 18, color: highlight ? NohutBrand.gold : NohutBrand.green),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: TextStyle(
-              fontSize: 13, fontWeight: FontWeight.w700, color: muted))),
-          ]),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: MediaQuery.textScalerOf(context).scale(13) * 3.2,
+            ),
+            child: Row(children: [
+              Icon(icon, size: 18, color: highlight ? NohutBrand.gold : NohutBrand.green),
+              const SizedBox(width: 8),
+              Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, height: 1.4,
+                  fontWeight: FontWeight.w700, color: muted))),
+            ]),
+          ),
           const SizedBox(height: 12),
           FittedBox(
             fit: BoxFit.scaleDown,
