@@ -24,12 +24,15 @@ export function parseRoute(hash: string, home: string): { route: string; params:
   return { route: route || home, params: new URLSearchParams(query ?? '') };
 }
 
-type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover';
+type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover' | 'confirm-device';
 
 /** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
-export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void, capabilities: LoginCapabilities = legacyLoginCapabilities): HTMLElement {
+export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void, capabilities: LoginCapabilities = legacyLoginCapabilities,
+    /** Review fixture port only; production run() supplies no implementation. */
+    confirmDevice?: (code: string) => Promise<AuthResult>): HTMLElement {
   const simplifiedOwner = app.client === 'yonetici' && capabilities.ownerPinLogin;
   const totpRecovery = simplifiedOwner && capabilities.ownerPinRecovery;
+  const deviceConfirmation = simplifiedOwner && capabilities.ownerDeviceConfirmation === true && confirmDevice !== undefined;
   const card = h('div', { class: 'gate-card' });
   const message = h('p', { class: 'form-error', role: 'alert' });
   let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
@@ -57,7 +60,10 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
     }
     if (!r.ok) {
       say(authMessage(r.error));
-      if (r.error === 'owner_setup_required' && app.client === 'yonetici') {
+      if (r.error === 'device_confirmation_required' && deviceConfirmation) {
+        mode = 'confirm-device'; draw(); say('Yeni cihaz onayı gerekli.');
+      }
+      else if (r.error === 'owner_setup_required' && app.client === 'yonetici') {
         if (simplifiedOwner) { say('Hesap PIN girişi henüz hazır değil. Yetkili destek ile iletişime geçin.'); }
         else { mode = 'owner'; draw(); say(authMessage(r.error)); }
       }
@@ -77,16 +83,32 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       ...(app.client === 'yonetici' && !simplifiedOwner
         ? [h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')]
         : [])) : null;
-    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
+    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'confirm-device' ? 'Cihazı Onayla' : mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
     let form: HTMLFormElement;
     if (mode === 'login') {
-      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
+      const u = field('username', deviceConfirmation ? 'E-posta' : 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none', ...(deviceConfirmation ? { type: 'email' } : {}) });
       const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: simplifiedOwner ? '5' : '6', autocomplete: 'off' });
       form = h('form', { class: 'form' }, u, p, button);
       form.addEventListener('submit', submit(async () => {
         try { return await client.login(u.value.trim(), p.value.trim()); }
         finally { p.value = ''; }
       }, button));
+    } else if (mode === 'confirm-device' && deviceConfirmation && confirmDevice) {
+      const code = field('deviceCode', 'Cihaz Onay Kodu (4 haneli)', {
+        type: 'password', inputmode: 'numeric', maxlength: '4', pattern: '[0-9]{4}',
+      });
+      form = h('form', {class:'form'}, h('h2', {}, 'Yeni Cihaz Onayı'), code, button,
+        h('button',{class:'btn ghost wide',type:'button',onclick:()=>navigate('login')},'Vazgeç'));
+      const perform = submit(async () => {
+        try { return await confirmDevice(code.value); }
+        finally { code.value=''; }
+      }, button);
+      form.addEventListener('submit', e => {
+        if (!/^[0-9]{4}$/.test(code.value)) {
+          e.preventDefault(); say('Cihaz onay kodu 4 rakam olmalıdır.'); return;
+        }
+        void perform(e);
+      });
     } else if (mode === 'recover' && totpRecovery) {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const c = field('code', 'Google Authenticator (6 hane)', { type: 'password', inputmode: 'numeric', maxlength: '6' });
