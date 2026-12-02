@@ -51,6 +51,8 @@ Verified Windows #111 CI 46840824765 at code head 5fc2e33: static analysis, 832 
 
 2026-12-02 Windows #111: exact code head 7ae52d8 passed Windows analysis, full unit tests, release compilation and installer test/upload in 46844865397. UI revalidates the opened local session every five seconds in the injected review path; no new production auth or authority. Follow-up 5f5cbab rechecks local device PIN verifier and live failure counter after async hashing, refuses stale/revoked session; 83b60b2 adds concurrent five-failure and revocation regressions. This affects shared LocalAuth used by LAN as well as the review Windows gate; new CI required. No assumption of atomicity across independent processes; production migration/account linking, provider recovery and release remain blocked. Existing QR workflow failure unchanged; public QR untouched.
 
+2026-12-02 #111 owner identity reconciliation: existing #93 mapping documents exact local name, cloud alias, provider UUID and existing employee binding. 4543dd2 adds pure read-only validator for explicit identity mapping, unique active local owner and employee, existing verified cloud provider/profile, exact employee ID and genuine MFA for the reconciliation step; 0802b5f adds synthetic negative cases. Validator is not called by production or an enrollment path and does not confer access or replace the blocked provider integration. It neither copies PINs nor creates accounts/sessions. New CI pending. Remaining live mapping and credential migration/recovery still blocked; no changes to real account, primary authority or public QR.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
