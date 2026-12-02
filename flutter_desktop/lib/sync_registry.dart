@@ -284,6 +284,8 @@ const syncEntityRegistry = <String, SyncEntity>{
 const syncRegistryScannerFalsePositives = <String, String>{
   'tgoCanWrite': 'projection flag for phones (never stored)',
   'advanceCents': 'finance.weeklyPayroll row',
+  'grossCents': 'manualDailyPlatformSales declaration/history row',
+  'orderCount': 'manualDailyPlatformSales declaration/history row',
   'amountCents': 'finance row',
   'amountsCents': 'finance sync request body',
   'bonusCents': 'finance.weeklyPayroll row',
