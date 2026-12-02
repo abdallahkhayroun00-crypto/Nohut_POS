@@ -71,7 +71,6 @@ class OverviewPanel extends StatelessWidget {
             yesterday: netChange(net, yesterday.estimatedNetRevenueCents),
             lastWeek: netChange(net, lastWeek.estimatedNetRevenueCents),
             highlight: true,
-            comparison: _SalesComparison(sales: today, onDark: true),
           ),
           _Kpi(
             icon: Icons.receipt_long_outlined,
@@ -86,7 +85,6 @@ class OverviewPanel extends StatelessWidget {
             value: moneyOrUnknown(netAverage),
             yesterday: netChange(netAverage, yesterday.estimatedNetAverageCents),
             lastWeek: netChange(netAverage, lastWeek.estimatedNetAverageCents),
-            comparison: _SalesComparison(sales: today, average: true),
           ),
           _Kpi(
             icon: Icons.account_balance_wallet_outlined,
@@ -97,6 +95,24 @@ class OverviewPanel extends StatelessWidget {
                 '${collected.refundCents > 0 ? ' · İade ${formatTry(collected.refundCents)}' : ''}',
           ),
         ]),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _border),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Satış ve kesinti detayları',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            _Grid(minTileWidth: 260, children: [
+              _SalesComparison(sales: today),
+              _SalesComparison(sales: today, average: true),
+            ]),
+          ]),
+        ),
         const SizedBox(height: 12),
         _Reconciliation(r: dayReconciliation(state, businessDay)),
         const SizedBox(height: 8),
