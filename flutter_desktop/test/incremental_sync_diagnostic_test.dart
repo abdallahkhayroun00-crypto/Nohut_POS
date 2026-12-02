@@ -2,6 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/incremental_sync_status.dart';
 
 void main() {
+  test('pending transaction diagnostic exposes only known types and operations', () {
+    expect(pendingEventKind('tgoOperationAudit', 'upsert'), 'tgoOperationAudit · upsert');
+    expect(pendingEventKind('orders', 'delete'), 'orders · delete');
+    expect(pendingEventKind('private-customer-value', 'private-op'), 'unknown · unknown');
+  });
   test('only known transport codes are exposed', () {
     expect(syncDiagnostic('transport: rpc_refused'), 'rpc_refused');
     expect(syncDiagnostic('transport: invalid_incremental_projection'),
