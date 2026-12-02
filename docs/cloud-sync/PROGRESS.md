@@ -53,6 +53,8 @@ Verified Windows #111 CI 46840824765 at code head 5fc2e33: static analysis, 832 
 
 2026-12-02 #111 owner identity reconciliation: existing #93 mapping documents exact local name, cloud alias, provider UUID and existing employee binding. 4543dd2 adds pure read-only validator for explicit identity mapping, unique active local owner and employee, existing verified cloud provider/profile, exact employee ID and genuine MFA for the reconciliation step; 0802b5f adds synthetic negative cases. Validator is not called by production or an enrollment path and does not confer access or replace the blocked provider integration. It neither copies PINs nor creates accounts/sessions. New CI pending. Remaining live mapping and credential migration/recovery still blocked; no changes to real account, primary authority or public QR.
 
+2026-12-02 #111: Windows CI 46849700258 succeeded on 0802b5f (includes identity reconciliation and concurrent PIN attempt regressions). abdd046 adds in-memory comparison of current device verifier generation and permission version to the already opened local review session, to close the UI after local PIN rotation or permission change. 879e266 tests rotation, stale PIN refusal and new PIN unlock. New CI pending. No actual owner credentials, enrollment, provider integration or production rollout changed. The unified authentication and recovery release gate remains unresolved; no further agent dependency introduced.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
