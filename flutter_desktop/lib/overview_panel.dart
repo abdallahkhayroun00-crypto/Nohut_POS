@@ -311,14 +311,12 @@ class _Kpi extends StatelessWidget {
     this.lastWeek,
     this.detail,
     this.highlight = false,
-    this.comparison,
   });
   final IconData icon;
   final String label, value;
   final String? detail;
   final double? yesterday, lastWeek;
   final bool highlight;
-  final Widget? comparison;
 
   @override
   Widget build(BuildContext context) {
@@ -348,10 +346,6 @@ class _Kpi extends StatelessWidget {
             child: Text(value, style: TextStyle(
               fontSize: 28, fontWeight: FontWeight.w900, color: fg)),
           ),
-          if (comparison != null) ...[
-            const SizedBox(height: 8),
-            comparison!,
-          ],
           const SizedBox(height: 6),
           if (detail != null)
             Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -378,14 +372,14 @@ class _Kpi extends StatelessWidget {
 
 /// Compare like-for-like channels without confusing net sales with profit.
 class _SalesComparison extends StatelessWidget {
-  const _SalesComparison({required this.sales,this.average=false,this.onDark=false});
+  const _SalesComparison({required this.sales,this.average=false});
   final DaySales sales;
-  final bool average,onDark;
+  final bool average;
 
   @override
   Widget build(BuildContext context){
-    final muted=onDark?const Color(0xffBFD6C8):NohutBrand.muted;
-    final fg=onDark?Colors.white:NohutBrand.ink;
+    const muted=NohutBrand.muted;
+    const fg=NohutBrand.ink;
     Widget line(String label,int? amount,{String? key})=>Padding(
       padding:const EdgeInsets.symmetric(vertical:2),
       child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
