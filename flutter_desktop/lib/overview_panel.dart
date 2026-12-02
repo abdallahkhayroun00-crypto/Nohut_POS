@@ -63,7 +63,7 @@ class OverviewPanel extends StatelessWidget {
           _Notice(text: onlineWarning!),
           const SizedBox(height: 12),
         ],
-        _Grid(minTileWidth: 210, children: [
+        _Grid(minTileWidth: 210, equalHeight: true, children: [
           _Kpi(
             icon: Icons.payments_outlined,
             label: 'Bugünkü Net Ciro · Tahmini',
@@ -88,7 +88,7 @@ class OverviewPanel extends StatelessWidget {
           ),
           _Kpi(
             icon: Icons.account_balance_wallet_outlined,
-            label: 'Tahsil Edilen',
+            label: 'Yerel Tahsilat',
             value: formatTry(collected.cashCents + collected.cardCents),
             detail: 'Nakit ${formatTry(collected.cashCents)} · '
                 'Kart ${formatTry(collected.cardCents)}'
@@ -96,23 +96,7 @@ class OverviewPanel extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _border),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('Satış ve kesinti detayları',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 12),
-            _Grid(minTileWidth: 260, children: [
-              _SalesComparison(sales: today),
-              _SalesComparison(sales: today, average: true),
-            ]),
-          ]),
-        ),
+        _SalesBreakdown(sales: today),
         const SizedBox(height: 12),
         _Reconciliation(r: dayReconciliation(state, businessDay)),
         const SizedBox(height: 8),
@@ -208,9 +192,10 @@ class OverviewPanel extends StatelessWidget {
 }
 
 class _Grid extends StatelessWidget {
-  const _Grid({required this.children, required this.minTileWidth});
+  const _Grid({required this.children, required this.minTileWidth, this.equalHeight = false});
   final List<Widget> children;
   final double minTileWidth;
+  final bool equalHeight;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -221,6 +206,23 @@ class _Grid extends StatelessWidget {
       final rows = (n / fit).ceil();
       final columns = (n / rows).ceil();
       final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+      if (equalHeight) {
+        return Column(children: [
+          for (var start = 0; start < n; start += columns) ...[
+            if (start > 0) const SizedBox(height: 12),
+            IntrinsicHeight(child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var col = 0; col < columns; col++) ...[
+                  if (col > 0) const SizedBox(width: 12),
+                  Expanded(child: start + col < n
+                    ? children[start + col] : const SizedBox()),
+                ],
+              ],
+            )),
+          ],
+        ]);
+      }
       return Wrap(
         spacing: 12,
         runSpacing: 12,
@@ -348,7 +350,7 @@ class _Kpi extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           if (detail != null)
-            Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis,
+            Text(detail!,
               style: TextStyle(fontSize: 12, color: muted))
           else
             Wrap(
@@ -370,42 +372,91 @@ class _Kpi extends StatelessWidget {
   }
 }
 
-/// Compare like-for-like channels without confusing net sales with profit.
-class _SalesComparison extends StatelessWidget {
-  const _SalesComparison({required this.sales,this.average=false});
+/// Daily sales, not settlement or profit. Keep each platform's configured
+/// effective deduction visible; missing rates and disconnected data are not zero.
+class _SalesBreakdown extends StatelessWidget {
+  const _SalesBreakdown({required this.sales});
   final DaySales sales;
-  final bool average;
+
+  String money(int? amount) => amount == null ? '—' : formatTry(amount);
+  String rate(double? value) => value == null ? 'Belirtilmedi'
+      : '%${value.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '').replaceAll('.', ',')}';
 
   @override
-  Widget build(BuildContext context){
-    const muted=NohutBrand.muted;
-    const fg=NohutBrand.ink;
-    Widget line(String label,int? amount,{String? key})=>Padding(
-      padding:const EdgeInsets.symmetric(vertical:2),
-      child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Expanded(child:Text(label,style:TextStyle(fontSize:12,color:muted))),
-        const SizedBox(width:6),
-        Flexible(child:Text(amount==null?'—':formatTry(amount),
-          key:key==null?null:ValueKey(key),textAlign:TextAlign.right,
-          style:TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:fg))),
+  Widget build(BuildContext context) {
+    final columns = ['Kanal', 'Sipariş', 'Brüt', 'Kesinti %', 'Kesinti ₺', 'Net (tahmini)'];
+    Widget cell(String value, {bool first = false, bool heading = false,
+        bool total = false, Color? color, String? key}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 7),
+      child: Text(value, key: key == null ? null : ValueKey(key),
+        textAlign: first ? TextAlign.left : TextAlign.right,
+        style: TextStyle(fontSize: 12.5,
+          fontWeight: heading || total ? FontWeight.w800 : FontWeight.w600,
+          color: color ?? (heading ? NohutBrand.muted : NohutBrand.ink))),
+    );
+    TableRow row(List<String> values, {bool heading = false, bool total = false,
+        String? source, Color? color}) => TableRow(
+      decoration: BoxDecoration(color: heading ? const Color(0xffF0F4F1)
+        : total ? const Color(0xffEAF3ED) : Colors.white),
+      children: [
+        for (var i = 0; i < values.length; i++)
+          cell(values[i], first: i == 0, heading: heading, total: total,
+            color: !heading && i == 5 ? NohutBrand.green
+              : !heading && i == 0 ? color : null,
+            key: total && i == 2 ? 'overview-total-gross'
+              : source != null && i == 3 ? 'overview-rate-$source' : null),
+      ],
+    );
+    final entries = sales.deliveryEstimates;
+    return _Panel(
+      title: 'Satış ve platform kesintileri',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(width: box.maxWidth < 660 ? 660 : box.maxWidth,
+            child: Table(
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              columnWidths: const {
+                0: FlexColumnWidth(1.6), 1: FlexColumnWidth(.65),
+                2: FlexColumnWidth(1.1), 3: FlexColumnWidth(.95),
+                4: FlexColumnWidth(1.1), 5: FlexColumnWidth(1.2),
+              },
+              border: const TableBorder(horizontalInside: BorderSide(color: _border)),
+              children: [
+                row(columns, heading: true),
+                row(['Masa + Gel-Al', '${sales.localOrders}', money(sales.localRevenueCents),
+                  '—', '—', money(sales.localRevenueCents)]),
+                for (final p in entries)
+                  row([p.source, p.orderCount == 0 ? '—' : '${p.orderCount}',
+                    p.orderCount == 0 ? '—' : money(p.grossCents), rate(p.deductionPercent),
+                    p.orderCount == 0 ? '—' : money(p.deductionCents),
+                    p.orderCount == 0 ? '—' : money(p.estimatedNetCents)],
+                    source: p.source, color: _channelColors[p.source]),
+                row(['Toplam', '${sales.orders}', money(sales.revenueCents), '—',
+                  money(sales.onlineDeductionCents), money(sales.estimatedNetRevenueCents)], total: true),
+              ],
+            ),
+          ),
+        )),
+        const SizedBox(height: 10),
+        Wrap(spacing: 20, runSpacing: 6, children: [
+          Text('Yerel ortalama: ${money(sales.localAverageCents)}',
+            style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          Text('Brüt ortalama: ${money(sales.averageCents)}',
+            style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          Text('Online net: ${money(sales.estimatedOnlineNetCents)}',
+            style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        ]),
+        if (sales.unknownDeductionSources.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text('Kesinti oranı eksik: ${sales.unknownDeductionSources.join(', ')}',
+            style: const TextStyle(color: _down, fontSize: 12)),
+        ],
+        const SizedBox(height: 6),
+        const Text('— : kayıt yok veya tutar doğrulanmadı. Oranlar Finans ayarlarından alınır.',
+          style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
       ]),
     );
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      line('Masa + Gel-Al',average?sales.localAverageCents:sales.localRevenueCents,
-        key:average?'overview-local-average':'overview-local-revenue'),
-      if(!average)...[
-        line('Toplam brüt',sales.revenueCents,key:'overview-total-gross'),
-        line('Online brüt',sales.onlineGrossCents,key:'overview-online-gross'),
-        line('Online kesinti',sales.onlineDeductionCents,key:'overview-online-deduction'),
-        line('Online net katkı',sales.estimatedOnlineNetCents,key:'overview-online-net'),
-      ]else
-        line('Brüt ortalama',sales.averageCents,key:'overview-all-gross-average'),
-      line('Tümü · Kesinti sonrası',average?sales.estimatedNetAverageCents:sales.estimatedNetRevenueCents,
-        key:average?'overview-all-net-average':'overview-all-net-revenue'),
-      if(sales.unknownDeductionSources.isNotEmpty)
-        Text('Kesinti oranı eksik: ${sales.unknownDeductionSources.join(', ')}',
-          style:TextStyle(fontSize:11,color:muted)),
-    ]);
   }
 }
 
