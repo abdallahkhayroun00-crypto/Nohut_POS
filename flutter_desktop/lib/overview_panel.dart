@@ -45,6 +45,11 @@ class OverviewPanel extends StatelessWidget {
       untilMinute: minute);
     final lastWeek = daySales(state, shiftDay(businessDay, -7),
       untilMinute: minute);
+    final net = today.estimatedNetRevenueCents;
+    final netAverage = today.estimatedNetAverageCents;
+    String moneyOrUnknown(int? value) => value == null ? '—' : formatTry(value);
+    double? netChange(int? current, int? previous) =>
+        current == null || previous == null ? null : percentChange(current, previous);
     final collected = dayCollections(state, businessDay);
     final live = liveOperations(state, businessDay);
     final top = topProducts(state, businessDay);
@@ -61,10 +66,10 @@ class OverviewPanel extends StatelessWidget {
         _Grid(minTileWidth: 210, children: [
           _Kpi(
             icon: Icons.payments_outlined,
-            label: 'Bugünkü Ciro · Brüt',
-            value: formatTry(today.revenueCents),
-            yesterday: percentChange(today.revenueCents, yesterday.revenueCents),
-            lastWeek: percentChange(today.revenueCents, lastWeek.revenueCents),
+            label: 'Bugünkü Net Ciro · Tahmini',
+            value: moneyOrUnknown(net),
+            yesterday: netChange(net, yesterday.estimatedNetRevenueCents),
+            lastWeek: netChange(net, lastWeek.estimatedNetRevenueCents),
             highlight: true,
             comparison: _SalesComparison(sales: today, onDark: true),
           ),
@@ -77,10 +82,10 @@ class OverviewPanel extends StatelessWidget {
           ),
           _Kpi(
             icon: Icons.shopping_basket_outlined,
-            label: 'Ortalama Sepet · Brüt',
-            value: formatTry(today.averageCents),
-            yesterday: percentChange(today.averageCents, yesterday.averageCents),
-            lastWeek: percentChange(today.averageCents, lastWeek.averageCents),
+            label: 'Net Ortalama Sepet · Tahmini',
+            value: moneyOrUnknown(netAverage),
+            yesterday: netChange(netAverage, yesterday.estimatedNetAverageCents),
+            lastWeek: netChange(netAverage, lastWeek.estimatedNetAverageCents),
             comparison: _SalesComparison(sales: today, average: true),
           ),
           _Kpi(
@@ -379,11 +384,12 @@ class _SalesComparison extends StatelessWidget {
       line('Masa + Gel-Al',average?sales.localAverageCents:sales.localRevenueCents,
         key:average?'overview-local-average':'overview-local-revenue'),
       if(!average)...[
+        line('Toplam brüt',sales.revenueCents,key:'overview-total-gross'),
         line('Online brüt',sales.onlineGrossCents,key:'overview-online-gross'),
         line('Online kesinti',sales.onlineDeductionCents,key:'overview-online-deduction'),
         line('Online net katkı',sales.estimatedOnlineNetCents,key:'overview-online-net'),
       ]else
-        line('Tümü (online dahil) · Brüt',sales.averageCents,key:'overview-all-gross-average'),
+        line('Brüt ortalama',sales.averageCents,key:'overview-all-gross-average'),
       line('Tümü · Kesinti sonrası',average?sales.estimatedNetAverageCents:sales.estimatedNetRevenueCents,
         key:average?'overview-all-net-average':'overview-all-net-revenue'),
       if(sales.unknownDeductionSources.isNotEmpty)
