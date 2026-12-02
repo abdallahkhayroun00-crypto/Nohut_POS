@@ -3,7 +3,8 @@
 import {ImageMagick,initializeImageMagick,MagickFormat} from "npm:@imagemagick/magick-wasm@0.0.43";
 import {makeImageNormalizer} from "./image-normalization.mjs";
 
-const wasmBytes=await Deno.readFile(new URL("magick.wasm",import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.43")));
+// The default JS export and the default WASM subpath form a matching pair.
+const wasmBytes=await Deno.readFile(new URL(import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.43/magick.wasm")));
 await initializeImageMagick(wasmBytes);
 export function decodeToPng(bytes:Uint8Array,mime:string,info:{width:number;height:number}):Uint8Array {
  const format=mime==="image/png"?MagickFormat.Png:mime==="image/jpeg"?MagickFormat.Jpeg:mime==="image/webp"?MagickFormat.WebP:undefined;
