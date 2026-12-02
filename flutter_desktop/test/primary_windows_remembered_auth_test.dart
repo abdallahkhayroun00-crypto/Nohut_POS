@@ -103,6 +103,17 @@ void main() {
     expect(gate.sessionStillAuthorized(),isFalse);
   });
 
+  test('local PIN rotation invalidates open UI and old PIN',() async {
+    final gate=PrimaryWindowsRememberedAuth(auth,vault);
+    expect((await gate.resumeWithPin(pin)).status,RemoteLoginStatus.authenticated);
+    expect(gate.sessionStillAuthorized(),isTrue);
+    await auth.setPin(vault.record!['token'] as String,'windows','47302');
+    expect(gate.sessionStillAuthorized(),isFalse);
+    expect((await gate.resumeWithPin(pin)).status,denied);
+    expect((await gate.resumeWithPin('47302')).status,RemoteLoginStatus.authenticated);
+    expect(gate.sessionStillAuthorized(),isTrue);
+  });
+
   test('persistent attempt limit cannot be bypassed by rebuilding gate',() async {
     for(var i=0;i<5;i++) {
       final gate=PrimaryWindowsRememberedAuth(auth,vault);
