@@ -590,7 +590,7 @@ class _ChannelMix extends StatelessWidget {
     final total = sales.revenueCents;
     final channels = [
       for (final c in overviewChannels)
-        if ((sales.channelOrders[c] ?? 0) > 0) c,
+        if ((sales.channelOrders[c] ?? 0) > 0 || (sales.channelCents[c] ?? 0) > 0) c,
     ];
     return _Panel(
       title: 'Kanal Dağılımı · Brüt',
@@ -628,7 +628,8 @@ class _ChannelMix extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(child: Text(c, style: const TextStyle(
                         fontWeight: FontWeight.w600))),
-                      Text('${sales.channelOrders[c]} sipariş',
+                      Text(sales.deliveryEstimates.any((p) => p.source == c && !p.orderCountKnown)
+                        ? 'Adet —' : '${sales.channelOrders[c]} sipariş',
                         style: const TextStyle(fontSize: 12,
                           color: NohutBrand.muted)),
                       SizedBox(
