@@ -47,6 +47,8 @@ Windows #111 review integration: 24d1553 adds PrimaryWindowsRememberedAuth readi
 
 Windows #111 CI follow-up: run 46767413418 at d00a4fb failed Dart static analysis, not unit tests: unawaited_return_in_try_block in primary_windows_remembered_auth.dart:64. Commit 5fc2e33 awaits the existing PIN verification future inside the try/catch. New Windows CI pending. No successful integrated ManagerDesktop test or new installer claimed; production still unchanged.
 
+Verified Windows #111 CI 46840824765 at code head 5fc2e33: static analysis, 832 passing Flutter tests / 5 skipped, original ManagerDesktop review-path test, isolated TEST safeguards, native release compile and installer build/test/upload all succeeded. Current production startup deliberately still uses legacy PIN; injected local owner session fixture is not a provisioned shared Supabase identity. Artifact is a draft branch build, not a production update. No live enrollment, migration, credential deletion or deployment. Independent review and secure identity binding/rotation/recovery remain release blockers. No QR publication.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
