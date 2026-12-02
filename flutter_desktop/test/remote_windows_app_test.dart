@@ -43,6 +43,15 @@ class FakeRememberedAuth extends FakeRemoteAuth implements RememberedWindowsAuth
   }
 }
 
+class FakeDeviceConfirmationAuth extends FakeRemoteAuth implements WindowsDeviceConfirmation {
+  int confirmations = 0;
+  @override
+  Future<RemoteLoginResult> confirmNewDevice(String code) async {
+    confirmations++;
+    return next;
+  }
+}
+
 class FakeRecoveryAuth extends FakeRemoteAuth implements RemotePinRecovery {
   int recoveries = 0;
   @override
@@ -179,6 +188,36 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('remote-submit')));
     await tester.pumpAndSettle();
     expect(find.text('Synthetic dashboard'), findsOneWidget);
+  });
+
+  testWidgets('new device confirmation is masked and requires adapter success', (tester) async {
+    final auth = FakeDeviceConfirmationAuth()..next = const RemoteLoginResult(
+      RemoteLoginStatus.verificationRequired, verification: RemoteVerificationKind.deviceConfirmation);
+    await tester.pumpWidget(MaterialApp(home: WindowsAccountGate(auth: auth,
+      remotePresentation: false, authenticatedBuilder: (_) => const Text('Original POS fixture'))));
+    await enterLogin(tester);
+    final field = find.byKey(const ValueKey('device-confirmation-code'));
+    final submit = find.byKey(const ValueKey('remote-submit'));
+    expect(tester.widget<TextField>(field).obscureText,isTrue);
+    expect(find.byKey(const ValueKey('remote-totp')),findsNothing);
+    expect(find.text('Original POS fixture'),findsNothing);
+    await tester.enterText(field,'321');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(auth.confirmations,0);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.refused);
+    await tester.enterText(field,'3210');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(auth.confirmations,1);
+    expect(find.text('Original POS fixture'),findsNothing);
+    expect(tester.widget<TextField>(field).controller!.text,isEmpty);
+    auth.next = const RemoteLoginResult(RemoteLoginStatus.authenticated);
+    await tester.enterText(field,'4321');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(auth.confirmations,2);
+    expect(find.text('Original POS fixture'),findsOneWidget);
   });
 
   testWidgets('recovery explains weak and mismatched PIN before invoking auth', (tester) async {
