@@ -52,6 +52,33 @@ describe('session client', () => {
     expect(authMessage('weird')).toBe('İşlem tamamlanamadı.');
   });
 
+  it('refuses incomplete sign-in responses even when HTTP succeeds', async () => {
+    for (const body of [
+      {}, {ok:true}, {session:{status:'ok'}},
+      {accessToken:'',session:{status:'ok'}},
+      {accessToken:'synthetic',session:{status:'session_revoked'}},
+      {accessToken:'synthetic'},
+      {accessToken:'synthetic',session:{status:'ok'},expiresIn:0},
+    ]) {
+      const b=bff({login:{status:200,body:ok},unlock:{status:200,body}});
+      const c=new SessionClient('yonetici',b.fetcher);
+      expect((await c.login('deniz','58291')).ok).toBe(true);
+      expect((await c.unlock('58291')).ok).toBe(false);
+      expect(c.accessToken).toBe('');
+      expect(hasStoredSession()).toBe(false);
+    }
+  });
+
+  it('accepts explicit PIN acknowledgement but rejects a malformed one', async () => {
+    for(const acknowledged of [true,false]) {
+      const b=bff({login:{status:200,body:ok},pin:{status:200,body:acknowledged?{ok:true}:{}}});
+      const c=new SessionClient('personel',b.fetcher);
+      await c.login('deniz','58291');
+      expect((await c.setPin('58291')).ok).toBe(acknowledged);
+      expect(c.accessToken).toBe(ok.accessToken);
+    }
+  });
+
   it('a network failure is reported, not thrown', async () => {
     const c = new SessionClient('personel', (async () => { throw new Error('offline'); }) as unknown as typeof fetch);
     expect(await c.login('deniz', '00000')).toEqual({ ok: false, error: 'unavailable', status: 0 });

@@ -68,11 +68,35 @@ export function validNewOwnerPin(pin: string): boolean {
     !['12121','10101','11211','12321','69696','13579','24680'].includes(pin);
 }
 
+export interface LoginCapabilities {
+  ownerPinLogin: boolean;
+  ownerPinRecovery: boolean;
+  /** Review-only UI flag. A live server must not advertise it before secure enrollment exists. */
+  ownerDeviceConfirmation?: boolean;
+}
+export const legacyLoginCapabilities: LoginCapabilities = {ownerPinLogin:false,ownerPinRecovery:false};
+
 export class SessionClient {
   private access = '';
   constructor(private client: Client, private fetcher: typeof fetch = (...a) => fetch(...a), private base = '/api/auth') {}
 
   get accessToken() { return this.access; }
+
+  /** Presentation only; an unavailable or older server keeps the existing flow. */
+  async loginCapabilities(): Promise<LoginCapabilities> {
+    if (this.client !== 'yonetici') return legacyLoginCapabilities;
+    try {
+      const res = await this.fetcher(this.base+'/capabilities',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:deviceId(),client:this.client}),
+      });
+      if (!res.ok) return legacyLoginCapabilities;
+      const data = await res.json() as Record<string,unknown>;
+      return {ownerPinLogin:data.ownerPinLogin===true,ownerPinRecovery:data.ownerPinRecovery===true,
+        ...(data.ownerDeviceConfirmation===true ? {ownerDeviceConfirmation:true} : {})};
+    } catch { return legacyLoginCapabilities; }
+  }
 
   private async call(action: string, body: Record<string, unknown>, bearer = ''): Promise<AuthResult> {
     try {
@@ -90,12 +114,26 @@ export class SessionClient {
         }
         return { ok: false, error: String(data.error ?? 'unavailable'), status: res.status };
       }
-      if (typeof data.accessToken === 'string') {
-        this.access = data.accessToken;
-        setFlag(true);
-        return { ok: true, session: data.session as SessionInfo, accessToken: data.accessToken, expiresIn: Number(data.expiresIn ?? 3600) };
+      // A successful HTTP status alone is not an authenticated session.
+      // PIN updates and logout are acknowledgements, not sign-in responses.
+      if (action === 'pin' || action === 'logout') {
+        if (data.ok !== true) return { ok: false, error: 'unavailable', status: res.status };
+        if (action === 'pin' && typeof data.accessToken === 'string' && data.accessToken.trim()) {
+          this.access = data.accessToken;
+          setFlag(true);
+        }
+        return { ok: true, session: { status: 'ok' }, accessToken: this.access, expiresIn: 0 };
       }
-      return { ok: true, session: (data.session ?? { status: 'ok' }) as SessionInfo, accessToken: this.access, expiresIn: 0 };
+      const expiry = Number(data.expiresIn ?? 3600);
+      if (typeof data.accessToken !== 'string' || !data.accessToken.trim() ||
+          !data.session || data.session.status !== 'ok' || !Number.isFinite(expiry) || expiry <= 0) {
+        this.access = '';
+        setFlag(false);
+        return { ok: false, error: 'unavailable', status: res.status };
+      }
+      this.access = data.accessToken;
+      setFlag(true);
+      return { ok: true, session: data.session as SessionInfo, accessToken: data.accessToken, expiresIn: expiry };
     } catch {
       return { ok: false, error: 'unavailable', status: 0 };
     }
@@ -105,6 +143,23 @@ export class SessionClient {
   login(username: string, pin: string) { return this.call('login', { username, pin, label: label() }); }
   ownerLogin(username: string, password: string, code: string, pin: string) {
     return this.call('owner-login', { username, password, code, pin, label: label() });
+  }
+  /** Recovery is a separate action and never signs the browser in. */
+  async recoverOwnerPin(username: string, code: string, pin: string): Promise<{ok:true}|{ok:false;error:string}> {
+    if (this.client !== 'yonetici') return {ok:false,error:'invalid_credentials'};
+    try {
+      const res = await this.fetcher(this.base+'/owner-recover',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:deviceId(),client:this.client,username,code,pin}),
+      });
+      const data = await res.json() as Record<string,unknown>;
+      if (!res.ok || data.status !== 'recovered')
+        return {ok:false,error:String(data.error ?? 'unavailable')};
+      this.access='';
+      setFlag(false);
+      return {ok:true};
+    } catch { return {ok:false,error:'unavailable'}; }
   }
   activate(username: string, code: string, pin: string) {
     return this.call('activate', { username, code: code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(), pin, label: label() });

@@ -4,7 +4,7 @@ import { cloudLabels } from './cloud';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
-import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, type AuthResult } from './session';
+import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, legacyLoginCapabilities, type LoginCapabilities, type AuthResult } from './session';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -24,10 +24,15 @@ export function parseRoute(hash: string, home: string): { route: string; params:
   return { route: route || home, params: new URLSearchParams(query ?? '') };
 }
 
-type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover';
+type GateMode = 'login' | 'activate' | 'unlock' | 'pin' | 'owner' | 'recover' | 'confirm-device';
 
 /** Sign-in gate: Giriş / İlk Aktivasyon (6-character code) / PIN unlock / PIN setup. */
-export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void): HTMLElement {
+export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, onAuthed: (r: Extract<AuthResult, { ok: true }>) => void, capabilities: LoginCapabilities = legacyLoginCapabilities,
+    /** Review fixture port only; production run() supplies no implementation. */
+    confirmDevice?: (code: string) => Promise<AuthResult>): HTMLElement {
+  const simplifiedOwner = app.client === 'yonetici' && capabilities.ownerPinLogin;
+  const totpRecovery = simplifiedOwner && capabilities.ownerPinRecovery;
+  const deviceConfirmation = simplifiedOwner && capabilities.ownerDeviceConfirmation === true && confirmDevice !== undefined;
   const card = h('div', { class: 'gate-card' });
   const message = h('p', { class: 'form-error', role: 'alert' });
   let mode: GateMode = hasStoredSession() ? 'unlock' : 'login';
@@ -55,7 +60,13 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
     }
     if (!r.ok) {
       say(authMessage(r.error));
-      if (r.error === 'owner_setup_required' && app.client === 'yonetici') { mode = 'owner'; draw(); say(authMessage(r.error)); }
+      if (r.error === 'device_confirmation_required' && deviceConfirmation) {
+        mode = 'confirm-device'; draw(); say('Yeni cihaz onayı gerekli.');
+      }
+      else if (r.error === 'owner_setup_required' && app.client === 'yonetici') {
+        if (simplifiedOwner) { say('Hesap PIN girişi henüz hazır değil. Yetkili destek ile iletişime geçin.'); }
+        else { mode = 'owner'; draw(); say(authMessage(r.error)); }
+      }
       else if (mode !== 'recover' && (r.error === 'password_required' || r.error === 'auth_required')) { mode = 'login'; draw(); say(authMessage(r.error)); }
       return;
     }
@@ -69,16 +80,68 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
     const tabs = mode === 'login' || mode === 'activate' || mode === 'owner' ? h('div', { class: 'tabs gate-tabs' },
       h('button', { class: `tab ${mode === 'login' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Giriş'),
       h('button', { class: `tab ${mode === 'activate' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'activate'; draw(); } }, 'İlk Aktivasyon'),
-      ...(app.client === 'yonetici'
+      ...(app.client === 'yonetici' && !simplifiedOwner
         ? [h('button', { class: `tab ${mode === 'owner' ? 'on' : ''}`, type: 'button', onclick: () => { mode = 'owner'; draw(); } }, 'Sahip Doğrulama')]
         : [])) : null;
-    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
+    const button = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'confirm-device' ? 'Cihazı Onayla' : mode === 'recover' ? 'Doğrula ve PIN’i Değiştir' : mode === 'owner' ? 'Cihazı Yetkilendir' : mode === 'activate' ? 'Hesabı Etkinleştir' : mode === 'pin' ? 'PIN Kaydet' : mode === 'unlock' ? 'Aç' : 'Giriş Yap');
     let form: HTMLFormElement;
     if (mode === 'login') {
-      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
-      const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '6', autocomplete: 'off' });
+      const u = field('username', deviceConfirmation ? 'E-posta' : 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none', ...(deviceConfirmation ? { type: 'email' } : {}) });
+      const p = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: simplifiedOwner ? '5' : '6', autocomplete: 'off' });
       form = h('form', { class: 'form' }, u, p, button);
-      form.addEventListener('submit', submit(() => client.login(u.value.trim(), p.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.login(u.value.trim(), p.value.trim()); }
+        finally { p.value = ''; }
+      }, button));
+    } else if (mode === 'confirm-device' && deviceConfirmation && confirmDevice) {
+      const code = field('deviceCode', 'Cihaz Onay Kodu (4 haneli)', {
+        type: 'password', inputmode: 'numeric', maxlength: '4', pattern: '[0-9]{4}',
+      });
+      form = h('form', {class:'form'}, h('h2', {}, 'Yeni Cihaz Onayı'), code, button,
+        h('button',{class:'btn ghost wide',type:'button',onclick:()=>navigate('login')},'Vazgeç'));
+      const perform = submit(async () => {
+        try { return await confirmDevice(code.value); }
+        finally { code.value=''; }
+      }, button);
+      form.addEventListener('submit', e => {
+        if (!/^[0-9]{4}$/.test(code.value)) {
+          e.preventDefault(); say('Cihaz onay kodu 4 rakam olmalıdır.'); return;
+        }
+        void perform(e);
+      });
+    } else if (mode === 'recover' && totpRecovery) {
+      const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
+      const c = field('code', 'Google Authenticator (6 hane)', { type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const n = field('pin', 'Yeni PIN (5 haneli)', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      const repeat = field('repeatPin', 'Yeni PIN tekrar', { type: 'password', inputmode: 'numeric', maxlength: '5' });
+      form = h('form', { class: 'form' }, h('h2', {}, 'PIN Değiştir / PIN’imi Unuttum'),
+        h('p', { class: 'muted' }, 'Google Authenticator kodunuzla hesap PIN’inizi yenileyin. Diğer yönetici oturumları kapatılır.'),
+        u, c, n, repeat, button,
+        h('button', { class: 'btn ghost wide', type: 'button', onclick: () => navigate('login') }, 'Girişe Dön'));
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (busy) return;
+        if (!u.value.trim() || !/^[0-9]{6}$/.test(c.value.trim()) ||
+            !validNewOwnerPin(n.value.trim()) || n.value.trim() !== repeat.value.trim()) {
+          say('Kullanıcı adı, geçerli doğrulama kodu ve eşleşen güçlü 5 haneli PIN girin.');
+          return;
+        }
+        busy = true;
+        say('');
+        const controls = Array.from(card.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button'));
+        const disabled = controls.map(x => x.disabled);
+        controls.forEach(x => { x.disabled = true; });
+        try {
+          const result = await client.recoverOwnerPin(u.value.trim(), c.value.trim(), n.value.trim());
+          if (!result.ok) { say(authMessage(result.error)); return; }
+          mode = 'login'; draw(); say('PIN değiştirildi. Yeni PIN ile giriş yapın.');
+        } catch { say(authMessage('unavailable')); }
+        finally {
+          c.value = ''; n.value = ''; repeat.value = '';
+          busy = false;
+          controls.forEach((x, i) => { x.disabled = disabled[i] ?? false; });
+        }
+      });
     } else if (mode === 'owner' || mode === 'recover') {
       const u = field('username', 'Kullanıcı adı', { autocomplete: 'username', autocapitalize: 'none' });
       const p = field('password', 'Sahip bulut şifresi', { type: 'password', autocomplete: 'current-password' });
@@ -116,7 +179,10 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       const n = field('pin', 'PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button,
         h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { mode = 'login'; draw(); } }, 'Kullanıcı adı ve PIN ile giriş'));
-      form.addEventListener('submit', submit(() => client.unlock(n.value.trim()), button));
+      form.addEventListener('submit', submit(async () => {
+        try { return await client.unlock(n.value.trim()); }
+        finally { n.value = ''; }
+      }, button));
     } else {
       const n = field('pin', 'Yeni 5 haneli PIN', { type: 'password', inputmode: 'numeric', maxlength: '5' });
       form = h('form', { class: 'form' }, n, button);
@@ -134,7 +200,9 @@ export function signIn(app: AppDef, cloud: CloudState, client: SessionClient, on
       ...(tabs ? [tabs] : []),
       form,
       ...((mode === 'login' || mode === 'unlock') && app.client === 'yonetici'
-        ? [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
+        ? simplifiedOwner && !totpRecovery
+          ? [h('p', { class: 'muted small' }, 'PIN kurtarma henüz etkin değil. Yetkili destek ile iletişime geçin.')]
+          : [h('button', { type: 'button', class: 'btn ghost wide', onclick: () => navigate('recover') }, 'PIN Değiştir / PIN’imi Unuttum')] : []),
       ...((mode === 'login' || mode === 'unlock') && app.client === 'personel'
         ? [h('p', { class: 'muted small' }, 'PIN’inizi unuttuysanız işletme sahibine başvurun.')] : []),
       message,
@@ -185,11 +253,12 @@ export async function run(app: AppDef) {
     const state = await source.load(authed && lastAuth ? { accessToken: session.accessToken, deviceId: deviceId(), client: app.client === 'yonetici' ? 'yonetici' : 'personel', info: lastAuth.session } : null);
     if (state.kind === 'signedOut') {
       snapshot = null;
+      const capabilities = await session.loginCapabilities();
       root.replaceChildren(signIn(app, state.cloud, session, (r) => {
         authed = true;
         lastAuth = r;
         void load();
-      }));
+      }, capabilities));
       return;
     }
     if (state.kind === 'awaitingData') {
