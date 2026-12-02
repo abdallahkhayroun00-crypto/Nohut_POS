@@ -780,8 +780,23 @@ class LocalAuth {
     final d = db.select('SELECT * FROM auth_devices WHERE device_id=?', [sess['device_id']]).single;
     if (d['revoked_at'] != null || d['client'] != client) return const AuthContext(status: 'revoked');
     if (d['pin_hash'] == null) return const AuthContext(status: 'password_required');
-    if (!await _verify(pin, d['pin_hash'] as String)) {
-      final failed = (d['pin_failed'] as int) + 1;
+    final matches = await _verify(pin, d['pin_hash'] as String);
+    // Hashing is asynchronous: recheck authority and the exact verifier
+    // before applying the result. Concurrent failures must use the live
+    // counter; a reset/rotation/revocation must invalidate stale results.
+    final currentSession = _session(token);
+    final currentDevice = db.select('SELECT * FROM auth_devices WHERE device_id=?', [d['device_id']]);
+    final status = check(token, client, touch: false).status;
+    if (currentSession == null || currentSession['revoked_at'] != null ||
+        currentDevice.length != 1 || (status != 'ok' && status != 'locked')) {
+      return AuthContext(status: status);
+    }
+    final live = currentDevice.single;
+    if (live['pin_hash'] != d['pin_hash']) {
+      return const AuthContext(status: 'password_required');
+    }
+    if (!matches) {
+      final failed = (live['pin_failed'] as int) + 1;
       if (failed >= 5) {
         db.execute('UPDATE auth_devices SET pin_hash=NULL, pin_failed=0 WHERE device_id=?', [d['device_id']]);
         _audit('pin.cleared_after_failures', target: d['device_id'] as String);
