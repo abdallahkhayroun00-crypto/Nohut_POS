@@ -153,6 +153,28 @@ void main() {
     expect((await auth.unlockWithPin(l.token, 'personel', '47302')).ok, isTrue);
   });
 
+  test('concurrent wrong PIN attempts preserve the existing five-failure limit', () async {
+    await seed();
+    final l = await auth.login(username: 'deniz', password: 'sentetik-sifre-2',
+        deviceId: dev1, client: 'personel');
+    await auth.setPin(l.token, 'personel', '58291');
+    final results = await Future.wait(List.generate(5,
+        (_) => auth.unlockWithPin(l.token, 'personel', '47302')));
+    expect(results.every((r) => !r.ok), isTrue);
+    expect((await auth.unlockWithPin(l.token, 'personel', '58291')).status,
+        'password_required');
+  });
+
+  test('revocation while PIN verification is running refuses stale result', () async {
+    await seed();
+    final l = await auth.login(username: 'deniz', password: 'sentetik-sifre-2',
+        deviceId: dev1, client: 'personel');
+    await auth.setPin(l.token, 'personel', '58291');
+    final pending = auth.unlockWithPin(l.token, 'personel', '58291');
+    auth.revokeDevice(dev1);
+    expect((await pending).ok, isFalse);
+  });
+
   test('idle lock after 30 minutes; PIN re-entry; 5 wrong PINs need password', () async {
     await seed();
     final l = await auth.login(username: 'deniz', password: 'sentetik-sifre-2',
