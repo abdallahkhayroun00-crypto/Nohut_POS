@@ -6,10 +6,11 @@ import 'local_accounts.dart';
 import 'remote_windows_auth.dart';
 import 'windows_vault.dart';
 
-class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindowsAuth {
+class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindowsAuth, WindowsSessionRevalidation {
   PrimaryWindowsRememberedAuth(this.auth, this.vault);
   final LocalAuth auth;
   final SecretRecordVault vault;
+  Map<String,dynamic>? _opened;
 
   static const _refused = RemoteLoginResult(RemoteLoginStatus.refused);
 
@@ -43,6 +44,7 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
 
   @override
   Future<RemoteLoginResult> resumeWithPin(String pin) async {
+    _opened = null;
     if (!validRemotePin(pin)) return _refused;
     try {
       final r = _trustedRecord();
@@ -51,8 +53,30 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
       if (!ctx.ok || !ctx.isOwner || ctx.client != 'windows' ||
           ctx.userId != r['userId'] || ctx.deviceId != r['deviceId'] ||
           ctx.username != r['username']) return _refused;
+      final current = _trustedRecord();
+      if (current == null || !_sameRecord(r,current)) return _refused;
+      _opened = Map<String,dynamic>.of(r);
       return const RemoteLoginResult(RemoteLoginStatus.authenticated);
     } catch (_) { return _refused; }
+  }
+
+  bool _sameRecord(Map<String,dynamic> a,Map<String,dynamic> b) =>
+      const ['version','token','userId','deviceId','username'].every((key)=>a[key]==b[key]);
+
+  @override
+  bool sessionStillAuthorized() {
+    final opened = _opened;
+    if (opened == null) return false;
+    try {
+      final current = _trustedRecord();
+      // Preserve primary offline work: this check covers revocation,
+      // expiration, missing PIN and identity changes, not UI inactivity.
+      if (current != null && _sameRecord(opened,current)) return true;
+    } catch (_) {
+      // Missing/unreadable/revoked records fail closed.
+    }
+    _opened = null;
+    return false;
   }
 
   @override
@@ -73,7 +97,8 @@ class PrimaryWindowsRememberedAuth implements RemoteWindowsAuth, RememberedWindo
 
   @override
   Future<void> cancel() async {
-    final r = _trustedRecord();
+    final r = _opened;
+    _opened = null;
     if (r != null) auth.logout(r['token'] as String);
   }
 }
