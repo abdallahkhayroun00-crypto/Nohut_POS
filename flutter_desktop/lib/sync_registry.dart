@@ -184,6 +184,10 @@ const syncEntityRegistry = <String, SyncEntity>{
   ),
 
   // Finance and market prices.
+  'manualDailyPlatformSales': SyncEntity(
+    classes: {DataClass.financial}, cloudTarget: null,
+    policy: 'Local daily gross declarations and audit history; cloud projection pending',
+  ),
   'finance': SyncEntity(
     classes: {DataClass.financial, DataClass.personalPii},
     cloudTarget: 'material_purchases, expenses, fixed_expenses, '
