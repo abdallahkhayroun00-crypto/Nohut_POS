@@ -3,6 +3,15 @@
 part of 'sync_field_registry.dart';
 
 const knownStateFieldPaths = <String>{
+  'manualDailyPlatformSales',
+  'manualDailyPlatformSales[].source', 'manualDailyPlatformSales[].day',
+  'manualDailyPlatformSales[].grossCents', 'manualDailyPlatformSales[].orderCount',
+  'manualDailyPlatformSales[].createdAt', 'manualDailyPlatformSales[].updatedAt',
+  'manualDailyPlatformSales[].voided', 'manualDailyPlatformSales[].history',
+  'manualDailyPlatformSales[].history[].changedAt',
+  'manualDailyPlatformSales[].history[].grossCents',
+  'manualDailyPlatformSales[].history[].orderCount',
+  'manualDailyPlatformSales[].history[].voided',
   'cashBook.movements[].syncId','cashBook.movements[].sessionId','cashBook.movements[].cents',
   'cashBook.movements[].note','cashBook.movements[].at','cashBook.movements[].by',
   'terminalAttempts[].syncHistory','terminalAttempts[].syncHistory[].id','terminalAttempts[].syncHistory[].ordinal',
