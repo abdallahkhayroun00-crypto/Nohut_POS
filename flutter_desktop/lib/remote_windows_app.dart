@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -51,10 +53,14 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
   String _message = '';
   String? _rememberedUsername;
   bool _loadingAccount = false, _accountReadFailed = false;
+  Timer? _sessionMonitor;
 
   @override
   void initState() {
     super.initState();
+    if (widget.auth is WindowsSessionRevalidation) {
+      _sessionMonitor = Timer.periodic(const Duration(seconds: 5), (_) => _revalidate());
+    }
     if (widget.auth is RememberedWindowsAuth) {
       _loadingAccount = true;
       _loadRememberedAccount();
@@ -83,8 +89,31 @@ class _RemoteLoginState extends State<WindowsAccountGate> {
     }
   }
 
+  void _revalidate() {
+    if (!mounted || !_authenticated) return;
+    final auth = widget.auth;
+    if (auth is! WindowsSessionRevalidation) return;
+    var valid = false;
+    try {
+      valid = (auth as WindowsSessionRevalidation).sessionStillAuthorized();
+    } catch (_) {
+      // UI must lock if local authorization cannot be checked.
+    }
+    if (valid) return;
+    _pin.clear();
+    _password.clear();
+    _totp.clear();
+    setState(() {
+      _authenticated = false;
+      _verification = null;
+      _recovering = false;
+      _message = 'Oturum artık geçerli değil. Yeniden giriş yapın.';
+    });
+  }
+
   @override
   void dispose() {
+    _sessionMonitor?.cancel();
     _identifier.dispose();
     _pin.dispose();
     _password.dispose();
