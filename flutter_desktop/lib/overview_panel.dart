@@ -343,7 +343,7 @@ class _Kpi extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value, style: TextStyle(
+            child: Text(value, key: ValueKey('overview-kpi-$label'), style: TextStyle(
               fontSize: 28, fontWeight: FontWeight.w900, color: fg)),
           ),
           const SizedBox(height: 6),
