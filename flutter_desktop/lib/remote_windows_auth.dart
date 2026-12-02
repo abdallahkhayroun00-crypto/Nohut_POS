@@ -28,6 +28,12 @@ abstract interface class RememberedWindowsAuth {
   Future<RemoteLoginResult> resumeWithPin(String pin);
 }
 
+/// Optional synchronous check of the exact session opened by a successful PIN.
+/// This is a UI revalidation hook, not a replacement for operation authorization.
+abstract interface class WindowsSessionRevalidation {
+  bool sessionStillAuthorized();
+}
+
 /// Optional capability; recovery must verify fresh provider password + TOTP.
 abstract interface class RemotePinRecovery {
   Future<RemoteLoginResult> recoverPin(String identifier, String newPin,
