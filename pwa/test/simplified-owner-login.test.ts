@@ -84,3 +84,31 @@ describe('TOTP recovery presentation (synthetic server contract)',()=>{
     expect(field(root,'code')).toBeNull();
   });
 });
+
+describe('new-device confirmation presentation only',()=>{
+  beforeEach(()=>localStorage.clear());
+  it('does not display or collect the code without a wired confirmation port',async()=>{
+    const s=stub('device_confirmation_required'),on=vi.fn();
+    const root=signIn(app,'reachable',s.client,on,{...cap,ownerDeviceConfirmation:true});
+    field(root,'username')!.value='synthetic@example.invalid';field(root,'pin')!.value='58291';submit(root);
+    await vi.waitFor(()=>expect(s.calls).toHaveLength(1));
+    expect(field(root,'deviceCode')).toBeNull();
+    expect(on).not.toHaveBeenCalled();
+  });
+  it('shows masked confirmation after the synthetic challenge, rejects malformed or refused code',async()=>{
+    const s=stub('device_confirmation_required'),on=vi.fn();
+    const confirm=vi.fn(async(_code:string)=>({ok:false as const,error:'invalid_credentials',status:401}));
+    const root=signIn(app,'reachable',s.client,on,{...cap,ownerDeviceConfirmation:true},confirm);
+    expect(field(root,'username')!.type).toBe('email');
+    field(root,'username')!.value='synthetic@example.invalid';field(root,'pin')!.value='58291';submit(root);
+    await vi.waitFor(()=>expect(field(root,'deviceCode')).not.toBeNull());
+    expect(field(root,'deviceCode')!.type).toBe('password');
+    expect(field(root,'pin')).toBeNull();
+    field(root,'deviceCode')!.value='321';submit(root);
+    expect(confirm).not.toHaveBeenCalled();
+    field(root,'deviceCode')!.value='4321';submit(root);
+    await vi.waitFor(()=>expect(confirm).toHaveBeenCalledTimes(1));
+    await vi.waitFor(()=>expect(field(root,'deviceCode')!.value).toBe(''));
+    expect(on).not.toHaveBeenCalled();
+  });
+});
