@@ -49,6 +49,8 @@ Windows #111 CI follow-up: run 46767413418 at d00a4fb failed Dart static analysi
 
 Verified Windows #111 CI 46840824765 at code head 5fc2e33: static analysis, 832 passing Flutter tests / 5 skipped, original ManagerDesktop review-path test, isolated TEST safeguards, native release compile and installer build/test/upload all succeeded. Current production startup deliberately still uses legacy PIN; injected local owner session fixture is not a provisioned shared Supabase identity. Artifact is a draft branch build, not a production update. No live enrollment, migration, credential deletion or deployment. Independent review and secure identity binding/rotation/recovery remain release blockers. No QR publication.
 
+2026-12-02 Windows #111: exact code head 7ae52d8 passed Windows analysis, full unit tests, release compilation and installer test/upload in 46844865397. UI revalidates the opened local session every five seconds in the injected review path; no new production auth or authority. Follow-up 5f5cbab rechecks local device PIN verifier and live failure counter after async hashing, refuses stale/revoked session; 83b60b2 adds concurrent five-failure and revocation regressions. This affects shared LocalAuth used by LAN as well as the review Windows gate; new CI required. No assumption of atomicity across independent processes; production migration/account linking, provider recovery and release remain blocked. Existing QR workflow failure unchanged; public QR untouched.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
