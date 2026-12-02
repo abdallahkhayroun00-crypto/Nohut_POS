@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/overview_panel.dart';
 import 'package:nohut_falafel_desktop/overview_metrics.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
@@ -102,6 +104,31 @@ void main() {
     final early=daySales(s,day,untilMinute:12*60);
     expect(early.estimatedNetRevenueCents,32000);
     expect(early.onlineDeductionCents,0);
+  });
+
+  testWidgets('overview headlines show net rather than gross and never invent missing net',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = state();
+    Future<void> showOverview() => tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: OverviewPanel(
+        state: s, businessDay: day, onNavigate: (_) {},
+        now: DateTime.parse(at(day, 15)),
+      ))),
+    ));
+    String headline(String label) => tester.widget<Text>(
+      find.byKey(ValueKey('overview-kpi-$label'))).data!;
+    s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4}};
+    await showOverview();
+    expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(96800));
+    expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
+      formatTry(116000));
+    s['settings'] = {'platformDeductionRates': {}};
+    await showOverview();
+    expect(headline('Bugünkü Net Ciro · Tahmini'), '—');
+    expect(headline('Net Ortalama Sepet · Tahmini'), '—');
   });
 
   test('unknown deduction stays unknown, verified zero is valid', () {
