@@ -55,6 +55,8 @@ Verified Windows #111 CI 46840824765 at code head 5fc2e33: static analysis, 832 
 
 2026-12-02 #111: Windows CI 46849700258 succeeded on 0802b5f (includes identity reconciliation and concurrent PIN attempt regressions). abdd046 adds in-memory comparison of current device verifier generation and permission version to the already opened local review session, to close the UI after local PIN rotation or permission change. 879e266 tests rotation, stale PIN refusal and new PIN unlock. New CI pending. No actual owner credentials, enrollment, provider integration or production rollout changed. The unified authentication and recovery release gate remains unresolved; no further agent dependency introduced.
 
+2026-12-02 final local review checkpoint: Windows CI 46853942330 at 879e266 succeeded including PIN rotation regression, previous identity reconciliation and concurrent failure checks. The remaining blocker is NOT Windows compilation or missing synthetic UI tests: it is the unimplemented and unverified unified provider account authentication, account PIN recovery and durable local/cloud credential binding. No production activation or old PIN removal is authorized by CI success. The provider recovery integration attempt on #112 was blocked by security controls; do not retry or circumvent. Continue only with independently safe supported work; do not present more local tests as completion of the requested production login change. Existing local PIN remains active. No new production changes.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.
