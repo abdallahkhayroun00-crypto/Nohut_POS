@@ -2158,6 +2158,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         businessDay: businessDay,
         onlineWarning: _onlineDataWarning,
         onNavigate: _switch,
+        onEdit: _edit,
       ),
       const SizedBox(height: 16),
       PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),

@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 import 'incremental_sync_runtime.dart';
 import 'sync_outbox.dart' show syncStateValue;
+import 'sync_registry.dart' show syncEntityRegistry;
+
+/// Only known schema names and operation kinds; never show IDs or payloads.
+String pendingEventKind(Object? type, Object? op) {
+  final name = type is String && syncEntityRegistry.containsKey(type) ? type : 'unknown';
+  final operation = op == 'upsert' || op == 'delete' ? op : 'unknown';
+  return '$name · $operation';
+}
 
 /// Only predefined diagnostic categories, never raw payloads or credentials.
 String syncDiagnostic(String? error) {
@@ -41,6 +49,16 @@ class IncrementalSyncStatusCard extends StatelessWidget {
           'SELECT min(seq) AS first_seq, max(seq) AS last_seq '
           'FROM sync_outbox WHERE acked_at IS NULL',
         ).single : null;
+        final projectionBlocked = status.stopped &&
+            syncDiagnostic(status.lastError) == 'unsupported_incremental_projection';
+        // The oldest pending transaction can contain multiple events. These
+        // are candidate kinds, not a claim that its first row caused the stop.
+        final pendingKinds = projectionBlocked ? runtime.db.select(
+          'SELECT DISTINCT entity_type, op FROM sync_outbox '
+          'WHERE acked_at IS NULL AND revision = ('
+          'SELECT revision FROM sync_outbox WHERE acked_at IS NULL ORDER BY seq LIMIT 1'
+          ') ORDER BY entity_type, op LIMIT 20',
+        ).map((r) => pendingEventKind(r['entity_type'], r['op'])).toSet().join(', ') : '';
         final localAck = status.stopped
             ? int.tryParse(syncStateValue(runtime.db, 'last_acked_seq') ?? '')
             : null;
@@ -53,21 +71,43 @@ class IncrementalSyncStatusCard extends StatelessWidget {
             : status.pending > 0 ? 'Gönderim bekleniyor' : 'Bekleyen kayıt yok';
         return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Sürekli Senkronizasyon', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(message),
-            Text('Bekleyen değişiklik: ${status.pending}'),
-            Text('Son onay: ${last == null ? "Henüz yok" : last.toLocal().toString().split(".").first}'),
+            Row(children: [
+              Icon(status.stopped ? Icons.error_outline : Icons.cloud_sync_outlined,
+                color: status.stopped ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Sürekli Senkronizasyon',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+            ]),
+            const SizedBox(height: 12),
+            Text(message, style: TextStyle(fontWeight: FontWeight.w700,
+              color: status.stopped ? Theme.of(context).colorScheme.error : null)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 24, runSpacing: 8, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${status.pending}', style: Theme.of(context).textTheme.headlineSmall),
+                const Text('Bekleyen değişiklik'),
+              ]),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(last == null ? 'Henüz yok' : last.toLocal().toString().split('.').first,
+                  style: Theme.of(context).textTheme.titleMedium),
+                const Text('Son onay'),
+              ]),
+            ]),
             if (retry != null && !status.stopped) Text('Sonraki deneme: ${retry.toLocal().toString().split(".").first}'),
             if (runtime.runtimeError != null) Text(runtime.runtimeError!),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: active && !runtime.busy && !status.stopped ? () { runtime.tick(); } : null,
+            if (!status.stopped) OutlinedButton.icon(
+              onPressed: active && !runtime.busy ? () { runtime.tick(); } : null,
               icon: const Icon(Icons.cloud_sync_outlined), label: const Text('Şimdi Kontrol Et')),
             if (status.stopped) ...[
+              const Divider(),
+              if (projectionBlocked) const Text('Bir kayıt türü bu sürümde gönderilemiyor. Yerel satış kayıtları korunuyor; teknik inceleme gerekli.'),
+              const SizedBox(height: 8),
               SelectableText('Tanı kodu: ${syncDiagnostic(status.lastError)}'),
               SelectableText('Yerel son ACK: ${localAck ?? "—"}'),
               SelectableText('Bekleyen sıra: ${pendingRange?['first_seq'] ?? "—"} – ${pendingRange?['last_seq'] ?? "—"}'),
+              if (pendingKinds.isNotEmpty) SelectableText('İlk bekleyen işlemdeki türler: $pendingKinds'),
+              const SizedBox(height: 8),
               const Text('Kayıtlar silinmedi. İlk senkronizasyonu yeniden başlatmayın.'),
               if (runtime.canReconcile)
                 OutlinedButton.icon(

@@ -1,4 +1,5 @@
 import 'pos_logic.dart';
+import 'order_reporting.dart' show istanbulDay;
 import 'trendyol_go_readonly.dart';
 
 /// Estimates only. A platform's fee invoice and its eventual bank settlement
@@ -13,9 +14,12 @@ class DeliveryNetEstimate {
     required this.orderCount,
     required this.grossCents,
     required this.deductionPercent,
+    this.manual = false,
+    this.orderCountKnown = true,
   });
   final String source;
   final int orderCount, grossCents;
+  final bool manual, orderCountKnown;
   /// Effective *total invoice deduction*, inclusive of any fee VAT.
   /// Null means unverified; zero is a deliberate zero-fee setting.
   final double? deductionPercent;
@@ -74,5 +78,90 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
           grossCents: totals[s]!,
           deductionPercent: deliveryDeductionPercent(state, s),
         ),
+  ];
+}
+
+
+/// Local Windows daily gross declarations. A declaration replaces the
+/// platform's gross for the entire Istanbul day; it is never an extra sale.
+/// This is deliberately not projected to cloud until a typed contract exists.
+const manualDailySources = ['Trendyol Go', 'Migros Yemek', 'Yemeksepeti'];
+
+bool validManualSalesDay(String day) {
+  final parsed = DateTime.tryParse(day);
+  return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day) &&
+      parsed != null && parsed.toIso8601String().startsWith(day + 'T');
+}
+
+Json? manualDailyPlatformSale(Json state, String source, String day) =>
+  asMaps(state['manualDailyPlatformSales']).where((r) =>
+    r['source'] == source && r['day'] == day).firstOrNull;
+
+bool hasManualDailySales(Json state, String day) =>
+  asMaps(state['manualDailyPlatformSales']).any((r) =>
+    r['day'] == day && r['voided'] != true);
+
+/// Preserve previous values in history, including when the declaration is
+/// withdrawn. A stale editor cannot overwrite a more recent declaration.
+void saveManualDailyPlatformSale(Json state, {
+  required String source, required String day, required int grossCents,
+  int? orderCount, String? expectedUpdatedAt, bool withdraw = false,
+  DateTime? now,
+}) {
+  final clock = (now ?? DateTime.now()).toUtc();
+  if (!manualDailySources.contains(source) || !validManualSalesDay(day) ||
+      day.compareTo(istanbulDay(clock)) > 0 || grossCents < 0 ||
+      grossCents > 100000000000 || (orderCount != null &&
+      (orderCount < 0 || orderCount > 1000000 || (grossCents > 0 && orderCount == 0)))) {
+    throw const FormatException('Tarih, platform, tutar veya sipariş adedi geçersiz.');
+  }
+  final current = manualDailyPlatformSale(state, source, day);
+  if (current?['updatedAt'] != expectedUpdatedAt) {
+    throw const FormatException('Kayıt değişti. Pencereyi yeniden açın.');
+  }
+  if (withdraw && (current == null || current['voided'] == true)) {
+    throw const FormatException('Aktif manuel kayıt bulunamadı.');
+  }
+  final stamp = clock.toIso8601String();
+  final rows = state.putIfAbsent('manualDailyPlatformSales', () => <dynamic>[]) as List;
+  final entry = <String, dynamic>{
+    'source': source, 'day': day, 'grossCents': grossCents,
+    'orderCount': orderCount, 'createdAt': current?['createdAt'] ?? stamp,
+    'updatedAt': stamp, 'voided': withdraw,
+    'history': [
+      ...asMaps(current?['history']),
+      if (current != null) {
+        'changedAt': stamp, 'grossCents': current['grossCents'],
+        'orderCount': current['orderCount'], 'voided': current['voided'] == true,
+      },
+    ],
+  };
+  if (current == null) {
+    rows.add(entry);
+  } else {
+    final index = rows.indexWhere((r) => r is Map &&
+      r['source'] == source && r['day'] == day);
+    rows[index] = entry;
+  }
+}
+
+/// Apply only to a complete day, not an hourly slice. Never use an API count
+/// for a manual gross unless the operator independently supplied that count.
+List<DeliveryNetEstimate> dashboardDeliveryEstimates(Json state, String day) {
+  final automatic = deliveryNetEstimates(state, (stamp) {
+    final date = DateTime.tryParse(stamp);
+    return date != null && istanbulDay(date) == day;
+  });
+  return [
+    for (final p in automatic)
+      (() {
+        final manual = manualDailyPlatformSale(state, p.source, day);
+        if (manual == null || manual['voided'] == true) return p;
+        final count = manual['orderCount'] as int?;
+        return DeliveryNetEstimate(source: p.source,
+          orderCount: count ?? 0, grossCents: manual['grossCents'] as int,
+          deductionPercent: p.deductionPercent, manual: true,
+          orderCountKnown: count != null);
+      })(),
   ];
 }

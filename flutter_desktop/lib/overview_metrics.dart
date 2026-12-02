@@ -18,6 +18,8 @@ class DaySales {
   final int revenueCents, orders;
   final Map<String, int> channelCents, channelOrders;
   final List<DeliveryNetEstimate> deliveryEstimates;
+  bool get hasManualDaily => deliveryEstimates.any((p) => p.manual);
+  bool get orderCountComplete => deliveryEstimates.every((p) => p.orderCountKnown);
   int get localRevenueCents => (channelCents['Masa'] ?? 0) + (channelCents['Gel-Al'] ?? 0);
   int get localOrders => (channelOrders['Masa'] ?? 0) + (channelOrders['Gel-Al'] ?? 0);
   int get localAverageCents => localOrders == 0 ? 0 : (localRevenueCents / localOrders).round();
@@ -43,7 +45,7 @@ class DaySales {
   }
   int? get estimatedNetAverageCents {
     final net=estimatedNetRevenueCents;
-    return net==null?null:orders==0?0:(net/orders).round();
+    return net==null || !orderCountComplete ? null : orders==0?0:(net/orders).round();
   }
   int get averageCents => orders == 0 ? 0 : (revenueCents / orders).round();
 }
@@ -89,7 +91,9 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
   }
   // Use the exact same delivered-order invoice base and configured rates
   // as Finans. Monthly manual amounts cannot be allocated to a day.
-  final estimates = deliveryNetEstimates(state, include);
+  final estimates = untilMinute == null
+      ? dashboardDeliveryEstimates(state, day)
+      : deliveryNetEstimates(state, include);
   for(final p in estimates){
     cents[p.source]=p.grossCents;
     counts[p.source]=p.orderCount;

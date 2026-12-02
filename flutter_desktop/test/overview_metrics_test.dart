@@ -1,7 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/overview_panel.dart';
 import 'package:nohut_falafel_desktop/overview_metrics.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
+import 'package:nohut_falafel_desktop/platform_net.dart';
 
 // 2026-11-20 is the business day; Istanbul is UTC+3.
 String at(String day, int hour, [int minute = 0]) =>
@@ -102,6 +105,72 @@ void main() {
     final early=daySales(s,day,untilMinute:12*60);
     expect(early.estimatedNetRevenueCents,32000);
     expect(early.onlineDeductionCents,0);
+  });
+
+  testWidgets('overview headlines show net rather than gross and never invent missing net',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = state();
+    Future<void> showOverview() => tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: OverviewPanel(
+        state: s, businessDay: day, onNavigate: (_) {},
+        now: DateTime.parse(at(day, 15)),
+      ))),
+    ));
+    String headline(String label) => tester.widget<Text>(
+      find.byKey(ValueKey('overview-kpi-$label'))).data!;
+    s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4}};
+    await showOverview();
+    expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(96800));
+    expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
+    final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));
+    expect(tester.widget<Text>(rate).data, '%38,4');
+    final first = find.byKey(const ValueKey('overview-kpi-Bugünkü Net Ciro · Tahmini'));
+    final second = find.byKey(const ValueKey('overview-kpi-Sipariş'));
+    expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
+
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
+      formatTry(116000));
+    s['settings'] = {'platformDeductionRates': {}};
+    await showOverview();
+    expect(headline('Bugünkü Net Ciro · Tahmini'), '—');
+    expect(headline('Net Ortalama Sepet · Tahmini'), '—');
+    expect(tester.widget<Text>(rate).data, 'Belirtilmedi');
+  });
+
+  test('daily declaration replaces API amount and preserves edit history', () {
+    final s = state();
+    s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4, 'Migros Yemek': 25}};
+    final now = DateTime.parse(at(day, 15));
+    saveManualDailyPlatformSale(s, source: 'Trendyol Go', day: day,
+      grossCents: 100000, now: now);
+    var sales = daySales(s, day);
+    expect(sales.onlineGrossCents, 100000);
+    expect(sales.estimatedNetRevenueCents, 127600);
+    expect(sales.orderCountComplete, isFalse);
+    expect(sales.estimatedNetAverageCents, isNull);
+    expect(daySales(s, day, untilMinute: 15 * 60).onlineGrossCents, 50000);
+    final stamp = manualDailyPlatformSale(s, 'Trendyol Go', day)!['updatedAt'] as String;
+    expect(() => saveManualDailyPlatformSale(s, source: 'Trendyol Go', day: day,
+      grossCents: 200000, now: now), throwsFormatException);
+    saveManualDailyPlatformSale(s, source: 'Trendyol Go', day: day,
+      grossCents: 100000, orderCount: 5, expectedUpdatedAt: stamp,
+      now: now.add(const Duration(minutes: 1)));
+    saveManualDailyPlatformSale(s, source: 'Migros Yemek', day: '2026-11-19',
+      grossCents: 40000, orderCount: 2, now: now);
+    sales = daySales(s, day);
+    expect(sales.orders, 8);
+    expect(sales.orderCountComplete, isTrue);
+    expect(daySales(s, '2026-11-19').onlineGrossCents, 40000);
+    final record = manualDailyPlatformSale(s, 'Trendyol Go', day)!;
+    expect((record['history'] as List).length, 1);
+    saveManualDailyPlatformSale(s, source: 'Trendyol Go', day: day,
+      grossCents: 100000, orderCount: 5, withdraw: true,
+      expectedUpdatedAt: record['updatedAt'] as String,
+      now: now.add(const Duration(minutes: 2)));
+    expect(daySales(s, day).onlineGrossCents, 50000);
+    expect(hasManualDailySales(s, day), isFalse);
   });
 
   test('unknown deduction stays unknown, verified zero is valid', () {
