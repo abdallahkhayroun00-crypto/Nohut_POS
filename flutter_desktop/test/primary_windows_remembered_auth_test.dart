@@ -88,6 +88,21 @@ void main() {
     expect((await gate.resumeWithPin(pin)).status,denied);
   });
 
+  test('open owner session revalidation refuses replacement and revocation',() async {
+    final gate = PrimaryWindowsRememberedAuth(auth,vault);
+    expect(gate.sessionStillAuthorized(),isFalse);
+    expect((await gate.resumeWithPin(pin)).status,RemoteLoginStatus.authenticated);
+    expect(gate.sessionStillAuthorized(),isTrue);
+    final saved = Map<String,dynamic>.of(vault.record!);
+    vault.record = {...saved,'token':'different-session'};
+    expect(gate.sessionStillAuthorized(),isFalse);
+    vault.record = saved;
+    expect(gate.sessionStillAuthorized(),isFalse,reason:'restoring record must not reopen POS');
+    expect((await gate.resumeWithPin(pin)).status,RemoteLoginStatus.authenticated);
+    auth.revokeDevice(device);
+    expect(gate.sessionStillAuthorized(),isFalse);
+  });
+
   test('persistent attempt limit cannot be bypassed by rebuilding gate',() async {
     for(var i=0;i<5;i++) {
       final gate=PrimaryWindowsRememberedAuth(auth,vault);
@@ -137,6 +152,12 @@ void main() {
     expect(find.text('Genel Bakış'),findsWidgets);
     expect(find.byType(WindowsPinGate),findsNothing);
     expect(find.text('Uzak Bilgisayar'),findsNothing);
+    fixture.record=null;
+    await tester.pump(const Duration(seconds:6));
+    await tester.pumpAndSettle();
+    expect(find.text('Genel Bakış'),findsNothing);
+    expect(find.text('Oturum artık geçerli değil. Yeniden giriş yapın.'),findsOneWidget);
+    expect(find.byType(WindowsPinGate),findsNothing);
     expect(tester.takeException(),isNull);
   });
 
