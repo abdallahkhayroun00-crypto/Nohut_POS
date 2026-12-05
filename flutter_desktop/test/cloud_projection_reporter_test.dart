@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_core/platform_status.dart';
 import 'package:nohut_falafel_desktop/cloud_projection_reporter.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
 
@@ -55,5 +56,26 @@ void main() {
     final r = CloudProjectionReporter(state: () => (data: state, revision: 0), sink: (m, p) async => fail('no call'));
     final res = await r.push();
     expect((res.sent, res.failed, res.skipped), (0, 0, 0));
+  });
+  test('platform cards: read-only state only, deduped, never pending/audit', () async {
+    final sent = <Map<String, Object?>>[];
+    final card = PlatformCard(provider: 'trendyol_go', connection: PlatformConnection.connected,
+      working: PlatformWorking.open, verifiedStoreId: 's1', verifiedStoreName: 'Nohut',
+      lastVerifiedAt: DateTime.utc(2026, 12, 5, 11), scheduleState: 'within_hours', canToggleStore: true);
+    final r = CloudProjectionReporter(
+      state: () => (data: state, revision: 7), clock: () => now,
+      sink: (m, p) async => 'ok',
+      platformCards: () async => [card],
+      platformSink: (a) async => sent.add(a),
+    );
+    await r.push();
+    expect(sent.length, 3, reason: 'always the three providers');
+    final t = sent.firstWhere((a) => a['p_provider'] == 'trendyol_go');
+    expect(t['p_working_status'], 'OPEN');
+    expect(t['p_can_toggle_store'], true);
+    expect(t.keys.any((k) => k.contains('pending') || k.contains('audit')), isFalse);
+    sent.clear();
+    await r.push();
+    expect(sent, isEmpty, reason: 'unchanged cards are not resent');
   });
 }

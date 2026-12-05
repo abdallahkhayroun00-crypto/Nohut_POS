@@ -505,6 +505,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   /// cloud. Only after the first sync is active; failures retry silently.
   void _startProjectionReporter(IncrementalSyncRuntime runtime) {
     final vault = FirstSyncController.agentVaultFile(store.filePath);
+    // Platform cards are read from the existing verified control; this never toggles anything.
     final reporter = CloudProjectionReporter(
       state: () { final snap = store.read(); return (data: snap.data, revision: snap.revision); },
       sink: (method, payload) async {
@@ -512,6 +513,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (credentials == null) throw StateError('agent_not_linked');
         final transport = SupabaseAgentTransport(credentials);
         try { return await transport.reportProjection(method, payload); }
+        finally { transport.close(); }
+      },
+      platformCards: () => platformControl.load(),
+      platformSink: (args) async {
+        final credentials = await AgentCredentials.load(WindowsVault(vault));
+        if (credentials == null) throw StateError('agent_not_linked');
+        final transport = SupabaseAgentTransport(credentials);
+        try { await transport.reportPlatformState(args); }
         finally { transport.close(); }
       },
     );
