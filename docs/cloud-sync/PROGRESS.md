@@ -641,3 +641,19 @@ Production note: Supabase must allow e-mail sign-up without confirmation for `*@
 - 2026-12-05 — #107 slice 1 (Claude, PR `claude/secondary-authority-fence`): additional-PC role inside the ORIGINAL `ManagerDesktop` shell (no second shell). `--secondary` selects `DesktopAuthority.secondary`; default stays primary. On secondary: no restore apply, backups, LAN server, printer, Trendyol/review polling, Google, market prices, notification writes, QR publisher or cloud sync; store is `PosStore.mirror()` (in-memory, no database/WAL file, sealed with SQLite `query_only` so every write is refused by the engine; only `loadMirror` can fill it). Synthetic tests: role parsing, sealed writes, no file created by the secondary shell. **NOT done:** the cloud read adapter that fills the mirror with the full authorized state (reports/finance/orders — the cloud has only staff-state, overview, team, sales, payroll, schedule projections today); permission-checked idempotent command dispatch to primary; routine login (E-posta + PIN + Cihaz Onay Kodu) and TOTP-only recovery — blocked on the unreviewed provider contract #112. Not merged to production use; no physical two-PC test; no production change.
 
 - 2026-12-05 — #107 slice 2 (Claude, branch `claude/mirror-read-projection`): `public.nohut_mirror_orders(device, 'windows', from_day, to_day)` — authorized order history in the Windows state shape (open orders + business days in a ≤62-day window; batches/lines, payments, refunds, guest checks, menu, employees by local id), JWT identity only, `tables.view` + `sales.view`, windows client only, no contact data, returns the primary's source revision. SQL test `mirror_orders_test.sql`. Dart: `CloudMirrorLoader` fills the sealed mirror (rejects authoritative stores; refusal/malformed reply keeps the previous copy; freshness kept on the loader, not the persisted state), `RemoteWindowsSupabase.mirrorOrders`. **Covers orders/menu/employees only** — finance, reports, platform orders, settings, print jobs are NOT yet projected, and the loader is not yet wired into the secondary UI or login. Migration NOT applied to production.
+
+## Owner requirement 2026-12-05 — Yönetim APK must be FULL CLOUD
+Meaning: every Yönetici function works from anywhere through the cloud (read projection + permission-checked, idempotent, Windows-acknowledged command), with LAN only as an optional faster path. Gap matrix (from `owner_api.dart` `_cloudRequest` vs the app's operations), state on main 2026-12-05:
+
+| Yönetici function | Cloud today | Needed |
+|---|---|---|
+| Genel Bakış (`ownerOverview`) | read ✔ (`nohut_owner_overview`) | staff stats, reviews, notices still empty |
+| Satışlar (`ownerSales`), Ekip performansı, Platform kartları (read) | read ✔ | — |
+| Bordro (`ownerPayroll`) + ödeme | read ✔, `payroll_payment` command ✔ | — |
+| Masa/Gel-Al siparişleri (`ownerBootstrap`/`ownerOrder`/`ownerAction`) | read ✔ (StaffState), Personel commands ✔ | wire Yönetici to the same commands; closed-order history (now `nohut_mirror_orders`, #115) |
+| Finans (`managerWrite` report/pull/void, gider, alış, sabit gider) | ✘ LAN only | read projection of finance + owner commands (typed finance already ingested) |
+| Menü Yönetimi + QR (`ownerMenu*`) | ✘ LAN only | catalog read + command (QR publisher stays server-side/Windows authority) |
+| Platform Aç/Kapat (`ownerPlatformAct`) | ✘ read only | live provider write via command + reconciliation |
+| Google yorumları (`ownerGoogle*`) | ✘ | reviews read (cloud_notifications/reviews view) + reply command |
+| Talep haritası (`ownerDemand`), MonthView | ✘ | projections |
+Rule unchanged: nothing is labelled "Full Cloud" until each row is implemented, merged and device-tested; sensitive owner actions from the cloud need TOTP. Order of work: Finans → Menü → Siparişler(Yönetici) → Platform/Google → Demand/MonthView.
