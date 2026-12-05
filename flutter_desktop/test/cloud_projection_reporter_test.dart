@@ -1,0 +1,59 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/cloud_projection_reporter.dart';
+import 'package:nohut_falafel_desktop/pos_store.dart';
+
+void main() {
+  final state = emptyPosState()
+    ..['employees'] = [{'id': 5, 'name': 'Deniz', 'active': true, 'role': 'Personel'}];
+  final now = DateTime.utc(2026, 12, 5, 12);
+
+  test('sales payload matches the cloud contract (7x24 heatmap, platforms shape, revision)', () {
+    final p = salesPayload(state, 'week', '2026-12-05', 12, now);
+    final heat = p['heatmap'] as List;
+    expect(heat.length, 7);
+    expect(heat.every((r) => r is List && r.length == 24), isTrue);
+    expect(p['platforms'], isA<List>());
+    expect({'range', 'businessDay', 'from', 'to', 'calculatedAt', 'sourceRevision', 'daily', 'topProducts', 'heatmap', 'platforms', 'totals', 'note'},
+        everyElement(isIn(p.keys.toSet())));
+    expect(p['sourceRevision'], 12);
+    expect(p.toString().toLowerCase(), isNot(contains('phone')));
+  });
+
+  test('performance payload matches the cloud contract', () {
+    final p = performancePayload(state, 'week', '2026-12-05', 12, now);
+    expect(p['people'], isA<List>());
+    expect(p['unassigned'], isA<Map>());
+    expect(p['totals'], isA<Map>());
+    expect((p['note'] as String).length, lessThanOrEqualTo(400));
+  });
+
+  test('pushes every range once per revision/day, retries only failures', () async {
+    final calls = <String>[];
+    var revision = 7;
+    var failNext = true;
+    final r = CloudProjectionReporter(
+      state: () => (data: state, revision: revision),
+      clock: () => now,
+      sink: (m, payload) async {
+        calls.add('$m:${payload['range']}');
+        if (failNext && m.endsWith('performance') && payload['range'] == 'day') { failNext = false; throw StateError('offline'); }
+        return 'ok';
+      },
+    );
+    var res = await r.push();
+    expect((res.sent, res.failed, res.skipped), (5, 1, 0));
+    res = await r.push();
+    expect((res.sent, res.failed, res.skipped), (1, 0, 5), reason: 'only the failed one is retried');
+    res = await r.push();
+    expect((res.sent, res.skipped), (0, 6));
+    revision = 8;
+    res = await r.push();
+    expect(res.sent, 6, reason: 'new source revision resends all');
+  });
+
+  test('nothing is sent before the first committed revision', () async {
+    final r = CloudProjectionReporter(state: () => (data: state, revision: 0), sink: (m, p) async => fail('no call'));
+    final res = await r.push();
+    expect((res.sent, res.failed, res.skipped), (0, 0, 0));
+  });
+}
