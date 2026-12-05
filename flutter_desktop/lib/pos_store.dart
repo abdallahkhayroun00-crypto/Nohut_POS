@@ -70,11 +70,23 @@ class PosStore extends ChangeNotifier {
     return paths.join(folder.path, 'nohut-pos.sqlite3');
   }
 
-  PosStore({String? databaseFile}) {
-    filePath = resolvePath(databaseFile);
-    final target = Directory(paths.dirname(filePath));
-    target.createSync(recursive: true);
-    _db = sqlite3.open(filePath);
+  /// Non-authoritative copy for an additional PC. It lives only in memory
+  /// (no second database file, no restore, no backup) and, once built, the
+  /// SQLite engine itself refuses every write (`PRAGMA query_only`). Data can
+  /// enter only through [loadMirror], the read adapter's single sink.
+  PosStore.mirror() : this._(inMemory: true);
+
+  PosStore({String? databaseFile}) : this._(databaseFile: databaseFile);
+
+  PosStore._({String? databaseFile, bool inMemory = false}) : isMirror = inMemory {
+    if (inMemory) {
+      filePath = ':memory:';
+      _db = sqlite3.openInMemory();
+    } else {
+      filePath = resolvePath(databaseFile);
+      Directory(paths.dirname(filePath)).createSync(recursive: true);
+      _db = sqlite3.open(filePath);
+    }
     _db.execute('PRAGMA journal_mode=WAL');
     _db.execute('PRAGMA busy_timeout=15000');
     _db.execute('PRAGMA synchronous=FULL');
@@ -142,6 +154,29 @@ class PosStore extends ChangeNotifier {
     assignDailyNumbers(migrated);
     if (jsonEncode(migrated) != jsonEncode(old.data)) {
       replace(migrated, old.revision);
+    }
+  }
+
+  /// Ends mirror set-up (schema, local-account tables). From here on the
+  /// SQLite engine itself refuses every write except [loadMirror].
+  void sealMirror() {
+    if (!isMirror) throw StateError('Yalnızca yansıtma deposu mühürlenebilir.');
+    _db.execute('PRAGMA query_only = ON');
+  }
+
+  /// True for the read-only, in-memory copy used on additional PCs.
+  final bool isMirror;
+
+  /// The only way data enters a mirror: a verified remote snapshot supplied
+  /// by the read adapter. Never reachable from UI actions.
+  void loadMirror(Map<String, dynamic> state) {
+    if (!isMirror) throw StateError('Yalnızca yansıtma deposuna yüklenebilir.');
+    _db.execute('PRAGMA query_only = OFF');
+    try {
+      final head = read();
+      replace(state, head.revision);
+    } finally {
+      _db.execute('PRAGMA query_only = ON');
     }
   }
 

@@ -77,6 +77,7 @@ import 'platform_management_ui.dart';
 import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
+import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
 import 'remote_windows_dashboard.dart';
@@ -99,7 +100,8 @@ void main([List<String> arguments = const []]) {
     installTestBuildGuards();
     prepareTestBuildStore();
   }
-  runApp(NohutFalafelApp(requirePin: !nohutTestBuild));
+  runApp(NohutFalafelApp(requirePin: !nohutTestBuild,
+      authority: DesktopAuthority.fromArguments(arguments)));
 }
 
 class Product {
@@ -154,7 +156,9 @@ class NohutFalafelApp extends StatelessWidget {
     this.startServer = true,
     this.inposGateway,
     this.requirePin = false,
+    this.authority = DesktopAuthority.primary,
   });
+  final DesktopAuthority authority;
   /// The real app asks for the 4-digit Windows PIN once per start; tests do not.
   final bool requirePin;
   final InposGateway? inposGateway;
@@ -177,6 +181,7 @@ class NohutFalafelApp extends StatelessWidget {
       startServer: startServer,
       inposGateway: inposGateway,
       requirePin: requirePin,
+      authority: authority,
     ),
   );
 }
@@ -188,7 +193,9 @@ class ManagerDesktop extends StatefulWidget {
     this.startServer = true,
     this.inposGateway,
     this.requirePin = false,
+    this.authority = DesktopAuthority.primary,
   });
+  final DesktopAuthority authority;
   final bool requirePin;
   final InposGateway? inposGateway;
   final String? databaseFile;
@@ -198,6 +205,11 @@ class ManagerDesktop extends StatefulWidget {
 }
 
 class _ManagerDesktopState extends State<ManagerDesktop> {
+  /// Authoritative services (restore, backups, LAN, printer, delivery
+  /// polling, QR publisher, cloud sync, notification writes) run only on the
+  /// primary restaurant PC; additional PCs hold a fenced in-memory mirror.
+  bool get _authoritative => widget.authority.runsAuthorityServices;
+  bool get _runsServices => widget.startServer && _authoritative;
   late final PosStore store;
   late final BackupService backups;
   IncrementalSyncRuntime? _incrementalSync;
@@ -297,10 +309,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     super.initState();
     // A restore staged by the owner is applied BEFORE the database opens
     // (spec V5.1 §12.1); failures roll back and keep the current data.
-    final databasePath = PosStore.resolvePath(widget.databaseFile);
+    final databasePath =
+        _authoritative ? PosStore.resolvePath(widget.databaseFile) : ':memory:';
     restorer = RestoreManager(databasePath);
-    restoreOutcome = restorer.applyPending();
-    store = PosStore(databaseFile: databasePath);
+    restoreOutcome = _authoritative ? restorer.applyPending() : null;
+    store = _authoritative ? PosStore(databaseFile: databasePath) : PosStore.mirror();
     backups = BackupService(
       store,
       keyStore: DpapiRecoveryKeyStore(databasePath),
@@ -332,7 +345,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         }
       }
     }
-    store.replace(migrated, initial.revision);
+    if (_authoritative) store.replace(migrated, initial.revision);
     onlineSound = OnlineOrderSoundPlayer();
     onlineAlarm = OnlineOrderAlarm(
       play: onlineSound.play,
@@ -341,7 +354,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     onlineAlarm.setAudioEnabled(settings['onlineOrderSound'] != false);
     inpos = InposPayments(store, widget.inposGateway ?? UnavailableInpos());
     localAuth = LocalAuth(store.authDatabase)..loadSettings();
-    if (nohutTestBuild) unawaited(seedTestAccount(localAuth));
+    if (nohutTestBuild && _authoritative) unawaited(seedTestAccount(localAuth));
     lan = PosLanServer(
       store,
       authGate: LanAuthGate(localAuth),
@@ -391,7 +404,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (mounted) _notify('$count yeni Google yorumu');
       },
     );
-    if (widget.startServer) {
+    if (_runsServices) {
       unawaited(tgo.start().then((_) {
         if (mounted) reviewSync.start();
       }));
@@ -399,7 +412,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           const Duration(seconds: 15), (_) => _showReviewPopups());
       unawaited(google.load());
     }
-    if (widget.startServer) {
+    if (_runsServices) {
       // Check locally every minute; the persisted per-market setting
       // (24h/12h/6h/1h) and lastRefreshAttempt gate actual network requests.
       _marketPriceTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -410,7 +423,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       });
     }
     _scheduleIstanbulMidnight();
-    if (widget.startServer) {
+    if (_runsServices) {
       // Operational notification history (§23.5): derived from committed
       // state with stable ids, so repeated runs never duplicate.
       _notificationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -429,8 +442,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       asMaps(store.read().data['staffNotices']).map((n) => '${n['id']}'),
     );
     store.addListener(_staffActivity);
-    if (widget.startServer) _scheduleMarketPopup();
-    if (widget.startServer && defaultTargetPlatform == TargetPlatform.windows) {
+    if (_runsServices) _scheduleMarketPopup();
+    if (_runsServices && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
       if (!nohutTestBuild) {
         try {
@@ -453,6 +466,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (!d.ok) debugPrint('QR publisher: ${d.title}');
       }, onError: (Object e) => debugPrint('QR publisher: $e')));
     }
+    if (!_authoritative) store.sealMirror();
     final migrationNotice = store.migrationError != null
         ? 'Veri taşıma yapılmadı, eski biçim korunuyor: ${store.migrationError}'
         : store.preMigrationCopy != null
@@ -503,7 +517,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   Future<void> _startLan() async {
     await _loadMenu();
-    if (mounted && widget.startServer) {
+    if (mounted && _runsServices) {
       try {
         await lan.start();
       } catch (e) {
@@ -567,8 +581,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       }
       printerSettings.putIfAbsent('autoPrint', () => false);
       seedPlatformMenu(next, asMaps(next['localMenu']));
-      store.replace(next, snap.revision);
-      receiptPrinter.start();
+      if (_authoritative) {
+        store.replace(next, snap.revision);
+        receiptPrinter.start();
+      }
       if (mounted) setState(() => menu = products);
     } catch (e) {
       _notify('Menü dosyası okunamadı: $e', error: true);
@@ -590,7 +606,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     google.dispose();
     qrSync.dispose();
     receiptPrinter.dispose();
-    lan.dispose();
+    // Never started on an additional PC; disposing would create pairing state.
+    if (_authoritative) lan.dispose();
     final runtime = _incrementalSync;
     if (runtime != null) {
       store.removeListener(runtime.notifyCommitted);
@@ -986,7 +1003,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   void _showMarketPopup() {
-    if (!widget.startServer || !mounted || _marketPopupOpen || _staffPopupOpen ||
+    if (!_runsServices || !mounted || _marketPopupOpen || _staffPopupOpen ||
         orderModalOpen || _staffPopupQueue.isNotEmpty) return;
     final alerts = unreadMarketPriceAlerts(store.read().data)
         .where((a) => !_seenMarketPopupIds.contains(
