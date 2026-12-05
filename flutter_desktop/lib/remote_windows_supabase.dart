@@ -282,6 +282,14 @@ class RemoteWindowsSupabase implements RemoteWindowsAuth {
       ...args}, access));
   }
 
+  /// Authorized order history for an additional PC (see
+  /// `nohut_mirror_orders`): bounded business-day window, read only.
+  Future<RemoteJson> mirrorOrders(String fromDay, String toDay) async {
+    final r = await _authorized('nohut_mirror_orders', {'p_from_day': fromDay, 'p_to_day': toDay});
+    if (r['status'] != 'ok') throw const RemoteRequestError(403);
+    return r;
+  }
+
   Future<RemoteJson> overview() async {
     final r = await _authorized('nohut_owner_overview', {'p_day': null});
     if (r['status'] != 'ok') throw const RemoteRequestError(403);
