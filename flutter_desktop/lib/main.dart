@@ -71,12 +71,15 @@ import 'shared_integration_owner_ui.dart';
 import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'incremental_sync_runtime.dart';
+import 'supabase_agent_transport.dart';
+import 'windows_vault.dart';
 import 'incremental_sync_status.dart';
 import 'platform_management.dart';
 import 'platform_management_ui.dart';
 import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
+import 'cloud_projection_reporter.dart';
 import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
@@ -213,6 +216,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final PosStore store;
   late final BackupService backups;
   IncrementalSyncRuntime? _incrementalSync;
+  Timer? _projectionTimer;
+  bool _projectionBusy = false;
   bool _incrementalStartupFailed = false;
   FirstSyncController? _firstSync;
   FirstSyncController get firstSync => _firstSync ??= FirstSyncController.forStore(store, backups);
@@ -452,6 +457,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           _incrementalSync = runtime;
           store.addListener(runtime.notifyCommitted);
           runtime.start();
+          _startProjectionReporter(runtime);
         } catch (_) {
           _incrementalStartupFailed = true;
         }
@@ -492,6 +498,27 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Menu initialization precedes staff order acceptance.
       unawaited(_startLan());
+    });
+  }
+
+  /// Publishes the sales / team-performance projections the apps read from the
+  /// cloud. Only after the first sync is active; failures retry silently.
+  void _startProjectionReporter(IncrementalSyncRuntime runtime) {
+    final vault = FirstSyncController.agentVaultFile(store.filePath);
+    final reporter = CloudProjectionReporter(
+      state: () { final snap = store.read(); return (data: snap.data, revision: snap.revision); },
+      sink: (method, payload) async {
+        final credentials = await AgentCredentials.load(WindowsVault(vault));
+        if (credentials == null) throw StateError('agent_not_linked');
+        final transport = SupabaseAgentTransport(credentials);
+        try { return await transport.reportProjection(method, payload); }
+        finally { transport.close(); }
+      },
+    );
+    _projectionTimer = Timer.periodic(const Duration(minutes: 2), (_) async {
+      if (_projectionBusy || !mounted || !runtime.active) return;
+      _projectionBusy = true;
+      try { await reporter.push(); } finally { _projectionBusy = false; }
     });
   }
 
@@ -597,6 +624,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _marketPriceTimer?.cancel();
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
+    _projectionTimer?.cancel();
     backups.dispose();
     marketApi.close();
     tgo.dispose();
