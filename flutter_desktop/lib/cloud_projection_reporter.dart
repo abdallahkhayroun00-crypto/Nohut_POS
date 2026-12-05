@@ -8,6 +8,8 @@ library;
 import 'dart:async';
 
 import 'demand_view.dart' show demandView;
+import 'package:nohut_core/platform_status.dart';
+
 import 'order_reporting.dart' show istanbulDay;
 import 'personal_performance.dart';
 import 'pos_logic.dart' show Json;
@@ -45,14 +47,41 @@ Map<String, Object?> performancePayload(Json state, String range, String today, 
   };
 }
 
+/// RPC named parameters for one Platform kartları row. Pending mutations and
+/// audit history stay on Windows; only verified, display-safe state leaves.
+Map<String, Object?> platformStateArgs(PlatformCard c, int revision) {
+  final j = c.toJson();
+  final caps = j['capabilities'] as Map;
+  return {
+    'p_provider': c.provider,
+    'p_connection_state': j['connectionState'],
+    'p_working_status': j['workingStatus'],
+    'p_verified_store_id': c.verifiedStoreId,
+    'p_verified_store_name': c.verifiedStoreName,
+    'p_last_verified_at': j['lastVerifiedAt'],
+    'p_schedule_state': c.scheduleState,
+    'p_working_hours': j['workingHours'],
+    'p_can_toggle_store': caps['toggleStore'],
+    'p_can_edit_hours': caps['editHours'],
+    'p_can_toggle_catalog': caps['toggleCatalog'],
+    'p_note': c.note,
+    'p_source_revision': revision,
+  };
+}
+
 class ProjectionPushResult {
   const ProjectionPushResult(this.sent, this.failed, this.skipped);
   final int sent, failed, skipped;
 }
 
 class CloudProjectionReporter {
-  CloudProjectionReporter({required this.state, required this.sink, DateTime Function()? clock})
+  CloudProjectionReporter({required this.state, required this.sink, this.platformCards,
+      this.platformSink, DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
+
+  /// Current cards (already verified by the platform control) and where to send them.
+  final Future<List<PlatformCard>> Function()? platformCards;
+  final Future<void> Function(Map<String, Object?> args)? platformSink;
 
   /// Current committed state and its revision (the monotonic source revision).
   final ({Json data, int revision}) Function() state;
@@ -86,6 +115,19 @@ class CloudProjectionReporter {
     }
     for (final r in performanceProjectionRanges) {
       await one('nohut_agent_report_performance', r, () => performancePayload(s.data, r, today, s.revision, now));
+    }
+    final cards = platformCards, psink = platformSink;
+    if (cards != null && psink != null) {
+      try {
+        for (final c in PlatformCard.completeSet(await cards())) {
+          final args = platformStateArgs(c, s.revision);
+          final key = 'platform:${c.provider}';
+          final fingerprint = '${args['p_working_status']}|${args['p_connection_state']}|${args['p_last_verified_at']}|${args['p_note']}';
+          final last = _pushed[key];
+          if (last != null && last.$2 == fingerprint) { skipped++; continue; }
+          try { await psink(args); _pushed[key] = (s.revision, fingerprint); sent++; } catch (_) { failed++; }
+        }
+      } catch (_) { failed++; }
     }
     return ProjectionPushResult(sent, failed, skipped);
   }

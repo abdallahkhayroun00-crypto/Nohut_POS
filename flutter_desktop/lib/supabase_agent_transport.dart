@@ -233,5 +233,12 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '$status';
   }
 
+  /// One provider card for the Platform kartları view (read-only status; never
+  /// a store toggle). Arguments are the RPC's named parameters.
+  Future<void> reportPlatformState(Map<String, Object?> args) async {
+    final r = await _rpc('nohut_agent_report_platform_state', args);
+    if (r is! Map || r['status'] != 'accepted') throw AgentTransportException('${r is Map ? r['status'] : r}');
+  }
+
   void close() => _client.close(force: true);
 }
