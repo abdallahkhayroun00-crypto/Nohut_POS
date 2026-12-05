@@ -10,8 +10,25 @@ import 'pos_api.dart';
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
 class OwnerApi extends NohutApi {
   final _ownerStorage = const FlutterSecureStorage();
-  ExpenseDraftStore? get finance => (serverId ?? (cloudMode ? 'cloud' : null)) == null
-      ? null : ExpenseDraftStore.forServer(serverId ?? 'cloud');
+  ExpenseDraftStore? get finance {
+    final id = serverId ?? (cloudMode ? 'cloud' : null);
+    if (id == null) return null;
+    final store = ExpenseDraftStore.forServer(id);
+    store.cloudMonth = cloudMode ? _cloudMonth : null;
+    return store;
+  }
+
+  /// Finans month from the cloud projection the Windows authority publishes.
+  Future<Json> _cloudMonth(String month) async {
+    final r = await cloud!.read('nohut_finance_month_view', {'p_month': month});
+    final status = r['status'];
+    if (status == 'forbidden') throw const FormatException('Finans için yetkiniz yok.');
+    if (status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
+    final view = r['view'];
+    if (view is! Map) throw const FormatException('Bu ay için bulutta henüz veri yok. Windows eşitledikten sonra görünür.');
+    final meta = r['syncMeta'] is Map ? r['syncMeta'] as Map : const {};
+    return {...Map<String, dynamic>.from(view), 'snapshotAt': meta['updatedAt'], 'revision': meta['sourceRevision']};
+  }
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
   bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
