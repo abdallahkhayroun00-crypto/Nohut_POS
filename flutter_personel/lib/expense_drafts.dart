@@ -26,6 +26,9 @@ class ExpenseDraftStore extends ChangeNotifier {
   String get key => 'finance_drafts_v1_$serverId';
   String get accessKey => 'finance_key_v1_$serverId';
   String? host;
+  /// Full-cloud owner: the month comes from the authorised cloud projection
+  /// instead of the LAN Windows channel (set by the owner API).
+  Future<Map<String, dynamic>> Function(String month)? cloudMonth;
   bool syncing = false;
   String? syncError;
   DateTime? lastSync;
@@ -130,7 +133,7 @@ class ExpenseDraftStore extends ChangeNotifier {
   String get reportCacheKey => 'finance_view_v2_$serverId';
 
   Future<Map<String, dynamic>?> cachedMonth(String month) async {
-    if (!await configured()) return null;
+    if (cloudMonth == null && !await configured()) return null;
     final raw = await storage.read(key: reportCacheKey + '_' + month);
     if (raw == null) return null;
     return Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -206,6 +209,12 @@ class ExpenseDraftStore extends ChangeNotifier {
     exclusive(() => _managerRequest(payload));
 
   Future<Map<String, dynamic>> fetchMonth(String month) => exclusive(() async {
+    final cloud = cloudMonth;
+    if (cloud != null) {
+      final view = await cloud(month);
+      await storage.write(key: reportCacheKey + '_' + month, value: jsonEncode(view));
+      return view;
+    }
     final response = await _managerRequest({'operation': 'monthView', 'month': month});
     final view = Map<String, dynamic>.from(response['view'] as Map);
     view['snapshotAt'] = response['updatedAt'];

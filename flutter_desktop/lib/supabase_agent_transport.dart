@@ -225,7 +225,8 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
   /// Windows-computed read projections for the apps (sales, team
   /// performance). Server keeps the highest source revision per range.
   Future<String> reportProjection(String method, Map<String, Object?> payload) async {
-    const allowed = {'nohut_agent_report_sales_analytics', 'nohut_agent_report_performance'};
+    const allowed = {'nohut_agent_report_sales_analytics', 'nohut_agent_report_performance',
+      'nohut_agent_report_finance_month'};
     if (!allowed.contains(method)) throw ArgumentError.value(method, 'method');
     final r = await _rpc(method, {'p_payload': payload});
     final status = r is Map ? r['status'] : null;

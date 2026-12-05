@@ -42,14 +42,23 @@ void main() {
       },
     );
     var res = await r.push();
-    expect((res.sent, res.failed, res.skipped), (5, 1, 0));
+    expect((res.sent, res.failed, res.skipped), (7, 1, 0));
     res = await r.push();
-    expect((res.sent, res.failed, res.skipped), (1, 0, 5), reason: 'only the failed one is retried');
+    expect((res.sent, res.failed, res.skipped), (1, 0, 7), reason: 'only the failed one is retried');
     res = await r.push();
-    expect((res.sent, res.skipped), (0, 6));
+    expect((res.sent, res.skipped), (0, 8));
     revision = 8;
     res = await r.push();
-    expect(res.sent, 6, reason: 'new source revision resends all');
+    expect(res.sent, 8, reason: 'new source revision resends all');
+  });
+
+  test('finance months: current and previous Istanbul month, january wraps the year', () {
+    expect(financeMonthsFor('2026-12-05'), ['2026-12', '2026-11']);
+    expect(financeMonthsFor('2027-01-02'), ['2027-01', '2026-12']);
+    final p = financeMonthPayload(state, '2026-12', 4, now);
+    expect(p['month'], '2026-12');
+    expect((p['view'] as Map)['month'], '2026-12');
+    expect((p['view'] as Map).keys, containsAll(['summary', 'materials', 'weeklyPayroll', 'monthlyFixed', 'other']));
   });
 
   test('nothing is sent before the first committed revision', () async {

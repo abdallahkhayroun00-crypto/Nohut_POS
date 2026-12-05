@@ -42,6 +42,12 @@ CloudLink link(bool owner) => CloudLink(
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
         return http.Response(jsonEncode({'status': 'ok', 'sales': null}), 200);
+      case 'nohut_finance_month_view':
+        final month = (jsonDecode(r.body) as Map)['p_month'];
+        return http.Response(jsonEncode(month == '2026-12'
+            ? {'status': 'ok', 'view': {'month': '2026-12', 'summary': {'totalExpensesCents': 12345}},
+               'syncMeta': {'updatedAt': '2026-12-05T10:00:00.000Z', 'sourceRevision': 10}}
+            : {'status': 'ok', 'view': null}), 200);
       case 'nohut_owner_overview':
         return http.Response(jsonEncode({'status': 'ok', 'overview': {'day': '2026-11-29', 'cashCents': 1000, 'cardCents': 2500, 'orderCount': 3}}), 200);
     }
@@ -75,6 +81,22 @@ void main() {
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
     await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
+  });
+
+  test('Finans month is read from the cloud projection; a missing month says so', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = OwnerApi();
+    await api.enableCloud('yonetici', link: link(true));
+    await api.login('omer', '47302');
+    final store = api.finance!;
+    expect(store.cloudMonth, isNotNull);
+    final m = await store.fetchMonth('2026-12');
+    expect((m['summary'] as Map)['totalExpensesCents'], 12345);
+    expect(m['revision'], 10);
+    expect(m['snapshotAt'], '2026-12-05T10:00:00.000Z');
+    expect((await store.cachedMonth('2026-12'))!['revision'], 10, reason: 'cached for offline reading');
+    await expectLater(store.fetchMonth('2026-11'), throwsA(isA<FormatException>()
+        .having((e) => e.message, 'message', contains('henüz veri yok'))));
   });
 
   test('payroll payment is queued for Windows with a stable cloud id; other writes refuse', () async {

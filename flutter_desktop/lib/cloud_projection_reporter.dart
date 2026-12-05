@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'demand_view.dart' show demandView;
+import 'finance_sync_server.dart' show FinanceSyncServer;
 import 'package:nohut_core/platform_status.dart';
 
 import 'order_reporting.dart' show istanbulDay;
@@ -19,6 +20,19 @@ import 'sales_view.dart';
 typedef ProjectionSink = Future<String> Function(String method, Map<String, Object?> payload);
 
 const salesProjectionRanges = ['week', 'last4', 'month'];
+/// Current and previous Istanbul month, the ones the Finans page opens first.
+List<String> financeMonthsFor(String today) {
+  final y = int.parse(today.substring(0, 4)), m = int.parse(today.substring(5, 7));
+  final py = m == 1 ? y - 1 : y, pm = m == 1 ? 12 : m - 1;
+  String f(int yy, int mm) => '$yy-${mm.toString().padLeft(2, '0')}';
+  return [f(y, m), f(py, pm)];
+}
+
+Map<String, Object?> financeMonthPayload(Json state, String month, int revision, DateTime now) => {
+  'month': month, 'sourceRevision': revision, 'calculatedAt': now.toUtc().toIso8601String(),
+  'view': FinanceSyncServer.monthView(state, month),
+};
+
 const performanceProjectionRanges = ['day', 'week', 'month'];
 
 Map<String, Object?> salesPayload(Json state, String range, String today, int revision, DateTime now) {
@@ -115,6 +129,9 @@ class CloudProjectionReporter {
     }
     for (final r in performanceProjectionRanges) {
       await one('nohut_agent_report_performance', r, () => performancePayload(s.data, r, today, s.revision, now));
+    }
+    for (final month in financeMonthsFor(today)) {
+      await one('nohut_agent_report_finance_month', month, () => financeMonthPayload(s.data, month, s.revision, now));
     }
     final cards = platformCards, psink = platformSink;
     if (cards != null && psink != null) {
