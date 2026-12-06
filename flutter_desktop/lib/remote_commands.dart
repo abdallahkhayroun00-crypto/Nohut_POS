@@ -67,8 +67,11 @@ class RemoteCommandResult {
 
 /// How an action type maps onto a catalogue operation and a handler.
 class _Route {
-  const _Route(this.operation, this.kind, {this.actions, this.ttl = const Duration(minutes: 15)});
+  const _Route(this.operation, this.kind, {this.actions, this.ttl = const Duration(minutes: 15), this.operationFor});
   final String operation;
+
+  /// Picks the permission from the payload (Finans: payroll_* vs the rest).
+  final String Function(Map<String, dynamic> payload)? operationFor;
 
   /// `order` → submitStaffOrder, `action` → submitStaffAction,
   /// `shift` → submitShiftAction, `shiftCorrect` → correctShift.
@@ -100,7 +103,17 @@ const _routes = <String, _Route>{
   'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
   // Owner records a payment made outside the POS (same rules as the LAN page).
   'payroll_payment': _Route('payroll.manage', 'financeWrite'),
+  // Every other Finans write; the permission follows the sub-action, exactly
+  // like the LAN page (payroll_* -> payroll.manage, the rest -> finance.edit).
+  'finance_write': _Route('finance.edit', 'financeGeneric', ttl: Duration(minutes: 15),
+      operationFor: _financeOperation,
+      actions: {'other_create', 'other_void', 'fixed_save', 'fixed_paid', 'manual_save', 'manual_void',
+        'quick_save', 'quick_void', 'material_save', 'material_void',
+        'payroll_rate', 'payroll_reverse', 'payroll_unpaid', 'payroll_eligible', 'payroll_save', 'payroll_paid'}),
 };
+
+String _financeOperation(Map<String, dynamic> payload) =>
+    '${payload['action']}'.startsWith('payroll_') ? 'payroll.manage' : 'finance.edit';
 
 /// Action types that name a Windows-only section are recognised only to be
 /// refused with a clear code (never "unknown").
@@ -171,7 +184,8 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   }
   final route = _routes[type];
   if (route == null) return reject('unknown_action', 'Desteklenmeyen işlem');
-  final op = permissionCatalogue[route.operation];
+  final opName = route.operationFor?.call(Map<String, dynamic>.from(payload)) ?? route.operation;
+  final op = permissionCatalogue[opName];
   final client = envelope['client'];
   if (op == null) return reject('unknown_operation', 'Yetki tanımı yok');
   if (client is! String || client == 'windows' || !op.clients.contains(client)) {
@@ -189,7 +203,7 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   // Authorization (server already checked; Windows re-checks, §20.3 rule 4).
   final isOwner = actor['is_owner'] == true;
   final grants = {for (final g in (actor['grants'] as List? ?? const [])) '$g'};
-  final allowed = op.sensitivity == 'ownerOnly' ? isOwner : isOwner || grants.contains(route.operation);
+  final allowed = op.sensitivity == 'ownerOnly' ? isOwner : isOwner || grants.contains(opName);
   if (!allowed) return reject('forbidden', 'Bu işlem için yetkiniz yok');
 
   // Identity comes from the envelope, never from the client payload.
@@ -277,6 +291,9 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
           actorName: '${c.employee['name']}', manager: false, now: now),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
+      'financeGeneric' => FinanceSyncServer.managerWrite(store, {
+          'requestId': body['requestId'], 'action': body['action'], 'data': body['data'],
+          'actor': '${c.employee['name'] ?? 'Yönetici'} (Yönetici, bulut)'}),
       'financeWrite' => FinanceSyncServer.managerWrite(store, {
           'requestId': body['requestId'], 'action': c.type,
           'data': {...body}..remove('requestId')..remove('staffId'),
