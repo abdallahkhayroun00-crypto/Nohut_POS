@@ -8,6 +8,10 @@ import 'expense_drafts.dart';
 import 'pos_api.dart';
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
+const _financeCloud = {'other_create', 'other_void', 'fixed_save', 'fixed_paid', 'manual_save', 'manual_void',
+  'quick_save', 'quick_void', 'material_save', 'material_void',
+  'payroll_rate', 'payroll_reverse', 'payroll_unpaid', 'payroll_eligible', 'payroll_save', 'payroll_paid'};
+
 class OwnerApi extends NohutApi {
   final _ownerStorage = const FlutterSecureStorage();
   ExpenseDraftStore? get finance {
@@ -131,15 +135,19 @@ class OwnerApi extends NohutApi {
     final c = cloud!;
     final op = '${payload['operation']}';
     if (op == 'managerWrite') {
-      // Only owner payroll payments have a cloud command so far. Windows
-      // validates and records it; the app never claims it is saved.
-      if ('${payload['action']}' != 'payroll_payment' || payload['data'] is! Map) {
-        throw const FormatException('Bu işlem bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
-      }
+      // Windows validates and records every Finans write; the app never
+      // claims it is saved before Windows confirms.
+      final action = '${payload['action']}';
+      if (payload['data'] is! Map) throw const FormatException('Finans işlemi geçersiz.');
       final key = '${payload['requestId'] ?? ''}';
       if (key.isEmpty) throw const FormatException('İşlem kimliği eksik.');
       final data = Map<String, dynamic>.from(payload['data'] as Map);
-      final r = await c.enqueue('payroll_payment', {...data, 'requestId': c.requestIdFor(key)});
+      final id = c.requestIdFor(key);
+      final r = action == 'payroll_payment'
+          ? await c.enqueue('payroll_payment', {...data, 'requestId': id})
+          : _financeCloud.contains(action)
+              ? await c.enqueue('finance_write', {'action': action, 'data': data, 'requestId': id})
+              : throw const FormatException('Bu işlem bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
       return {...r, 'queued': true};
     }
     String? range() { final r = '${payload['range'] ?? ''}'; return r.isEmpty ? null : r; }

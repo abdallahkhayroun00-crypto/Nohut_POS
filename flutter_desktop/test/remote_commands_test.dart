@@ -153,6 +153,43 @@ void main() {
       expect(run(owner(pay(cash: 0), id: 'cmd_pay_00000002')).outcome, CommandOutcome.rejected);
       expect(payments(), isEmpty);
     });
+
+  group('generic Finans write from Yönetici over the cloud', () {
+    Map<String, dynamic> expense({int cents = 1500}) => {
+      'action': 'other_create',
+      'data': {'date': '2026-12-01', 'category': 'Diğer', 'name': 'Sentetik gider', 'amountCents': cents, 'paymentMethod': 'Nakit'},
+    };
+    Map<String, dynamic> fin(Map<String, dynamic> p, {String id = 'cmd_fin_00000001', List<String> grants = const ['finance.edit'], String client = 'yonetici'}) =>
+        envelope('finance_write', p, id: id, client: client, owner: false, grants: grants);
+    setUp(() {
+      final s = state();
+      s['employees'] = [{'id': 2, 'name': 'Sahip', 'active': true}, {'id': 3, 'name': 'Personel Bir', 'active': true}];
+      expect(store.replace(s, store.read().revision).ok, true);
+    });
+    List others() => financeRows(store.read().data, 'other');
+
+    test('is recorded once; a retry with the same id returns the receipt and never duplicates', () {
+      expect(run(fin(expense())).outcome, CommandOutcome.confirmed);
+      expect(others(), hasLength(1));
+      expect(run(fin(expense())).outcome, CommandOutcome.confirmed);
+      expect(others(), hasLength(1));
+    });
+
+    test('permission follows the sub-action: payroll_* needs payroll.manage, Personel never', () {
+      final payroll = {'action': 'payroll_rate', 'data': {'employeeId': 3, 'rateCents': 100000}};
+      expect(run(fin(payroll, id: 'cmd_fin_00000002')).code, 'forbidden');
+      expect(run(fin(expense(), id: 'cmd_fin_00000003', client: 'personel')).outcome, CommandOutcome.rejected);
+      expect(run(fin(expense(), id: 'cmd_fin_00000004', grants: const ['orders.create'])).code, 'forbidden');
+      expect(others(), isEmpty);
+    });
+
+    test('unknown sub-action, bad data and a changed payload under one id are refused without writing', () {
+      expect(run(fin({'action': 'drop_all', 'data': {}}, id: 'cmd_fin_00000005')).outcome, CommandOutcome.rejected);
+      expect(run(fin(expense(cents: -5), id: 'cmd_fin_00000006')).outcome, CommandOutcome.rejected);
+      expect(others(), isEmpty);
+    });
+  });
+
   });
 
   test('a permitted order is executed by the same handler and confirmed', () {
