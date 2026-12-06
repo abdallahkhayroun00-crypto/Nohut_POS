@@ -10,11 +10,20 @@ import 'pos_api.dart';
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
 class OwnerApi extends NohutApi {
   final _ownerStorage = const FlutterSecureStorage();
-  ExpenseDraftStore? get finance {
-    final id = serverId ?? (cloudMode ? 'cloud' : null);
+  ExpenseDraftStore? get _lanFinance {
+    final id = serverId;
     if (id == null) return null;
     final store = ExpenseDraftStore.forServer(id);
-    store.cloudMonth = cloudMode ? _cloudMonth : null;
+    store.cloudMonth = null;
+    return store;
+  }
+  ExpenseDraftStore? get finance {
+    if (!cloudMode) return _lanFinance;
+    // Do not reuse a remembered LAN store or its credentials for signed-in
+    // cloud finance. Unsupported writes remain refused, not silently local.
+    final store = ExpenseDraftStore.forServer('cloud');
+    store.host = null;
+    store.cloudMonth = _cloudMonth;
     return store;
   }
 
@@ -26,15 +35,16 @@ class OwnerApi extends NohutApi {
     if (status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     final view = r['view'];
     if (view is! Map) throw const FormatException('Bu ay için bulutta henüz veri yok. Windows eşitledikten sonra görünür.');
+    if (view['month'] != month) throw const FormatException('Bulut ay bilgisi uyuşmuyor.');
     final meta = r['syncMeta'] is Map ? r['syncMeta'] as Map : const {};
     return {...Map<String, dynamic>.from(view), 'snapshotAt': meta['updatedAt'], 'revision': meta['sourceRevision']};
   }
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
   bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
-  /// Signed in from anywhere through the cloud (read-only summary for now).
+  /// An authenticated owner session takes precedence over an old LAN pairing.
   @override
-  bool get cloudMode => cloud?.signedIn == true && !ownerLanPaired;
+  bool get cloudMode => cloud?.signedIn == true && cloud?.info?.isOwner == true;
   @override
   bool get paired => ownerLanPaired || cloudMode;
   @override
@@ -48,8 +58,9 @@ class OwnerApi extends NohutApi {
     serverId = data['serverId'] as String;
     employeeId = data['ownerId'].toString();
     ownerName = data['ownerName'] as String?;
-    finance!.host = host;
-    if (!await finance!.configured()) {
+    final f = _lanFinance!;
+    f.host = host;
+    if (!await f.configured()) {
       host = null; serverId = null; employeeId = null;
     }
   }
@@ -63,7 +74,7 @@ class OwnerApi extends NohutApi {
       throw const FormatException('Windows Yönetim QR kodu gerekli.');
     }
     host = url.toString(); serverId = data['serverId'] as String;
-    final f = finance!;
+    final f = _lanFinance!;
     f.host = host;
     try {
       await f.configure(data['key'] as String);
@@ -164,10 +175,13 @@ class OwnerApi extends NohutApi {
         throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
     }
     final r = await c.read(fn, args);
-    if (op == 'ownerPlatforms') return {'ok': true, 'cards': r['cards'] ?? const [], 'canToggle': false};
     final status = r['status'];
     if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
     if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
+    if (op == 'ownerPlatforms') {
+      if (r['cards'] is! List) throw const FormatException('Bulut platform verisi alınamadı.');
+      return {'ok': true, 'cards': r['cards'], 'canToggle': false};
+    }
     if (r['sales'] == null && op == 'ownerSales' || r['team'] == null && op == 'ownerTeamPerformance') {
       return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
     }
@@ -214,7 +228,7 @@ class OwnerApi extends NohutApi {
 
   @override
   Future<bool> discover() async {
-    if (!paired) return false;
+    if (!ownerLanPaired || cloudMode) return false;
     RawDatagramSocket? socket;
     StreamSubscription<RawSocketEvent>? sub;
     final old = host;
@@ -243,7 +257,7 @@ class OwnerApi extends NohutApi {
       return true;
     } catch (_) {
       host=old;
-      finance?.host=old;
+      _lanFinance?.host=old;
       return false;
     } finally {
       await sub?.cancel();
@@ -272,7 +286,7 @@ class OwnerApi extends NohutApi {
     if (cloud?.info != null) { try { await cloud!.logout(); } catch (_) {} }
     final id=serverId;
     if(id!=null) {
-      await finance?.disconnect();
+      await _lanFinance?.disconnect();
       final all=await _ownerStorage.readAll();
       for(final k in all.keys.where((k)=>k.startsWith('owner_view_' + id + '_'))) {
         await _ownerStorage.delete(key:k);
