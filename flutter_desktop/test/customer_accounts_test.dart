@@ -16,7 +16,7 @@ Json order(int id, Json customer, int total, int paid) => {
     'id': 1,
     'lines': [{'name': 'Falafel Dürüm', 'qty': 1, 'price': total / 100}],
   }],
-  'payments': paid == 0 ? <dynamic>[] : [
+  'payments': paid == 0 ? <dynamic>[] : <dynamic>[
     {'method': 'Nakit', 'amount': paid / 100},
   ],
 };
