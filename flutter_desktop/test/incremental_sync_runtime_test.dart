@@ -42,8 +42,8 @@ class Sink implements SyncTransport, ReconciliationCheckpoint {
   }
 }
 
-void put(Database db, int rev, {String type = 'localMenu'}) {
-  final body = canonicalJson([
+void put(Database db, int rev, {String type = 'localMenu', Object? payload}) {
+  final body = canonicalJson(payload ?? [
     {'id': 1,'qrStableId':1,'name':'Synthetic falafel','price':12.34,'category':'wrap','active':true,'available':true},
   ]);
   db.execute('INSERT INTO sync_outbox(event_id,revision,entity_type,entity_id,op,payload_json,payload_sha256,created_at) VALUES(?,?,?,?,?,?,?,?)',
@@ -165,8 +165,72 @@ void main() {
     expect(sink.seen,hasLength(sent));
     expect(runtime.status.pending,1);
   });
+  final audit = [
+    {'platform':'Trendyol Go','packageId':'synthetic-package','orderNumber':'42',
+      'action':'accept','result':'DOĞRULANDI','at':stamp},
+    {'platform':'Trendyol Go','packageId':'synthetic-package','orderNumber':'42',
+      'action':'ready','result':'DOĞRULAMA BEKLENİYOR','at':stamp},
+  ];
+  test('legacy audit stop resumes original sequence only after matching checkpoint', () async {
+    put(db,8);
+    await runtime.tick();
+    put(db,9,type:'tgoOperationAudit',payload:audit);
+    put(db,10);
+    setSyncState(db,'sync_stopped','1');
+    setSyncState(db,'last_sync_error','transport: unsupported_incremental_projection');
+    final raw = pendingOutbox(db).first['payload_sha256'];
+    expect(runtime.canReconcile,true);
+    sink.cloudAck = 2;
+    await runtime.reconcileAndRetry();
+    expect(runtime.status.pending,2);
+    expect(sink.seen,hasLength(1));
+    sink.cloudAck = 1;
+    await runtime.reconcileAndRetry();
+    expect(runtime.status.pending,0);
+    expect(runtime.status.stopped,false);
+    expect(syncStateValue(db,'last_acked_seq'),'3');
+    final e = sink.seen[1].events.single;
+    expect(e.seq,2);
+    expect(e.entityType,'typed_platform');
+    expect(e.entityId,'audit:tgo');
+    expect((jsonDecode(e.payloadJson)['audit_entries'] as List).length,2);
+    expect(db.select('SELECT payload_sha256 FROM sync_outbox WHERE seq=2').single['payload_sha256'],raw);
+  });
+  test('incident-shaped 430 pending events retain sequence and drain after ACK 63', () async {
+    for (var i=1;i<=63;i++) {
+      put(db,i);
+    }
+    await runtime.tick();
+    expect(syncStateValue(db,'last_acked_seq'),'63');
+    put(db,64,type:'tgoOperationAudit',payload:audit);
+    for (var i=65;i<=493;i++) {
+      put(db,i);
+    }
+    setSyncState(db,'sync_stopped','1');
+    setSyncState(db,'last_sync_error','transport: unsupported_incremental_projection');
+    expect(runtime.status.pending,430);
+    final before = pendingOutbox(db,limit:500).map((e)=>e['payload_sha256']).toList();
+    await runtime.reconcileAndRetry();
+    expect(runtime.status.pending,0);
+    expect(syncStateValue(db,'last_acked_seq'),'493');
+    expect(sink.seen[63].firstSeq,64);
+    expect(sink.seen.last.lastSeq,493);
+    expect(sink.committed,hasLength(493));
+    expect(db.select('SELECT payload_sha256 FROM sync_outbox WHERE seq BETWEEN 64 AND 493 ORDER BY seq')
+        .map((e)=>e['payload_sha256']).toList(),before);
+  });
+  test('bad audit history cannot be retried or bypassed', () async {
+    put(db,8,type:'tgoOperationAudit',payload:[{...audit.first,'customerPhone':'synthetic'}]);
+    setSyncState(db,'sync_stopped','1');
+    setSyncState(db,'last_sync_error','transport: unsupported_incremental_projection');
+    expect(runtime.canReconcile,false);
+    await runtime.reconcileAndRetry();
+    expect(sink.checkpointCalls,0);
+    expect(sink.seen,isEmpty);
+    expect(runtime.status.pending,1);
+  });
   test('unsupported event stops, retains pending, sends nothing', () async {
-    put(db,8,type:'tgoOperationAudit');
+    put(db,8,type:'tgoReviewStoreId');
     await runtime.tick();
     expect(runtime.status.stopped,true);
     expect(runtime.status.pending,1);

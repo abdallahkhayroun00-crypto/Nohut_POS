@@ -172,6 +172,51 @@ Map<String, Object?> serializeTgoOrder(
   };
 }
 
+/// The local writer keeps the last 200 operator outcomes in order.
+/// Preserve the full bounded history, including identical repeated outcomes.
+const tgoAuditSourceKey = 'audit:tgo';
+
+Map<String, Object?> serializeTgoAudit(Object? source, String stamp) {
+  if (source is! List || source.length > 200) {
+    throw const FormatException('Invalid platform audit history');
+  }
+  String identifier(Object? value) {
+    if (value is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{0,100}$').hasMatch(value)) {
+      throw const FormatException('Invalid platform audit identity');
+    }
+    return value;
+  }
+  String utc(Object? value) {
+    final s = _stamp(value);
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$').hasMatch(s)) {
+      throw const FormatException('Invalid platform audit timestamp');
+    }
+    return s;
+  }
+  final entries = <Map<String, Object?>>[];
+  const keys = {'platform', 'packageId', 'orderNumber', 'action', 'result', 'at'};
+  for (final row in source) {
+    if (row is! Map || row.length != keys.length ||
+        !keys.every(row.containsKey) || row['platform'] != 'Trendyol Go' ||
+        !const {'accept', 'ready', 'cancel'}.contains(row['action']) ||
+        !const {'HATA', 'DOĞRULANDI', 'DOĞRULAMA BEKLENİYOR'}.contains(row['result'])) {
+      throw const FormatException('Invalid platform audit outcome');
+    }
+    final package = identifier(row['packageId']);
+    final order = identifier(row['orderNumber']);
+    if (package.isEmpty && order.isEmpty) {
+      throw const FormatException('Missing platform audit identity');
+    }
+    entries.add({
+      'package_id': package, 'order_number': order,
+      'action': row['action'], 'result': row['result'],
+      'occurred_at': utc(row['at']),
+    });
+  }
+  return {'source_updated_at': utc(stamp), 'audit_entries': entries};
+}
+
 class TypedPlatformTransport implements SyncTransport {
   const TypedPlatformTransport(this.identities, this.delegate);
   final CloudIdentityMap identities;
@@ -182,26 +227,38 @@ class TypedPlatformTransport implements SyncTransport {
     events: [for (final event in tx.events) _event(tx, event)],
   );
   SyncEvent _event(SyncTransaction tx, SyncEvent event) {
-    if (event.entityType != 'trendyolGoOrders') return event;
+    final audit = event.entityType == 'tgoOperationAudit';
+    if (!audit && event.entityType != 'trendyolGoOrders') return event;
     if (event.op != 'upsert' || event.createdAt == null)
       throw const FormatException('Platform history cannot be erased');
     final source = jsonDecode(event.payloadJson);
-    if (source is! Map)
-      throw const FormatException('Invalid platform projection');
-    final payload = serializeTgoOrder(
-      Map<String, dynamic>.from(source),
-      identities,
-      event.createdAt!,
-    );
-    if (payload['source_key'] != event.entityId)
-      throw const FormatException('Platform source identity mismatch');
+    final Map<String, Object?> payload;
+    final String entityId;
+    if (audit) {
+      if (event.entityId != 'core') {
+        throw const FormatException('Platform audit source identity mismatch');
+      }
+      payload = serializeTgoAudit(source, event.createdAt!);
+      entityId = tgoAuditSourceKey;
+    } else {
+      if (source is! Map) {
+        throw const FormatException('Invalid platform projection');
+      }
+      payload = serializeTgoOrder(
+        Map<String, dynamic>.from(source), identities, event.createdAt!,
+      );
+      if (payload['source_key'] != event.entityId) {
+        throw const FormatException('Platform source identity mismatch');
+      }
+      entityId = event.entityId;
+    }
     final body = canonicalJson(payload);
     return SyncEvent(
       seq: event.seq,
       eventId:
-          '${tx.authorityEpoch}:${tx.sourceRevision}:typed_platform:${event.entityId}',
+          '${tx.authorityEpoch}:${tx.sourceRevision}:typed_platform:$entityId',
       entityType: 'typed_platform',
-      entityId: event.entityId,
+      entityId: entityId,
       op: 'upsert',
       payloadJson: body,
       payloadSha256: hash.sha256.convert(utf8.encode(body)).toString(),

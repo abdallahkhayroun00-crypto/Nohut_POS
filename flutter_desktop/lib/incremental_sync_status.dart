@@ -101,7 +101,9 @@ class IncrementalSyncStatusCard extends StatelessWidget {
               icon: const Icon(Icons.cloud_sync_outlined), label: const Text('Şimdi Kontrol Et')),
             if (status.stopped) ...[
               const Divider(),
-              if (projectionBlocked) const Text('Bir kayıt türü bu sürümde gönderilemiyor. Yerel satış kayıtları korunuyor; teknik inceleme gerekli.'),
+              if (projectionBlocked) Text(runtime.canReconcile
+                  ? 'Trendyol Go işlem kaydı için güvenli yeniden deneme hazır. Önce bulut onayı doğrulanır.'
+                  : 'Bir kayıt türü bu sürümde gönderilemiyor. Yerel satış kayıtları korunuyor; teknik inceleme gerekli.'),
               const SizedBox(height: 8),
               SelectableText('Tanı kodu: ${syncDiagnostic(status.lastError)}'),
               SelectableText('Yerel son ACK: ${localAck ?? "—"}'),

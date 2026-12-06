@@ -1,13 +1,16 @@
 /// Windows-only continuous sync lifecycle. No new authority, reset,
 /// snapshot or production credential is created by this service.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'cloud_finance_serializer.dart';
+import 'cloud_platform_serializer.dart' show serializeTgoAudit;
 import 'initial_sync_snapshot.dart' show encodeTyped;
+import 'initial_sync.dart' show sha256Hex;
 import 'sync_outbox.dart';
 import 'sync_worker.dart';
 import 'supabase_agent_transport.dart';
@@ -120,12 +123,29 @@ class IncrementalSyncRuntime extends ChangeNotifier {
   /// Explicit operator action only. Checkpoint comparison is read-only;
   /// the original pending groups are then retried through the ordinary
   /// idempotent worker, never acknowledged or altered by this method.
+  bool get _repairedAuditStop {
+    try {
+      final groups = groupPending(db, limitEvents: 1);
+      if (groups.isEmpty || groups.first.events.length != 1) return false;
+      final e = groups.first.events.single;
+      if (e.entityType != 'tgoOperationAudit' || e.entityId != 'core' ||
+          e.op != 'upsert' || e.createdAt == null ||
+          e.eventId != '${groups.first.authorityEpoch}:${groups.first.sourceRevision}:tgoOperationAudit:core' ||
+          sha256Hex(e.payloadJson) != e.payloadSha256) return false;
+      serializeTgoAudit(jsonDecode(e.payloadJson), e.createdAt!);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get canReconcile {
     final error = status.lastError ?? '';
     return !_closed && active && !busy && status.stopped &&
         transport is ReconciliationCheckpoint &&
         syncStateValue(db, 'remote_execution_blocked') == null &&
-        (error == 'transport: rpc_refused' || error.startsWith('Ağ:'));
+        (error == 'transport: rpc_refused' || error.startsWith('Ağ:') ||
+          (error == 'transport: unsupported_incremental_projection' && _repairedAuditStop));
   }
 
   Future<void> reconcileAndRetry() {
@@ -143,6 +163,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
         final cp = await (transport as ReconciliationCheckpoint).checkpointForEpoch(epoch);
         if (_closed) return;
         if (!active || !status.stopped || status.lastError != originalError ||
+            (originalError == 'transport: unsupported_incremental_projection' && !_repairedAuditStop) ||
             syncStateValue(db, 'remote_execution_blocked') != null ||
             syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase() != epoch ||
             syncStateValue(db, 'last_acked_seq') != '$ack' ||
