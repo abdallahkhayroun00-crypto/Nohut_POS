@@ -2116,6 +2116,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onOpenOrder: _focusOrder,
           onPayOrder: (order) => unawaited(_pay(order)),
           onPayAccount: (orders) => unawaited(_payOpenAccount(orders)),
+          onCorrectDate: !_authoritative ? null : (id, before, date, reason) {
+            if (_edit((state) => correctPickupAccountDate(state,
+                orderId: id, expectedDate: before, date: date, reason: reason))) {
+              _notify('Hesap tarihi güncellendi.');
+            }
+          },
           onLinkCustomer: (orderId, customerId, newName, phone) {
             _edit((state) => linkLegacyPickupOrder(
               state,

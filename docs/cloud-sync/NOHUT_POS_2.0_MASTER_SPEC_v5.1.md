@@ -1015,3 +1015,8 @@ Premium UI/UX is mandatory on every page, option, control and workflow of the Wi
 
 The two are tracked separately. The design system, the per-surface checklist and the review status live in `docs/design/PREMIUM_UI_INVENTORY.md`. Design work never changes business rules, authorization, financial correctness, offline-first behaviour or the public QR visitor site (that needs separate approval), and it never shows fake live data.
 
+
+
+### 24.8 — Owner clarification, 2026-12-06 (#120): Açık Hesaplar
+
+The primary Windows account date may be corrected with a validated Istanbul calendar date, confirmation and reason; preserve original creation/receipt identity and actual payment times. Maintain the correction history in the local order and a non-sensitive commercial audit event, with private reasons excluded from cloud projections. Open accounts retain unpaid balances and use actual confirmed payment ledger entries (including partial/combined payments). Gel-Al Ciro amounts in Genel Bakış and the gross chart reflect payment-day collections, not unpaid order value; net deducts Gel-Al refunds on their actual day. Order counts, basket averages, booked-sales reconciliation and operational history remain order-based and explicitly labelled. Existing Masa and delivered platform metrics remain unchanged. Finans and Satış Analizi already use collection data. Cloud/mobile editable-account parity requires a reviewed projection and authoritative command contract, not a second ledger.

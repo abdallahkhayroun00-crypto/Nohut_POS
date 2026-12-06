@@ -124,7 +124,9 @@ class OverviewPanel extends StatelessWidget {
         const SizedBox(height: 12),
         _Reconciliation(r: dayReconciliation(state, businessDay)),
         const SizedBox(height: 8),
-        const Text('Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
+        const Text('Gel-Al ciroya yalnız tahsilat tarihinde girer; iadeler netten düşülür. '
+          'Sipariş adedi ve sepet ortalaması sipariş tarihine göredir. '
+          'Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
           'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
           style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 18),
@@ -414,7 +416,7 @@ class _SalesBreakdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final columns = ['Kanal', 'Sipariş', 'Brüt', 'Kesinti %', 'Kesinti ₺', 'Net (tahmini)'];
+    final columns = ['Kanal', 'Sipariş', 'Brüt / Tahsilat', 'Kesinti %', 'Kesinti / İade ₺', 'Net (tahmini)'];
     Widget cell(String value, {bool first = false, bool heading = false,
         bool total = false, Color? color, String? key}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 7),
@@ -454,8 +456,11 @@ class _SalesBreakdown extends StatelessWidget {
               border: const TableBorder(horizontalInside: BorderSide(color: _border)),
               children: [
                 row(columns, heading: true),
-                row(['Masa + Gel-Al', '${sales.localOrders}', money(sales.localRevenueCents),
-                  '—', '—', money(sales.localRevenueCents)]),
+                row(['Masa', '${sales.channelOrders['Masa']}', money(sales.channelCents['Masa']),
+                  '—', '—', money(sales.channelCents['Masa'])]),
+                row(['Gel-Al · Tahsilat', '${sales.channelOrders['Gel-Al']}', money(sales.channelCents['Gel-Al']),
+                  '—', money(sales.gelAlRefundCents),
+                  money((sales.channelCents['Gel-Al'] ?? 0) - sales.gelAlRefundCents)]),
                 for (final p in entries)
                   row([p.manual ? '${p.source} · Manuel' : p.source,
                     p.orderCountKnown && (p.manual || p.orderCount > 0) ? '${p.orderCount}' : '—',
@@ -464,7 +469,7 @@ class _SalesBreakdown extends StatelessWidget {
                     !p.manual && p.orderCount == 0 ? '—' : money(p.estimatedNetCents)],
                     source: p.source, color: _channelColors[p.source]),
                 row(['Toplam', sales.orderCountComplete ? '${sales.orders}' : '—', money(sales.revenueCents), '—',
-                  money(sales.onlineDeductionCents), money(sales.estimatedNetRevenueCents)], total: true),
+                  money(sales.onlineDeductionCents == null ? null : sales.onlineDeductionCents! + sales.gelAlRefundCents), money(sales.estimatedNetRevenueCents)], total: true),
               ],
             ),
           ),
@@ -473,7 +478,7 @@ class _SalesBreakdown extends StatelessWidget {
         Wrap(spacing: 20, runSpacing: 6, children: [
           Text('Yerel ortalama: ${money(sales.localAverageCents)}',
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
-          Text('Brüt ortalama: ${money(sales.orderCountComplete ? sales.averageCents : null)}',
+          Text('Sipariş brüt ortalaması: ${money(sales.orderCountComplete ? sales.averageCents : null)}',
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
           Text('Online net: ${money(sales.estimatedOnlineNetCents)}',
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
@@ -599,7 +604,7 @@ class _ChannelMix extends StatelessWidget {
         if ((sales.channelOrders[c] ?? 0) > 0 || (sales.channelCents[c] ?? 0) > 0) c,
     ];
     return _Panel(
-      title: 'Kanal Dağılımı · Brüt',
+      title: 'Kanal Dağılımı · Gel-Al Tahsilat',
       trailing: Text(formatTry(total), style: const TextStyle(
         fontWeight: FontWeight.w800, color: NohutBrand.green)),
       child: total <= 0

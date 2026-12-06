@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
+import 'overview_metrics.dart' show gelAlReceiptEntries;
 import 'trendyol_go_readonly.dart';
 
-/// Sales by order creation time, NOT by payment/settlement time.
-/// Local Masa/Gel-Al records use their order total, including unpaid amounts.
+/// Order counts by creation; Masa amounts by creation; Gel-Al gross
+/// collections by payment time. Refunds are separate in the reconciliation.
 /// Platform numbers only count delivered live orders; fixtures are excluded.
 class DashboardSales extends StatefulWidget {
   const DashboardSales({
@@ -49,10 +50,10 @@ const _channels = <_Channel>[
 ];
 
 class _ChannelSale {
-  const _ChannelSale(this.channel, this.amount, this.localTime);
+  const _ChannelSale(this.channel, this.amount, this.localTime, {this.count = 1});
 
   final int channel;
-  final int amount;
+  final int amount, count;
   final DateTime localTime;
 }
 
@@ -67,7 +68,7 @@ class _SalesBucket {
 
   void add(_ChannelSale sale) {
     amounts[sale.channel] += sale.amount;
-    counts[sale.channel]++;
+    counts[sale.channel] += sale.count;
   }
 
   int total(bool countsMode, Set<int> visible) {
@@ -140,7 +141,12 @@ class _DashboardSalesState extends State<DashboardSales> {
           ? cents(snapshot['orderTotal'])
           : orderTotalCents(order);
       if (amount < 0) continue;
-      found.add(_ChannelSale(index, amount, local));
+      found.add(_ChannelSale(index, source == 'Gel-Al' ? 0 : amount, local));
+    }
+    for (final entry in gelAlReceiptEntries(widget.state)) {
+      if (entry.kind != 'Tahsilat' || entry.amount <= 0) continue;
+      final local = _turkeyLocal(entry.stamp);
+      if (local != null) found.add(_ChannelSale(1, entry.amount, local, count: 0));
     }
     for (final order in tgoOrders(widget.state)) {
       if (!tgoCountsAsSale(order)) continue;
@@ -485,7 +491,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                   children: [
                     Icon(Icons.query_stats_outlined, color: NohutBrand.green),
                     SizedBox(width: 8),
-                    Text('Kaydedilen satış tutarları',
+                    Text('Gel-Al: tahsilat tarihine göre',
                         style: TextStyle(
                             color: NohutBrand.green,
                             fontWeight: FontWeight.w600)),
@@ -536,6 +542,8 @@ class _DashboardSalesState extends State<DashboardSales> {
                           Text('Satış Grafiği',
                               style: Theme.of(context).textTheme.titleLarge),
                           const SizedBox(height: 4),
+                          const Text('Gel-Al: brüt tahsilat · İadeler ayrı',
+                              style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
                           Text(_periodDescription(),
                               style: const TextStyle(color: NohutBrand.muted,
                                   fontSize: 12)),
