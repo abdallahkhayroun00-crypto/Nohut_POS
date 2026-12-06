@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'live_sync.dart';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -241,9 +242,16 @@ class _OwnerHomeState extends State<OwnerHome> {
     timer=Timer.periodic(const Duration(seconds:30),(_){
       if(!loading && widget.controller.online)unawaited(refresh());
     });
+    final cloud=api.cloudMode?api.cloud:null;
+    if(cloud!=null){
+      live=LiveSync(read:cloud.watermark,onChange:(_)async{if(mounted&&!loading)await refresh();})
+        ..changes.stream.listen((_){if(mounted)setState((){});})
+        ..start();
+    }
   }
+  LiveSync? live;
   @override
-  void dispose(){timer?.cancel();super.dispose();}
+  void dispose(){timer?.cancel();live?.dispose();super.dispose();}
   Future<void> refresh() async {
     if(loading)return;
     final selected=day;
@@ -708,6 +716,9 @@ class _OwnerHomeState extends State<OwnerHome> {
                 label:Text(day==ReportPeriod.day(ReportPeriod.today())?'Bugün':dayLabel(day))),
               NohutPill(offline?'Çevrimdışı kopya':'Windows bağlı',
                 tone:offline?NohutTone.warning:NohutTone.success,icon:offline?Icons.cloud_off_outlined:Icons.lan_outlined),
+              if(live!=null)NohutPill(live!.label(),key:const ValueKey('live-status'),
+                tone:live!.status==LiveStatus.retrying?NohutTone.warning:NohutTone.success,
+                icon:live!.status==LiveStatus.retrying?Icons.sync_problem_outlined:Icons.sync),
             ]),
             const SizedBox(height:8),
             if(loading)const Padding(padding:EdgeInsets.only(bottom:8),child:LinearProgressIndicator()),
