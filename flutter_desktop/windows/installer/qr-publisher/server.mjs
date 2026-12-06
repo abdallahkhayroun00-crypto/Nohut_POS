@@ -3,10 +3,10 @@ import http from 'node:http';
 import {readFileSync,writeFileSync,appendFileSync,renameSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {format} from 'node:util';
-import {createSign,timingSafeEqual} from 'node:crypto';
+import {createSign,timingSafeEqual,createHash} from 'node:crypto';
 
 // Keep in step with qrPublisherVersion in lib/qr_publisher_service.dart.
-const VERSION='2026.11.28.2';
+const VERSION='2026.11.30.1';
 // Started directly by Windows POS (no PowerShell): the publisher keeps its
 // own logs and secret-free status.json, which POS reads for diagnostics.
 const logDir=process.env.QR_PUBLISH_LOG_DIR||'';
@@ -169,21 +169,51 @@ async function readBody(req,max=800000) {
   try{return JSON.parse(Buffer.concat(parts).toString('utf8'))}
   catch(_){throw fail(400,'Geçersiz JSON.')}
 }
-let publishing=false;
+// The encrypted DPAPI file is never decrypted or logged here. A deleted or
+// replaced record invalidates this process's in-memory access code. Drain all
+// accepted requests before exiting so POS can safely create a fresh code.
+const credentialFile=process.env.QR_PUBLISH_CREDENTIAL_FILE||'';
+function credentialFingerprint(){
+  if(!credentialFile)return null;
+  try{return createHash('sha256').update(readFileSync(credentialFile)).digest('hex')}
+  catch{return null}
+}
+const initialCredential=credentialFingerprint();
+if(credentialFile&&!initialCredential){
+  writeStatus('failed','Yerel erişim anahtarı bulunamadı.');
+  throw new Error('Local credential record missing.');
+}
+let publishing=false,activeRequests=0,draining=false;
+function credentialChanged(){
+  return !!credentialFile&&credentialFingerprint()!==initialCredential;
+}
+function drain(){
+  if(draining)return;
+  draining=true;
+  // Do not exit while a disconnected client's handler is still running.
+  if(activeRequests===0)server.close(()=>process.exit(0));
+  server.closeIdleConnections?.();
+}
 const server=http.createServer(async(req,res)=>{
+  if(draining||credentialChanged()){
+    respond(res,503,{error:'Yerel erişim anahtarı değişti; hizmet güvenli şekilde kapanıyor.'});
+    drain();return;
+  }
+  activeRequests++;
+  // A disconnected client may leave a GitHub operation in progress. Only
+  // release the request when its handler finishes (finally below).
   try {
     if(req.method==='GET'&&req.url==='/health'){
       return respond(res,200,{service:'Nohut QR Publisher',status:'ready',version:VERSION});
     }
     if(!authorized(req))return respond(res,401,{error:'Yönetici anahtarı yanlış.'});
+    if(req.method==='GET'&&req.url==='/auth-health'){
+      return respond(res,200,{service:'Nohut QR Publisher',authenticated:true,version:VERSION});
+    }
     if(req.method==='POST'&&req.url==='/shutdown') {
       // POS restarts an outdated publisher after an upgrade. Never mid-publish.
-      if(publishing)throw fail(409,'Yayın devam ediyor; bitince yeniden deneyin.');
-      res.on('finish',()=>{
-        server.close(()=>process.exit(0));
-        server.closeIdleConnections?.();
-        setTimeout(()=>process.exit(0),2000).unref();
-      });
+      if(publishing||activeRequests>1)throw fail(409,'Yayın devam ediyor; bitince yeniden deneyin.');
+      res.on('finish',drain);
       respond(res,200,{status:'stopping',version:VERSION});
       return;
     }
@@ -245,8 +275,15 @@ const server=http.createServer(async(req,res)=>{
   } catch(e) {
     respond(res,e.status||503,{error:e.status?e.message:
       'Yayın hizmeti başarısız. İşlem gönderilmeden önce bağlantıyı denetleyin.'});
+  } finally {
+    activeRequests--;
+    if(draining&&activeRequests===0){
+      server.close(()=>process.exit(0));
+      server.closeIdleConnections?.();
+    }
   }
 });
+if(credentialFile)setInterval(()=>{if(credentialChanged())drain()},1000).unref();
 server.on('error',e=>{
   // Report a taken port plainly (POS shows it); exit so the script records it.
   console.error(e.code==='EADDRINUSE'

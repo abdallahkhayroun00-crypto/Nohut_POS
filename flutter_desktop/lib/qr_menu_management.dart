@@ -265,8 +265,9 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     final at=Uri.tryParse(endpoint);
     final where=at==null?endpoint:'${at.host}:${at.port}';
     return switch(link){
-      QrLink.noToken=>'Ayarlar > Entegrasyonlar > Nohut QR Publisher bölümünde '
-        'yönetici anahtarını kaydedin.',
+      QrLink.noToken=>diagnosis == null
+        ? 'Ayarlar > Entegrasyonlar > Nohut QR Publisher bölümünde bağlantıyı onarın.'
+        : '${diagnosis!.title}. ${diagnosis!.help}',
       QrLink.serviceDown=>diagnosis==null
         ?'Yayınlama hizmeti $where adresinde yanıt vermiyor.'
         :'${diagnosis!.title}. ${diagnosis!.help}',
@@ -280,11 +281,6 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     final d=await supervisor?.diagnose();
     if(d==null||d.issue==PublisherIssue.notWindows||
       d.issue==PublisherIssue.remoteEndpoint)return null;
-    // The service runs but this POS lacks the access code: the script only
-    // refreshes the DPAPI vaults in that case.
-    if(d.ok&&link==QrLink.noToken)return PublisherDiagnosis(PublisherIssue.stopped,
-      endpoint:d.endpoint,script:d.script,node:d.node,keyFound:true,
-      lastStatus:d.lastStatus,logTail:d.logTail);
     return d.ok?null:d;
   }
   bool get _repairable=>diagnosis!=null;
