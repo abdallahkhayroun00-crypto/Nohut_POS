@@ -196,9 +196,9 @@ export interface MonthView {
   };
   platforms: {
     source: string;
-    grossCents: number;
-    deductionCents: number;
-    netCents: number;
+    grossCents: number | null;
+    deductionCents: number | null;
+    netCents: number | null;
     automaticOrders: number;
   }[];
   materials: {
@@ -251,6 +251,8 @@ export interface Snapshot {
   staff: StaffState;
   overview?: OwnerOverview;
   month?: MonthView;
+  /** Timestamp from the finance projection, not a global synchronization watermark. */
+  financeAsOf?: string;
   /** Windows-computed sales history (Phase 6 projection `sales_daily`). */
   sales?: SalesView;
   /** Read-only menu publication status (Windows QR publisher). */

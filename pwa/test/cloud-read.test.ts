@@ -72,3 +72,59 @@ describe('cloud read', () => {
     expect((await readSnapshot(cfg, y, g)).overview).toBeUndefined();
   });
 });
+
+describe('Yönetici cloud finance', () => {
+  const owner = { ...sess, client: 'yonetici' as const,
+    info: { ...sess.info, is_owner: true, grants: ['finance.view'], permission_version: 7 } };
+  const month = '2026-12';
+  const now = new Date('2026-11-30T21:05:00Z'); // December in Istanbul
+  const data = {
+    month, summary: { localReceiptsCents: 12345, onlineKnownNetCents: 0, onlineUnpricedGrossCents: 400,
+      materialsCents: 321, payrollCents: 123, fixedCents: 111, otherCents: 0,
+      totalExpensesCents: 555, estimateCents: -123 },
+    platforms: [{ source: 'Migros Yemek', grossCents: 400, deductionCents: null, netCents: null, automaticOrders: 0 }],
+    materials: [], weeklyPayroll: [], monthlyFixed: [], fixedPayments: [], other: [], privateExtra: 'not projected',
+  };
+  function replies(reply: unknown, seen: string[] = []) {
+    return (async (url: string, init?: RequestInit) => {
+      seen.push(url);
+      if (url.endsWith('/nohut_finance_month_view')) {
+        expect(JSON.parse(init!.body as string)).toEqual({ p_device_id: owner.deviceId,
+          p_client: 'yonetici', p_permission_version: 7, p_month: month });
+        return new Response(JSON.stringify(reply));
+      }
+      return new Response(JSON.stringify({ status: 'ok', state }));
+    }) as unknown as typeof fetch;
+  }
+  it('shows authoritative amounts, unknown commissions and projection timestamp without manufacturing freshness', async () => {
+    const snap = await readSnapshot(cfg, owner, replies({ status: 'ok', view: data,
+      syncMeta: { updatedAt: '2026-12-01T00:01:00Z' } }), now);
+    expect(snap.month?.summary.localReceiptsCents).toBe(12345);
+    expect(snap.month?.summary.estimateCents).toBe(-123);
+    expect(snap.month?.platforms[0]?.netCents).toBeNull();
+    expect(snap.financeAsOf).toBe('2026-12-01T00:01:00Z');
+    expect(snap.asOf).toBe('');
+    expect(JSON.stringify(snap.month)).not.toContain('privateExtra');
+  });
+  it('omits missing, malformed, wrong-month or forbidden finance views', async () => {
+    for (const reply of [
+      { status: 'ok', view: null }, { status: 'forbidden', view: data },
+      { status: 'ok', view: { ...data, month: '2026-11' } },
+      { status: 'ok', view: { ...data, summary: { ...data.summary, localReceiptsCents: '0' } } },
+    ]) {
+      const snap = await readSnapshot(cfg, owner, replies(reply), now);
+      expect(snap.month).toBeUndefined();
+      expect(snap.financeAsOf).toBeUndefined();
+    }
+  });
+  it('never requests finance without a current manager grant and permission version', async () => {
+    for (const session of [sess, { ...owner, client: 'personel' as const },
+      { ...owner, info: { ...owner.info, grants: [] } },
+      { ...owner, info: { ...owner.info, permission_version: undefined } }]) {
+      const seen: string[] = [];
+      const snap = await readSnapshot(cfg, session, replies({ status: 'ok', view: data }, seen), now);
+      expect(snap.month).toBeUndefined();
+      expect(seen.some(x => x.endsWith('nohut_finance_month_view'))).toBe(false);
+    }
+  });
+});
