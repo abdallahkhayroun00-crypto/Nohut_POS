@@ -196,6 +196,29 @@ void main() {
     expect((jsonDecode(e.payloadJson)['audit_entries'] as List).length,2);
     expect(db.select('SELECT payload_sha256 FROM sync_outbox WHERE seq=2').single['payload_sha256'],raw);
   });
+  test('incident-shaped 430 pending events retain sequence and drain after ACK 63', () async {
+    for (var i=1;i<=63;i++) {
+      put(db,i);
+    }
+    await runtime.tick();
+    expect(syncStateValue(db,'last_acked_seq'),'63');
+    put(db,64,type:'tgoOperationAudit',payload:audit);
+    for (var i=65;i<=493;i++) {
+      put(db,i);
+    }
+    setSyncState(db,'sync_stopped','1');
+    setSyncState(db,'last_sync_error','transport: unsupported_incremental_projection');
+    expect(runtime.status.pending,430);
+    final before = pendingOutbox(db,limit:500).map((e)=>e['payload_sha256']).toList();
+    await runtime.reconcileAndRetry();
+    expect(runtime.status.pending,0);
+    expect(syncStateValue(db,'last_acked_seq'),'493');
+    expect(sink.seen[63].firstSeq,64);
+    expect(sink.seen.last.lastSeq,493);
+    expect(sink.committed,hasLength(493));
+    expect(db.select('SELECT payload_sha256 FROM sync_outbox WHERE seq BETWEEN 64 AND 493 ORDER BY seq')
+        .map((e)=>e['payload_sha256']).toList(),before);
+  });
   test('bad audit history cannot be retried or bypassed', () async {
     put(db,8,type:'tgoOperationAudit',payload:[{...audit.first,'customerPhone':'synthetic'}]);
     setSyncState(db,'sync_stopped','1');

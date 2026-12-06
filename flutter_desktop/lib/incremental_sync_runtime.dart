@@ -10,6 +10,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'cloud_finance_serializer.dart';
 import 'cloud_platform_serializer.dart' show serializeTgoAudit;
 import 'initial_sync_snapshot.dart' show encodeTyped;
+import 'initial_sync.dart' show sha256Hex;
 import 'sync_outbox.dart';
 import 'sync_worker.dart';
 import 'supabase_agent_transport.dart';
@@ -128,7 +129,9 @@ class IncrementalSyncRuntime extends ChangeNotifier {
       if (groups.isEmpty || groups.first.events.length != 1) return false;
       final e = groups.first.events.single;
       if (e.entityType != 'tgoOperationAudit' || e.entityId != 'core' ||
-          e.op != 'upsert' || e.createdAt == null) return false;
+          e.op != 'upsert' || e.createdAt == null ||
+          e.eventId != '${groups.first.authorityEpoch}:${groups.first.sourceRevision}:tgoOperationAudit:core' ||
+          sha256Hex(e.payloadJson) != e.payloadSha256) return false;
       serializeTgoAudit(jsonDecode(e.payloadJson), e.createdAt!);
       return true;
     } catch (_) {
