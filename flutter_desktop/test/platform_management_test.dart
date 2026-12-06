@@ -18,11 +18,12 @@ final now = DateTime.utc(2026, 11, 28, 9);
 class FakeControl implements PlatformControl {
   FakeControl(this.cards);
   List<PlatformCard> cards;
+  final refreshes = <String>[];
   final commands = <(String, PlatformWorking, PlatformWorking)>[];
   @override
   Future<List<PlatformCard>> load() async => cards;
   @override
-  Future<void> refresh(String provider) async {}
+  Future<void> refresh(String provider) async { refreshes.add(provider); }
   @override
   Future<void> setStoreStatus(String provider, PlatformWorking target, {required PlatformWorking expected}) async {
     commands.add((provider, target, expected));
@@ -149,6 +150,25 @@ void main() {
     await shot(t, 'platform-quick-pending');
     await t.tap(find.byKey(const ValueKey('platform-quick-open')));
     expect(opened, isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('status verified immediately and every minute, never sends a command', (t) async {
+    final control = FakeControl([tgoOpen()]);
+    await mount(t, PlatformManagementPage(control: control, now: () => now));
+    expect(control.refreshes,['trendyol_go']);
+    control.cards = [const PlatformCard(provider:'trendyol_go',
+      connection:PlatformConnection.connected,working:PlatformWorking.closed,
+      canToggleStore:true)];
+    await t.pump(const Duration(minutes:1));
+    await t.pumpAndSettle();
+    expect(control.refreshes,['trendyol_go','trendyol_go']);
+    expect(find.descendant(of:find.byKey(const ValueKey('platform-status-trendyol_go')),
+      matching:find.text('Bilinmiyor')),findsOneWidget);
+    expect(control.commands,isEmpty);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes:2));
+    expect(control.refreshes,hasLength(2),reason:'timer cancelled on dispose');
   });
 
   testWidgets('narrow page and Windows-today quick widget render honestly', (t) async {
@@ -161,5 +181,6 @@ void main() {
     await mount(t, SizedBox(width: 420, child: PlatformQuickPanel(control: PendingPlatformControl(),
         onOpenPage: () {}, now: () => now)), size: const Size(470, 330));
     await shot(t, 'platform-quick-today');
+    await t.pumpWidget(const SizedBox());
   });
 }

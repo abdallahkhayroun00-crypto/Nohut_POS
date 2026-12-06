@@ -109,6 +109,7 @@ class LocalTrendyolPlatformControl implements PlatformControl {
   String? _storeId, _storeName, _note;
   DateTime? _verifiedAt;
   final List<PlatformAuditEntry> _audit = [];
+  bool _operationInFlight = false;
 
   static const _tgo = 'trendyol_go';
 
@@ -116,7 +117,7 @@ class LocalTrendyolPlatformControl implements PlatformControl {
   Future<List<PlatformCard>> load() async {
     final base = await fallback.load();
     final reader = api();
-    if (reader == null || admin() == null) return base;
+    if (reader == null) return base;
     final card = PlatformCard(
       provider: _tgo,
       connection: PlatformConnection.connected,
@@ -125,18 +126,25 @@ class LocalTrendyolPlatformControl implements PlatformControl {
       verifiedStoreName: _storeName,
       lastVerifiedAt: _verifiedAt,
       audit: List.unmodifiable(_audit.reversed.take(5)),
-      canToggleStore: true,
+      canToggleStore: admin() != null,
       note: _note ?? (_verifiedAt == null
-          ? 'Güncel durumu görmek için Yenile\'ye basın.' : null),
+          ? 'Durum otomatik doğrulanır; isterseniz Yenile\'ye basın.' : null),
     );
     return [for (final c in base) c.provider == _tgo ? card : c];
   }
 
   Future<TgoStore?> _read() async {
     final reader = api();
-    if (reader == null) throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
+    if (reader == null) {
+      _working = PlatformWorking.unknown;
+      throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
+    }
     final res = await reader.stores();
-    if (!res.ok) throw const PlatformUnavailable('Trendyol GO durumu okunamadı. Bağlantıyı kontrol edip yeniden deneyin.');
+    if (!res.ok) {
+      _working = PlatformWorking.unknown;
+      _note = 'Trendyol GO durumu okunamadı. Otomatik yeniden denenecek.';
+      throw PlatformUnavailable(_note!);
+    }
     if (res.stores.length != 1) {
       _note = res.stores.isEmpty
           ? 'Trendyol GO hesabında restoran bulunamadı.'
@@ -162,7 +170,13 @@ class LocalTrendyolPlatformControl implements PlatformControl {
   @override
   Future<void> refresh(String provider) async {
     if (provider != _tgo) return fallback.refresh(provider);
-    await _read();
+    if (_operationInFlight || api() == null) return;
+    _operationInFlight = true;
+    try {
+      await _read();
+    } finally {
+      _operationInFlight = false;
+    }
   }
 
   @override
@@ -171,42 +185,50 @@ class LocalTrendyolPlatformControl implements PlatformControl {
     if (provider != _tgo) {
       return fallback.setStoreStatus(provider, target, expected: expected);
     }
-    if (target == PlatformWorking.unknown || target == expected) {
-      throw const PlatformUnavailable('Geçersiz Aç/Kapat isteği.');
+    if (_operationInFlight) {
+      throw const PlatformUnavailable('Durum doğrulanıyor. Biraz sonra tekrar deneyin.');
     }
-    final writer = admin();
-    if (writer == null) {
-      throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
-    }
-    final before = await _read();
-    if (before == null || _working == PlatformWorking.unknown) {
-      throw PlatformUnavailable(_note ?? 'Güncel durum doğrulanamadı.');
-    }
-    if (_working != expected) {
-      throw const PlatformUnavailable('Restoran durumu bu arada değişti. Yenileyip tekrar deneyin.');
-    }
-    final id = int.tryParse(before.id);
-    if (id == null) throw const PlatformUnavailable('Restoran kimliği geçersiz.');
-    final from = PlatformCard.workingWire(_working);
-    final to = PlatformCard.workingWire(target);
-    String outcome;
+    _operationInFlight = true;
     try {
-      await writer.updateStoreStatus(
-          storeId: id, open: target == PlatformWorking.open);
-      await _read();
-      outcome = _working == target ? 'confirmed' : 'unconfirmed';
-    } on FormatException catch (e) {
+      if (target == PlatformWorking.unknown || target == expected) {
+        throw const PlatformUnavailable('Geçersiz Aç/Kapat isteği.');
+      }
+      final writer = admin();
+      if (writer == null) {
+        throw const PlatformUnavailable('Trendyol GO API bilgileri bu bilgisayarda kayıtlı değil.');
+      }
+      final before = await _read();
+      if (before == null || _working == PlatformWorking.unknown) {
+        throw PlatformUnavailable(_note ?? 'Güncel durum doğrulanamadı.');
+      }
+      if (_working != expected) {
+        throw const PlatformUnavailable('Restoran durumu bu arada değişti. Yenileyip tekrar deneyin.');
+      }
+      final id = int.tryParse(before.id);
+      if (id == null) throw const PlatformUnavailable('Restoran kimliği geçersiz.');
+      final from = PlatformCard.workingWire(_working);
+      final to = PlatformCard.workingWire(target);
+      String outcome;
+      try {
+        await writer.updateStoreStatus(
+            storeId: id, open: target == PlatformWorking.open);
+        await _read();
+        outcome = _working == target ? 'confirmed' : 'unconfirmed';
+      } on FormatException catch (e) {
+        _audit.add(PlatformAuditEntry(at: _now().toUtc().toIso8601String(),
+            actor: 'Windows POS', action: 'store_status', oldStatus: from,
+            newStatus: to, outcome: 'failed'));
+        throw PlatformUnavailable(e.message);
+      }
       _audit.add(PlatformAuditEntry(at: _now().toUtc().toIso8601String(),
           actor: 'Windows POS', action: 'store_status', oldStatus: from,
-          newStatus: to, outcome: 'failed'));
-      throw PlatformUnavailable(e.message);
-    }
-    _audit.add(PlatformAuditEntry(at: _now().toUtc().toIso8601String(),
-        actor: 'Windows POS', action: 'store_status', oldStatus: from,
-        newStatus: to, outcome: outcome));
-    if (outcome != 'confirmed') {
-      throw const PlatformUnavailable(
-          'Platform isteği kabul etti ama durum henüz doğrulanamadı. Biraz sonra Yenile\'ye basın.');
+          newStatus: to, outcome: outcome));
+      if (outcome != 'confirmed') {
+        throw const PlatformUnavailable(
+            'Platform isteği kabul etti ama durum henüz doğrulanamadı. Biraz sonra Yenile\'ye basın.');
+      }
+    } finally {
+      _operationInFlight = false;
     }
   }
 }

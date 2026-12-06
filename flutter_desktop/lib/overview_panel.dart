@@ -30,6 +30,7 @@ class OverviewPanel extends StatelessWidget {
     this.onlineWarning,
     this.now,
     this.onEdit,
+    this.platformPanel,
   });
 
   final Json state;
@@ -37,6 +38,7 @@ class OverviewPanel extends StatelessWidget {
   final ValueChanged<String> onNavigate;
   final String? onlineWarning;
   final DateTime? now;
+  final Widget? platformPanel;
   final bool Function(void Function(Json state))? onEdit;
 
   @override
@@ -66,10 +68,6 @@ class OverviewPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (onlineWarning != null) ...[
-          _Notice(text: onlineWarning!),
-          const SizedBox(height: 12),
-        ],
         _Grid(minTileWidth: 210, equalHeight: true, children: [
           _Kpi(
             icon: Icons.payments_outlined,
@@ -103,33 +101,10 @@ class OverviewPanel extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 12),
-        if (onEdit != null) ...[
-          Align(alignment: Alignment.centerRight, child: FilledButton.tonalIcon(
-            key: const ValueKey('manual-daily-sales'),
-            icon: const Icon(Icons.edit_calendar_outlined),
-            label: const Text('Günlük Platform Cirosu Gir'),
-            onPressed: () => showDialog<void>(context: context,
-              builder: (_) => _ManualDailySalesDialog(state: state,
-                day: businessDay, onEdit: onEdit!)),
-          )),
-          const SizedBox(height: 8),
+        if (onlineWarning != null) ...[
+          _Notice(text: onlineWarning!),
+          const SizedBox(height: 12),
         ],
-        _SalesBreakdown(sales: today),
-        if (today.hasManualDaily) const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text('Manuel günlük toplamlar API tutarının yerine geçer. '
-            'Yalnızca bu özet için geçerlidir; Finans, sipariş grafikleri ve bulut henüz dahil değildir.',
-            style: TextStyle(fontSize: 12, color: NohutBrand.muted))),
-
-        const SizedBox(height: 12),
-        _Reconciliation(r: dayReconciliation(state, businessDay)),
-        const SizedBox(height: 8),
-        const Text('Gel-Al ciroya yalnız tahsilat tarihinde girer; iadeler netten düşülür. '
-          'Sipariş adedi ve sepet ortalaması sipariş tarihine göredir. '
-          'Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
-          'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
-          style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
-        const SizedBox(height: 18),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
         _Grid(minTileWidth: 260, children: [
@@ -183,35 +158,48 @@ class OverviewPanel extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 18),
-        LayoutBuilder(builder: (context, box) {
-          final side = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _ChannelMix(sales: today),
-              const SizedBox(height: 12),
-              _TopProducts(rows: top, peak: peak),
-            ],
-          );
-          final chart = DashboardSales(
-            state: state,
-            businessDay: businessDay,
-            showSummary: false,
-          );
-          if (box.maxWidth < 1100) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [chart, const SizedBox(height: 12), side],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 3, child: chart),
-              const SizedBox(width: 12),
-              Expanded(flex: 2, child: side),
-            ],
-          );
-        }),
+        if (platformPanel != null) ...[
+          platformPanel!,
+          const SizedBox(height: 16),
+        ],
+        const _SectionLabel('Satış Analizi'),
+        const SizedBox(height: 8),
+        DashboardSales(state: state, businessDay: businessDay, showSummary: false),
+        const SizedBox(height: 16),
+        _Grid(minTileWidth: 320, children: [
+          _ChannelMix(sales: today),
+          _TopProducts(rows: top, peak: peak),
+        ]),
+        const SizedBox(height: 16),
+        const _SectionLabel('Ciro ve Tahsilat Detayı'),
+        const SizedBox(height: 8),
+        if (onEdit != null) ...[
+          Align(alignment: Alignment.centerRight, child: FilledButton.tonalIcon(
+            key: const ValueKey('manual-daily-sales'),
+            icon: const Icon(Icons.edit_calendar_outlined),
+            label: const Text('Günlük Platform Cirosu Gir'),
+            onPressed: () => showDialog<void>(context: context,
+              builder: (_) => _ManualDailySalesDialog(state: state,
+                day: businessDay, onEdit: onEdit!)),
+          )),
+          const SizedBox(height: 8),
+        ],
+        _SalesBreakdown(sales: today),
+        if (today.hasManualDaily) const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text('Manuel günlük toplamlar API tutarının yerine geçer. '
+            'Bu özet ve satış grafiğinde geçerlidir; Finans ve bulut henüz dahil değildir.',
+            style: TextStyle(fontSize: 12, color: NohutBrand.muted))),
+
+        const SizedBox(height: 12),
+        _Reconciliation(r: dayReconciliation(state, businessDay)),
+        const SizedBox(height: 8),
+        const Text('Gel-Al ciroya yalnız tahsilat tarihinde girer; iadeler netten düşülür. '
+          'Sipariş adedi ve sepet ortalaması sipariş tarihine göredir. '
+          'Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
+          'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
+          style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        const SizedBox(height: 18),
       ],
     );
   }

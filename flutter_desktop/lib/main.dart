@@ -252,12 +252,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     fallback: PendingPlatformControl(tgo: tgo),
     api: () {
       final c = tgo.credentials;
-      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
+      if (!_runsServices || nohutTestBuild || !tgo.localTransportAllowed || !TrendyolGoReadonly.liveSyncEnabled || c == null || !c.valid) return null;
       return TgoReviewApi(c.supplierId, tgoHttpGet(c));
     },
     admin: () {
       final c = tgo.credentials;
-      if (!tgo.localTransportAllowed || !TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
+      if (!_runsServices || nohutTestBuild || !tgo.localTransportAllowed || !TrendyolGoReadonly.writeEnabled || !TrendyolGoReadonly.liveSyncEnabled ||
           c == null || !c.valid) return null;
       return TgoMealAdmin(c);
     },
@@ -2219,9 +2219,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onlineWarning: _onlineDataWarning,
         onNavigate: _switch,
         onEdit: _edit,
+        platformPanel: PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
       ),
-      const SizedBox(height: 16),
-      PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
       const SizedBox(height: 16),
       StaffPerformanceChart(state: db, day: businessDay),
     ],

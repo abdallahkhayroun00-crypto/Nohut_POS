@@ -4,6 +4,8 @@
 /// confirmation and the same enable rule from `PlatformCard`.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:nohut_core/platform_status.dart';
 
@@ -62,25 +64,72 @@ mixin _PlatformLoader<T extends StatefulWidget> on State<T> {
   List<PlatformCard> cards = PlatformCard.completeSet(const []);
   bool loading = true;
   String message = '';
+  Timer? _poll;
+  bool _reloading = false, _mutating = false;
+  bool get busy => _reloading || _mutating;
 
-  Future<void> reload() async {
+  void startAutoRefresh() {
+    unawaited(reload(verify: true));
+    _poll = Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(reload(verify: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> reload({bool verify = false, String? provider}) async {
+    if (!mounted || _reloading || _mutating) return;
+    _reloading = true;
     setState(() => loading = true);
     try {
-      final next = await control.load();
-      if (mounted) setState(() => cards = PlatformCard.completeSet(next));
+      var next = PlatformCard.completeSet(await control.load());
+      if (!mounted) return;
+      if (verify || provider != null) {
+        String? error;
+        for (final card in next) {
+          if (!mounted) return;
+          if (card.connection != PlatformConnection.connected ||
+              card.pending != null || (provider != null && card.provider != provider)) continue;
+          try {
+            await control.refresh(card.provider);
+          } catch (_) {
+            error = 'Platform durumu okunamadı. Otomatik yeniden denenecek.';
+          }
+        }
+        if (!mounted) return;
+        next = PlatformCard.completeSet(await control.load());
+        final failure = error;
+        if (mounted && failure != null) setState(() => message = failure);
+        // A recovered automatic read clears only the previous read error.
+        if (mounted && error == null && message.startsWith('Platform durumu okunamadı.')) {
+          setState(() => message = '');
+        }
+      }
+      if (mounted) setState(() => cards = next);
     } catch (_) {
-      if (mounted) setState(() => message = 'Platform durumu okunamadı.');
+      if (mounted) setState(() => message = 'Platform durumu okunamadı. Otomatik yeniden denenecek.');
     } finally {
+      _reloading = false;
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> toggle(PlatformCard card) async {
-    final result = await confirmStoreToggle(context, control, card);
-    if (result == null || !mounted) return;
-    setState(() => message = result);
-    await reload();
+    if (busy) return;
+    setState(() => _mutating = true);
+    try {
+      final result = await confirmStoreToggle(context, control, card);
+      if (result != null && mounted) setState(() => message = result);
+    } finally {
+      _mutating = false;
+      if (mounted) await reload();
+    }
   }
+
 }
 
 class PlatformManagementPage extends StatefulWidget {
@@ -103,7 +152,7 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
   @override
   void initState() {
     super.initState();
-    reload();
+    startAutoRefresh();
   }
 
   Widget _section(String title, IconData icon, List<Widget> children) => Padding(
@@ -145,13 +194,13 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(
             key: ValueKey('platform-toggle-${c.provider}'),
-            onPressed: blocked == null ? () => toggle(c) : null,
+            onPressed: blocked == null && !busy ? () => toggle(c) : null,
             icon: Icon(target == PlatformWorking.open ? Icons.storefront : Icons.store_mall_directory_outlined),
             label: Text(target == PlatformWorking.open ? 'Aç' : target == PlatformWorking.closed ? 'Kapat' : 'Aç / Kapat')),
           OutlinedButton.icon(
             key: ValueKey('platform-refresh-${c.provider}'),
-            onPressed: c.connection == PlatformConnection.connected && !loading
-                ? () async { await control.refresh(c.provider); await reload(); } : null,
+            onPressed: c.connection == PlatformConnection.connected && !busy
+                ? () => reload(provider: c.provider) : null,
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('Yenile')),
         ]),
@@ -181,7 +230,7 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
     // The window header already names this page.
     Row(children: [
       const Expanded(child: Text('Restoranın online platformlardaki açık/kapalı durumu, çalışma saatleri ve işlem geçmişi. '
-          'Siparişler Online Siparişler sayfasında kalır.', style: TextStyle(color: NohutBrand.muted))),
+          'Durum otomatik olarak her dakika doğrulanır. Siparişler Online Siparişler sayfasında kalır.', style: TextStyle(color: NohutBrand.muted))),
       if (loading) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
     ]),
     if (message.isNotEmpty)
@@ -218,7 +267,7 @@ class _PlatformQuickPanelState extends State<PlatformQuickPanel> with _PlatformL
   @override
   void initState() {
     super.initState();
-    reload();
+    startAutoRefresh();
   }
 
   @override
@@ -248,7 +297,7 @@ class _PlatformQuickPanelState extends State<PlatformQuickPanel> with _PlatformL
                 message: c.toggleBlockedReason(now, granted: widget.granted) ?? '',
                 child: TextButton(
                   key: ValueKey('platform-quick-toggle-${c.provider}'),
-                  onPressed: c.toggleBlockedReason(now, granted: widget.granted) == null ? () => toggle(c) : null,
+                  onPressed: !busy && c.toggleBlockedReason(now, granted: widget.granted) == null ? () => toggle(c) : null,
                   child: Text(c.toggleTarget == PlatformWorking.open ? 'Aç'
                       : c.toggleTarget == PlatformWorking.closed ? 'Kapat' : 'Aç/Kapat')),
               )),
