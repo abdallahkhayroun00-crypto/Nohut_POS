@@ -1,4 +1,5 @@
 import 'pos_logic.dart';
+import 'order_reporting.dart';
 
 /// Private contacts are persisted in the laptop's local SQLite snapshot.
 String customerPhoneKey(String value) =>
@@ -130,6 +131,49 @@ void linkLegacyPickupOrder(
   );
 }
 
+/// The editable account date is distinct from the original order/receipt
+/// timestamp. Legacy accounts use their original Istanbul business day.
+String pickupAccountDate(Json order) {
+  final corrected = order['accountDate'];
+  if (corrected is String && validBusinessDate(corrected)) return corrected;
+  final created = DateTime.tryParse('${order['createdAt']}');
+  return created == null ? '' : istanbulDay(created);
+}
+
+/// Primary Windows only. Compare the reviewed date and reject stale/settled
+/// accounts. The fixed-format event is a commercial audit; the reason stays
+/// local (it may contain personal information).
+void correctPickupAccountDate(Json state, {
+  required int orderId,
+  required String expectedDate,
+  required String date,
+  required String reason,
+  DateTime? now,
+}) {
+  final clock = (now ?? DateTime.now()).toUtc();
+  final order = mutableOrder(state, orderId);
+  if (order == null || order['source'] != 'Gel-Al' ||
+      order['cancelled'] == true || order['closed'] == true ||
+      orderDueCents(order) <= 0 || pickupAccountDate(order) != expectedDate) {
+    throw const FormatException('Açık hesap değişti. Listeyi yenileyin.');
+  }
+  final why = reason.trim();
+  if (!validBusinessDate(date) || date.compareTo(istanbulDay(clock)) > 0 ||
+      date.compareTo('2000-01-01') < 0 || why.isEmpty || why.length > 250) {
+    throw const FormatException('Geçerli tarih ve açıklama gerekli.');
+  }
+  if (date == expectedDate) return;
+  final stamp = clock.toIso8601String();
+  order['accountDate'] = date;
+  (order.putIfAbsent('accountDateHistory', () => <dynamic>[]) as List).add({
+    'before': expectedDate, 'after': date, 'at': stamp,
+    'by': 'Kasa (PC)', 'reason': why,
+  });
+  (order.putIfAbsent('events', () => <dynamic>[]) as List).add(
+    'Açık hesap tarihi düzeltildi · $expectedDate → $date · Kasa (PC) · $stamp',
+  );
+}
+
 /// ID first, then phone for legacy orders. Anonymous name-only accounts
 /// are never silently merged; two different customers can share a name.
 String pickupAccountKey(Json order, Json state) {
@@ -174,8 +218,10 @@ List<PickupAccount> pickupOpenAccounts(Json state) {
   final accounts = <PickupAccount>[];
   for (final entry in grouped.entries) {
     final orders = entry.value
-      ..sort((a, b) => (b['createdAt'] ?? '').toString()
-          .compareTo((a['createdAt'] ?? '').toString()));
+      ..sort((a, b) {
+        final date = pickupAccountDate(b).compareTo(pickupAccountDate(a));
+        return date != 0 ? date : '${b['createdAt']}'.compareTo('${a['createdAt']}');
+      });
     final first = orders.first['customer'] is Map
         ? orders.first['customer'] as Map : <String, dynamic>{};
     final customer = entry.key.startsWith('id:')
@@ -192,7 +238,11 @@ List<PickupAccount> pickupOpenAccounts(Json state) {
           sum + orderDueCents(order)),
     ));
   }
-  accounts.sort((a, b) => (b.orders.first['createdAt'] ?? '').toString()
-      .compareTo((a.orders.first['createdAt'] ?? '').toString()));
+  accounts.sort((a, b) {
+    final date = pickupAccountDate(b.orders.first)
+        .compareTo(pickupAccountDate(a.orders.first));
+    return date != 0 ? date : '${b.orders.first['createdAt']}'
+        .compareTo('${a.orders.first['createdAt']}');
+  });
   return accounts;
 }

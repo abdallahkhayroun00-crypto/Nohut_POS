@@ -89,6 +89,32 @@ void main() {
     expect(today.averageCents, 29000);
   });
 
+  test('unpaid Gel-Al contributes nothing until actual collection date', () {
+    final s = emptyPosState();
+    final pickup = order(1, 'Gel-Al', at(day, 21), [('Test', 300, 1)],
+        closed: false, payments: <Json>[]);
+    s['orders'] = [pickup];
+    expect(daySales(s, day).channelCents['Gel-Al'], 0);
+    expect(daySales(s, day).orders, 1);
+    expect(daySales(s, day).localAverageCents, 30000);
+    final payments = pickup['payments'] as List;
+    payments.add(pay('Nakit', 100, at('2026-11-21', 0, 5)));
+    expect(daySales(s, day).revenueCents, 0);
+    expect(daySales(s, '2026-11-21').revenueCents, 10000);
+    expect(daySales(s, '2026-11-21').orders, 0);
+    expect(daySales(s, '2026-11-21', untilMinute: 5).revenueCents, 0);
+    payments.add(pay('Kart', 200, at('2026-11-22', 14)));
+    expect(daySales(s, '2026-11-22').revenueCents, 20000);
+    expect(daySales(s, '2026-11-21').revenueCents, 10000);
+    final last = payments.last as Map;
+    last['refunds'] = [{'amount': 50, 'createdAt': at('2026-11-23', 9)}];
+    final refundDay = daySales(s, '2026-11-23');
+    expect(refundDay.revenueCents, 0);
+    expect(refundDay.gelAlRefundCents, 5000);
+    expect(refundDay.estimatedNetRevenueCents, -5000);
+    expect(daySales(s, '2026-11-22').estimatedNetRevenueCents, 20000);
+  });
+
   test('local and all-channel average and revenue use Finans deductions', () {
     final s=state();
     s['settings']={'platformDeductionRates':{'Trendyol Go':38.4}};

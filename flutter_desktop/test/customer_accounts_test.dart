@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/customer_accounts.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
+import 'package:nohut_falafel_desktop/sync_field_registry.dart';
+import 'package:nohut_falafel_desktop/sync_outbox.dart';
 
 Json order(int id, Json customer, int total, int paid) => {
   'id': id,
@@ -14,7 +16,7 @@ Json order(int id, Json customer, int total, int paid) => {
     'id': 1,
     'lines': [{'name': 'Falafel Dürüm', 'qty': 1, 'price': total / 100}],
   }],
-  'payments': paid == 0 ? <dynamic>[] : [
+  'payments': paid == 0 ? <dynamic>[] : <dynamic>[
     {'method': 'Nakit', 'amount': paid / 100},
   ],
 };
@@ -130,6 +132,41 @@ void main() {
     );
     expect(() => linkLegacyPickupOrder(
       state, orderId: 1, newCustomerName: 'Ali'),
+      throwsFormatException);
+  });
+
+  test('account date correction changes neither creation nor payments and audits privately', () {
+    final state = emptyPosState();
+    final first = order(1, {'name': 'Test'}, 30000, 10000);
+    state['orders'] = [first];
+    final created = first['createdAt'];
+    final payments = copyJson(first)['payments'];
+    final now = DateTime.utc(2026, 12, 6, 12);
+    correctPickupAccountDate(state, orderId: 1,
+      expectedDate: '2026-11-19', date: '2026-11-18',
+      reason: 'Private synthetic reason', now: now);
+    expect(pickupAccountDate(first), '2026-11-18');
+    expect(first['createdAt'], created);
+    expect(first['payments'], payments);
+    expect(orderDueCents(first), 20000);
+    expect(asMaps(first['accountDateHistory']).single['before'], '2026-11-19');
+    expect(asMaps(first['accountDateHistory']).single['at'], now.toIso8601String());
+    expect(unregisteredFieldPaths(state), isEmpty);
+    final projected = projectRow('orders', first) as Map;
+    expect(projected.containsKey('accountDateHistory'), isFalse);
+    expect(projected.toString(), isNot(contains('Private synthetic reason')));
+    expect(projected['_audit'].toString(), contains('2026-11-18'));
+    for (final invalid in ['2026-12-07', '2026-11-31', 'not a day']) {
+      expect(() => correctPickupAccountDate(state, orderId: 1,
+        expectedDate: '2026-11-18', date: invalid, reason: 'Test', now: now),
+        throwsFormatException);
+    }
+    expect(() => correctPickupAccountDate(state, orderId: 1,
+      expectedDate: '2026-11-19', date: '2026-11-17', reason: 'Stale', now: now),
+      throwsFormatException);
+    recordPayment(first, 20000, 'Kart');
+    expect(() => correctPickupAccountDate(state, orderId: 1,
+      expectedDate: '2026-11-18', date: '2026-11-17', reason: 'Settled', now: now),
       throwsFormatException);
   });
 

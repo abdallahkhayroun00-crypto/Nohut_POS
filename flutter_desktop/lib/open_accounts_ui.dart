@@ -12,11 +12,14 @@ class OpenAccountsPanel extends StatefulWidget {
     required this.onPayOrder,
     required this.onPayAccount,
     required this.onLinkCustomer,
+    this.onCorrectDate,
   });
   final Json state;
   final ValueChanged<Json> onOpenOrder;
   final ValueChanged<Json> onPayOrder;
   final ValueChanged<List<Json>> onPayAccount;
+  final void Function(int orderId, String expectedDate, String date, String reason)?
+      onCorrectDate;
   final void Function(int orderId, int? customerId, String? newName, String phone)
       onLinkCustomer;
 
@@ -35,6 +38,51 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
         account.phone.contains(q) ||
         account.orders.any((o) =>
             displayOrderNumber(o).toString().contains(q))).toList();
+  }
+
+  Future<void> _editDate(Json order) async {
+    final before = pickupAccountDate(order);
+    final today = DateTime.parse(istanbulDay(DateTime.now()));
+    final first = DateTime(2000);
+    final original = DateTime.tryParse(before) ?? today;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: original.isBefore(first) || original.isAfter(today)
+          ? today : original,
+      firstDate: first,
+      lastDate: today,
+      helpText: 'Hesap Tarihini Düzenle',
+    );
+    if (!mounted || date == null) return;
+    final selected = date.toIso8601String().substring(0, 10);
+    if (selected == before) return;
+    String reason = '';
+    final confirmed = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
+        title: const Text('Hesap Tarihini Düzenle'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('$before → $selected'),
+          const Text('Sipariş ve ödeme kayıtları değişmez.'),
+          TextField(
+            decoration: const InputDecoration(labelText: 'Düzeltme nedeni'),
+            maxLength: 250,
+            onChanged: (value) => update(() => reason = value),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx),
+              child: const Text('Vazgeç')),
+          FilledButton(
+            onPressed: reason.trim().isEmpty ? null
+                : () => Navigator.pop(ctx, reason.trim()),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      )),
+    );
+    if (!mounted || confirmed == null) return;
+    widget.onCorrectDate?.call(order['id'] as int, before, selected, confirmed);
   }
 
   Future<void> _linkLegacyOrder(Json order) async {
@@ -227,9 +275,12 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
                           const Divider(),
                           Text(
                             'Sipariş #' + displayOrderNumber(order).toString() +
-                            ' · ' + istanbulStamp(order['createdAt']),
+                            ' · Hesap Tarihi: ' + pickupAccountDate(order),
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
+                          if (order['accountDate'] != null)
+                            Text('İlk kayıt: ' + istanbulStamp(order['createdAt']),
+                              style: Theme.of(context).textTheme.bodySmall),
                           const SizedBox(height: 4),
                           for (final line in activeLines(order))
                             Text(
@@ -248,6 +299,13 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
                               icon: const Icon(Icons.receipt_long_outlined),
                               label: const Text('Sipariş Detayı'),
                             ),
+                            if (widget.onCorrectDate != null)
+                              OutlinedButton.icon(
+                                key: ValueKey('edit-account-date-${order['id']}'),
+                                onPressed: () => _editDate(order),
+                                icon: const Icon(Icons.edit_calendar_outlined),
+                                label: const Text('Tarihi Düzenle'),
+                              ),
                             FilledButton.icon(
                               onPressed: () => widget.onPayOrder(order),
                               icon: const Icon(Icons.payments_outlined),

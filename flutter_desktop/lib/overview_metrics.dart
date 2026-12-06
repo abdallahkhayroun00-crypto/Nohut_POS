@@ -5,8 +5,9 @@ import 'pos_logic.dart';
 import 'trendyol_go_readonly.dart';
 
 /// Sales for one Istanbul business day, counted the same way as the
-/// dashboard chart: local Masa/Gel-Al orders by order total at creation time
-/// (including unpaid amounts) and only delivered, non-test platform orders.
+/// dashboard chart: Masa at order creation, Gel-Al collections at payment
+/// time, and delivered non-test platform orders. Order counts and basket
+/// averages retain the original order-day basis.
 class DaySales {
   const DaySales({
     required this.revenueCents,
@@ -14,15 +15,21 @@ class DaySales {
     required this.channelCents,
     required this.channelOrders,
     this.deliveryEstimates = const [],
+    this.gelAlBookedCents,
+    this.gelAlRefundCents = 0,
   });
   final int revenueCents, orders;
+  final int? gelAlBookedCents;
+  final int gelAlRefundCents;
   final Map<String, int> channelCents, channelOrders;
   final List<DeliveryNetEstimate> deliveryEstimates;
   bool get hasManualDaily => deliveryEstimates.any((p) => p.manual);
   bool get orderCountComplete => deliveryEstimates.every((p) => p.orderCountKnown);
   int get localRevenueCents => (channelCents['Masa'] ?? 0) + (channelCents['Gel-Al'] ?? 0);
   int get localOrders => (channelOrders['Masa'] ?? 0) + (channelOrders['Gel-Al'] ?? 0);
-  int get localAverageCents => localOrders == 0 ? 0 : (localRevenueCents / localOrders).round();
+  int get localBookedCents => (channelCents['Masa'] ?? 0) +
+      (gelAlBookedCents ?? channelCents['Gel-Al'] ?? 0);
+  int get localAverageCents => localOrders == 0 ? 0 : (localBookedCents / localOrders).round();
   int get onlineGrossCents => revenueCents - localRevenueCents;
   List<String> get unknownDeductionSources => [
     for(final p in deliveryEstimates)
@@ -41,13 +48,14 @@ class DaySales {
   }
   int? get estimatedNetRevenueCents {
     final online=estimatedOnlineNetCents;
-    return online==null?null:localRevenueCents+online;
+    return online==null?null:localRevenueCents+online-gelAlRefundCents;
   }
   int? get estimatedNetAverageCents {
-    final net=estimatedNetRevenueCents;
+    final online=estimatedOnlineNetCents;
+    final net=online == null ? null : localBookedCents + online;
     return net==null || !orderCountComplete ? null : orders==0?0:(net/orders).round();
   }
-  int get averageCents => orders == 0 ? 0 : (revenueCents / orders).round();
+  int get averageCents => orders == 0 ? 0 : ((localBookedCents + onlineGrossCents) / orders).round();
 }
 
 const overviewChannels = [
@@ -63,12 +71,27 @@ int istanbulMinuteOfDay(DateTime instant) {
   return wall.hour * 60 + wall.minute;
 }
 
+/// Real Gel-Al till entries only; use payment/refund timestamps rather than
+/// receipt creation. Keep cancelled-order refunds for financial integrity.
+Iterable<LedgerEntry> gelAlReceiptEntries(Json state) {
+  final ids = {
+    for (final order in asMaps(state['orders']))
+      if (order['source'] == 'Gel-Al' &&
+          order['testPackage'] != true && order['demoRemoteStatus'] == null)
+        order['id'],
+  };
+  return ledger(state).where((e) => e.source == 'Gel-Al' &&
+      ids.contains(e.orderId) && (e.method == 'Nakit' || e.method == 'Kart') &&
+      (e.kind == 'Tahsilat' || e.kind == 'İade'));
+}
+
 /// [untilMinute] limits the day to orders created before that Istanbul
 /// wall-clock minute, so "today so far" can be compared with the same hours
 /// of an earlier day.
 DaySales daySales(Json state, String day, {int? untilMinute}) {
   final cents = {for (final c in overviewChannels) c: 0};
   final counts = {for (final c in overviewChannels) c: 0};
+  var gelAlBooked = 0, gelAlRefunds = 0;
   bool include(Object? stamp) {
     final instant = DateTime.tryParse('$stamp');
     if (instant == null || istanbulDay(instant) != day) return false;
@@ -87,7 +110,21 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
     if (source != 'Masa' && source != 'Gel-Al') continue;
     if (!include(o['createdAt'])) continue;
     final amount = orderTotalCents(o);
-    if (amount >= 0) add(source, amount);
+    if (amount < 0) continue;
+    if (source == 'Gel-Al') {
+      gelAlBooked += amount;
+      counts[source] = counts[source]! + 1;
+    } else {
+      add(source, amount);
+    }
+  }
+  for (final entry in gelAlReceiptEntries(state)) {
+    if (!include(entry.stamp)) continue;
+    if (entry.kind == 'Tahsilat' && entry.amount > 0) {
+      cents['Gel-Al'] = cents['Gel-Al']! + entry.amount;
+    } else if (entry.kind == 'İade' && entry.amount < 0) {
+      gelAlRefunds -= entry.amount;
+    }
   }
   // Use the exact same delivered-order invoice base and configured rates
   // as Finans. Monthly manual amounts cannot be allocated to a day.
@@ -104,6 +141,8 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
     channelCents: cents,
     channelOrders: counts,
     deliveryEstimates: List.unmodifiable(estimates),
+    gelAlBookedCents: gelAlBooked,
+    gelAlRefundCents: gelAlRefunds,
   );
 }
 
