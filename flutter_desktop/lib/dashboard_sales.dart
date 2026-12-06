@@ -6,6 +6,7 @@ import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 import 'overview_metrics.dart' show gelAlReceiptEntries;
+import 'platform_net.dart' show manualDailySources, validManualSalesDay;
 import 'trendyol_go_readonly.dart';
 
 /// Order counts by creation; Masa amounts by creation; Gel-Al gross
@@ -50,25 +51,31 @@ const _channels = <_Channel>[
 ];
 
 class _ChannelSale {
-  const _ChannelSale(this.channel, this.amount, this.localTime, {this.count = 1});
+  const _ChannelSale(this.channel, this.amount, this.localTime,
+      {this.count = 1, this.manual = false, this.countKnown = true});
 
   final int channel;
   final int amount, count;
+  final bool manual, countKnown;
   final DateTime localTime;
 }
 
 class _SalesBucket {
   _SalesBucket(this.label)
       : amounts = List<int>.filled(_channels.length, 0),
-        counts = List<int>.filled(_channels.length, 0);
+        counts = List<int>.filled(_channels.length, 0),
+        unknownCounts = List<bool>.filled(_channels.length, false);
 
   final String label;
   final List<int> amounts;
   final List<int> counts;
+  final List<bool> unknownCounts;
+  bool countIncomplete(Set<int> visible) => visible.any((i) => unknownCounts[i]);
 
   void add(_ChannelSale sale) {
     amounts[sale.channel] += sale.amount;
     counts[sale.channel] += sale.count;
+    if (!sale.countKnown) unknownCounts[sale.channel] = true;
   }
 
   int total(bool countsMode, Set<int> visible) {
@@ -121,6 +128,25 @@ class _DashboardSalesState extends State<DashboardSales> {
 
   List<_ChannelSale> _records() {
     final found = <_ChannelSale>[];
+    // A declaration replaces a platform/day, not an additional order.
+    // Keep date-only Istanbul wall time and never invent an order hour.
+    final overrides = <(String, String)>{};
+    final seen = <(String, String)>{};
+    for (final row in asMaps(widget.state['manualDailyPlatformSales'])) {
+      final source = row['source'], day = row['day'];
+      if (source is! String || !manualDailySources.contains(source) ||
+          day is! String || !validManualSalesDay(day) ||
+          !seen.add((source, day)) || row['voided'] == true) continue;
+      final amount = row['grossCents'], count = row['orderCount'];
+      if (amount is! int || amount < 0 ||
+          (count != null && (count is! int || count < 0))) continue;
+      overrides.add((source, day));
+      final i = _channels.indexWhere((c) => c.name == source);
+      final date = DateTime.parse(day);
+      found.add(_ChannelSale(i, amount, DateTime.utc(date.year, date.month, date.day),
+        count: count is int ? count : 0, manual: true, countKnown: count != null));
+    }
+    String wallDay(DateTime local) => local.toIso8601String().substring(0, 10);
     for (final order in asMaps(widget.state['orders'])) {
       if (order['cancelled'] == true ||
           order['testPackage'] == true ||
@@ -135,9 +161,9 @@ class _DashboardSalesState extends State<DashboardSales> {
       // Do not show unaccepted or incomplete future partner orders as sales.
       if (index >= 3 && order['status'] != 'Delivered') continue;
       final local = _turkeyLocal(order['createdAt']);
-      if (local == null) continue;
+      if (local == null || (index >= 3 && overrides.contains((source, wallDay(local))))) continue;
       final snapshot = order['platformSnapshot'];
-      final amount = index >= 3 && snapshot is Map
+      final amount = index >= 3 && snapshot is Map && snapshot['orderTotal'] != null
           ? cents(snapshot['orderTotal'])
           : orderTotalCents(order);
       if (amount < 0) continue;
@@ -151,7 +177,7 @@ class _DashboardSalesState extends State<DashboardSales> {
     for (final order in tgoOrders(widget.state)) {
       if (!tgoCountsAsSale(order)) continue;
       final local = _turkeyLocal(order['createdAt']);
-      if (local == null) continue;
+      if (local == null || overrides.contains(('Trendyol Go', wallDay(local)))) continue;
       final amount = order['totalCents'];
       if (amount is! int || amount < 0) continue;
       found.add(_ChannelSale(2, amount, local));
@@ -168,6 +194,11 @@ class _DashboardSalesState extends State<DashboardSales> {
           24,
           (h) => _SalesBucket(h.toString().padLeft(2, '0')),
         );
+        if (records.any((r) => r.manual &&
+            r.localTime.year == target.year && r.localTime.month == target.month &&
+            r.localTime.day == target.day)) {
+          buckets.add(_SalesBucket('Saat yok'));
+        }
       case _SalesPeriod.weekly:
         const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
         final start = DateTime.utc(
@@ -202,7 +233,7 @@ class _DashboardSalesState extends State<DashboardSales> {
           if (time.year == target.year &&
               time.month == target.month &&
               time.day == target.day) {
-            bucket = time.hour;
+            bucket = record.manual ? 24 : time.hour;
           }
         case _SalesPeriod.weekly:
           final date = DateTime.utc(time.year, time.month, time.day);
@@ -243,7 +274,7 @@ class _DashboardSalesState extends State<DashboardSales> {
     }
   }
 
-  Widget _sourceCard(_Channel channel, int amount, int count, double width) {
+  Widget _sourceCard(_Channel channel, int amount, int count, double width, {required bool countKnown}) {
     return SizedBox(
       width: width,
       child: Container(
@@ -287,7 +318,7 @@ class _DashboardSalesState extends State<DashboardSales> {
               ),
             ),
             const SizedBox(height: 4),
-            Text('$count sipariş',
+            Text(countKnown ? '$count sipariş' : 'Sipariş adedi bilinmiyor',
                 style: const TextStyle(color: NohutBrand.muted, fontSize: 12)),
           ],
         ),
@@ -303,14 +334,15 @@ class _DashboardSalesState extends State<DashboardSales> {
     ];
     final total = bucket.total(countsMode, visible);
     final filledHeight = peak <= 0 ? 0.0 : total / peak * height;
+    final incomplete = countsMode && bucket.countIncomplete(visible);
     final breakdown = selected.isEmpty
-        ? 'Sipariş yok'
+        ? (incomplete ? 'Sipariş adedi bilinmiyor' : 'Sipariş yok')
         : selected.map((i) =>
             '${_channels[i].name}: ${countsMode ? '${values[i]} sipariş' : formatTry(values[i])}'
           ).join('\n');
     return Tooltip(
       waitDuration: const Duration(milliseconds: 250),
-      message: '${bucket.label}\n$breakdown',
+      message: '${bucket.label}\n$breakdown${incomplete && selected.isNotEmpty ? '\nBazı sipariş adetleri bilinmiyor' : ''}',
       child: SizedBox(
         height: height,
         child: Align(
@@ -350,7 +382,7 @@ class _DashboardSalesState extends State<DashboardSales> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final minWidth = switch (period) {
-          _SalesPeriod.daily => 24 * 45.0,
+          _SalesPeriod.daily => buckets.length * 46.0,
           _SalesPeriod.weekly => 7 * 96.0,
           _SalesPeriod.monthly => 12 * 76.0,
         };
@@ -445,10 +477,12 @@ class _DashboardSalesState extends State<DashboardSales> {
     }
     final dailyTotal = today.amounts.fold<int>(0, (a, b) => a + b);
     final dailyCount = today.counts.fold<int>(0, (a, b) => a + b);
+    final dailyIncomplete = today.unknownCounts.any((v) => v);
     final buckets = _buckets(records);
     final selectedTotal = buckets.fold<int>(
       0, (sum, b) => sum + b.total(countsMode, visible),
     );
+    final countIncomplete = buckets.any((b) => b.countIncomplete(visible));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -482,7 +516,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                           fontSize: 31, fontWeight: FontWeight.w900,
                           color: NohutBrand.green,
                         )),
-                    Text('$dailyCount sipariş · ${widget.businessDay}',
+                    Text('${dailyIncomplete ? "En az " : ""}$dailyCount sipariş · ${widget.businessDay}',
                         style: const TextStyle(color: NohutBrand.muted)),
                   ],
                 ),
@@ -514,6 +548,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                 for (var i = 0; i < _channels.length; i++)
                   _sourceCard(
                     _channels[i], today.amounts[i], today.counts[i], cardWidth,
+                    countKnown: !today.unknownCounts[i],
                   ),
               ],
             );
@@ -622,7 +657,8 @@ class _DashboardSalesState extends State<DashboardSales> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Text(countsMode ? '$selectedTotal sipariş' : formatTry(selectedTotal),
+                    Text(countsMode ? '${countIncomplete ? "En az " : ""}$selectedTotal sipariş' : formatTry(selectedTotal),
+                        key: const ValueKey('chart-selected-total'),
                         style: const TextStyle(
                           color: NohutBrand.green, fontSize: 22,
                           fontWeight: FontWeight.w900,
@@ -632,6 +668,9 @@ class _DashboardSalesState extends State<DashboardSales> {
                         style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
                   ],
                 ),
+                if (countsMode && countIncomplete)
+                  const Text('Bazı manuel kayıtların sipariş adedi bilinmiyor.',
+                    style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
                 const SizedBox(height: 8),
                 GestureDetector(
                   behavior: HitTestBehavior.translucent,
@@ -681,10 +720,10 @@ class _DashboardSalesState extends State<DashboardSales> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Yerel kanallar: sipariş açılış tarihine göre toplam tutar '
-                  '(tahsilat değildir). Trendyol Go: teslim edilen gerçek siparişler. '
-                  'Yemeksepeti ve Migros Yemek: yalnızca kayıtlı, teslim edilmiş '
-                  'gerçek siparişler; demo verileri dahil değildir.',
+                  'Masa: sipariş açılışı. Gel-Al: tahsilat tarihi. Online: teslim edilmiş gerçek siparişler; '
+                  'manuel günlük ciro varsa o platformun API toplamının yerine geçer. '
+                  'Saat bilgisi olmayan manuel toplamlar Saat yok sütununda, haftalık ve aylık '
+                  'grafiklerde kendi gününde/ayında gösterilir. Demo verileri dahil değildir.',
                   style: TextStyle(fontSize: 11, color: NohutBrand.muted),
                 ),
               ],

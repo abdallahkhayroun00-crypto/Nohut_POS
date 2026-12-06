@@ -38,6 +38,12 @@ ChatGPT narrow PWA consumer claim, no competing backend migration. #104: cloud r
 
 Extend #109 with explicit PIN Değiştir / PIN’imi Unuttum from Yönetici login and trusted-device unlock. Reuse existing configured owner identity and owner-login BFF (fresh provider password + verified TOTP, same browser device ID, no signup/password change or account-wide PIN reset), matching strong five-digit PIN, clear secret fields, prevent concurrent form actions, require final owner/AAL2/PIN response before cookie. Failure logout scoped to attempted provider session. Personel displays contact-owner guidance, no owner-MFA bypass or duplicate activation. Synthetic BFF and happy-dom gate tests added. No live account changed, no production deployment; CI and physical owner login pending.
 
+## Owner request — Windows graphs, auto platform status, overview layout (2026-12-06)
+
+- ChatGPT follows #121 as a stacked change (do not merge before the account-date change). Local daily manual declarations already shown in overview are now included in daily/weekly/monthly Windows sales graphs. They replace the matching provider/day API values rather than add to them. Date-only declarations use an explicit Saat yok daily bucket; unknown counts are incomplete, not zero. No fabricated hourly demand, order records, ledger or cloud totals.
+- Platform Yönetimi and overview quick panel verify connected provider status on open and every minute; manual refresh remains available. No automatic store mutations, no overlap with toggle, failure status unknown, test/secondary fenced. Unconnected Migros/Yemeksepeti are not claimed as linked APIs.
+- Overview: KPI, live operations, platform status, full-width sales chart, channel mix/top products, financial details and reconciliation, staff performance. No unrelated navigation redesign. Synthetic chart and refresh tests authored, CI pending. Public QR unchanged.
+
 ## Rules (all agents)
 
 1. **Fetch first.** Before each iteration, read `main`, the open PRs and their latest CI, and this file.

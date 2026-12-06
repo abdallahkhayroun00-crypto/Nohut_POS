@@ -13,9 +13,9 @@ import 'package:nohut_falafel_desktop/trendyol_go_readonly.dart';
 const creds = TgoCredentials('10', 'k', 's', 'a@b.c');
 
 class Fake {
-  Fake(this.status, {this.stores = 1, this.applyPut = true, this.putCode = 200});
+  Fake(this.status, {this.stores = 1, this.applyPut = true, this.putCode = 200, this.getCode = 200});
   String status;
-  int stores, putCode;
+  int stores, putCode, getCode;
   bool applyPut;
   final puts = <(Uri, Object?)>[];
   int gets = 0;
@@ -26,7 +26,7 @@ class Fake {
       for (var i = 0; i < stores; i++)
         {'id': 100 + i, 'name': 'Sentetik $i', 'supplierId': 10, 'workingStatus': status},
     ];
-    return (status: 200, body: jsonEncode({'restaurants': list, 'totalPages': 1}));
+    return (status: getCode, body: jsonEncode({'restaurants': list, 'totalPages': 1}));
   });
 
   TgoMealAdmin admin() => TgoMealAdmin(creds, transport: (method, uri, body) async {
@@ -121,6 +121,20 @@ void main() {
       throwsA(isA<PlatformUnavailable>()));
     expect(f.puts, hasLength(1));
     expect((await tgo(c)).audit.single.outcome, 'failed');
+  });
+
+  test('failed read becomes unknown; automatic read recovers without write', () async {
+    final f = Fake('OPEN');
+    final c = control(f);
+    await c.refresh('trendyol_go');
+    f.getCode = 503;
+    await expectLater(c.refresh('trendyol_go'), throwsA(isA<PlatformUnavailable>()));
+    expect((await tgo(c)).working, PlatformWorking.unknown);
+    f.getCode = 200;
+    f.status = 'CLOSED';
+    await c.refresh('trendyol_go');
+    expect((await tgo(c)).working, PlatformWorking.closed);
+    expect(f.puts,isEmpty);
   });
 
   test('without credentials the card stays on the honest fallback', () async {
