@@ -43,7 +43,7 @@ function fakeSupabase() {
       if (body.p_code === 'K7M2P9' && body.p_pin === '58291') { pin = body.p_pin; return ok({ status: 'activated', pos_employee_id: 12 }); }
       return ok({ status: body.p_code === 'LOCKED9' ? 'too_many_attempts' : 'invalid_activation' });
     }
-    if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
+    if (path === '/auth/v1/logout?scope=local') return new Response(null, { status: 204 });
     if (path === '/auth/v1/user' && init?.method === 'PUT') { passwordChanged = body.password; return ok({}); }
     if (path === '/auth/v1/user') return ok({ factors: [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }] });
     if (path === '/auth/v1/factors/factor-1/challenge') return ok({ id: 'challenge-1' });
@@ -128,6 +128,38 @@ describe('Existing owner identity bridge', () => {
     const unlocked = await bff.handle(req('unlock',{client:'yonetici',pin:'58291'},{cookie:cookieOf(r)}),'unlock');
     expect(unlocked.status).toBe(200);
     expect(s.passwords).toHaveLength(1);
+  });
+  it('enrolled owner can use the normal username and PIN form without a new verification challenge', async () => {
+    const s = ownerFixture();
+    const bff = new LoginBff(ownerEnv,s.fetcher);
+    const enrolled = await bff.handle(req('owner-login',input),'owner-login');
+    expect(enrolled.status).toBe(200);
+    const before = s.calls.length;
+    const wrong = await bff.handle(req('login',{client:'yonetici',username:'owner1',pin:'83924'},
+      {cookie:cookieOf(enrolled)}),'login');
+    expect(wrong.status).toBe(403);
+    expect((await wrong.json()).accessToken).toBeUndefined();
+    const right = await bff.handle(req('login',{client:'yonetici',username:'Öwner1',pin:'58291'},
+      {cookie:cookieOf(wrong)}),'login');
+    expect(right.status).toBe(200);
+    expect((await right.json()).session.is_owner).toBe(true);
+    const calls = s.calls.slice(before);
+    expect(calls).toContain('/rest/v1/rpc/nohut_verify_pin');
+    expect(calls).not.toContain('/auth/v1/token?grant_type=password');
+    expect(calls).not.toContain('/auth/v1/factors/factor-1/challenge');
+    expect(calls).not.toContain('/rest/v1/rpc/nohut_set_pin');
+    expect(calls).not.toContain('/rest/v1/rpc/nohut_register_device');
+  });
+  it('normal owner login never releases a token to a mismatched provider or non-owner cookie', async () => {
+    for (const options of [{wrongUuid:true},{owner:false}]) {
+      const s = ownerFixture(options);
+      const bff = new LoginBff(ownerEnv,s.fetcher);
+      const r = await bff.handle(req('login',{client:'yonetici',username:'owner1',pin:'58291'},
+        {cookie:COOKIE+'=synthetic-foreign-cookie'}),'login');
+      expect(r.status).toBe(403);
+      expect((await r.json()).accessToken).toBeUndefined();
+      expect(s.calls).not.toContain('/rest/v1/rpc/nohut_verify_pin');
+    }
   });
   it('replaces only the browser PIN after fresh owner verification; failed TOTP does not write a PIN', async () => {
     const s = ownerFixture();
@@ -300,6 +332,8 @@ describe('Login BFF', () => {
     const out = await new LoginBff(env, s.fetcher).handle(req('logout', {}, { bearer: 'access-token-synthetic-9' }), 'logout');
     expect(out.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect(s.calls).toContain('/rest/v1/rpc/nohut_logout');
+    expect(s.calls).toContain('/auth/v1/logout?scope=local');
+    expect(s.calls).not.toContain('/auth/v1/logout');
     const none = await new LoginBff({}, s.fetcher).handle(req('login', { username: 'deniz', pin: '00000' }), 'login');
     expect(none.status).toBe(503);
     expect(readCookie(new Request(ORIGIN, { headers: { Cookie: `a=b; ${COOKIE}=abc` } }))).toBe('abc');

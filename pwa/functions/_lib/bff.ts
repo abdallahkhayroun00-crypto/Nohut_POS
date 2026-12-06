@@ -8,6 +8,8 @@
 // No secret is needed: only the Supabase URL and the PUBLISHABLE key.
 // Accounts are signed in as `<username>@<NOHUT_LOGIN_DOMAIN>` in Supabase Auth.
 
+import type { OwnerPinBroker } from './owner-pin-broker';
+
 export interface BffEnv {
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
@@ -103,6 +105,8 @@ export class LoginBff {
     private env: BffEnv,
     private fetcher: Fetcher = fetch,
     private throttle = new Throttle(),
+    // Review-only injection. Pages production entrypoint does not supply this.
+    private readonly ownerPinBroker?: OwnerPinBroker,
   ) {}
 
   private get base(): string {
@@ -170,7 +174,15 @@ export class LoginBff {
       if (!UUID.test(deviceId) || !CLIENTS.has(client)) throw new BffError(400, 'bad_request');
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       switch (action) {
-        case 'login': return await this.login(body, deviceId, client, ip);
+        // Presentation capability only. Cannot authenticate or grant anything.
+        // Keep the deployed legacy gate visible until both new login and
+        // recovery are independently validated. Review injection alone must
+        // not advertise a production-ready replacement.
+        case 'capabilities': return json(200, {
+          ownerPinLogin: false,
+          ownerPinRecovery: false,
+        });
+        case 'login': return await this.login(request, body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
@@ -269,10 +281,23 @@ export class LoginBff {
 
   /** Username + PIN (first login on a phone, or re-login). Registers this
    *  device and sets its daily PIN to the same value, then returns the session. */
-  private async login(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+  private async login(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
     const username = String(body.username ?? '').trim().toLowerCase();
     const pin = String(body.pin ?? '');
-    if (this.ownerAlias(username)) throw new BffError(401, 'owner_setup_required');
+    if (this.ownerAlias(username)) {
+      if (client !== 'yonetici' || !/^[0-9]{5}$/.test(pin))
+        throw new BffError(401, 'invalid_credentials');
+      // A previously enrolled owner may use the normal login form as well
+      // as the PIN-only gate. Never derive a provider password for an owner.
+      if (!readCookie(request)) {
+        if (!this.ownerPinBroker) throw new BffError(401, 'owner_setup_required');
+        const result = await this.ownerPinBroker.enroll({username,pin,deviceId,client});
+        if (!result.ok) throw new BffError(result.error === 'unavailable' ? 503 : 401, result.error);
+        return json(200, {session:result.profile,accessToken:result.session.accessToken,
+          expiresIn:result.session.expiresIn}, setCookie(result.session.refreshToken));
+      }
+      return this.unlock(request, body, deviceId, client, ip, true);
+    }
     if (!USERNAME.test(username) || !/^[0-9]{5,6}$/.test(pin)) throw new BffError(401, 'invalid_credentials');
     const t = await this.passwordTokens(username, await this.derive(pin, username), ip);
     const label = String(body.label ?? '').slice(0, 60);
@@ -318,7 +343,7 @@ export class LoginBff {
     if (verdict?.status === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
     if (verdict?.status !== 'activated') {
       this.throttle.fail(key);
-      await this.auth('logout', {}, t.access_token).catch(() => undefined);
+      await this.auth('logout?scope=local', {}, t.access_token).catch(() => undefined);
       throw new BffError(403, 'invalid_activation');
     }
     this.throttle.clear(key);
@@ -326,9 +351,18 @@ export class LoginBff {
     return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }
 
+  private async validOwnerEntry(w: any, access: string, deviceId: string): Promise<boolean> {
+    if (w.is_owner !== true || w.username !== this.env.NOHUT_OWNER_USERNAME || w.has_pin !== true) return false;
+    if (w.mfa === true) return true;
+    // AAL1 is not MFA. Only the review-injected path accepts the exact
+    // separately verified PIN-enrolled session for routine app access.
+    return !!this.ownerPinBroker && w.mfa === false &&
+      await this.rpc('nohut_owner_pin_session_status',{p_device_id:deviceId},access) === 'pin_session';
+  }
+
   /** Reopen or idle unlock: PIN before token. The refresh token is rotated
    *  either way; the access token is released only after the PIN is ok. */
-  private async unlock(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+  private async unlock(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string, requireOwner = false) {
     const refresh = readCookie(request);
     if (!refresh) throw new BffError(401, 'auth_required');
     const pin = String(body.pin ?? '');
@@ -338,10 +372,26 @@ export class LoginBff {
     try { t = await this.auth('token?grant_type=refresh_token', { refresh_token: refresh }); }
     catch { return json(401, { error: 'auth_required' }, clearCookie()); }
     const rotated = setCookie(t.refresh_token);
+    // Before consuming a PIN attempt, bind the cookie to the configured
+    // owner and current device. A staff cookie must not unlock an owner.
+    if (requireOwner) {
+      try {
+        const provider = await this.auth('user', undefined, t.access_token, 'GET');
+        const owner = await this.whoami(t.access_token, deviceId, client);
+        if (provider?.id !== this.env.NOHUT_OWNER_USER_ID ||
+            !await this.validOwnerEntry(owner,t.access_token,deviceId)) {
+          return json(403, { error: 'invalid_credentials' }, rotated);
+        }
+      } catch {
+        return json(403, { error: 'invalid_credentials' }, rotated);
+      }
+    }
     const verdict = await this.rpc('nohut_verify_pin', { p_device_id: deviceId, p_pin: pin }, t.access_token);
     if (verdict === 'ok') {
       this.throttle.clear(`pin|${ip}|${deviceId}`);
       const w = await this.whoami(t.access_token, deviceId, client);
+      if ((requireOwner || w.is_owner === true) && !await this.validOwnerEntry(w,t.access_token,deviceId))
+        return json(403, { error: 'invalid_credentials' }, rotated);
       return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, rotated);
     }
     if (verdict === 'wrong') {
@@ -349,7 +399,7 @@ export class LoginBff {
       return json(403, { error: 'invalid_pin' }, rotated);
     }
     // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
-    await this.auth('logout', {}, t.access_token).catch(() => undefined);
+    await this.auth('logout?scope=local', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
   }
 
@@ -407,7 +457,7 @@ export class LoginBff {
     const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
     if (access.length >= 20) {
       await this.rpc('nohut_logout', { p_device_id: deviceId }, access).catch(() => undefined);
-      await this.auth('logout', {}, access).catch(() => undefined);
+      await this.auth('logout?scope=local', {}, access).catch(() => undefined);
     }
     return json(200, { ok: true }, clearCookie());
   }
