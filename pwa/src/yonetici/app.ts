@@ -1,3 +1,4 @@
+import { notificationScreen } from '../shared/notifications';
 // Nohut Yönetici — restaurant management (spec §10.2, §22.2).
 // Default screen: Genel Bakış. Bulut/Yedek are Windows-only (§22.3).
 import { type Period, delta, inRange, peakHours, periodRange, samePeriodBefore, series, sum, toCsv, toDate } from '../shared/analytics';
@@ -613,6 +614,7 @@ function hesaplar(ctx: Ctx) {
 
 function daha(ctx: Ctx) {
   const items: [string, string, string, string?][] = [
+    ['bildirimler', 'Bildirimler', 'bell'],
     ['raporlar', 'Raporlar', 'report', 'reports.view'],
     ['hesaplar', 'Açık Hesaplar', 'wallet', 'accounts.view'],
     ['menu', 'Menü & Kampanya', 'menu', 'menu.view'],
@@ -644,7 +646,7 @@ export const yonetici: AppDef = {
     { id: 'daha', label: 'Daha Fazla', icon: 'more' },
   ],
   navOf: (route) =>
-    ({ raporlar: 'daha', hesaplar: 'daha', menu: 'daha', entegrasyonlar: 'daha', kullanicilar: 'daha', gecmis: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route,
+    ({ bildirimler: 'daha', raporlar: 'daha', hesaplar: 'daha', menu: 'daha', entegrasyonlar: 'daha', kullanicilar: 'daha', gecmis: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route,
   screen(route, _params, ctx) {
     switch (route) {
       case 'genel':
@@ -661,6 +663,8 @@ export const yonetici: AppDef = {
         return { title: 'Personel', body: personelScreen(ctx) };
       case 'daha':
         return { title: 'Daha Fazla', body: daha(ctx) };
+      case 'bildirimler':
+        return { title: 'Bildirimler', back: 'daha', body: notificationScreen(ctx) };
       case 'raporlar':
         return { title: 'Raporlar', back: 'daha', body: raporlar(ctx) };
       case 'hesaplar':

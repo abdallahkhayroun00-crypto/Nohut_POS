@@ -92,6 +92,11 @@ export function shell(
       : logo,
     h('div', { class: 'titles' }, h('span', { class: 'app' }, appName), h('h1', {}, screen.title)),
     screen.action ?? null,
+    !ctx.fixtures && screen.title !== 'Bildirimler' ? h('button', {
+      class: 'icon-btn', type: 'button', 'aria-label': 'Bildirimler',
+      onclick: () => ctx.go('bildirimler'),
+    }, ic('bell', 20), ctx.snap.notifications && ctx.snap.notifications.unreadCount > 0 ?
+      h('span', { class: 'tag' }, String(ctx.snap.notifications.unreadCount)) : null) : null,
     ctx.fixtures ? null : liveChip(),
     statusChip(ctx),
   );

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'expense_drafts.dart';
+import 'cloud_notifications.dart';
 import 'pos_api.dart';
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
@@ -33,6 +34,11 @@ class OwnerApi extends NohutApi {
     final meta = r['syncMeta'] is Map ? r['syncMeta'] as Map : const {};
     return {...Map<String, dynamic>.from(view), 'snapshotAt': meta['updatedAt'], 'revision': meta['sourceRevision']};
   }
+  Future<CloudNotificationFeed> cloudNotificationFeed() async {
+    if (!cloudMode) throw const FormatException('Bulut bağlantısı gerekli.');
+    return CloudNotificationFeed.parse(await cloud!.read('nohut_notifications_list', {'p_limit': 50}));
+  }
+
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
   bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
