@@ -391,4 +391,30 @@ void main() {
       expect(() => YemeksepetiStatement.parse(header + bad, now: now), throwsFormatException);
     }
   });
+
+  testWidgets('imported day shows reported net and read-only order detail', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 11, 30, 20);
+    final p = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-11-20,12:30,synthetic-a,20000,11731,delivered,\n'
+      '2026-11-20,13:30,synthetic-b,7000,,cancelled,', now: now);
+    p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: OverviewPanel(state: s, businessDay: '2026-11-20',
+        now: now, onNavigate: (_) {}, onEdit: (_) => false),
+    ))));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-platform-Yemeksepeti-net'))).data,
+      'Bildirilen Net: ${formatTry(11731)}');
+    expect(find.byKey(const ValueKey('import-yemeksepeti')), findsOneWidget);
+    final detail = find.byKey(const ValueKey('imported-yemeksepeti-orders'));
+    await tester.ensureVisible(detail);
+    await tester.tap(detail);
+    await tester.pumpAndSettle();
+    expect(find.text('12:30  ·  synthetic-a'), findsOneWidget);
+    expect(find.text('13:30  ·  synthetic-b'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
