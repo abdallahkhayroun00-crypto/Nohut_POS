@@ -503,6 +503,8 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 
 ## Claims (edit when you start or finish)
 
+- 2026-12-07 — ChatGPT: owner-directed security incident investigation for Chrome flagging exact #129 Setup. Isolated branch `chatgpt/setup-security-scan-129`; read-only download/identity and Windows Defender scan of existing artifact 16048875484, no execution, repackaging, distribution, bypass, paid signing or deployment. No competing Windows UI implementation. Scan evidence pending; independent review and publisher adjudication remain required.
+
 - 2026-12-06 — ChatGPT: owner-directed solo fix #120, branch `chatgpt/open-accounts-120` from #119. Windows Açık Hesaplar: primary-only date correction with explicit reason, stale/settled/future guard and local audit (original order creation, receipt ID and payments unchanged). Registered local-only date fields; non-sensitive old/new day audit uses the existing typed order-event path, free-text reason remains local. Genel Bakış Gel-Al Ciro and chart gross amounts use confirmed payment-day ledger entries (refunds deducted in estimated net headline, separate in gross chart); order counts and basket averages keep order-day semantics. Finans/Satış Analizi already use ledger receipts; no changes to those amounts. Added synthetic regression for late/partial collection, refunds, timezone boundary and audit privacy. CI/physical verification pending. This slice changes primary Windows; additional-PC mirror account date projection and editable mobile/PWA accounts are not shipped, no production migration or financial action.
 
 
