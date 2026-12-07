@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   exact-setup-defender:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 15
     env:
       ARTIFACT_ID: '16048875484'
@@ -24,8 +24,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $status = Get-MpComputerStatus
           $status | Select-Object AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMEngineVersion, AMProductVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          # Only strengthen protection on this disposable GitHub-hosted runner.
+          # Never relax policy, add exclusions, or change the restaurant PC.
+          if ($status.AMServiceEnabled -and $status.AntivirusEnabled -and !$status.RealTimeProtectionEnabled -and $status.AMRunningMode -eq 'Normal') {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            Start-Sleep -Seconds 8
+            $status = Get-MpComputerStatus
+          }
+          $status | Select-Object AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled | Format-List
           if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or $status.AMRunningMode -ne 'Normal') {
-            throw 'SCAN BLOCKED: active Defender with real-time protection is unavailable. No settings changed.'
+            throw 'SCAN BLOCKED: active Defender with real-time protection is unavailable; no protections relaxed.'
           }
           if ($null -eq $status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddHours(-48)) {
             Update-MpSignature
