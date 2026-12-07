@@ -6,6 +6,7 @@ import 'customer_accounts.dart';
 import 'dashboard_sales.dart';
 import 'overview_metrics.dart';
 import 'platform_net.dart';
+import 'imported_yemeksepeti_detail.dart';
 import 'pos_logic.dart';
 
 const _channelColors = <String, Color>{
@@ -1093,6 +1094,7 @@ class _ImportedYemeksepetiOrders extends StatelessWidget {
               final r = rows[i];
               final cancelled = r['status'] == 'cancelled';
               return ListTile(dense: true,
+                onTap: () => showImportedYemeksepetiDetails(context, day, r),
                 leading: Icon(cancelled ? Icons.cancel_outlined : Icons.check_circle_outline,
                   color: cancelled ? _down : _up),
                 title: Text('${r['time']}  ·  ${r['id']}'),
