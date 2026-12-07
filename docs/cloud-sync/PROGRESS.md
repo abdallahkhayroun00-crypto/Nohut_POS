@@ -503,6 +503,8 @@ Owner decision 2026-11-27: ChatGPT builds PR-05B (cloud functions), Claude build
 
 ## Claims (edit when you start or finish)
 
+- 2026-12-07 — ChatGPT: owner-approved narrow Windows overview change, `chatgpt/platform-comparison-cards`. Restore local same-clock KPI comparisons despite manual platform daily totals; add explicitly daily recorded all-channel comparisons and individual Trendyol Go, Yemeksepeti, Migros Yemek cards. #87 remains Claude's visual branch; rebase preserving this behavior, no competing redesign. No financial writes, sync, QR or production changes. Regression and CI pending.
+
 - 2026-12-06 — ChatGPT: owner-directed solo fix #120, branch `chatgpt/open-accounts-120` from #119. Windows Açık Hesaplar: primary-only date correction with explicit reason, stale/settled/future guard and local audit (original order creation, receipt ID and payments unchanged). Registered local-only date fields; non-sensitive old/new day audit uses the existing typed order-event path, free-text reason remains local. Genel Bakış Gel-Al Ciro and chart gross amounts use confirmed payment-day ledger entries (refunds deducted in estimated net headline, separate in gross chart); order counts and basket averages keep order-day semantics. Finans/Satış Analizi already use ledger receipts; no changes to those amounts. Added synthetic regression for late/partial collection, refunds, timezone boundary and audit privacy. CI/physical verification pending. This slice changes primary Windows; additional-PC mirror account date projection and editable mobile/PWA accounts are not shipped, no production migration or financial action.
 
 
