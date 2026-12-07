@@ -196,18 +196,27 @@ class YemeksepetiStatement {
   int get netCents => delivered.fold<int>(0, (sum, r) => sum + (r['netCents'] as int));
 
   static YemeksepetiStatement parse(String csv, {DateTime? now}) {
-    final lines = const LineSplitter().convert(csv.trim().replaceFirst('\uFEFF', ''));
-    if (lines.length < 2 || lines.length > 10001 ||
-        lines.first.trim() != 'date,time,id,gross_cents,net_cents,status,note') {
+    final records = _statementCsvRows(csv);
+    if (records.length < 2 || records.length > 10001) {
       throw const FormatException('CSV başlığı veya satır sayısı geçersiz.');
+    }
+    final header = records.first.map((v) => v.trim()).toList();
+    final compact = header.join(',') == 'date,time,id,gross_cents,net_cents,status,note';
+    const nativeRequired = ['Sipariş No', 'Sipariş Durumu',
+      'Siparişin Alındığı Zaman', 'Ara Toplam', 'Tahmini Kazanç'];
+    if (!compact && (header.toSet().length != header.length ||
+        !nativeRequired.every(header.contains))) {
+      throw const FormatException('Yemeksepeti orderDetails CSV başlığı geçersiz.');
     }
     final days = <String, List<Json>>{};
     final ids = <String>{};
     final today = istanbulDay(now ?? DateTime.now());
-    for (var i = 1; i < lines.length; i++) {
-      final parts = lines[i].trim().split(',');
+    for (var i = 1; i < records.length; i++) {
       final line = i + 1;
-      if (parts.length != 7) throw FormatException('Satır $line: sütun sayısı geçersiz.');
+      final row = records[i];
+      if (row.length != header.length) throw FormatException('Satır $line: sütun sayısı geçersiz.');
+      final parts = compact ? row.map((v) => v.trim()).toList()
+          : _nativeStatementParts(header, row, line);
       final day = parts[0], time = parts[1], id = parts[2], status = parts[5], note = parts[6];
       final gross = int.tryParse(parts[3]), net = int.tryParse(parts[4]);
       if (!validManualSalesDay(day) || day.compareTo(today) > 0 ||
@@ -273,4 +282,116 @@ class YemeksepetiStatement {
     }
     state['manualDailyPlatformSales'] = draft['manualDailyPlatformSales'];
   }
+}
+
+/// Decode quoted CSV fields (including embedded commas, quotes and line breaks)
+/// without treating unused provider columns as executable content or storing them.
+List<List<String>> _statementCsvRows(String raw) {
+  final csv = raw.startsWith('\uFEFF') ? raw.substring(1) : raw;
+  final records = <List<String>>[];
+  var row = <String>[];
+  final value = StringBuffer();
+  var quoted = false, closedQuote = false, started = false;
+  void field() {
+    row.add(value.toString());
+    value.clear();
+    closedQuote = false;
+    started = false;
+  }
+  void record() {
+    field();
+    if (row.any((v) => v.trim().isNotEmpty)) records.add(row);
+    row = <String>[];
+  }
+  for (var i = 0; i < csv.length; i++) {
+    final ch = csv[i];
+    if (quoted) {
+      if (ch == '"') {
+        if (i + 1 < csv.length && csv[i + 1] == '"') {
+          value.write('"'); i++;
+        } else {
+          quoted = false; closedQuote = true;
+        }
+      } else {
+        value.write(ch);
+      }
+    } else if (ch == ',' || ch == '\r' || ch == '\n') {
+      if (ch == ',') {
+        field();
+      } else {
+        if (ch == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++;
+        record();
+      }
+    } else if (ch == '"' && !started && !closedQuote) {
+      started = true; quoted = true;
+    } else {
+      if (closedQuote || ch == '"') {
+        throw const FormatException('CSV tırnak biçimi geçersiz.');
+      }
+      started = true;
+      value.write(ch);
+    }
+  }
+  if (quoted) throw const FormatException('CSV tırnak kapatılmamış.');
+  if (started || closedQuote || row.isNotEmpty) record();
+  return records;
+}
+
+/// The exported Turkish report uses decimal commas and optional grouping dots.
+/// Do not use floating point or the payout column (a different concept).
+int? _turkishReportCents(String text) {
+  final v = text.trim();
+  if (!RegExp(r'^(?:\d{1,9}|\d{1,3}(?:\.\d{3}){1,2})(?:,\d{1,2})?$').hasMatch(v)) return null;
+  final parts = v.replaceAll('.', '').split(',');
+  return int.parse(parts.first) * 100 +
+    (parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0);
+}
+
+List<String> _nativeStatementParts(List<String> header, List<String> row, int line) {
+  String col(String name) {
+    final index = header.indexOf(name);
+    return index < 0 ? '' : row[index].trim();
+  }
+  final stamp = col('Siparişin Alındığı Zaman');
+  final match = RegExp(r'^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$').firstMatch(stamp);
+  final rawStatus = col('Sipariş Durumu');
+  final status = rawStatus == 'Teslim Edildi' ? 'delivered'
+      : rawStatus == 'İptal Edildi' ? 'cancelled' : '';
+  final gross = _turkishReportCents(col('Ara Toplam'));
+  final net = status == 'delivered' ? _turkishReportCents(col('Tahmini Kazanç')) : null;
+  if (match == null || status.isEmpty || gross == null ||
+      (status == 'delivered' && net == null)) {
+    throw FormatException('Satır $line: tarih, tamamlanmış sipariş durumu veya tutar geçersiz.');
+  }
+  final waiting = _turkishReportCents(col('Sipariş Bekleme Gecikme Bedeli')) ?? 0;
+  final cancellation = _turkishReportCents(col('Önlenebilir iptal ücreti')) ?? 0;
+  return [match.group(1)!, match.group(2)!, col('Sipariş No'), '$gross',
+    net?.toString() ?? '', status,
+    status == 'cancelled' && cancellation > 0 ? 'preventable_cancel'
+      : waiting > 0 ? 'waiting_fee' : ''];
+}
+
+/// Exclude one imported order from this local declaration, keeping the entire
+/// preceding statement in history. Never touch live POS orders or payments.
+void excludeImportedYemeksepetiOrder(Json state, {
+  required String day, required String id, required String expectedUpdatedAt,
+  DateTime? now,
+}) {
+  final declaration = manualDailyPlatformSale(state, 'Yemeksepeti', day);
+  if (declaration == null || declaration['voided'] == true ||
+      declaration['updatedAt'] != expectedUpdatedAt ||
+      declaration['importedOrders'] is! List) {
+    throw const FormatException('Kayıt değişti. Yeniden açın.');
+  }
+  final existing = asMaps(declaration['importedOrders']);
+  if (existing.where((r) => r['id'] == id).length != 1) {
+    throw const FormatException('Sipariş bulunamadı.');
+  }
+  final remaining = existing.where((r) => r['id'] != id).toList();
+  final delivered = remaining.where((r) => r['status'] == 'delivered');
+  saveManualDailyPlatformSale(state, source: 'Yemeksepeti', day: day,
+    grossCents: delivered.fold<int>(0, (sum, r) => sum + (r['grossCents'] as int)),
+    orderCount: delivered.length,
+    reportedNetCents: delivered.fold<int>(0, (sum, r) => sum + (r['netCents'] as int)),
+    importedOrders: remaining, expectedUpdatedAt: expectedUpdatedAt, now: now);
 }
