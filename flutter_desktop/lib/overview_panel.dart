@@ -46,14 +46,22 @@ class OverviewPanel extends StatelessWidget {
     final clock = now ?? DateTime.now();
     final minute = istanbulMinuteOfDay(clock);
     final today = daySales(state, businessDay);
-    final yesterday = daySales(state, shiftDay(businessDay, -1),
-      untilMinute: minute);
-    final lastWeek = daySales(state, shiftDay(businessDay, -7),
-      untilMinute: minute);
-    final comparableYesterday = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -1));
-    final comparableWeek = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -7));
+    final yesterdayDay = shiftDay(businessDay, -1);
+    final lastWeekDay = shiftDay(businessDay, -7);
+    // Daily declarations have no clock time. Compare recorded daily totals
+    // with full historic days, and keep a separate strictly same-clock local
+    // comparison that never depends on any platform declaration or rate.
+    final yesterday = daySales(state, yesterdayDay);
+    final lastWeek = daySales(state, lastWeekDay);
+    final localToday = daySales(state, businessDay, untilMinute: minute);
+    final localYesterday = daySales(state, yesterdayDay, untilMinute: minute);
+    final localLastWeek = daySales(state, lastWeekDay, untilMinute: minute);
+    int localNet(DaySales sales) =>
+        sales.localRevenueCents - sales.gelAlRefundCents;
+    int? completeOrders(DaySales sales) =>
+        sales.orderCountComplete ? sales.orders : null;
+    int? localBasket(DaySales sales) =>
+        sales.localOrders == 0 ? null : sales.localAverageCents;
     final net = today.estimatedNetRevenueCents;
     final netAverage = today.estimatedNetAverageCents;
     String moneyOrUnknown(int? value) => value == null ? '—' : formatTry(value);
@@ -73,23 +81,29 @@ class OverviewPanel extends StatelessWidget {
             icon: Icons.payments_outlined,
             label: 'Bugünkü Net Ciro · Tahmini',
             value: moneyOrUnknown(net),
-            yesterday: comparableYesterday ? netChange(net, yesterday.estimatedNetRevenueCents) : null,
-            lastWeek: comparableWeek ? netChange(net, lastWeek.estimatedNetRevenueCents) : null,
+            yesterday: netChange(net, yesterday.estimatedNetRevenueCents),
+            lastWeek: netChange(net, lastWeek.estimatedNetRevenueCents),
+            localYesterday: percentChange(localNet(localToday), localNet(localYesterday)),
+            localLastWeek: percentChange(localNet(localToday), localNet(localLastWeek)),
             highlight: true,
           ),
           _Kpi(
             icon: Icons.receipt_long_outlined,
             label: 'Sipariş',
             value: today.orderCountComplete ? '${today.orders}' : '—',
-            yesterday: comparableYesterday ? percentChange(today.orders, yesterday.orders) : null,
-            lastWeek: comparableWeek ? percentChange(today.orders, lastWeek.orders) : null,
+            yesterday: netChange(completeOrders(today), completeOrders(yesterday)),
+            lastWeek: netChange(completeOrders(today), completeOrders(lastWeek)),
+            localYesterday: percentChange(localToday.localOrders, localYesterday.localOrders),
+            localLastWeek: percentChange(localToday.localOrders, localLastWeek.localOrders),
           ),
           _Kpi(
             icon: Icons.shopping_basket_outlined,
             label: 'Net Ortalama Sepet · Tahmini',
             value: moneyOrUnknown(netAverage),
-            yesterday: comparableYesterday ? netChange(netAverage, yesterday.estimatedNetAverageCents) : null,
-            lastWeek: comparableWeek ? netChange(netAverage, lastWeek.estimatedNetAverageCents) : null,
+            yesterday: netChange(netAverage, yesterday.estimatedNetAverageCents),
+            lastWeek: netChange(netAverage, lastWeek.estimatedNetAverageCents),
+            localYesterday: netChange(localBasket(localToday), localBasket(localYesterday)),
+            localLastWeek: netChange(localBasket(localToday), localBasket(localLastWeek)),
           ),
           _Kpi(
             icon: Icons.account_balance_wallet_outlined,
@@ -99,6 +113,23 @@ class OverviewPanel extends StatelessWidget {
                 'Kart ${formatTry(collected.cardCents)}'
                 '${collected.refundCents > 0 ? ' · İade ${formatTry(collected.refundCents)}' : ''}',
           ),
+        ]),
+        const SizedBox(height: 8),
+        const Text(
+          'Günlük: bugünkü kayıtlı toplamlar, geçmişin tam günüyle karşılaştırılır. '
+          'Masa + Gel-Al: üç gün de aynı saate kadar. '
+          '— : veri eksik veya karşılaştırma tabanı yok.',
+          style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        const SizedBox(height: 12),
+        const _SectionLabel('Online Platformlar · Günlük Ciro'),
+        const SizedBox(height: 8),
+        _Grid(minTileWidth: 240, equalHeight: true, children: [
+          for (final p in today.deliveryEstimates)
+            _PlatformSalesCard(
+              current: p,
+              yesterday: yesterday.deliveryEstimates.firstWhere((v) => v.source == p.source),
+              lastWeek: lastWeek.deliveryEstimates.firstWhere((v) => v.source == p.source),
+            ),
         ]),
         const SizedBox(height: 12),
         if (onlineWarning != null) ...[
@@ -286,7 +317,7 @@ class _Notice extends StatelessWidget {
 }
 
 class _Delta extends StatelessWidget {
-  const _Delta(this.label, this.change, {this.onDark = false});
+  const _Delta(this.label, this.change, {super.key, this.onDark = false});
   final String label;
   final double? change;
   final bool onDark;
@@ -325,13 +356,15 @@ class _Kpi extends StatelessWidget {
     required this.value,
     this.yesterday,
     this.lastWeek,
+    this.localYesterday,
+    this.localLastWeek,
     this.detail,
     this.highlight = false,
   });
   final IconData icon;
   final String label, value;
   final String? detail;
-  final double? yesterday, lastWeek;
+  final double? yesterday, lastWeek, localYesterday, localLastWeek;
   final bool highlight;
 
   @override
@@ -372,22 +405,77 @@ class _Kpi extends StatelessWidget {
           if (detail != null)
             Text(detail!,
               style: TextStyle(fontSize: 12, color: muted))
-          else
-            Wrap(
-              spacing: 12,
-              children: [
-                Tooltip(
-                  message: 'Dün aynı saate kadar',
-                  child: _Delta('Dün', yesterday, onDark: highlight),
-                ),
-                Tooltip(
-                  message: 'Geçen hafta aynı gün, aynı saate kadar',
-                  child: _Delta('Geçen hafta', lastWeek, onDark: highlight),
-                ),
-              ],
-            ),
+          else ...[
+            Text('Tüm kanallar · Günlük',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted)),
+            Wrap(spacing: 12, children: [
+              _Delta('Dün', yesterday, onDark: highlight,
+                key: ValueKey('overview-daily-$label-yesterday')),
+              _Delta('Geçen hafta', lastWeek, onDark: highlight,
+                key: ValueKey('overview-daily-$label-week')),
+            ]),
+            const SizedBox(height: 8),
+            Text('Masa + Gel-Al · Aynı saat',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted)),
+            Wrap(spacing: 12, children: [
+              _Delta('Dün', localYesterday, onDark: highlight,
+                key: ValueKey('overview-local-$label-yesterday')),
+              _Delta('Geçen hafta', localLastWeek, onDark: highlight,
+                key: ValueKey('overview-local-$label-week')),
+            ]),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// A platform's own recorded gross remains comparable even when the fee
+/// rate (or order count) is unknown. Missing records are not zero sales.
+class _PlatformSalesCard extends StatelessWidget {
+  const _PlatformSalesCard({required this.current, required this.yesterday,
+    required this.lastWeek});
+  final DeliveryNetEstimate current, yesterday, lastWeek;
+
+  bool recorded(DeliveryNetEstimate p) => p.manual || p.orderCount > 0;
+  double? grossChange(DeliveryNetEstimate previous) =>
+      recorded(current) && recorded(previous)
+        ? percentChange(current.grossCents, previous.grossCents) : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final known = recorded(current);
+    final source = current.source;
+    final rate = current.deductionPercent;
+    final net = current.estimatedNetCents;
+    return _Panel(
+      title: source,
+      trailing: Icon(Icons.delivery_dining_outlined,
+        color: _channelColors[source]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(known ? formatTry(current.grossCents) : '—',
+          key: ValueKey('overview-platform-$source-gross'),
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+        const Text('Brüt Ciro', style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        const SizedBox(height: 6),
+        Text('Tahmini Net: ${known && net != null ? formatTry(net) : '—'}',
+          key: ValueKey('overview-platform-$source-net'),
+          style: const TextStyle(fontWeight: FontWeight.w700, color: NohutBrand.green)),
+        Text('Kesinti: ${rate == null ? 'Belirtilmedi' : '%${rate.toString().replaceAll('.', ',')}'}'),
+        Text('Sipariş: ${known && current.orderCountKnown ? current.orderCount : '—'}'),
+        Text(current.manual ? 'Manuel günlük kayıt' :
+          known ? 'Kayıtlı teslim edilmiş siparişler' : 'Kayıt yok / veri doğrulanmadı',
+          style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        const SizedBox(height: 8),
+        const Text('Brüt günlük değişim',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        Wrap(spacing: 12, children: [
+          _Delta('Dün', grossChange(yesterday),
+            key: ValueKey('overview-platform-$source-yesterday')),
+          _Delta('Geçen hafta', grossChange(lastWeek),
+            key: ValueKey('overview-platform-$source-week')),
+        ]),
+      ]),
     );
   }
 }
