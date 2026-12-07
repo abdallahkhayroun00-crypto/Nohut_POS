@@ -229,8 +229,10 @@ class YemeksepetiStatement {
           !['', 'waiting_fee', 'preventable_cancel'].contains(note)) {
         throw FormatException('Satır $line: geçersiz veya yinelenen sipariş.');
       }
+      final details = compact ? <String, dynamic>{} : _nativeStatementDetails(header, row);
       (days[day] ??= []).add({'id': id, 'time': time, 'grossCents': gross,
-        'netCents': net, 'status': status, 'note': note});
+        'netCents': net, 'status': status, 'note': note,
+        if (details.isNotEmpty) 'reportDetails': details});
     }
     for (final day in days.values) {
       day.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
@@ -369,6 +371,44 @@ List<String> _nativeStatementParts(List<String> header, List<String> row, int li
     net?.toString() ?? '', status,
     status == 'cancelled' && cancellation > 0 ? 'preventable_cancel'
       : waiting > 0 ? 'waiting_fee' : ''];
+}
+
+
+/// Whitelist only order facts needed in the local archive. The product field
+/// is preserved verbatim (provider quantities and options, not guessed lines).
+/// Optional missing cells remain missing instead of inventing values.
+Json _nativeStatementDetails(List<String> header, List<String> row) {
+  final details = <String, dynamic>{};
+  const columns = <String, String>{
+    'products': 'Sipariş ürünleri',
+    'deliveryType': 'Teslimat türü',
+    'paymentType': 'Ödeme Türü',
+    'paymentMethod': 'Ödeme Yöntemi',
+    'acceptedAt': 'Kabul Edilme Zamanı',
+    'readyAt': 'Hazır Olma Zamanı',
+    'courierArrivedAt': 'Kuryenin Restorana Yaklaştığı Zaman',
+    'deliveredAt': 'Teslim Edilme Zamanı',
+    'cancelledAt': 'İptal Edilme Zamanı',
+  };
+  for (final entry in columns.entries) {
+    final i = header.indexOf(entry.value);
+    if (i >= 0 && row[i].trim().isNotEmpty) {
+      details[entry.key] = row[i].trim();
+    }
+  }
+  const moneyColumns = <String, String>{
+    'commissionCents': 'Komisyon',
+    'taxFeeCents': 'Vergi ücreti',
+    'discountCents': 'Toplam indirim',
+    'waitingFeeCents': 'Sipariş Bekleme Gecikme Bedeli',
+    'cancellationFeeCents': 'Önlenebilir iptal ücreti',
+  };
+  for (final entry in moneyColumns.entries) {
+    final i = header.indexOf(entry.value);
+    final amount = i < 0 ? null : _turkishReportCents(row[i]);
+    if (amount != null) details[entry.key] = amount;
+  }
+  return details;
 }
 
 /// Exclude one imported order from this local declaration, keeping the entire
