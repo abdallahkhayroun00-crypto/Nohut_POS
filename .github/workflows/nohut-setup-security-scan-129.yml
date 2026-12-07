@@ -1,0 +1,123 @@
+# One-off incident audit. Never install or execute the downloaded binary.
+name: Nohut Setup security incident 129
+on:
+  push:
+    branches: [chatgpt/setup-security-scan-129]
+    paths: ['.github/workflows/nohut-setup-security-scan-129.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  exact-setup-defender:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      ARTIFACT_ID: '16048875484'
+      EXPECTED_RUN: '47793240106'
+      EXPECTED_HEAD: '21127e59f68972e3ddb0bec504d3083c0f20b580'
+      ZIP_SHA256: '66da7f18441535f69ed17d24c6614bec7e393f4182e5a1a476de4759c4c7206a'
+      EXE_SHA256: 'c6b93ef85b1f985d18aed3c7ffa68fa29cd80dde58a606b8a88e1511d8eba88f'
+    steps:
+      - name: Require active Defender and current definitions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $status = Get-MpComputerStatus
+          $status | Select-Object AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMEngineVersion, AMProductVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          # Only strengthen protection on this disposable GitHub-hosted runner.
+          # Never relax policy, add exclusions, or change the restaurant PC.
+          if ($status.AMServiceEnabled -and $status.AntivirusEnabled -and !$status.RealTimeProtectionEnabled -and $status.AMRunningMode -eq 'Normal') {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            Start-Sleep -Seconds 8
+            $status = Get-MpComputerStatus
+          }
+          $status | Select-Object AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled | Format-List
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or $status.AMRunningMode -ne 'Normal') {
+            throw 'SCAN BLOCKED: active Defender with real-time protection is unavailable; no protections relaxed.'
+          }
+          if ($null -eq $status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddHours(-48)) {
+            Update-MpSignature
+            $status = Get-MpComputerStatus
+          }
+          if ($null -eq $status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddHours(-48)) {
+            throw 'SCAN BLOCKED: current Defender signatures are unavailable.'
+          }
+          $status | Select-Object AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          $root = Join-Path $env:RUNNER_TEMP 'nohut-incident-129'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          $baseline = @(Get-MpThreatDetection -ErrorAction Stop | ForEach-Object { [string]$_.DetectionID })
+          ConvertTo-Json -InputObject $baseline -Compress | Set-Content (Join-Path $root 'baseline.json')
+          # Keep the repository token out of the subsequent antivirus process.
+      - name: Retrieve exact original ZIP from GitHub Actions
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'nohut-incident-129'
+          $meta = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $meta.expired -or [string]$meta.workflow_run.id -ne $env:EXPECTED_RUN -or $meta.workflow_run.head_sha -ne $env:EXPECTED_HEAD -or $meta.digest -ne "sha256:$env:ZIP_SHA256") {
+            throw 'Artifact provenance mismatch; stop.'
+          }
+          $zip = Join-Path $root 'original.zip'
+          curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $env:GH_TOKEN" --header 'Accept: application/vnd.github+json' --output $zip "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID/zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed.' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          Write-Host "Original ZIP SHA256: $hash"
+          if ($hash -ne $env:ZIP_SHA256) { throw 'Original ZIP SHA256 mismatch.' }
+      - name: Scan ZIP and exact Setup without running either
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'nohut-incident-129'
+          $zip = Join-Path $root 'original.zip'
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $scanner = if ($mp) { $mp.FullName } else { Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          if (!(Test-Path -LiteralPath $scanner -PathType Leaf)) { throw 'SCAN BLOCKED: MpCmdRun unavailable.' }
+          function Invoke-VerifiedScan([string]$path, [string]$expected) {
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() -ne $expected) { throw 'File changed before scan.' }
+            & $scanner -Scan -ScanType 3 -File $path
+            $exitCode = $LASTEXITCODE
+            Write-Host "Defender scan exit code: $exitCode"
+            if ($exitCode -ne 0) { throw 'DEFENDER SCAN DID NOT PASS.' }
+            if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() -ne $expected) {
+              throw 'File missing or changed after scan; investigate detection or remediation.'
+            }
+          }
+          Invoke-VerifiedScan $zip $env:ZIP_SHA256
+          $extract = Join-Path $root 'extracted'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract
+          $entries = @(Get-ChildItem -LiteralPath $extract -Force)
+          if ($entries.Count -ne 2 -or @($entries | Where-Object { $_.PSIsContainer }).Count -ne 0 -or !(Test-Path -LiteralPath (Join-Path $extract 'SHA256SUMS.txt'))) {
+            throw 'Unexpected archive contents.'
+          }
+          $exe = Join-Path $extract 'NohutFalafelPOS-Setup.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          Write-Host "Setup EXE SHA256: $hash"
+          if ($hash -ne $env:EXE_SHA256) { throw 'Setup SHA256 mismatch.' }
+          Get-AuthenticodeSignature -LiteralPath $exe | Select-Object Status, StatusMessage | Format-List
+          Invoke-VerifiedScan $exe $env:EXE_SHA256
+          $status = Get-MpComputerStatus
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or $status.AMRunningMode -ne 'Normal') {
+            throw 'Defender protection became unavailable during scan.'
+          }
+          Write-Host 'Both scan commands completed; detection-history gate follows.'
+      - name: Fail on new Defender detections (including automatic remediation)
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'nohut-incident-129'
+          $baselinePath = Join-Path $root 'baseline.json'
+          if (!(Test-Path -LiteralPath $baselinePath)) {
+            Write-Host 'No valid pre-scan baseline; no clean verdict.'
+            exit 1
+          }
+          $baseline = @(Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json)
+          $new = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { [string]$_.DetectionID -notin $baseline })
+          if ($new.Count -gt 0) {
+            $new | Select-Object ThreatID, DetectionID, InitialDetectionTime, ActionSuccess | Format-List
+            Get-MpThreat | Where-Object { $_.ThreatID -in $new.ThreatID } | Select-Object ThreatID, ThreatName, SeverityID | Format-List
+            throw 'New Defender detection during incident audit; do not release.'
+          }
+          Write-Host 'No new Defender detection records reported. This is not a Google Safe Browsing verdict.'
