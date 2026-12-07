@@ -1041,9 +1041,11 @@ class _ImportedYemeksepetiOrders extends StatelessWidget {
   const _ImportedYemeksepetiOrders({required this.rows});
   final List<Json> rows;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(color: Colors.white,
-      border: Border.all(color: _border), borderRadius: BorderRadius.circular(12)),
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(side: const BorderSide(color: _border),
+      borderRadius: BorderRadius.circular(12)),
+    clipBehavior: Clip.antiAlias,
     child: ExpansionTile(
       key: const ValueKey('imported-yemeksepeti-orders'),
       title: const Text('Yemeksepeti · İçe Aktarılan Siparişler'),
