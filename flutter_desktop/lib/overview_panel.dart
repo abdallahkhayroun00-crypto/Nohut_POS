@@ -151,6 +151,12 @@ class OverviewPanel extends StatelessWidget {
               lastWeek: lastWeek.deliveryEstimates.firstWhere((v) => v.source == p.source),
             ),
         ]),
+        if (manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['voided'] != true &&
+            today.deliveryEstimates.any((p) => p.source == 'Yemeksepeti' && p.reportedNetCents != null)) ...[
+          const SizedBox(height: 8),
+          _ImportedYemeksepetiOrders(rows: asMaps(
+            manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['importedOrders'])),
+        ],
         const SizedBox(height: 12),
         if (onlineWarning != null) ...[
           _Notice(text: onlineWarning!),
@@ -493,13 +499,16 @@ class _PlatformSalesCard extends StatelessWidget {
         Text('${current.reportedNetCents != null ? 'Bildirilen Net' : 'Tahmini Net'}: ${known && net != null ? formatTry(net) : '—'}',
           key: ValueKey('overview-platform-$source-net'),
           style: const TextStyle(fontWeight: FontWeight.w700, color: NohutBrand.green)),
-        Text('Kesinti: ${rate == null ? 'Belirtilmedi' : '%${rate.toString().replaceAll('.', ',')}'}'),
-        Text('Sipariş: ${known && current.orderCountKnown ? current.orderCount : '—'}'),
+        Wrap(spacing: 12, runSpacing: 4, children: [
+          Text('Kesinti: ${rate == null ? '—' : '%${rate.toStringAsFixed(2).replaceAll('.', ',')}'}'),
+          Text('Sipariş: ${known && current.orderCountKnown ? current.orderCount : '—'}'),
+        ]),
         Text(current.reportedNetCents != null ? 'İçe aktarılan platform bildirimi' : current.manual ? 'Manuel günlük kayıt' :
           known ? 'Kayıtlı teslim edilmiş siparişler' : 'Kayıt yok / veri doğrulanmadı',
           style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 8),
         const Divider(height: 18, color: _border),
+        const Text('Brüt değişim', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
         Wrap(spacing: 12, children: [
           _Delta('Dün', grossChange(yesterday),
             key: ValueKey('overview-platform-$source-yesterday')),
@@ -1027,6 +1036,43 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
 }
 
 
+/// Read-only order-level evidence from the imported day, outside live POS orders.
+class _ImportedYemeksepetiOrders extends StatelessWidget {
+  const _ImportedYemeksepetiOrders({required this.rows});
+  final List<Json> rows;
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: Colors.white,
+      border: Border.all(color: _border), borderRadius: BorderRadius.circular(12)),
+    child: ExpansionTile(
+      key: const ValueKey('imported-yemeksepeti-orders'),
+      title: const Text('Yemeksepeti · İçe Aktarılan Siparişler'),
+      subtitle: Text('${rows.length} kayıt · yalnız görüntüleme'),
+      children: [
+        SizedBox(height: (rows.length * 64.0).clamp(64.0, 320.0).toDouble(),
+          child: ListView.builder(
+            itemCount: rows.length,
+            itemBuilder: (_, i) {
+              final r = rows[i];
+              final cancelled = r['status'] == 'cancelled';
+              return ListTile(dense: true,
+                leading: Icon(cancelled ? Icons.cancel_outlined : Icons.check_circle_outline,
+                  color: cancelled ? _down : _up),
+                title: Text('${r['time']}  ·  ${r['id']}'),
+                subtitle: Text(cancelled ? 'İptal Edildi' : 'Teslim Edildi'),
+                trailing: Column(mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text('Brüt ${formatTry(r['grossCents'] as int)}'),
+                    Text(cancelled ? 'Net —' : 'Net ${formatTry(r['netCents'] as int)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
+              );
+            })),
+      ],
+    ),
+  );
+}
+
 class _YemeksepetiImportDialog extends StatefulWidget {
   const _YemeksepetiImportDialog({required this.state, required this.onEdit});
   final Json state;
@@ -1075,6 +1121,7 @@ class _YemeksepetiImportDialogState extends State<_YemeksepetiImportDialog> {
             icon: const Icon(Icons.folder_open_outlined), label: const Text('CSV Dosyası Seç')),
           if (p != null) ...[
             const SizedBox(height: 12),
+            Text('${(p.days.keys.toList()..sort()).first} – ${(p.days.keys.toList()..sort()).last}'),
             Text('${p.days.length} gün · ${p.delivered.length} teslim · ${p.rows.length - p.delivered.length} iptal'),
             Text('Brüt: ${formatTry(p.grossCents)}'),
             Text('Bildirilen net: ${formatTry(p.netCents)}',
