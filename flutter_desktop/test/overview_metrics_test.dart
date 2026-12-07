@@ -6,6 +6,7 @@ import 'package:nohut_falafel_desktop/overview_metrics.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
 import 'package:nohut_falafel_desktop/platform_net.dart';
+import 'package:nohut_falafel_desktop/sync_field_registry.dart';
 
 // 2026-11-20 is the business day; Istanbul is UTC+3.
 String at(String day, int hour, [int minute = 0]) =>
@@ -438,6 +439,8 @@ void main() {
     expect(p.grossCents, 158000);
     expect(p.netCents, 95766);
     expect(p.rows.last['note'], 'preventable_cancel');
+    expect(p.rows.first['reportDetails']['products'], 'Demo, "extra"');
+    expect(p.rows.last['reportDetails']['cancellationFeeCents'], 1000);
     final s = emptyPosState();
     p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
     expect(daySales(s, '2026-12-01').estimatedOnlineNetCents, 95766);
@@ -528,6 +531,42 @@ void main() {
     await show(true, query: 'past', selectedDay: '2026-12-06');
     expect(find.text('test-past'), findsOneWidget);
     expect(find.text('test-cancel'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('native product details are searchable, shown on tap and kept local', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 12, 7);
+    final old = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-12-06,12:00,test-item,10000,6000,delivered,', now: now);
+    old.apply(s, expectedSnapshot: old.snapshot(s), now: now);
+    final p = YemeksepetiStatement.parse(
+      'Sipariş No,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç,Sipariş ürünleri,Ödeme Türü,Teslimat türü,Hazır Olma Zamanı,Komisyon\n'
+      'test-item,Teslim Edildi,2026-12-06 12:00,"100,00","60,00","2 Synthetic Wrap, 1 Synthetic Drink",Online,Platform,2026-12-06 12:10,"20,00"', now: now);
+    expect(p.existingDays(s), 1);
+    p.apply(s, expectedSnapshot: p.snapshot(s), replaceExisting: true,
+      now: now.add(const Duration(minutes: 1)));
+    expect(daySales(s, '2026-12-06').onlineGrossCents, 10000);
+    final r = asMaps(manualDailyPlatformSale(s, 'Yemeksepeti', '2026-12-06')!['importedOrders']).single;
+    expect(r['reportDetails']['products'], '2 Synthetic Wrap, 1 Synthetic Drink');
+    expect(r['reportDetails']['commissionCents'], 2000);
+    expect(unregisteredFieldPaths(s), isEmpty);
+    expect(projectForCloud(s).containsKey('manualDailyPlatformSales'), isFalse);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ImportedYemeksepetiArchive(
+      state: s, businessDay: '2026-12-07', history: true, query: 'wrap'))));
+    final row = find.byKey(const ValueKey('archive-detail-test-item'));
+    expect(row, findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Yemeksepeti · Sipariş Detayı'), findsOneWidget);
+    final product = tester.widget<SelectableText>(find.byKey(const ValueKey('imported-yemeksepeti-products')));
+    expect(product.data, '2 Synthetic Wrap, 1 Synthetic Drink');
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('2026-12-06 12:10'), findsOneWidget);
+    expect(find.text('Komisyon'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
