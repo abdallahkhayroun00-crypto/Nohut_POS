@@ -28,6 +28,10 @@ class DeliveryNetEstimate {
   /// Null means unverified; zero is a deliberate zero-fee setting.
   final double? deductionPercent;
 
+  double? get effectiveDeductionPercent => reportedNetCents == null
+      ? deductionPercent : grossCents == 0 ? null
+      : (grossCents - reportedNetCents!) * 100 / grossCents;
+
   int? get deductionCents => reportedNetCents != null
       ? grossCents - reportedNetCents! : deductionPercent == null ? null :
       (grossCents * deductionPercent! / 100).round();
