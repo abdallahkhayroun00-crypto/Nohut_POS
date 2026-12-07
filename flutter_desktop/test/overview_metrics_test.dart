@@ -165,6 +165,65 @@ void main() {
     expect(tester.widget<Text>(rate).data, 'Belirtilmedi');
   });
 
+  testWidgets('manual platform totals preserve local deltas and independent daily cards',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = state();
+    final now = DateTime.parse(at(day, 15));
+    s['settings'] = {'platformDeductionRates': {
+      'Trendyol Go': 38.4, 'Yemeksepeti': 25,
+    }};
+    (s['orders'] as List<Json>).add(
+      order(7, 'Masa', at('2026-11-13', 10), [('Synthetic', 330, 1)]));
+    saveManualDailyPlatformSale(s, source: 'Yemeksepeti', day: day,
+      grossCents: 20000, now: now);
+    saveManualDailyPlatformSale(s, source: 'Yemeksepeti', day: '2026-11-19',
+      grossCents: 10000, orderCount: 2, now: now);
+    saveManualDailyPlatformSale(s, source: 'Yemeksepeti', day: '2026-11-13',
+      grossCents: 40000, orderCount: 4, now: now);
+
+    Future<void> showOverview() => tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: OverviewPanel(
+        state: s, businessDay: day, onNavigate: (_) {}, now: now,
+      ))),
+    ));
+    Finder delta(String key, String value) => find.descendant(
+      of: find.byKey(ValueKey(key)), matching: find.text(value));
+    String label(String key) =>
+      tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+    await showOverview();
+    const net = 'Bugünkü Net Ciro · Tahmini';
+    expect(label('overview-kpi-$net'), formatTry(111800));
+    // Local yesterday excludes the 18:00 order; daily yesterday includes it.
+    expect(delta('overview-local-$net-yesterday', '%175'), findsOneWidget);
+    expect(delta('overview-local-$net-week', '%100'), findsOneWidget);
+    expect(delta('overview-daily-$net-yesterday', '%48'), findsOneWidget);
+    expect(delta('overview-daily-$net-week', '%77'), findsOneWidget);
+    expect(delta('overview-local-Sipariş-yesterday', '%200'), findsOneWidget);
+    expect(delta('overview-daily-Sipariş-yesterday', 'Dün —'), findsOneWidget);
+    expect(label('overview-kpi-Net Ortalama Sepet · Tahmini'), '—');
+    expect(label('overview-platform-Yemeksepeti-gross'), formatTry(20000));
+    expect(label('overview-platform-Yemeksepeti-net'), 'Tahmini Net: ${formatTry(15000)}');
+    expect(delta('overview-platform-Yemeksepeti-yesterday', '%100'), findsOneWidget);
+    expect(delta('overview-platform-Yemeksepeti-week', '%50'), findsOneWidget);
+    expect(label('overview-platform-Trendyol Go-gross'), formatTry(50000));
+    expect(label('overview-platform-Migros Yemek-gross'), '—');
+    expect(delta('overview-platform-Migros Yemek-yesterday', 'Dün —'), findsOneWidget);
+
+    // Missing commission only makes estimated net unknown. Gross and local
+    // changes still work and no missing count is silently treated as zero.
+    s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4}};
+    await showOverview();
+    expect(label('overview-kpi-$net'), '—');
+    expect(delta('overview-daily-$net-yesterday', 'Dün —'), findsOneWidget);
+    expect(delta('overview-local-$net-yesterday', '%175'), findsOneWidget);
+    expect(label('overview-platform-Yemeksepeti-net'), 'Tahmini Net: —');
+    expect(delta('overview-platform-Yemeksepeti-yesterday', '%100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('daily declaration replaces API amount and preserves edit history', () {
     final s = state();
     s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4, 'Migros Yemek': 25}};
