@@ -473,7 +473,8 @@ abstract class CommandTransport {
 /// Polls the transport, executes on Windows, reports after COMMIT.
 /// Single-flight; network calls never happen inside a SQLite transaction.
 class RemoteCommandWorker {
-  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform}) : _clock = clock ?? DateTime.now;
+  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform,
+    this.lifecycleAllowed}) : _clock = clock ?? DateTime.now;
 
   final PosStore store;
   final CommandTransport transport;
@@ -481,7 +482,26 @@ class RemoteCommandWorker {
   /// Delivery-platform caller; null while no integration can write.
   final PlatformCall? platform;
   final DateTime Function() _clock;
+  final bool Function()? lifecycleAllowed;
   Future<int>? _running;
+  DateTime? _lastSuccessfulCycle;
+  bool _stopped = false;
+
+  bool get _canRun => !_stopped && (lifecycleAllowed?.call() ?? true) && store.remoteExecutionAllowed;
+
+  /// Local evidence only, never a server-published heartbeat or a grant.
+  bool get locallyResponsive {
+    if (!_canRun || _lastSuccessfulCycle == null || lastError != null) return false;
+    final age = _clock().toUtc().difference(_lastSuccessfulCycle!);
+    return !age.isNegative && age < const Duration(seconds: 15);
+  }
+
+  /// Fence immediately, then drain before the caller closes the store/transport.
+  Future<void> stop() async {
+    _stopped = true;
+    _lastSuccessfulCycle = null;
+    await _running;
+  }
 
   /// Last error from the transport (shown as "Bekleyen işlemler" status).
   Object? lastError;
@@ -489,33 +509,44 @@ class RemoteCommandWorker {
   Future<int> runOnce({int max = 20}) => _running ??= _run(max).whenComplete(() => _running = null);
 
   Future<int> _run(int max) async {
-    if (!store.remoteExecutionAllowed) return 0;
+    if (!_canRun) { _lastSuccessfulCycle = null; return 0; }
     var done = 0;
     try {
       for (final report in store.pendingRemoteReports()) {
+        if (!_canRun) return done;
         await transport.reportReceipt(report['request_id'] as String,
             report['envelope_sha256'] as String, report['result'] as Map<String, dynamic>);
+        if (!_canRun) return done;
         store.acknowledgeRemoteReport(report['request_id'] as String, report['envelope_sha256'] as String);
         done++;
       }
+      if (!_canRun) return done;
       final batch = await transport.claim(max: max);
+      if (!_canRun) return done;
       for (final claim in batch) {
+        if (!_canRun) return done;
         if (claim.generation < 1 || !_clock().toUtc().isBefore(claim.leaseUntil) || !await transport.validate(claim)) {
           continue;
         }
         // The validation request can itself use the remainder of a lease.
+        if (!_canRun) return done;
         if (!_clock().toUtc().isBefore(claim.leaseUntil)) continue;
         final envelope = claim.envelope;
         final result = await executeRemoteCommandAsync(store, envelope, platform: platform, now: _clock(),
-            executionGuard: () => _clock().toUtc().isBefore(claim.leaseUntil));
+            executionGuard: () => _canRun && _clock().toUtc().isBefore(claim.leaseUntil));
         // Local state is committed (or nothing changed) before reporting.
+        if (!_canRun) return done;
         await transport.complete(claim, result.toJson());
+        if (!_canRun) return done;
         store.acknowledgeRemoteReport(claim.requestId, envelopeSha256(envelope));
         done++;
       }
-      lastError = null;
+      if (_canRun) { lastError = null; _lastSuccessfulCycle = _clock().toUtc(); }
     } catch (e) {
+      _lastSuccessfulCycle = null;
       lastError = e;
+    } finally {
+      if (!_canRun) _lastSuccessfulCycle = null;
     }
     return done;
   }

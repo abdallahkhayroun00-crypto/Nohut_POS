@@ -1,5 +1,6 @@
 // Phase 5: remote commands executed by the Windows authority (spec §11.2,
 // §20.3, §22.3). Synthetic data only.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -351,6 +352,45 @@ void main() {
   });
 
   group('worker', () {
+    test('local responsiveness requires a successful poll and expires', () async {
+      var now = t0;
+      final w = RemoteCommandWorker(store, _FakeTransport([]), clock: () => now);
+      expect(w.locallyResponsive, false);
+      await w.runOnce();
+      expect(w.locallyResponsive, true);
+      now = now.add(const Duration(seconds: 15));
+      expect(w.locallyResponsive, false);
+      await w.stop();
+      expect(await w.runOnce(), 0);
+    });
+    test('lifecycle fence raised during claim prevents any execution', () async {
+      var active = true;
+      final transport = _FakeTransport([envelope('create_order', newOrder())]);
+      transport.claimGate = Completer<void>();
+      final w = RemoteCommandWorker(store, transport, clock: () => t0.add(const Duration(seconds: 1)),
+        lifecycleAllowed: () => active);
+      final run = w.runOnce();
+      active = false;
+      transport.claimGate!.complete();
+      expect(await run, 0);
+      expect(asMaps(store.read().data['orders']), isEmpty);
+      expect(transport.completed, isEmpty);
+      expect(w.locallyResponsive, false);
+    });
+    test('stop drains an in-flight validation and does not execute', () async {
+      final transport = _FakeTransport([envelope('create_order', newOrder())]);
+      transport.validateGate = Completer<void>();
+      final w = RemoteCommandWorker(store, transport, clock: () => t0.add(const Duration(seconds: 1)));
+      final run = w.runOnce();
+      await transport.validationStarted.future;
+      final stopped = w.stop();
+      transport.validateGate!.complete();
+      await stopped;
+      expect(await run, 0);
+      expect(asMaps(store.read().data['orders']), isEmpty);
+      expect(transport.completed, isEmpty);
+      expect(w.locallyResponsive, false);
+    });
     test('reports only after commit; a lost acknowledgement is safe', () async {
       final t = _FakeTransport([envelope('create_order', newOrder())]);
       final w = RemoteCommandWorker(store, t, clock: () => t0.add(const Duration(seconds: 1)));
@@ -371,13 +411,22 @@ class _FakeTransport implements CommandTransport {
   final List<Map<String, dynamic>> queue;
   final completed = <Map<String, dynamic>>[];
   bool failComplete = false;
+  Completer<void>? claimGate, validateGate;
+  final validationStarted = Completer<void>();
 
   @override
-  Future<List<CommandClaim>> claim({required int max}) async => queue.take(max).map((e) => CommandClaim(
+  Future<List<CommandClaim>> claim({required int max}) async {
+    await claimGate?.future;
+    return queue.take(max).map((e) => CommandClaim(
       envelope: e, generation: 1, leaseUntil: t0.add(const Duration(minutes: 1)))).toList();
+  }
 
   @override
-  Future<bool> validate(CommandClaim claim) async => true;
+  Future<bool> validate(CommandClaim claim) async {
+    if (!validationStarted.isCompleted) validationStarted.complete();
+    await validateGate?.future;
+    return true;
+  }
 
   @override
   Future<void> complete(CommandClaim claim, Map<String, dynamic> result) =>
