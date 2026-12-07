@@ -154,8 +154,10 @@ class OverviewPanel extends StatelessWidget {
         if (manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['voided'] != true &&
             today.deliveryEstimates.any((p) => p.source == 'Yemeksepeti' && p.reportedNetCents != null)) ...[
           const SizedBox(height: 8),
-          _ImportedYemeksepetiOrders(rows: asMaps(
-            manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['importedOrders'])),
+          _ImportedYemeksepetiOrders(
+            day: businessDay, onEdit: onEdit,
+            updatedAt: manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['updatedAt'] as String?,
+            rows: asMaps(manualDailyPlatformSale(state, 'Yemeksepeti', businessDay)?['importedOrders'])),
         ],
         const SizedBox(height: 12),
         if (onlineWarning != null) ...[
@@ -1026,8 +1028,17 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
         ],
       ))),
       actions: [
-        if (active) TextButton(onPressed: () => save(withdraw: true),
-          child: const Text('API Verisine Dön')),
+        if (active) TextButton(onPressed: () async {
+          final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+            title: const Text('Günlük Kaydı Sil'),
+            content: Text('$source · $day kaydı kaldırılacak. Eski değerler geçmişte saklanacak; varsa API verisine dönülecek.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil')),
+            ],
+          ));
+          if (confirmed == true && mounted) save(withdraw: true);
+        }, child: const Text('Günlük Kaydı Sil')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Vazgeç')),
         FilledButton(onPressed: save, child: const Text('Kaydet')),
       ],
@@ -1036,10 +1047,34 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
 }
 
 
-/// Read-only order-level evidence from the imported day, outside live POS orders.
+/// Imported order evidence; edit access only excludes local statement rows.
 class _ImportedYemeksepetiOrders extends StatelessWidget {
-  const _ImportedYemeksepetiOrders({required this.rows});
+  const _ImportedYemeksepetiOrders({required this.rows, required this.day,
+    this.updatedAt, this.onEdit});
   final List<Json> rows;
+  final String day;
+  final String? updatedAt;
+  final bool Function(void Function(Json state))? onEdit;
+
+  Future<void> exclude(BuildContext context, Json row) async {
+    final edit = onEdit;
+    final stamp = updatedAt;
+    if (edit == null || stamp == null) return;
+    final id = row['id'] as String;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('İçe Aktarılan Siparişi Sil'),
+      content: Text('$id yalnızca yerel Yemeksepeti kaydından kaldırılacak. '
+        'Günlük toplam yeniden hesaplanır; geçmiş korunur. Platformdaki sipariş iptal edilmez.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil')),
+      ],
+    ));
+    if (confirmed == true && context.mounted) {
+      edit((db) => excludeImportedYemeksepetiOrder(db, day: day,
+        id: id, expectedUpdatedAt: stamp));
+    }
+  }
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.white,
@@ -1049,7 +1084,7 @@ class _ImportedYemeksepetiOrders extends StatelessWidget {
     child: ExpansionTile(
       key: const ValueKey('imported-yemeksepeti-orders'),
       title: const Text('Yemeksepeti · İçe Aktarılan Siparişler'),
-      subtitle: Text('${rows.length} kayıt · yalnız görüntüleme'),
+      subtitle: Text('${rows.length} kayıt · ${onEdit == null ? 'yalnız görüntüleme' : 'yerel kayıtlar'}'),
       children: [
         SizedBox(height: (rows.length * 64.0).clamp(64.0, 320.0).toDouble(),
           child: ListView.builder(
@@ -1062,12 +1097,20 @@ class _ImportedYemeksepetiOrders extends StatelessWidget {
                   color: cancelled ? _down : _up),
                 title: Text('${r['time']}  ·  ${r['id']}'),
                 subtitle: Text(cancelled ? 'İptal Edildi' : 'Teslim Edildi'),
-                trailing: Column(mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text('Brüt ${formatTry(r['grossCents'] as int)}'),
-                    Text(cancelled ? 'Net —' : 'Net ${formatTry(r['netCents'] as int)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ]),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Column(mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text('Brüt ${formatTry(r['grossCents'] as int)}'),
+                      Text(cancelled ? 'Net —' : 'Net ${formatTry(r['netCents'] as int)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
+                  if (onEdit != null && updatedAt != null)
+                    IconButton(
+                      key: ValueKey('exclude-yemeksepeti-${r['id']}'),
+                      tooltip: 'İçe aktarılan kaydı sil',
+                      icon: const Icon(Icons.delete_outline, color: _down),
+                      onPressed: () => exclude(context, r)),
+                ]),
               );
             })),
       ],
@@ -1117,7 +1160,7 @@ class _YemeksepetiImportDialogState extends State<_YemeksepetiImportDialog> {
       content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Tam günlere ait platform bildirimini seçin. Brüt ve bildirilen net tutarlar korunur; iptaller satışa eklenmez.'),
+          const Text('Yemeksepeti orderDetails CSV dosyasını doğrudan seçin. Ara Toplam ve Tahmini Kazanç kullanılır; iptaller satışa eklenmez. Önceki özel CSV biçimi de desteklenir.'),
           const SizedBox(height: 12),
           OutlinedButton.icon(onPressed: loading ? null : choose,
             icon: const Icon(Icons.folder_open_outlined), label: const Text('CSV Dosyası Seç')),
@@ -1126,13 +1169,13 @@ class _YemeksepetiImportDialogState extends State<_YemeksepetiImportDialog> {
             Text('${(p.days.keys.toList()..sort()).first} – ${(p.days.keys.toList()..sort()).last}'),
             Text('${p.days.length} gün · ${p.delivered.length} teslim · ${p.rows.length - p.delivered.length} iptal'),
             Text('Brüt: ${formatTry(p.grossCents)}'),
-            Text('Bildirilen net: ${formatTry(p.netCents)}',
+            Text('Bildirilen net (Tahmini Kazanç): ${formatTry(p.netCents)}',
               style: const TextStyle(fontWeight: FontWeight.w800)),
             CheckboxListTile(contentPadding: EdgeInsets.zero, value: complete,
               title: const Text('Dosya, içindeki günlerin tüm Yemeksepeti siparişlerini içeriyor. API toplamlarının yerine geçeceğini onaylıyorum.'),
               onChanged: (v) => setState(() => complete = v ?? false)),
             if (conflicts > 0) CheckboxListTile(contentPadding: EdgeInsets.zero, value: replace,
-              title: Text('$conflicts mevcut günlük kaydı değiştir (eski veriler geçmişte korunur).'),
+              title: Text('$conflicts mevcut günlük kaydı kaldır ve CSV ile değiştir (eski değerler geçmişte korunur).'),
               onChanged: (v) => setState(() => replace = v ?? false)),
           ],
           if (error != null) Text(error!, style: const TextStyle(color: _down)),
