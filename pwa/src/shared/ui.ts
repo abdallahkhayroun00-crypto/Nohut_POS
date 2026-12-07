@@ -1,5 +1,6 @@
 // Small DOM toolkit + the application shell (app bar, status indicators,
 // bottom bar on phones / sidebar on tablets and desktops, sheets, toasts).
+import { liveChip } from './live';
 import type { CommandKind, CommandResult } from './commands';
 import { freshness } from './freshness';
 import { icon } from './icons';
@@ -91,6 +92,12 @@ export function shell(
       : logo,
     h('div', { class: 'titles' }, h('span', { class: 'app' }, appName), h('h1', {}, screen.title)),
     screen.action ?? null,
+    !ctx.fixtures && screen.title !== 'Bildirimler' ? h('button', {
+      class: 'icon-btn', type: 'button', 'aria-label': 'Bildirimler',
+      onclick: () => ctx.go('bildirimler'),
+    }, ic('bell', 20), ctx.snap.notifications && ctx.snap.notifications.unreadCount > 0 ?
+      h('span', { class: 'tag' }, String(ctx.snap.notifications.unreadCount)) : null) : null,
+    ctx.fixtures ? null : liveChip(),
     statusChip(ctx),
   );
   const banners: HTMLElement[] = [];

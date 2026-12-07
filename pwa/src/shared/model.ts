@@ -237,6 +237,13 @@ export interface Session {
   grants: string[];
 }
 
+export interface NotificationFeed {
+  items: { id: string; category: string; severity: string; title: string; body: string; createdAt: string; read: boolean }[];
+  unreadCount: number;
+  stale: boolean;
+  calculatedAt?: string;
+}
+
 /** One synchronized view, always with the time it describes. */
 export interface Snapshot {
   /** Empty when the server has not provided a trustworthy source timestamp. */
@@ -250,6 +257,8 @@ export interface Snapshot {
   session: Session;
   staff: StaffState;
   overview?: OwnerOverview;
+  /** Permission-filtered cloud feed; absent means unavailable, never empty. */
+  notifications?: NotificationFeed;
   month?: MonthView;
   /** Timestamp from the finance projection, not a global synchronization watermark. */
   financeAsOf?: string;

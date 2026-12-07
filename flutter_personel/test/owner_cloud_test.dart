@@ -136,7 +136,19 @@ void main() {
     expect(a['p_request_id'], matches(RegExp(r'^[0-9a-f-]{36}$')));
     expect((a['p_payload'] as Map)['cashCents'], 5000);
     expect((a['p_payload'] as Map).containsKey('requestId'), false);
-    await expectLater(api.request({'operation': 'managerWrite', 'requestId': 'x', 'action': 'other_create', 'data': {}}),
+    // Every other Finans write goes through the generic cloud command.
+    enqueued.clear();
+    Map<String, dynamic> exp() => {'operation': 'managerWrite', 'requestId': 'apkexpense0123456789abcdef', 'action': 'other_create',
+      'data': {'date': '2026-12-01', 'category': 'Diğer', 'name': 'Sentetik', 'amountCents': 1500, 'paymentMethod': 'Nakit'}};
+    final e1 = await api.request(exp());
+    await api.request(exp());
+    expect(e1['queued'], true);
+    expect(e1['pending'], true, reason: 'never shown as saved before Windows confirms');
+    expect(enqueued.map((e) => e['p_action']).toSet(), {'finance_write'});
+    expect(enqueued[0]['p_request_id'], enqueued[1]['p_request_id']);
+    expect((enqueued[0]['p_payload'] as Map)['action'], 'other_create');
+    expect(((enqueued[0]['p_payload'] as Map)['data'] as Map)['amountCents'], 1500);
+    await expectLater(api.request({'operation': 'managerWrite', 'requestId': 'x', 'action': 'drop_all', 'data': {}}),
         throwsA(isA<FormatException>()));
   });
 }

@@ -155,6 +155,13 @@ class CloudLink {
     return _rpc(fn, {'p_permission_version': v, ...args});
   }
 
+  /// Change markers only (no business data); drives the live reconciler.
+  Future<Map<String, String>> watermark() async {
+    final data = await _rpc('nohut_sync_watermark', {});
+    if (data['status'] != 'ok' || data['marks'] is! Map) throw const FormatException('Bulut verisi alınamadı.');
+    return {for (final e in (data['marks'] as Map).entries) if (e.value is String) '${e.key}': e.value as String};
+  }
+
   Future<Json?> ownerOverview(String? day) async {
     final data = await _rpc('nohut_owner_overview', {'p_day': day});
     return data['status'] == 'ok' && data['overview'] is Map ? Map<String, dynamic>.from(data['overview'] as Map) : null;

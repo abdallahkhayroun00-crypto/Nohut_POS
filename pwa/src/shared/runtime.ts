@@ -1,10 +1,13 @@
 // App runtime: hash routing, data loading, sign-in gate, rendering.
 import type { CloudState } from './cloud';
-import { cloudLabels } from './cloud';
+import { cloudLabels, readConfig } from './cloud';
+import { readNotifications } from './cloud-read';
 import type { Snapshot } from './model';
 import type { Client } from './permissions';
 import { applyTheme, readTheme } from './profile';
 import { SessionClient, authMessage, deviceId, hasStoredSession, validNewOwnerPin, type AuthResult } from './session';
+import { createLive, interactionBusy, watermarkReader } from './live';
+import type { LiveSync } from './live-sync';
 import { type DataSource, createSource } from './source';
 import { type Ctx, type NavItem, type Screen, closeSheet, h, ic, makeCan, shell } from './ui';
 
@@ -158,6 +161,11 @@ export async function run(app: AppDef) {
   let lastAuth: Extract<AuthResult, { ok: true }> | null = null;
   const session = new SessionClient(app.client);
 
+  let live: LiveSync | null = null;
+  const currentReadSession = () => (authed && lastAuth
+    ? { accessToken: session.accessToken, deviceId: deviceId(), client: (app.client === 'yonetici' ? 'yonetici' : 'personel') as 'yonetici' | 'personel', info: lastAuth.session }
+    : null);
+
   const render = () => {
     if (!snapshot) return;
     const { route, params } = parseRoute(location.hash, app.home);
@@ -205,7 +213,36 @@ export async function run(app: AppDef) {
     snapshot = state.snapshot;
     fixtures = state.fixtures;
     render();
+    // Real-time: only for a signed-in cloud session, never for synthetic fixtures.
+    if (!fixtures && !live) {
+      live = createLive({ read: watermarkReader(import.meta.env as Record<string, string | undefined>, currentReadSession), reload: load });
+      live.start();
+    }
   };
+
+  // Independent foreground poll: read receipts can change without a ledger
+  // watermark, and the watermark RPC may not yet be deployed. No background
+  // push or delivery claim. Never overwrite a newer snapshot or a new session.
+  let noticeInFlight = false;
+  const refreshNotifications = async () => {
+    if (noticeInFlight || fixtures || !snapshot || document.visibilityState !== 'visible' || interactionBusy()) return;
+    const current = snapshot;
+    const s = currentReadSession();
+    const cfg = readConfig(import.meta.env as Record<string, string | undefined>);
+    if (!s || !cfg) return;
+    noticeInFlight = true;
+    try {
+      const feed = await readNotifications(cfg, s);
+      const active = currentReadSession();
+      if (snapshot !== current || active?.accessToken !== s.accessToken || active.deviceId !== s.deviceId ||
+          document.visibilityState !== 'visible' || interactionBusy()) return;
+      if (JSON.stringify(current.notifications) !== JSON.stringify(feed)) {
+        snapshot = { ...current, notifications: feed };
+        render();
+      }
+    } finally { noticeInFlight = false; }
+  };
+  setInterval(() => void refreshNotifications(), 15000);
 
   window.addEventListener('hashchange', () => {
     window.scrollTo({ top: 0 });
@@ -213,7 +250,10 @@ export async function run(app: AppDef) {
   });
   window.addEventListener('online', load);
   window.addEventListener('offline', render);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && load());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { void load(); live?.start(); live?.poke(); } else live?.stop();
+  });
+  window.addEventListener('online', () => live?.poke());
   await load();
   if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
 }

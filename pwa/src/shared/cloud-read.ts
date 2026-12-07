@@ -2,7 +2,7 @@
 // database decides what this person may see (tables.view / menu.view). Only the
 // PUBLISHABLE key is used. Anything the server did not return is simply absent.
 import type { CloudConfig } from './cloud';
-import type { OwnerOverview, OverviewOrder, Snapshot, StaffState } from './model';
+import type { NotificationFeed, OwnerOverview, OverviewOrder, Snapshot, StaffState } from './model';
 import type { SessionInfo } from './session';
 import { readChannelSales } from './overview-channels';
 import { istanbulMonth, toFinanceMonth } from './finance-cloud-read';
@@ -81,6 +81,30 @@ async function rpc(cfg: CloudConfig, s: ReadSession, fn: string, args: Record<st
   return (await res.json()) as { status?: string; state?: unknown; overview?: unknown; view?: unknown; syncMeta?: unknown };
 }
 
+/** Reject malformed/partial data instead of pretending there are no alerts. */
+export function toNotificationFeed(raw: any): NotificationFeed | undefined {
+  if (!Array.isArray(raw?.items) || raw.items.length > 100 ||
+      !Number.isSafeInteger(raw.unreadCount) || raw.unreadCount < 0 ||
+      typeof raw.syncMeta?.stale !== 'boolean') return undefined;
+  const ids = new Set<string>();
+  const stamp = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+  for (const x of raw.items) {
+    if (!x || typeof x.id !== 'string' || !x.id || ids.has(x.id) ||
+        typeof x.category !== 'string' || typeof x.severity !== 'string' ||
+        typeof x.title !== 'string' || typeof x.body !== 'string' ||
+        !stamp(x.createdAt) || typeof x.read !== 'boolean') return undefined;
+    ids.add(x.id);
+  }
+  if (raw.unreadCount < raw.items.filter((x: any) => !x.read).length) return undefined;
+  return {
+    items: raw.items.map((x: any) => ({ id: x.id, category: x.category, severity: x.severity,
+      title: x.title, body: x.body, createdAt: x.createdAt, read: x.read })),
+    unreadCount: raw.unreadCount,
+    stale: raw.syncMeta.stale,
+    calculatedAt: stamp(raw.syncMeta.calculatedAt) ? raw.syncMeta.calculatedAt : undefined,
+  };
+}
+
 /** Strictly self-scoped response; do not expose payroll or private notes here. */
 export function toOwnWorkWeek(raw: any, employeeId: number): Snapshot['ownWorkWeek'] {
   const w = raw?.week;
@@ -102,6 +126,17 @@ export function toOwnWorkWeek(raw: any, employeeId: number): Snapshot['ownWorkWe
       dayOff: x.dayOff, endsNextDay: x.endsNextDay, updatedAt: stamp(x.updatedAt) ? x.updatedAt : undefined,
       note: typeof x.note === 'string' ? x.note : undefined })),
   };
+}
+
+/** The existing notification RPC can be refreshed independently of the dashboard. */
+export async function readNotifications(cfg: CloudConfig, s: ReadSession, fetcher: typeof fetch = (...a) => fetch(...a)) {
+  const version = s.info.permission_version;
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) ||
+      !(s.info.is_owner === true || s.info.grants?.includes('menu.view'))) return undefined;
+  const feed = await rpc(cfg, s, 'nohut_notifications_list', {
+    p_device_id: s.deviceId, p_client: s.client, p_permission_version: version, p_limit: 50,
+  }, fetcher).catch(() => null);
+  return toNotificationFeed(feed);
 }
 
 export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: typeof fetch = (...a) => fetch(...a), now = new Date()): Promise<Snapshot> {
@@ -132,6 +167,7 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
   let ownWorkWeek: Snapshot['ownWorkWeek'];
   const employeeId = s.info.employee_id;
   const permissionVersion = s.info.permission_version;
+  const notifications = await readNotifications(cfg, s, fetcher);
   if (s.client === 'personel' && typeof employeeId === 'number' &&
       typeof permissionVersion === 'number' && Number.isInteger(permissionVersion) &&
       s.info.grants?.includes('shifts.self')) {
@@ -159,6 +195,7 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     ...(overview ? { overview } : {}),
     ...(month ? { month } : {}),
     ...(financeAsOf ? { financeAsOf } : {}),
+    ...(notifications ? { notifications } : {}),
     ...(ownWorkWeek ? { ownWorkWeek } : {}),
   };
 }

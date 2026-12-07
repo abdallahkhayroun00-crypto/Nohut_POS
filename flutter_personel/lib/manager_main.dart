@@ -1,4 +1,6 @@
+import 'cloud_notifications.dart';
 import 'dart:async';
+import 'live_sync.dart';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -227,6 +229,8 @@ class _OwnerHomeState extends State<OwnerHome> {
   String day=ReportPeriod.day(ReportPeriod.today());
   Json? data,google,payroll;
   String? payrollError;
+  CloudNotificationFeed? noticeFeed;
+  bool noticeLoading=false;
   bool loading=false,offline=true,googleBusy=false;
   String? error,googleError;
   Timer? timer;
@@ -238,12 +242,21 @@ class _OwnerHomeState extends State<OwnerHome> {
   void initState(){
     super.initState();
     unawaited(refresh());
+    unawaited(loadNotifications());
     timer=Timer.periodic(const Duration(seconds:30),(_){
       if(!loading && widget.controller.online)unawaited(refresh());
+      unawaited(loadNotifications());
     });
+    final cloud=api.cloudMode?api.cloud:null;
+    if(cloud!=null){
+      live=LiveSync(read:cloud.watermark,onChange:(_)async{if(mounted){await loadNotifications();if(!loading)await refresh();}})
+        ..changes.stream.listen((_){if(mounted)setState((){});})
+        ..start();
+    }
   }
+  LiveSync? live;
   @override
-  void dispose(){timer?.cancel();super.dispose();}
+  void dispose(){timer?.cancel();live?.dispose();super.dispose();}
   Future<void> refresh() async {
     if(loading)return;
     final selected=day;
@@ -258,6 +271,32 @@ class _OwnerHomeState extends State<OwnerHome> {
     } catch(_){
       if(mounted)setState((){offline=true;error='Windows bağlantısı yok. Varsa son yerel kopya gösterilir.';});
     } finally {if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> loadNotifications() async {
+    if(!mounted || noticeLoading)return;
+    if(!api.cloudMode){if(noticeFeed!=null)setState(()=>noticeFeed=null);return;}
+    noticeLoading=true;
+    final cloud=api.cloud;
+    try {
+      final fresh=await api.cloudNotificationFeed();
+      if(mounted && api.cloudMode && identical(cloud,api.cloud))setState(()=>noticeFeed=fresh);
+    }catch(_){
+      if(mounted)setState(()=>noticeFeed=null);
+    }finally{noticeLoading=false;}
+  }
+  List<Widget> notificationBody(){
+    final feed=noticeFeed;
+    if(feed==null)return [notice('Bildirimler şu anda alınamıyor.')];
+    return [
+      if(feed.stale)notice('Son eşitlenen bildirimler · güncellik doğrulanmadı.'),
+      Text('${feed.unreadCount} okunmamış · Son ${feed.items.length} bildirim'),
+      if(feed.items.isEmpty)notice('Bildirim yok.'),
+      for(final e in feed.items)Card(child:ListTile(
+        leading:Icon(e.read?Icons.notifications_none:Icons.notifications_active_outlined),
+        title:Text(e.title),
+        subtitle:Text('${e.body}\n${e.createdAt.toUtc().add(const Duration(hours:3)).toString().substring(0,16)}'),
+        trailing:Text(e.read?'Okundu':'Yeni'))),
+    ];
   }
   /// The weekly payroll panel (§24.6) on Ana Sayfa: last week's Windows
   /// rows, read-only here; payments are recorded on the payroll page.
@@ -516,6 +555,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   List<Widget> body(){
     switch(section){
+      case 'notifications':return notificationBody();
       case 'dashboard':
         final cash=data?['cashCents'],card=data?['cardCents'];
         return [
@@ -693,21 +733,25 @@ class _OwnerHomeState extends State<OwnerHome> {
     final barIndex=_bar.indexWhere((b)=>b.$1==section);
     return Scaffold(
       key:scaffoldKey,
-      appBar:AppBar(title:Text(sectionLabel(section)),
+      appBar:AppBar(title:Text(section=='notifications'?'Bildirimler':sectionLabel(section)),
         actionsPadding:const EdgeInsets.only(right:6),
-        actions:[IconButton(tooltip:'Yenile',onPressed:loading?null:()async{
-          await widget.controller.refresh();await refresh();
+        actions:[if(api.cloudMode)IconButton(tooltip:'Bildirimler',onPressed:(){setState(()=>section='notifications');unawaited(loadNotifications());},icon:Badge(label:Text('${noticeFeed?.unreadCount??0}'),isLabelVisible:(noticeFeed?.unreadCount??0)>0,child:const Icon(Icons.notifications_outlined))),
+          IconButton(tooltip:'Yenile',onPressed:loading?null:()async{
+          await widget.controller.refresh();await refresh();await loadNotifications();
         },icon:const Icon(Icons.refresh))]),
       drawer:wide?null:Drawer(child:menu(true)),
       body:Row(children:[
         if(wide)SizedBox(width:244,child:menu(false)),
         Expanded(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1100),
           child:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-            if(section!='settings')Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            if(section!='settings' && section!='notifications')Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
               ActionChip(avatar:const Icon(Icons.calendar_today,size:17),onPressed:loading?null:pickDay,
                 label:Text(day==ReportPeriod.day(ReportPeriod.today())?'Bugün':dayLabel(day))),
               NohutPill(offline?'Çevrimdışı kopya':'Windows bağlı',
                 tone:offline?NohutTone.warning:NohutTone.success,icon:offline?Icons.cloud_off_outlined:Icons.lan_outlined),
+              if(live!=null)NohutPill(live!.label(),key:const ValueKey('live-status'),
+                tone:live!.status==LiveStatus.retrying?NohutTone.warning:NohutTone.success,
+                icon:live!.status==LiveStatus.retrying?Icons.sync_problem_outlined:Icons.sync),
             ]),
             const SizedBox(height:8),
             if(loading)const Padding(padding:EdgeInsets.only(bottom:8),child:LinearProgressIndicator()),
