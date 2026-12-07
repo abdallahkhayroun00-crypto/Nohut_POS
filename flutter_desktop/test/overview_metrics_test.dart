@@ -415,6 +415,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12:30  ·  synthetic-a'), findsOneWidget);
     expect(find.text('13:30  ·  synthetic-b'), findsOneWidget);
+    final remove = find.byKey(const ValueKey('exclude-yemeksepeti-synthetic-a'));
+    expect(remove, findsOneWidget);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('İçe Aktarılan Siparişi Sil'), findsOneWidget);
+    await tester.tap(find.text('Vazgeç'));
+    await tester.pumpAndSettle();
+    expect(find.text('12:30  ·  synthetic-a'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('native orderDetails Turkish CSV handles BOM, quoting, decimals and cancellations', () {
+    const csv = '\uFEFFRestoran Adı,Sipariş No,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç,Ödeme tutarı,Önlenebilir iptal ücreti,Sipariş ürünleri\r\n'
+      'Demo,test-a,Teslim Edildi,2026-12-01 12:35,"1.580,00","957,66","900,00","0,00","Demo, ""extra"""\r\n'
+      'Demo,test-b,İptal Edildi,2026-12-01 13:15,"420,00",,,"10,00",Demo\r\n';
+    final now = DateTime.utc(2026, 12, 7, 12);
+    final p = YemeksepetiStatement.parse(csv, now: now);
+    expect(p.rows.length, 2);
+    expect(p.delivered.length, 1);
+    expect(p.grossCents, 158000);
+    expect(p.netCents, 95766);
+    expect(p.rows.last['note'], 'preventable_cancel');
+    final s = emptyPosState();
+    p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+    expect(daySales(s, '2026-12-01').estimatedOnlineNetCents, 95766);
+    expect(asMaps(s['orders']), isEmpty);
+    expect(() => YemeksepetiStatement.parse(csv.replaceFirst('Teslim Edildi', 'Hazırlanıyor'), now: now), throwsFormatException);
+    expect(() => YemeksepetiStatement.parse(csv.replaceFirst('"957,66"', '"oops"'), now: now), throwsFormatException);
+  });
+
+  test('native CSV atomically replaces seven old manual days and retains history', () {
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 12, 7, 12);
+    final lines = <String>['Sipariş No,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç'];
+    for (var i = 1; i <= 7; i++) {
+      final day = '2026-12-0$i';
+      saveManualDailyPlatformSale(s, source: 'Yemeksepeti', day: day,
+        grossCents: 9000, now: now);
+      lines.add('test-$i,Teslim Edildi,$day 11:00,"100,00","60,00"');
+    }
+    final p = YemeksepetiStatement.parse(lines.join('\n'), now: now);
+    final before = p.snapshot(s);
+    expect(p.existingDays(s), 7);
+    expect(() => p.apply(s, expectedSnapshot: before, now: now), throwsFormatException);
+    expect(p.snapshot(s), before);
+    p.apply(s, expectedSnapshot: before, replaceExisting: true, now: now.add(const Duration(minutes: 1)));
+    expect(p.existingDays(s), 0);
+    for (var i = 1; i <= 7; i++) {
+      final day = '2026-12-0$i';
+      expect(daySales(s, day).onlineGrossCents, 10000);
+      expect(daySales(s, day).estimatedOnlineNetCents, 6000);
+      expect(asMaps(manualDailyPlatformSale(s, 'Yemeksepeti', day)!['history']).single['grossCents'], 9000);
+    }
+  });
+
+  test('single imported order exclusion recomputes totals, preserves audit, guards stale edit', () {
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 12, 7);
+    final p = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-12-01,12:00,test-a,10000,6000,delivered,\n'
+      '2026-12-01,13:00,test-b,12000,7000,delivered,', now: now);
+    p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+    final before = manualDailyPlatformSale(s, 'Yemeksepeti', '2026-12-01')!;
+    final stamp = before['updatedAt'] as String;
+    excludeImportedYemeksepetiOrder(s, day: '2026-12-01', id: 'test-a',
+      expectedUpdatedAt: stamp, now: now.add(const Duration(minutes: 1)));
+    expect(daySales(s, '2026-12-01').onlineGrossCents, 12000);
+    expect(daySales(s, '2026-12-01').estimatedOnlineNetCents, 7000);
+    expect(daySales(s, '2026-12-01').orders, 1);
+    final after = manualDailyPlatformSale(s, 'Yemeksepeti', '2026-12-01')!;
+    expect(asMaps(asMaps(after['history']).single['importedOrders']).length, 2);
+    expect(() => excludeImportedYemeksepetiOrder(s, day: '2026-12-01', id: 'test-b',
+      expectedUpdatedAt: stamp, now: now), throwsFormatException);
+    expect(p.existingDays(s), 1);
+    excludeImportedYemeksepetiOrder(s, day: '2026-12-01', id: 'test-b',
+      expectedUpdatedAt: after['updatedAt'] as String, now: now.add(const Duration(minutes: 2)));
+    expect(daySales(s, '2026-12-01').onlineGrossCents, 0);
+    expect(daySales(s, '2026-12-01').estimatedOnlineNetCents, 0);
+    expect(asMaps(s['orders']), isEmpty);
   });
 }
