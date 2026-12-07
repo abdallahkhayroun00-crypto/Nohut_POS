@@ -334,4 +334,61 @@ void main() {
     expect(peak?.orders, 2);
     expect(peakHour(emptyPosState(), day), isNull);
   });
+
+  test('statement import preserves exact net, cancellations and repeat safety', () {
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 11, 30, 20);
+    final statement = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-11-20,12:30,test-1,20000,11731,delivered,waiting_fee\n'
+      '2026-11-20,13:30,test-2,7000,,cancelled,preventable_cancel\n'
+      '2026-11-21,14:30,test-3,13000,8023,delivered,', now: now);
+    expect(statement.rows.length, 3);
+    expect(statement.delivered.length, 2);
+    expect(statement.grossCents, 33000);
+    expect(statement.netCents, 19754);
+    statement.apply(s, expectedSnapshot: statement.snapshot(s), now: now);
+    final sale = daySales(s, '2026-11-20');
+    expect(sale.onlineGrossCents, 20000);
+    expect(sale.estimatedOnlineNetCents, 11731);
+    expect(sale.orders, 1);
+    expect(asMaps(manualDailyPlatformSale(s, 'Yemeksepeti', '2026-11-20')!['importedOrders']).length, 2);
+    final before = statement.snapshot(s);
+    statement.apply(s, expectedSnapshot: before, now: now.add(const Duration(minutes: 1)));
+    expect(statement.snapshot(s), before);
+    expect(asMaps(s['orders']), isEmpty);
+  });
+
+  test('statement replacement is explicit and stale previews fail', () {
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 11, 30, 20);
+    final p = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-11-20,12:30,test-1,20000,12000,delivered,', now: now);
+    final old = p.snapshot(s);
+    saveManualDailyPlatformSale(s, source: 'Yemeksepeti', day: '2026-11-20',
+      grossCents: 5000, now: now);
+    expect(() => p.apply(s, expectedSnapshot: old, replaceExisting: true, now: now), throwsFormatException);
+    expect(p.existingDays(s), 1);
+    final fresh = p.snapshot(s);
+    expect(() => p.apply(s, expectedSnapshot: fresh, now: now), throwsFormatException);
+    expect(p.snapshot(s), fresh);
+    p.apply(s, expectedSnapshot: fresh, replaceExisting: true, now: now.add(const Duration(minutes: 1)));
+    expect(daySales(s, '2026-11-20').estimatedOnlineNetCents, 12000);
+    expect(asMaps(manualDailyPlatformSale(s, 'Yemeksepeti', '2026-11-20')!['history']).single['grossCents'], 5000);
+  });
+
+  test('statement rejects invalid cents, time, future dates and duplicate IDs', () {
+    const header = 'date,time,id,gross_cents,net_cents,status,note\n';
+    const valid = '2026-11-20,12:30,test-1,20000,12000,delivered,';
+    final now = DateTime.utc(2026, 11, 30);
+    for (final bad in [
+      '2026-11-20,25:30,test-1,20000,12000,delivered,',
+      '2026-11-20,12:30,test-1,20000,21000,delivered,',
+      '2027-11-20,12:30,test-1,20000,12000,delivered,',
+      '$valid\n$valid',
+    ]) {
+      expect(() => YemeksepetiStatement.parse(header + bad, now: now), throwsFormatException);
+    }
+  });
 }
