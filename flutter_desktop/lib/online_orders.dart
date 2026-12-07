@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
+import 'platform_net.dart';
+import 'imported_yemeksepeti_detail.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 
@@ -31,12 +33,16 @@ class OnlineOrders extends StatefulWidget {
     required this.orders,
     required this.onReprint,
     required this.initialSource,
+    this.statementState,
+    this.onEditStatement,
   });
 
   final TrendyolGoReadonly integration;
   final String businessDay, initialSource;
   final List<Json> orders;
   final ValueChanged<Json> onReprint;
+  final Json? statementState;
+  final bool Function(void Function(Json state))? onEditStatement;
 
   @override
   State<OnlineOrders> createState() => _OnlineOrdersState();
@@ -306,10 +312,10 @@ class _OnlineOrdersState extends State<OnlineOrders> {
 
     final search = TextField(
       key: ValueKey(history),
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         isDense: true,
-        hintText: 'Sipariş no veya kod ara',
-        prefixIcon: Icon(Icons.search, size: 20),
+        hintText: source == 'Yemeksepeti' ? 'Sipariş no veya ürün ara' : 'Sipariş no veya kod ara',
+        prefixIcon: const Icon(Icons.search, size: 20),
       ),
       onChanged: (value) =>
           setState(() => query = value.trim().toLowerCase()),
@@ -456,6 +462,14 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             ]),
           ),
         const SizedBox(height: 14),
+        if (source == 'Yemeksepeti' && widget.statementState != null) ...[
+          ImportedYemeksepetiArchive(state: widget.statementState!,
+            businessDay: widget.businessDay, history: history,
+            selectedDay: selectedDay, query: query, status: status,
+            onEdit: widget.onEditStatement),
+          const SizedBox(height: 14),
+        ],
+        if (source != 'Yemeksepeti' || orders.isNotEmpty || widget.statementState == null) ...[
         if (history)
           _HistoryList(orders: orders, onOpen: _openOrder)
         else ...[
@@ -524,6 +538,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             ),
           ],
         ],
+        ],
       ],
     );
   }
@@ -552,6 +567,109 @@ class _OnlineOrdersState extends State<OnlineOrders> {
   };
 }
 
+
+
+/// Historical statement rows are a separate local read model. They are not
+/// API packages or live orders and never enter operational lanes / printing.
+class ImportedYemeksepetiArchive extends StatelessWidget {
+  const ImportedYemeksepetiArchive({super.key, required this.state,
+    required this.businessDay, required this.history, this.selectedDay,
+    this.query = '', this.status = '', this.onEdit});
+  final Json state;
+  final String businessDay, query, status;
+  final bool history;
+  final String? selectedDay;
+  final bool Function(void Function(Json state))? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <({String day, String stamp, Json row})>[];
+    for (final declaration in asMaps(state['manualDailyPlatformSales'])) {
+      if (declaration['source'] != 'Yemeksepeti' || declaration['voided'] == true) continue;
+      final day = declaration['day'];
+      final stamp = declaration['updatedAt'];
+      if (day is! String || stamp is! String ||
+          (!history && day != businessDay) ||
+          (history && (day.compareTo(businessDay) >= 0 ||
+            (selectedDay != null && selectedDay != day)))) continue;
+      for (final row in asMaps(declaration['importedOrders'])) {
+        final orderStatus = row['status'] == 'delivered' ? 'Delivered' : 'Cancelled';
+        if (history && status.isNotEmpty && status != orderStatus) continue;
+        if (!'${row['id']}'.toLowerCase().contains(query.toLowerCase()) &&
+            !importedYemeksepetiProducts(row).toLowerCase().contains(query.toLowerCase())) continue;
+        rows.add((day: day, stamp: stamp, row: row));
+      }
+    }
+    rows.sort((a, b) => '${b.day} ${b.row['time']}'.compareTo('${a.day} ${a.row['time']}'));
+    final delivered = rows.where((r) => r.row['status'] == 'delivered');
+    final gross = delivered.fold<int>(0, (sum, r) => sum + (r.row['grossCents'] as int));
+    final net = delivered.fold<int>(0, (sum, r) => sum + (r.row['netCents'] as int));
+    return Card(
+      key: const ValueKey('yemeksepeti-imported-archive'),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: const EdgeInsets.all(12), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Yemeksepeti · İçe Aktarılan Siparişler',
+            style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('${rows.length} kayıt · ${delivered.length} teslim · ${rows.length - delivered.length} iptal'),
+          Text('Brüt ${formatTry(gross)} · Bildirilen net ${formatTry(net)}',
+            style: const TextStyle(fontWeight: FontWeight.w700, color: NohutBrand.green)),
+          const Text('Yerel CSV arşivi · canlı sipariş, yazdırma veya platform işlemi değildir.',
+            style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          const Divider(),
+          if (rows.isEmpty)
+            const Padding(padding: EdgeInsets.all(12), child: Text('Bu filtrede içe aktarılan sipariş yok.'))
+          else SizedBox(height: (rows.length * 90.0).clamp(68.0, 540.0).toDouble(),
+            child: ListView.builder(itemCount: rows.length, itemBuilder: (context, i) {
+              final entry = rows[i];
+              final row = entry.row;
+              final id = row['id'] as String;
+              final cancelled = row['status'] != 'delivered';
+              final products = importedYemeksepetiProducts(row);
+              return ListTile(
+                key: ValueKey('archive-detail-$id'),
+                onTap: () => showImportedYemeksepetiDetails(context, entry.day, row),
+                isThreeLine: products.isNotEmpty,
+                leading: Icon(cancelled ? Icons.cancel_outlined : Icons.check_circle_outline,
+                  color: cancelled ? const Color(0xffB3261E) : NohutBrand.green),
+                title: Text(id),
+                subtitle: Text('${entry.day} ${row['time']} · ${cancelled ? 'İptal Edildi' : 'Teslim Edildi'}'
+                  '${products.isEmpty ? '' : '\n$products'}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('Brüt ${formatTry(row['grossCents'] as int)}'),
+                      Text(cancelled ? 'Net —' : 'Net ${formatTry(row['netCents'] as int)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
+                  if (onEdit != null) IconButton(
+                    key: ValueKey('archive-exclude-$id'), tooltip: 'Yerel kaydı sil',
+                    icon: const Icon(Icons.delete_outline, color: Color(0xffB3261E)),
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                        title: const Text('İçe Aktarılan Siparişi Sil'),
+                        content: Text('$id yerel kayıttan kaldırılacak. Günlük toplam yeniden hesaplanır ve önceki değer geçmişte korunur.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil')),
+                        ],
+                      ));
+                      if (confirmed == true && context.mounted) {
+                        onEdit!((db) => excludeImportedYemeksepetiOrder(db,
+                          day: entry.day, id: id, expectedUpdatedAt: entry.stamp));
+                      }
+                    }),
+                ]),
+              );
+            })),
+        ],
+      )),
+    );
+  }
+}
 
 const _laneMeta = [
   ('Yeni', 'Onay bekliyor', Icons.notifications_active_outlined, Color(0xff325577)),

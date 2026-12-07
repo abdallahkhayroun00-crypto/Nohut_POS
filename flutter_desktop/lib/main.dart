@@ -3144,6 +3144,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     integration: tgo,
     businessDay: businessDay,
     initialSource: onlinePlatform,
+    statementState: db,
+    onEditStatement: _edit,
     // Explicit local print for an unprinted or uncertain active ticket.
     // Recheck live state after the operator confirmation; never requeue a confirmed ticket.
     onReprint: (order) async {
