@@ -1,3 +1,4 @@
+import { notificationScreen } from '../shared/notifications';
 // Nohut Personel — daily restaurant operations (spec §10.1, §22.2).
 // Default screen: Masalar. Bulut/Yedek do not exist here (§22.3).
 import type { CartLine, OrderTarget } from '../shared/commands';
@@ -400,6 +401,7 @@ function fisler(ctx: Ctx) {
 }
 
 function bildirimler(ctx: Ctx) {
+  if (!ctx.fixtures) return notificationScreen(ctx);
   const n = ctx.snap.staff.staffNotices;
   const newOnline = ctx.snap.staff.onlineOrders.filter((o) => o.status.toLowerCase() === 'created');
   if (!n.length && !newOnline.length) return empty('Bildirim yok.', 'bell');
