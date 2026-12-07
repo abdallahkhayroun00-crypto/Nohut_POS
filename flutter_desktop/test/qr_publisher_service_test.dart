@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/qr_publisher_client.dart';
 import 'package:nohut_falafel_desktop/qr_publisher_service.dart';
+import 'package:nohut_falafel_desktop/windows_vault.dart';
 import 'package:nohut_falafel_desktop/qr_image_crops.dart';
 import 'package:path/path.dart' as p;
 
@@ -21,6 +22,7 @@ class FakeHost extends PublisherHost {
   final deleted = <String>[];
   final runArgs = <List<String>>[];
   bool shutdownWorks = false;
+  bool authWorks = true;
   /// What happens when node is launched.
   void Function(List<String> args)? onLaunch;
 
@@ -44,6 +46,7 @@ class FakeHost extends PublisherHost {
     return runs[exe];
   }
   @override Future<Map<String, dynamic>?> health(Uri base) async => healthBody;
+  @override Future<bool> authenticated(Uri base, String token) async => authWorks;
   @override Future<bool> portOpen(Uri base) async => portIsOpen || healthBody != null;
   @override Future<int?> launch(String exe, List<String> args,
       {Map<String, String>? environment, String? workingDirectory}) async {
@@ -87,6 +90,12 @@ QrPublisherSupervisor sup(FakeHost h, {String endpoint = 'http://127.0.0.1:18787
 class IsolatedHost extends PublisherHost {
   IsolatedHost(this.root);
   final String root;
+  String? credentialFile;
+  @override Future<int?> launch(String exe, List<String> args,
+      {Map<String, String>? environment, String? workingDirectory}) =>
+      super.launch(exe, args, environment: {...?environment,
+        if (credentialFile != null) 'QR_PUBLISH_CREDENTIAL_FILE': credentialFile!,
+      }, workingDirectory: workingDirectory);
   @override bool get isWindows => true;
   @override String get executableDir => p.join(root, 'POS');
   @override Map<String, String> get env => {
@@ -214,15 +223,40 @@ void main() {
       'version': qrPublisherVersion};
     expect((await sup(h).ensureRunning()).ok, isTrue);
     expect(h.launches.single, [node, script]);
-    // If the old one cannot be replaced, it stays reported as outdated and
-    // only a node.exe owning exactly this port is ever targeted.
+    // A refused shutdown may mean a write is in progress. Never force kill.
     final stuck = ready()..healthBody = {'service': 'Nohut QR Publisher'}
       ..runs['netstat.exe'] = '  TCP    127.0.0.1:18787   0.0.0.0:0   LISTENING   777\r\n'
           '  TCP    127.0.0.1:8787    0.0.0.0:0   LISTENING   555\r\n';
     expect((await sup(stuck).start()).issue, PublisherIssue.outdated);
-    expect(stuck.runArgs.where((r) => r.first == 'taskkill.exe').single,
-      ['taskkill.exe', '/PID', '777', '/F', '/FI', 'IMAGENAME eq node.exe']);
+    expect(stuck.runArgs.where((r) => r.first == 'taskkill.exe'), isEmpty);
     expect(stuck.launches, isEmpty);
+  });
+
+  test('running health with wrong token is not ready; no force kill or second launch', () async {
+    final h = ready()..healthBody = {'service': 'Nohut QR Publisher',
+      'version': qrPublisherVersion}..authWorks = false;
+    final s = sup(h);
+    expect((await s.diagnose()).issue, PublisherIssue.credentialMismatch);
+    expect((await s.start()).issue, PublisherIssue.credentialMismatch);
+    expect(h.launches, isEmpty);
+    expect(h.runArgs.where((r) => r.first == 'taskkill.exe'), isEmpty);
+  });
+
+  test('running health with deleted DPAPI record is not ready', () async {
+    final h = ready()..healthBody = {'service': 'Nohut QR Publisher',
+      'version': qrPublisherVersion};
+    final root = Directory.systemTemp.createTempSync('nohut-missing-qr-code-');
+    try {
+      // Use a vault path isolated from a developer's actual Windows profile.
+      final isolated = QrPublisherSupervisor(endpoint: 'http://127.0.0.1:18787',
+          client: QrPublisherClient('db', vaultOverride: WindowsVault(File(p.join(root.path, 'missing.dpapi')))),
+          host: h, startTimeout: const Duration(milliseconds: 50));
+      expect((await isolated.diagnose()).issue, PublisherIssue.credentialMismatch);
+      expect((await isolated.start()).issue, PublisherIssue.credentialMismatch);
+      expect(h.launches, isEmpty);
+    } finally {
+      root.deleteSync(recursive: true);
+    }
   });
 
   test('diagnostics never include key contents or tokens', () async {
@@ -255,6 +289,9 @@ void main() {
     final chosen = p.join(root, 'User', 'Desktop', 'nohut.pem');
     File(chosen)..createSync(recursive: true)..writeAsStringSync('${gen.stdout}');
     final host = IsolatedHost(root);
+    final credential = File(p.join(root, 'synthetic-credential.dpapi'))
+      ..writeAsStringSync('synthetic encrypted record');
+    host.credentialFile = credential.path;
     final s = QrPublisherSupervisor(endpoint: 'http://127.0.0.1:18919',
         client: QrPublisherClient('db', testToken: 'w' * 48), host: host);
     expect((await s.diagnose()).issue, PublisherIssue.keyMissing);
@@ -268,7 +305,18 @@ void main() {
     }
     expect((await s.diagnose()).issue, PublisherIssue.stopped);
     expect((await s.ensureRunning()).ok, isTrue, reason: 'auto start reuses the protected key');
-    await host.shutdown(Uri.parse('http://127.0.0.1:18919/'), 'w' * 48);
+    final base = Uri.parse('http://127.0.0.1:18919/');
+    expect(await host.authenticated(base, 'z' * 48), isFalse);
+    expect(await host.authenticated(base, 'w' * 48), isTrue);
+    credential.deleteSync();
+    for (var i = 0; i < 40 && await host.portOpen(base); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    expect(await host.portOpen(base), isFalse,
+        reason: 'deleted encrypted record drains and closes the publisher');
+    credential.writeAsStringSync('replacement synthetic encrypted record');
+    expect((await s.ensureRunning()).ok, isTrue);
+    await host.shutdown(base, 'w' * 48);
   }, skip: (Platform.isWindows && Platform.environment['GITHUB_ACTIONS'] == 'true') ||
           Platform.environment['NOHUT_PUBLISHER_LIFECYCLE'] == '1'
       ? false : 'Windows CI only (or NOHUT_PUBLISHER_LIFECYCLE=1)', timeout: const Timeout(Duration(minutes: 2)));
