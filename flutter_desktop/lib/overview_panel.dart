@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
 
 import 'brand.dart';
 import 'customer_accounts.dart';
@@ -76,6 +77,8 @@ class OverviewPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const _SectionLabel('Günlük Performans'),
+        const SizedBox(height: 8),
         _Grid(minTileWidth: 210, equalHeight: true, children: [
           _Kpi(
             icon: Icons.payments_outlined,
@@ -83,8 +86,6 @@ class OverviewPanel extends StatelessWidget {
             value: moneyOrUnknown(net),
             yesterday: netChange(net, yesterday.estimatedNetRevenueCents),
             lastWeek: netChange(net, lastWeek.estimatedNetRevenueCents),
-            localYesterday: percentChange(localNet(localToday), localNet(localYesterday)),
-            localLastWeek: percentChange(localNet(localToday), localNet(localLastWeek)),
             highlight: true,
           ),
           _Kpi(
@@ -93,8 +94,6 @@ class OverviewPanel extends StatelessWidget {
             value: today.orderCountComplete ? '${today.orders}' : '—',
             yesterday: netChange(completeOrders(today), completeOrders(yesterday)),
             lastWeek: netChange(completeOrders(today), completeOrders(lastWeek)),
-            localYesterday: percentChange(localToday.localOrders, localYesterday.localOrders),
-            localLastWeek: percentChange(localToday.localOrders, localLastWeek.localOrders),
           ),
           _Kpi(
             icon: Icons.shopping_basket_outlined,
@@ -102,8 +101,6 @@ class OverviewPanel extends StatelessWidget {
             value: moneyOrUnknown(netAverage),
             yesterday: netChange(netAverage, yesterday.estimatedNetAverageCents),
             lastWeek: netChange(netAverage, lastWeek.estimatedNetAverageCents),
-            localYesterday: netChange(localBasket(localToday), localBasket(localYesterday)),
-            localLastWeek: netChange(localBasket(localToday), localBasket(localLastWeek)),
           ),
           _Kpi(
             icon: Icons.account_balance_wallet_outlined,
@@ -114,14 +111,37 @@ class OverviewPanel extends StatelessWidget {
                 '${collected.refundCents > 0 ? ' · İade ${formatTry(collected.refundCents)}' : ''}',
           ),
         ]),
-        const SizedBox(height: 8),
-        const Text(
-          'Günlük: bugünkü kayıtlı toplamlar, geçmişin tam günüyle karşılaştırılır. '
-          'Masa + Gel-Al: üç gün de aynı saate kadar. '
-          '— : veri eksik veya karşılaştırma tabanı yok.',
+        const SizedBox(height: 6),
+        const Text('Tüm kanallar: kayıtlı günlük toplamlar, geçmişin tam günüyle kıyaslanır.',
           style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 12),
-        const _SectionLabel('Online Platformlar · Günlük Ciro'),
+        _Panel(title: 'Masa + Gel-Al · Aynı saat',
+          trailing: const Icon(Icons.schedule_outlined, color: NohutBrand.green, size: 20),
+          child: _Grid(minTileWidth: 175, children: [
+            _LocalComparison(label: 'Net Ciro', keyLabel: 'Bugünkü Net Ciro · Tahmini',
+              value: formatTry(localNet(localToday)),
+              yesterday: percentChange(localNet(localToday), localNet(localYesterday)),
+              lastWeek: percentChange(localNet(localToday), localNet(localLastWeek))),
+            _LocalComparison(label: 'Sipariş', keyLabel: 'Sipariş', value: '${localToday.localOrders}',
+              yesterday: percentChange(localToday.localOrders, localYesterday.localOrders),
+              lastWeek: percentChange(localToday.localOrders, localLastWeek.localOrders)),
+            _LocalComparison(label: 'Ortalama Sepet', keyLabel: 'Net Ortalama Sepet · Tahmini',
+              value: moneyOrUnknown(localBasket(localToday)),
+              yesterday: netChange(localBasket(localToday), localBasket(localYesterday)),
+              lastWeek: netChange(localBasket(localToday), localBasket(localLastWeek))),
+          ])),
+        const SizedBox(height: 12),
+        Row(children: [
+          const Expanded(child: _SectionLabel('Online Platformlar · Günlük Ciro')),
+          if (onEdit != null)
+            TextButton.icon(
+              key: const ValueKey('import-yemeksepeti'),
+              icon: const Icon(Icons.upload_file_outlined, size: 18),
+              label: const Text('Yemeksepeti CSV Aktar'),
+              onPressed: () => showDialog<void>(context: context,
+                builder: (_) => _YemeksepetiImportDialog(state: state, onEdit: onEdit!)),
+            ),
+        ]),
         const SizedBox(height: 8),
         _Grid(minTileWidth: 240, equalHeight: true, children: [
           for (final p in today.deliveryEstimates)
@@ -227,7 +247,7 @@ class OverviewPanel extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('Gel-Al ciroya yalnız tahsilat tarihinde girer; iadeler netten düşülür. '
           'Sipariş adedi ve sepet ortalaması sipariş tarihine göredir. '
-          'Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
+          'İçe aktarılan net tutarlar platform bildiriminden; diğer tutarlar Finans oranlarından hesaplanır. '
           'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
           style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 18),
@@ -356,15 +376,13 @@ class _Kpi extends StatelessWidget {
     required this.value,
     this.yesterday,
     this.lastWeek,
-    this.localYesterday,
-    this.localLastWeek,
     this.detail,
     this.highlight = false,
   });
   final IconData icon;
   final String label, value;
   final String? detail;
-  final double? yesterday, lastWeek, localYesterday, localLastWeek;
+  final double? yesterday, lastWeek;
   final bool highlight;
 
   @override
@@ -384,7 +402,7 @@ class _Kpi extends StatelessWidget {
         children: [
           ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: MediaQuery.textScalerOf(context).scale(13) * 3.2,
+              minHeight: MediaQuery.textScalerOf(context).scale(13) * 2.8,
             ),
             child: Row(children: [
               Icon(icon, size: 18, color: highlight ? NohutBrand.gold : NohutBrand.green),
@@ -406,28 +424,40 @@ class _Kpi extends StatelessWidget {
             Text(detail!,
               style: TextStyle(fontSize: 12, color: muted))
           else ...[
-            Text('Tüm kanallar · Günlük',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted)),
             Wrap(spacing: 12, children: [
               _Delta('Dün', yesterday, onDark: highlight,
                 key: ValueKey('overview-daily-$label-yesterday')),
               _Delta('Geçen hafta', lastWeek, onDark: highlight,
                 key: ValueKey('overview-daily-$label-week')),
             ]),
-            const SizedBox(height: 8),
-            Text('Masa + Gel-Al · Aynı saat',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted)),
-            Wrap(spacing: 12, children: [
-              _Delta('Dün', localYesterday, onDark: highlight,
-                key: ValueKey('overview-local-$label-yesterday')),
-              _Delta('Geçen hafta', localLastWeek, onDark: highlight,
-                key: ValueKey('overview-local-$label-week')),
-            ]),
           ],
         ],
       ),
     );
   }
+}
+
+class _LocalComparison extends StatelessWidget {
+  const _LocalComparison({required this.label, required this.keyLabel,
+    required this.value, required this.yesterday, required this.lastWeek});
+  final String label, keyLabel, value;
+  final double? yesterday, lastWeek;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: const Color(0xffF3F6F3),
+      borderRadius: BorderRadius.circular(10)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+      const SizedBox(height: 4),
+      Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 12, runSpacing: 2, children: [
+        _Delta('Dün', yesterday, key: ValueKey('overview-local-$keyLabel-yesterday')),
+        _Delta('Geçen hafta', lastWeek, key: ValueKey('overview-local-$keyLabel-week')),
+      ]),
+    ]),
+  );
 }
 
 /// A platform's own recorded gross remains comparable even when the fee
@@ -446,29 +476,30 @@ class _PlatformSalesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final known = recorded(current);
     final source = current.source;
-    final rate = current.deductionPercent;
+    final rate = current.effectiveDeductionPercent;
     final net = current.estimatedNetCents;
     return _Panel(
       title: source,
-      trailing: Icon(Icons.delivery_dining_outlined,
-        color: _channelColors[source]),
+      trailing: Container(width: 34, height: 34, decoration: BoxDecoration(
+        color: (_channelColors[source] ?? NohutBrand.green).withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(10)),
+        child: Icon(Icons.delivery_dining_outlined, size: 20, color: _channelColors[source])),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(known ? formatTry(current.grossCents) : '—',
           key: ValueKey('overview-platform-$source-gross'),
           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
         const Text('Brüt Ciro', style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 6),
-        Text('Tahmini Net: ${known && net != null ? formatTry(net) : '—'}',
+        Text('${current.reportedNetCents != null ? 'Bildirilen Net' : 'Tahmini Net'}: ${known && net != null ? formatTry(net) : '—'}',
           key: ValueKey('overview-platform-$source-net'),
           style: const TextStyle(fontWeight: FontWeight.w700, color: NohutBrand.green)),
         Text('Kesinti: ${rate == null ? 'Belirtilmedi' : '%${rate.toString().replaceAll('.', ',')}'}'),
         Text('Sipariş: ${known && current.orderCountKnown ? current.orderCount : '—'}'),
-        Text(current.manual ? 'Manuel günlük kayıt' :
+        Text(current.reportedNetCents != null ? 'İçe aktarılan platform bildirimi' : current.manual ? 'Manuel günlük kayıt' :
           known ? 'Kayıtlı teslim edilmiş siparişler' : 'Kayıt yok / veri doğrulanmadı',
           style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
         const SizedBox(height: 8),
-        const Text('Brüt günlük değişim',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        const Divider(height: 18, color: _border),
         Wrap(spacing: 12, children: [
           _Delta('Dün', grossChange(yesterday),
             key: ValueKey('overview-platform-$source-yesterday')),
@@ -540,7 +571,7 @@ class _SalesBreakdown extends StatelessWidget {
                 for (final p in entries)
                   row([p.manual ? '${p.source} · Manuel' : p.source,
                     p.orderCountKnown && (p.manual || p.orderCount > 0) ? '${p.orderCount}' : '—',
-                    !p.manual && p.orderCount == 0 ? '—' : money(p.grossCents), rate(p.deductionPercent),
+                    !p.manual && p.orderCount == 0 ? '—' : money(p.grossCents), rate(p.effectiveDeductionPercent),
                     !p.manual && p.orderCount == 0 ? '—' : money(p.deductionCents),
                     !p.manual && p.orderCount == 0 ? '—' : money(p.estimatedNetCents)],
                     source: p.source, color: _channelColors[p.source]),
@@ -565,7 +596,7 @@ class _SalesBreakdown extends StatelessWidget {
             style: const TextStyle(color: _down, fontSize: 12)),
         ],
         const SizedBox(height: 6),
-        const Text('— : kayıt yok veya tutar doğrulanmadı. Oranlar Finans ayarlarından alınır.',
+        const Text('— : kayıt yok veya tutar doğrulanmadı. İçe aktarılan net tutar bildirimden, diğer oranlar Finans ayarlarından alınır.',
           style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
       ]),
     );
@@ -973,6 +1004,7 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Sipariş adedi (isteğe bağlı)')),
           const SizedBox(height: 12),
+          if (record?['reportedNetCents'] != null) const Text('Bu kayıt CSV bildirimi içerir. Manuel kaydetmek bildirilen neti tahmine çevirir; eski veri geçmişte kalır.', style: TextStyle(color: _down, fontSize: 12)),
           Text('Kesinti oranı: ${rate == null ? 'Belirtilmedi' : '%${rate.toString().replaceAll('.', ',')}'}'),
           Text('Kesinti: ${fee == null ? '—' : formatTry(fee)}'),
           Text('Tahmini net: ${fee == null || value == null ? '—' : formatTry(value - fee)}',
@@ -989,6 +1021,85 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
           child: const Text('API Verisine Dön')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Vazgeç')),
         FilledButton(onPressed: save, child: const Text('Kaydet')),
+      ],
+    );
+  }
+}
+
+
+class _YemeksepetiImportDialog extends StatefulWidget {
+  const _YemeksepetiImportDialog({required this.state, required this.onEdit});
+  final Json state;
+  final bool Function(void Function(Json state)) onEdit;
+  @override
+  State<_YemeksepetiImportDialog> createState() => _YemeksepetiImportDialogState();
+}
+
+class _YemeksepetiImportDialogState extends State<_YemeksepetiImportDialog> {
+  YemeksepetiStatement? preview;
+  String? snapshot, error;
+  bool replace = false, loading = false, complete = false;
+
+  Future<void> choose() async {
+    setState(() { loading = true; error = null; preview = null; replace = false; complete = false; });
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'CSV', extensions: ['csv']),
+      ]);
+      if (file == null) return;
+      if (await file.length() > 2000000) {
+        throw const FormatException('CSV dosyası çok büyük.');
+      }
+      final parsed = YemeksepetiStatement.parse(await file.readAsString());
+      if (!mounted) return;
+      setState(() { preview = parsed; snapshot = parsed.snapshot(widget.state); });
+    } catch (e) {
+      if (mounted) setState(() { error = e is FormatException ? e.message : 'Dosya okunamadı.'; });
+    } finally {
+      if (mounted) setState(() { loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = preview;
+    final conflicts = p?.existingDays(widget.state) ?? 0;
+    return AlertDialog(
+      title: const Text('Yemeksepeti · CSV Aktar'),
+      content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Tam günlere ait platform bildirimini seçin. Brüt ve bildirilen net tutarlar korunur; iptaller satışa eklenmez.'),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(onPressed: loading ? null : choose,
+            icon: const Icon(Icons.folder_open_outlined), label: const Text('CSV Dosyası Seç')),
+          if (p != null) ...[
+            const SizedBox(height: 12),
+            Text('${p.days.length} gün · ${p.delivered.length} teslim · ${p.rows.length - p.delivered.length} iptal'),
+            Text('Brüt: ${formatTry(p.grossCents)}'),
+            Text('Bildirilen net: ${formatTry(p.netCents)}',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            CheckboxListTile(contentPadding: EdgeInsets.zero, value: complete,
+              title: const Text('Dosya, içindeki günlerin tüm Yemeksepeti siparişlerini içeriyor. API toplamlarının yerine geçeceğini onaylıyorum.'),
+              onChanged: (v) => setState(() => complete = v ?? false)),
+            if (conflicts > 0) CheckboxListTile(contentPadding: EdgeInsets.zero, value: replace,
+              title: Text('$conflicts mevcut günlük kaydı değiştir (eski veriler geçmişte korunur).'),
+              onChanged: (v) => setState(() => replace = v ?? false)),
+          ],
+          if (error != null) Text(error!, style: const TextStyle(color: _down)),
+          const SizedBox(height: 8),
+          const Text('Yalnız Windows Genel Bakış ve günlük satış grafiği; kasa, Finans ve bulut değişmez.',
+            style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        ],
+      ))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+        FilledButton(onPressed: p == null || !complete || (conflicts > 0 && !replace) || loading
+          ? null : () {
+            final ok = widget.onEdit((db) => p.apply(db,
+              expectedSnapshot: snapshot!, replaceExisting: replace));
+            if (ok && mounted) Navigator.pop(context);
+          }, child: const Text('İçe Aktar')),
       ],
     );
   }
