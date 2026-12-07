@@ -6,6 +6,7 @@ import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 import 'platform_net.dart';
+import 'imported_yemeksepeti_detail.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 
@@ -311,10 +312,10 @@ class _OnlineOrdersState extends State<OnlineOrders> {
 
     final search = TextField(
       key: ValueKey(history),
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         isDense: true,
-        hintText: 'Sipariş no veya kod ara',
-        prefixIcon: Icon(Icons.search, size: 20),
+        hintText: source == 'Yemeksepeti' ? 'Sipariş no veya ürün ara' : 'Sipariş no veya kod ara',
+        prefixIcon: const Icon(Icons.search, size: 20),
       ),
       onChanged: (value) =>
           setState(() => query = value.trim().toLowerCase()),
@@ -594,7 +595,8 @@ class ImportedYemeksepetiArchive extends StatelessWidget {
       for (final row in asMaps(declaration['importedOrders'])) {
         final orderStatus = row['status'] == 'delivered' ? 'Delivered' : 'Cancelled';
         if (history && status.isNotEmpty && status != orderStatus) continue;
-        if (!'${row['id']}'.toLowerCase().contains(query.toLowerCase())) continue;
+        if (!'${row['id']}'.toLowerCase().contains(query.toLowerCase()) &&
+            !importedYemeksepetiProducts(row).toLowerCase().contains(query.toLowerCase())) continue;
         rows.add((day: day, stamp: stamp, row: row));
       }
     }
@@ -620,17 +622,22 @@ class ImportedYemeksepetiArchive extends StatelessWidget {
           const Divider(),
           if (rows.isEmpty)
             const Padding(padding: EdgeInsets.all(12), child: Text('Bu filtrede içe aktarılan sipariş yok.'))
-          else SizedBox(height: (rows.length * 68.0).clamp(68.0, 540.0).toDouble(),
+          else SizedBox(height: (rows.length * 90.0).clamp(68.0, 540.0).toDouble(),
             child: ListView.builder(itemCount: rows.length, itemBuilder: (context, i) {
               final entry = rows[i];
               final row = entry.row;
               final id = row['id'] as String;
               final cancelled = row['status'] != 'delivered';
+              final products = importedYemeksepetiProducts(row);
               return ListTile(
+                key: ValueKey('archive-detail-$id'),
+                onTap: () => showImportedYemeksepetiDetails(context, entry.day, row),
+                isThreeLine: products.isNotEmpty,
                 leading: Icon(cancelled ? Icons.cancel_outlined : Icons.check_circle_outline,
                   color: cancelled ? const Color(0xffB3261E) : NohutBrand.green),
                 title: Text(id),
-                subtitle: Text('${entry.day} ${row['time']} · ${cancelled ? 'İptal Edildi' : 'Teslim Edildi'}'),
+                subtitle: Text('${entry.day} ${row['time']} · ${cancelled ? 'İptal Edildi' : 'Teslim Edildi'}'
+                  '${products.isEmpty ? '' : '\n$products'}', maxLines: 2, overflow: TextOverflow.ellipsis),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
