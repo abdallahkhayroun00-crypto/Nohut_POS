@@ -468,7 +468,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             onEdit: widget.onEditStatement),
           const SizedBox(height: 14),
         ],
-        if (source != 'Yemeksepeti' || orders.isNotEmpty) ...[
+        if (source != 'Yemeksepeti' || orders.isNotEmpty || widget.statementState == null) ...[
         if (history)
           _HistoryList(orders: orders, onOpen: _openOrder)
         else ...[
@@ -622,7 +622,8 @@ class ImportedYemeksepetiArchive extends StatelessWidget {
             const Padding(padding: EdgeInsets.all(12), child: Text('Bu filtrede içe aktarılan sipariş yok.'))
           else SizedBox(height: (rows.length * 68.0).clamp(68.0, 540.0).toDouble(),
             child: ListView.builder(itemCount: rows.length, itemBuilder: (context, i) {
-              final entry = rows[i], row = entry.row;
+              final entry = rows[i];
+              final row = entry.row;
               final id = row['id'] as String;
               final cancelled = row['status'] != 'delivered';
               return ListTile(
