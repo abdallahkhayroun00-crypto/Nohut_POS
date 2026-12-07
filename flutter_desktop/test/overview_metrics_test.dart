@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/overview_panel.dart';
+import 'package:nohut_falafel_desktop/online_orders.dart';
 import 'package:nohut_falafel_desktop/overview_metrics.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
@@ -495,5 +496,38 @@ void main() {
     expect(daySales(s, '2026-12-01').onlineGrossCents, 0);
     expect(daySales(s, '2026-12-01').estimatedOnlineNetCents, 0);
     expect(asMaps(s['orders']), isEmpty);
+  });
+
+  testWidgets('online Yemeksepeti archive filters date and status without operational actions', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = emptyPosState();
+    final now = DateTime.utc(2026, 12, 7);
+    final p = YemeksepetiStatement.parse(
+      'date,time,id,gross_cents,net_cents,status,note\n'
+      '2026-12-06,12:00,test-past,10000,6000,delivered,\n'
+      '2026-12-06,13:00,test-cancel,12000,,cancelled,\n'
+      '2026-12-07,13:00,test-today,12000,7000,delivered,', now: now);
+    p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+    Future<void> show(bool history, {String status = '', String query = '', String? selectedDay}) =>
+      tester.pumpWidget(MaterialApp(home: Scaffold(body: ImportedYemeksepetiArchive(
+        state: s, businessDay: '2026-12-07', history: history,
+        status: status, query: query, selectedDay: selectedDay))));
+    await show(false);
+    expect(find.text('test-today'), findsOneWidget);
+    expect(find.text('test-past'), findsNothing);
+    expect(find.text('Kabul Et'), findsNothing);
+    expect(find.byKey(const ValueKey('archive-exclude-test-today')), findsNothing);
+    await show(true);
+    expect(find.text('test-past'), findsOneWidget);
+    expect(find.text('test-cancel'), findsOneWidget);
+    expect(find.text('test-today'), findsNothing);
+    await show(true, status: 'Cancelled');
+    expect(find.text('test-cancel'), findsOneWidget);
+    expect(find.text('test-past'), findsNothing);
+    await show(true, query: 'past', selectedDay: '2026-12-06');
+    expect(find.text('test-past'), findsOneWidget);
+    expect(find.text('test-cancel'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
