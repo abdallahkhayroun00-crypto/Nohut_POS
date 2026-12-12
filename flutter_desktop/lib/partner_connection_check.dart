@@ -178,13 +178,13 @@ PartnerCheckResult _migrosResult(
   String chain,
 ) {
   if (response['success'] == false) return PartnerCheckResult.authRejected;
-  final data = response['data'];
-  if (response['success'] != true || data is! Map) {
+  final store = response['data'];
+  if (response['success'] != true || store is! Map) {
     return PartnerCheckResult.unexpected;
   }
-  final active = data['integrationIsActive'];
-  final storeId = _positiveId(data['id']);
-  final groupId = _positiveId(data['storeGroupId']);
+  final active = store['integrationIsActive'];
+  final storeId = _positiveId(store['id']);
+  final groupId = _positiveId(store['storeGroupId']);
   if (active is! bool ||
       storeId == null ||
       (chain.isNotEmpty && groupId == null)) {
