@@ -197,6 +197,7 @@ function finans(ctx: Ctx) {
   const m = ctx.snap.month;
   if (!m) return empty('Finans verisi kasadan henüz gelmedi.', 'finance');
   const sm = m.summary;
+  const amount = (n: number | null) => n === null ? 'Bilinmiyor' : money(n);
   const paidIds = new Set(m.fixedPayments.map((p) => p.templateId));
   const body =
     financeTab === 'ozet'
@@ -241,13 +242,13 @@ function finans(ctx: Ctx) {
               )
             : list(
                 m.platforms,
-                (x) => [x.source, `Brüt ${money(x.grossCents)} · Kesinti ${money(x.deductionCents)} · ${x.automaticOrders} sip.`, money(x.netCents)],
+                (x) => [x.source, `Brüt ${amount(x.grossCents)} · Kesinti ${amount(x.deductionCents)} · ${x.automaticOrders} sip.`, amount(x.netCents)],
                 'Platform verisi yok.',
               );
   return h(
     'div',
     {},
-    h('p', { class: 'muted small' }, `${m.month} ayı`),
+    h('p', { class: 'muted small' }, `${m.month} ayı${ctx.snap.financeAsOf ? ' · Bulut: ' + hhmm(ctx.snap.financeAsOf) : ''}`),
     segmented(
       [
         { id: 'ozet', label: 'Özet' },

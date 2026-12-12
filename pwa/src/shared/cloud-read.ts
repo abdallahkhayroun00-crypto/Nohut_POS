@@ -5,6 +5,7 @@ import type { CloudConfig } from './cloud';
 import type { NotificationFeed, OwnerOverview, OverviewOrder, Snapshot, StaffState } from './model';
 import type { SessionInfo } from './session';
 import { readChannelSales } from './overview-channels';
+import { istanbulMonth, toFinanceMonth } from './finance-cloud-read';
 
 export class ReadRefused extends Error {
   constructor(readonly code: string) { super(code); }
@@ -77,7 +78,7 @@ async function rpc(cfg: CloudConfig, s: ReadSession, fn: string, args: Record<st
   });
   if (res.status === 401 || res.status === 403) throw new ReadRefused('auth_required');
   if (!res.ok) throw new ReadRefused('unavailable');
-  return (await res.json()) as { status?: string; state?: unknown; overview?: unknown };
+  return (await res.json()) as { status?: string; state?: unknown; overview?: unknown; view?: unknown; syncMeta?: unknown };
 }
 
 /** Reject malformed/partial data instead of pretending there are no alerts. */
@@ -147,6 +148,22 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     const ov = await rpc(cfg, s, 'nohut_owner_overview', { p_device_id: s.deviceId, p_client: s.client, p_day: null }, fetcher).catch(() => null);
     if (ov?.status === 'ok') overview = toOverview(ov.overview);
   }
+  let month: Snapshot['month'];
+  let financeAsOf: string | undefined;
+  const financeVersion = s.info.permission_version;
+  if (s.client === 'yonetici' && s.info.grants?.includes('finance.view') &&
+      typeof financeVersion === 'number' && Number.isSafeInteger(financeVersion) && financeVersion > 0) {
+    const monthKey = istanbulMonth(now);
+    const finance = await rpc(cfg, s, 'nohut_finance_month_view', {
+      p_device_id: s.deviceId, p_client: s.client, p_permission_version: financeVersion, p_month: monthKey,
+    }, fetcher).catch(() => null);
+    if (finance?.status === 'ok') {
+      month = toFinanceMonth(finance.view, monthKey);
+      const meta = finance.syncMeta;
+      if (month && meta && typeof meta === 'object' && 'updatedAt' in meta &&
+          typeof meta.updatedAt === 'string' && Number.isFinite(Date.parse(meta.updatedAt))) financeAsOf = meta.updatedAt;
+    }
+  }
   let ownWorkWeek: Snapshot['ownWorkWeek'];
   const employeeId = s.info.employee_id;
   const permissionVersion = s.info.permission_version;
@@ -176,6 +193,8 @@ export async function readSnapshot(cfg: CloudConfig, s: ReadSession, fetcher: ty
     },
     staff: toStaffState(data.state),
     ...(overview ? { overview } : {}),
+    ...(month ? { month } : {}),
+    ...(financeAsOf ? { financeAsOf } : {}),
     ...(notifications ? { notifications } : {}),
     ...(ownWorkWeek ? { ownWorkWeek } : {}),
   };

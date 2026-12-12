@@ -83,6 +83,24 @@ void main() {
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
   });
 
+  test('an authenticated owner uses cloud even with a remembered LAN pairing', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = OwnerApi();
+    api.host = 'http://192.168.1.10:8787';
+    api.serverId = 'synthetic-lan';
+    api.employeeId = '5';
+    expect(api.ownerLanPaired, true);
+    final lanStore = api.finance!;
+    lanStore.host = api.host;
+    await api.enableCloud('yonetici', link: link(true));
+    await api.login('omer', '47302');
+    expect(api.cloudMode, true);
+    expect(api.finance, isNot(same(lanStore)));
+    expect(api.finance!.host, isNull);
+    expect((await api.overview('2026-11-29'))['cashCents'], 1000);
+    expect(await api.discover(), false);
+  });
+
   test('Finans month is read from the cloud projection; a missing month says so', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final api = OwnerApi();
