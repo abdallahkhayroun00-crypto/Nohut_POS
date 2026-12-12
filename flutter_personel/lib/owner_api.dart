@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
+import 'cloud_link.dart';
 import 'pos_api.dart';
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
@@ -185,6 +186,28 @@ class OwnerApi extends NohutApi {
       case 'ownerTeamPerformance':
         fn = 'nohut_team_performance_view';
         args = {if (range() != null) 'p_range': range()};
+      case 'ownerDemand':
+        // Same 7×24 matrix the Windows reporter publishes with the sales projection.
+        final r = await c.read('nohut_sales_analytics_view', {if (range() != null) 'p_range': range()});
+        if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+        final sales = r['sales'];
+        if (sales is! Map) return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
+        return {'ok': true, 'demand': demandFromHeatmap(sales['heatmap'], range() ?? 'week')};
+      case 'ownerPlatform':
+        return _cloudPlatform(c, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : const {});
+      case 'ownerMenu':
+        final r = await c.read('nohut_qr_menu_view', {});
+        if (r['status'] == 'forbidden') throw const FormatException('Menü için yetkiniz yok.');
+        return {'ok': true, 'menu': r};
+      case 'ownerMenuWrite':
+      case 'ownerMenuPublish':
+      case 'ownerMenuReconcile':
+      case 'ownerMenuSync':
+      case 'ownerMenuImage':
+        return _cloudMenu(c, op, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : <String, dynamic>{});
+      case 'ownerGoogle':
+        // Google tokens stay on Windows; no cloud copy of reviews exists yet.
+        return {'ok': true, 'connected': false, 'message': 'Google yorumları şimdilik Windows bağlantısıyla görünür.'};
       default:
         throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
     }
@@ -194,7 +217,8 @@ class OwnerApi extends NohutApi {
     if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     if (op == 'ownerPlatforms') {
       if (r['cards'] is! List) throw const FormatException('Bulut platform verisi alınamadı.');
-      return {'ok': true, 'cards': r['cards'], 'canToggle': false};
+      // The server re-checks platform.store.toggle and freshness on every Aç/Kapat.
+      return {'ok': true, 'cards': r['cards'], 'canToggle': c.info?.isOwner == true};
     }
     if (r['sales'] == null && op == 'ownerSales' || r['team'] == null && op == 'ownerTeamPerformance') {
       return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
@@ -230,15 +254,59 @@ class OwnerApi extends NohutApi {
       rethrow;
     }
   }
+  // From anywhere: the same Windows-acknowledged cloud commands Personel uses.
   @override
-  Future<Json> submitOrder(Json payload) =>
-    request({'operation':'ownerOrder','data':payload});
+  Future<Json> submitOrder(Json payload) => cloudMode ? super.submitOrder(payload)
+    : request({'operation':'ownerOrder','data':payload});
   @override
-  Future<Json> submitAction(Json payload) =>
-    request({'operation':'ownerAction','data':payload});
+  Future<Json> submitAction(Json payload) => cloudMode ? super.submitAction(payload)
+    : request({'operation':'ownerAction','data':payload});
   @override
-  Future<Json> submitPlatform(Json payload) =>
-    request({'operation':'ownerPlatformAct','data':payload});
+  Future<Json> submitPlatform(Json payload) => cloudMode ? super.submitPlatform(payload)
+    : request({'operation':'ownerPlatformAct','data':payload});
+
+  /// Aç/Kapat through the server-checked platform command (fresh verified
+  /// state, one pending mutation); Windows calls the provider and reports.
+  Future<Json> _cloudPlatform(CloudLink c, Map<String, dynamic> body) async {
+    final provider = '${body['provider']}';
+    final id = c.requestIdFor('platform:${body['requestKey'] ?? '$provider:${body['action']}:${body['target']}:${body['expected']}'}');
+    final Json r;
+    switch (body['action']) {
+      case 'refresh':
+        r = await c.read('nohut_platform_enqueue_refresh', {'p_request_id': id, 'p_provider': provider});
+      case 'store':
+        if (body['confirmed'] != true) throw const FormatException('Onaylı Aç/Kapat isteği gerekli.');
+        r = await c.read('nohut_platform_enqueue_status_set', {'p_request_id': id, 'p_provider': provider,
+          'p_target_status': body['target'], 'p_expected_status': body['expected'], 'p_confirmed': true});
+      default:
+        throw const FormatException('Platform işlemi desteklenmiyor.');
+    }
+    final status = r['status'];
+    if (status == 'accepted' || status == 'duplicate') {
+      return {'ok': true, 'pending': true, 'requestId': id,
+        'message': 'İstek Windows’a iletildi; platform onayı bekleniyor.'};
+    }
+    return {'ok': false, 'message': status == 'forbidden' ? 'Bu işlem için yetkiniz yok.'
+        : 'Platform durumu değişti veya doğrulanmadı. Yenileyip tekrar deneyin.'};
+  }
+
+  /// Menü edits become `qr_menu_*` commands; Windows applies them to the
+  /// shared draft (stale stamps refused) and publishes with its own key.
+  Future<Json> _cloudMenu(CloudLink c, String op, Map<String, dynamic> data) async {
+    final key = '${data.remove('requestId') ?? ''}';
+    final id = c.requestIdFor('menu:$op:${key.isEmpty ? jsonEncode(data) : key}');
+    final (String action, Map<String, dynamic> body) = switch (op) {
+      'ownerMenuWrite' => ('qr_menu_write', cloudMenuWrite(data)),
+      'ownerMenuPublish' => ('qr_menu_publish', <String, dynamic>{'expectedStamp': data['expectedStamp'],
+          'draftSha256': data['draftSha256'], 'confirmed': true,
+          if (data.containsKey('expectedRevision')) 'expectedRevision': data['expectedRevision']}),
+      'ownerMenuReconcile' => ('qr_menu_reconcile', <String, dynamic>{'targetRequestId': data['targetRequestId'], 'mode': data['mode'] ?? 'reconcile'}),
+      'ownerMenuImage' => ('qr_menu_image', data),
+      _ => ('qr_menu_sync', <String, dynamic>{}),
+    };
+    final r = await c.enqueue(action, {...body, 'requestId': id});
+    return {...r, 'ok': true, 'queued': true, 'message': 'Değişiklik Windows’a iletildi; onaylanınca menüde görünür.'};
+  }
 
   @override
   Future<bool> discover() async {
@@ -309,4 +377,35 @@ class OwnerApi extends NohutApi {
     await _ownerStorage.delete(key:'owner_pairing_v1');
     host=null;serverId=null;employeeId=null;
   }
+}
+
+/// Server contract for `qr_menu_write`: ids travel as strings (Windows maps
+/// numeric product ids back); nulls are omitted.
+Map<String, dynamic> cloudMenuWrite(Map<String, dynamic> data) => {
+  for (final e in data.entries)
+    if (e.value != null) e.key: e.key == 'id' ? '${e.value}' : e.value,
+};
+
+/// Turns the cloud 7×24 sales heatmap into the Windows `demandView` shape
+/// (peak hour, busiest weekday) so the Yoğunluk page reads the same keys.
+Map<String, dynamic> demandFromHeatmap(Object? raw, String range) {
+  final heat = <List<int>>[
+    for (final row in raw is List ? raw : const [])
+      [for (final v in row is List ? row : const []) v is num ? v.toInt() : 0],
+  ];
+  if (heat.length != 7 || heat.any((r) => r.length != 24)) {
+    throw const FormatException('Yoğunluk verisi geçersiz.');
+  }
+  var peak = 0, peakDay = -1, peakHour = -1, busiest = -1, orders = 0;
+  final perDay = [for (final r in heat) r.fold<int>(0, (a, b) => a + b)];
+  for (var d = 0; d < 7; d++) {
+    orders += perDay[d];
+    if (perDay[d] > 0 && (busiest < 0 || perDay[d] > perDay[busiest])) busiest = d;
+    for (var h = 0; h < 24; h++) {
+      if (heat[d][h] > peak) { peak = heat[d][h]; peakDay = d; peakHour = h; }
+    }
+  }
+  return {'range': range, 'orders': orders, 'heatmap': heat, 'perDay': perDay,
+    'peak': peak == 0 ? null : {'weekday': peakDay, 'hour': peakHour, 'orders': peak},
+    'busiestWeekday': busiest < 0 ? null : busiest, 'source': 'cloud'};
 }
