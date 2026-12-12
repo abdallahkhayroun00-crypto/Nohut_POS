@@ -29,11 +29,11 @@ enum PartnerCheckResult {
   unexpected('Platform beklenen doğrulama yanıtını vermedi.'),
   wrongBranch('API anahtarı kayıtlı restoran veya zincir ile eşleşmedi.'),
   migrosInactive(
-    'Restoran doğrulandı · Migros entegrasyonu pasif.',
+    'Restoran doğrulandı · Entegrasyon Migros tarafında pasif.',
     verified: true,
   ),
   migrosActive(
-    'Restoran doğrulandı · Migros entegrasyonu aktif.',
+    'Restoran doğrulandı · Entegrasyon Migros tarafında aktif.',
     verified: true,
   ),
   yemeksepetiAuthenticated(
@@ -79,7 +79,7 @@ Uri? partnerApiBase(PartnerApi partner, String address) {
         return null;
       }
     case PartnerApi.migrosYemek:
-      const domains = ['migrosonline.com', 'migros.com.tr', 'hemenyolda.com'];
+      const domains = ['migrosonline.com', 'migros.com.tr'];
       if (!domains.any((domain) => uri.host.endsWith('.$domain')) ||
           uri.pathSegments.any(
             (part) => !RegExp(r'^[a-zA-Z0-9_-]*$').hasMatch(part),

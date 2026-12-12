@@ -135,6 +135,7 @@ void main() {
         PartnerCheckResult.addressInvalid,
       );
       for (final address in [
+        'https://api.hemenyolda.com',
         'https://api-example.migrosonline.com.evil.test',
         'https://evil.test@api-example.migrosonline.com',
         'http://api-example.migrosonline.com',
