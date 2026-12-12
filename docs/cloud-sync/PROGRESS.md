@@ -4,6 +4,13 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## Owner request — Windows partner API connection checks (2026-12-12)
+
+- Implemented **Bağlantıyı Test Et** on the Migros Yemek and Yemeksepeti cards in **Ayarlar → Entegrasyonlar → Platform API Bilgileri**. Previously saved credentials can be used after entering the provider-assigned HTTPS base address in **Bilgileri Düzenle**.
+- Migros checks `GET /Store/GetStoreDetail` and compares the restaurant and optional chain IDs before reporting `integrationIsActive`. Yemeksepeti checks Delivery Hero Restaurant POS login and reports credential verification. Restaurant mapping and live delivery still require partner confirmation and an end-to-end test order. [Migros Store reference](https://www.scribd.com/document/1063412180/Migros-Yemek-API-Dokumantasyonu) · [Delivery Hero Restaurant POS reference](https://developers.deliveryhero.com/documentation/pos.html)
+- Tests cover saved-credential upgrades, safe destinations, branch mismatch, inactive integration, malformed responses and provider errors with synthetic inputs. The targeted checks, Windows navigation and state registry tests passed locally. Checks are manual, use local DPAPI, and do not call order or store mutation endpoints.
+- First Windows CI attempt stopped in SDK setup because the runner lacked `unzip`. The Windows workflow now uses the native archive extractor when `unzip` is absent. Windows installer CI and physical verification pending. [Initial run](https://github.com/abdallahkhayroun00-crypto/Nohut_POS/actions/runs/48969492568)
+
 ## P0 incident: stopped incremental sync / Trendyol kitchen receipt (2026-12-01)
 
 Owner-directed narrow ChatGPT continuation on existing draft #104; no competing branch. Owner reported 36 pending changes and last ACK 2026-11-30 21:20:04 TRT, with other receipts printing. Those are reported observations, not a live database inspection.

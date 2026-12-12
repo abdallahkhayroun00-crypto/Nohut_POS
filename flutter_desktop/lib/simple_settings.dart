@@ -16,6 +16,7 @@ import 'cloud_capabilities.dart';
 import 'first_sync_ui.dart' show FirstSyncController;
 import 'windows_vault.dart';
 import 'supabase_agent_transport.dart';
+import 'partner_connection_check.dart';
 import 'partner_credentials.dart';
 import 'receipt_printer.dart';
 import 'receipt_layout.dart';
@@ -357,8 +358,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
            if(widget.secondaryIntegrationPanel!=null) widget.secondaryIntegrationPanel!,
           section(
             'Platform Bağlantıları',
-            'Bağlantı durumları ayrı tutulur. Kayıtlı API anahtarı '
-            'canlı sipariş veya yetki onayı değildir.',
+            'Canlı sipariş durumu ve API erişim testi ayrı gösterilir.',
             [
               ListTile(
                 leading: Icon(
@@ -381,37 +381,35 @@ class _SimpleSettingsState extends State<SimpleSettings> {
                 leading: Icon(Icons.link_off_outlined,
                   color: NohutBrand.gold),
                 title: Text('Yemeksepeti'),
-                subtitle: Text('Canlı sipariş API bağlantısı yok. '
-                  'Yetki ve sipariş endpoints doğrulanmalı.'),
+                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
               ),
               const ListTile(
                 leading: Icon(Icons.link_off_outlined,
                   color: NohutBrand.gold),
                 title: Text('Migros Yemek'),
-                subtitle: Text('Canlı sipariş API bağlantısı yok. '
-                  'Restoran / şube onayı ve gerçek API erişimi gerekli.'),
+                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
               ),
             ],
           ),
           const SizedBox(height: 12),
           section(
             'Platform API Bilgileri',
-            'Şifreli Windows saklama · API bilgilerini paylaşmayın. '
-            'Partner sözleşmesi ve izinler ayrıca doğrulanır.',
+            'Bağlantıyı Test Et ile platformun API yanıtını kontrol edin. '
+            'API bilgileri Windows’ta şifreli saklanır.',
             [
               LayoutBuilder(builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 700;
                 final cards = [
                   _managed('Yemeksepeti', (c) => c.has(CloudProvider.yemeksepeti),
                   PartnerCredentialsCard(
-                    partner: 'Yemeksepeti',
+                    partner: PartnerApi.yemeksepeti,
                     databasePath: widget.store.filePath,
                     portalUrl: onlinePartners['Yemeksepeti']!.url,
-                    documentationUrl: 'https://integration.yemeksepeti.com/en/',
+                    documentationUrl: 'https://developers.deliveryhero.com/documentation/pos.html',
                   )),
                   _managed('Migros Yemek', (c) => c.has(CloudProvider.migrosYemek),
                   PartnerCredentialsCard(
-                    partner: 'Migros Yemek',
+                    partner: PartnerApi.migrosYemek,
                     databasePath: widget.store.filePath,
                     portalUrl: onlinePartners['Migros Yemek']!.url,
                   )),
