@@ -6,7 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
-import 'cloud_link.dart';
+import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
@@ -194,7 +194,7 @@ class OwnerApi extends NohutApi {
         if (sales is! Map) return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
         return {'ok': true, 'demand': demandFromHeatmap(sales['heatmap'], range() ?? 'week')};
       case 'ownerPlatform':
-        return _cloudPlatform(c, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : const {});
+        return _cloudPlatform(c, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : const <String, dynamic>{});
       case 'ownerMenu':
         final r = await c.read('nohut_qr_menu_view', {});
         if (r['status'] == 'forbidden') throw const FormatException('Menü için yetkiniz yok.');
