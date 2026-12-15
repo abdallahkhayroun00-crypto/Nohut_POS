@@ -849,7 +849,7 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final rate = deliveryDeductionPercent(widget.state, source);
+    final rate = deliveryDeductionPercent(widget.state, source, day: day);
     final value = amount;
     final fee = value == null || rate == null ? null : (value * rate / 100).round();
     return AlertDialog(

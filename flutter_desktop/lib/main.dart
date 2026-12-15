@@ -1,3 +1,4 @@
+import 'history_entry.dart';
 import 'order_reporting.dart';
 import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
@@ -1795,8 +1796,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 children: [
                   Container(
                     decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(bottom: BorderSide(color: Color(0xffE3EBE5))),
+                      gradient: LinearGradient(colors: [Colors.white, Color(0xffF4F8F2)]),
+                      border: Border(bottom: BorderSide(color: Color(0xffD5E2D9))),
+                      boxShadow: [BoxShadow(color: Color(0x08123B2D), blurRadius: 12)],
                     ),
                     height: 80,
                     padding: const EdgeInsets.symmetric(horizontal: 27),
@@ -1963,7 +1965,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             children: [
               for (final item in sections)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
+                  padding: const EdgeInsets.only(bottom: 4),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -1972,10 +1974,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         horizontal: condensed ? 15 : 12,
                       ),
                       dense: true,
+                      hoverColor: const Color(0x223EB879),
+                      minLeadingWidth: 24,
+                      horizontalTitleGap: 12,
+                      trailing: page == item.$1 && !condensed
+                          ? const Icon(Icons.chevron_right, size: 16, color: NohutBrand.gold)
+                          : null,
                       leading: Icon(
                         item.$2,
                         color: page == item.$1
-                            ? Colors.white
+                            ? const Color(0xffF5D69B)
                             : const Color(0xffbfd4c4),
                       ),
                       title: condensed
@@ -1987,14 +1995,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                                 fontWeight: page == item.$1
                                     ? FontWeight.w800
                                     : FontWeight.w500,
-                                fontSize: 12,
+                                fontSize: 13,
                               ),
                             ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(11),
                       ),
                       tileColor: page == item.$1
-                          ? const Color(0xff397757)
+                          ? const Color(0xff225E46)
                           : Colors.transparent,
                       onTap: () {
                         if (MediaQuery.sizeOf(context).width < 1050) {
@@ -2061,6 +2069,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (localView == 'list' || localView == 'pickup')
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.history_outlined),
+                        label: const Text('Geçmiş Sipariş Ekle'),
+                        onPressed: () async {
+                          final day = await historyDialog(context, _edit, initialDay: orderFrom);
+                          if (mounted && day != null) setState(() {
+                            localView = 'list';
+                            orderFrom = orderTo = day;
+                            orderFilter = 'Tümü';
+                            orderSearch = orderStatus = orderStaff = '';
+                          });
+                        },
+                      ),
                     if (localView == 'plan' && !floorEditing)
                       OutlinedButton.icon(
                         onPressed: () => setState(() {
@@ -2572,6 +2594,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ],
           if (closed) ...[
             const SizedBox(height: 12),
+            if (local && canCorrectSale(o) &&
+                DateTime.tryParse('${o['createdAt']}') != null &&
+                istanbulDay(DateTime.parse('${o['createdAt']}')).compareTo(businessDay) < 0)
+              OutlinedButton.icon(
+                onPressed: () => historyDialog(context, _edit, original: o, initialDay: businessDay),
+                icon: const Icon(Icons.edit_calendar_outlined),
+                label: const Text('Siparişi Düzelt'),
+              ),
             const Text(
               'Bu hesap kapalı. Ek ürün ve yeni ödeme eklenemez.',
               style: TextStyle(color: Colors.teal),
