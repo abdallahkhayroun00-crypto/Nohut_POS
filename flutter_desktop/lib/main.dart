@@ -2647,6 +2647,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ],
           if (closed) ...[
             const SizedBox(height: 12),
+            if (_authoritative && canRedateSale(o) && !protectedSale(store.read().data, id))
+              OutlinedButton.icon(
+                icon: const Icon(Icons.edit_calendar_outlined),
+                label: const Text('Sipariş Tarihini Değiştir'),
+                onPressed: () async {
+                  final day = await changeSaleDate(context, o, _edit);
+                  if (!mounted || day == null) return;
+                  setState(() {
+                    orderFrom = orderTo = day;
+                    orderSearch = '';
+                  });
+                  _notify('Sipariş tarihi güncellendi · $day');
+                },
+              ),
             if (_authoritative && local && canCorrectSale(o) &&
                 !protectedSale(store.read().data, id) &&
                 DateTime.tryParse('${o['createdAt']}') != null &&

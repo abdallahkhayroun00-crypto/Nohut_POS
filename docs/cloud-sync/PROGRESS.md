@@ -4,6 +4,11 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## Windows settled order date and time
+
+- Primary Windows local order detail now has a separate date and time correction for closed, fully paid Masa and Gel-Al sales. Corrections shift product batches and service milestones, preserve the original cash ledger, and log the reason and both display numbers. A different day gets its own daily number. Gel-Al cash revenue stays on the original collection day.
+- Stale, cancelled, refunded, terminal-linked and in-flight printing records are protected. Synthetic coverage in history_entry_test.dart. Windows CI and physical checks pending at submission.
+
 ## Historical Windows entries and platform rates
 
 - Windows list / pickup view supports past paid local sales without printing or terminal commands. Corrections preserve the day, identifier and number, require a reason and reject stale snapshots, complex payments and multi-batch orders.
