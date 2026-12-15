@@ -169,3 +169,164 @@ Future<String?> historyDialog(BuildContext context,
       );
     }));
 }
+
+bool canRedateSale(Json order) =>
+    const {'Gel-Al', 'Masa'}.contains(order['source']) &&
+    order['closed'] == true && order['cancelled'] != true &&
+    order['terminalPending'] == null && order['platformPackageId'] == null &&
+    order['id'] is int && DateTime.tryParse('${order['createdAt']}') != null &&
+    asMaps(order['batches']).isNotEmpty &&
+    orderTotalCents(order) > 0 && orderPaidCents(order) == orderTotalCents(order) &&
+    asMaps(order['payments']).every((p) =>
+        const {'Nakit', 'Kart'}.contains(p['method']) &&
+        p['reversed'] != true && asMaps(p['refunds']).isEmpty);
+
+String _saleClock(DateTime instant) =>
+    instant.toUtc().add(const Duration(hours: 3)).toIso8601String().substring(11, 16);
+
+/// Shift the sale timeline, never its actual settlement or cash-session records.
+void redateSale(Json db, Json expected, String day, String time, String reason,
+    {DateTime? now}) {
+  final clock = (now ?? DateTime.now()).toUtc();
+  if (!validBusinessDate(day) || day.compareTo('2000-01-01') < 0 ||
+      !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time) ||
+      reason.trim().isEmpty || reason.length > 250) {
+    throw const FormatException('Geçerli tarih, saat ve değişiklik nedeni girin.');
+  }
+  final id = expected['id'];
+  if (id is! int) throw const FormatException('Sipariş bulunamadı.');
+  final live = mutableOrder(db, id);
+  if (live == null || jsonEncode(live) != jsonEncode(expected) ||
+      !canRedateSale(live) || protectedSale(db, id)) {
+    throw const FormatException('Kayıt değişti veya korumalı. Siparişi yeniden açın.');
+  }
+  final order = copyJson(live);
+  final before = DateTime.parse(order['createdAt'] as String).toUtc();
+  final oldDay = istanbulDay(before);
+  final oldTime = _saleClock(before);
+  if (oldDay == day && oldTime == time) {
+    throw const FormatException('Farklı bir tarih veya saat seçin.');
+  }
+  final target = DateTime.parse('${day}T$time:00+03:00').toUtc();
+  final delta = target.difference(before);
+  if (target.isAfter(clock)) throw const FormatException('İleri tarih seçilemez.');
+  DateTime shifted(Object? raw) {
+    final date = DateTime.tryParse('$raw');
+    if (date == null) throw const FormatException('Sipariş saati okunamadı.');
+    final result = date.toUtc().add(delta);
+    if (result.isAfter(clock)) {
+      throw const FormatException('Teslim veya kapanış geleceğe taşınamaz. Daha erken bir saat seçin.');
+    }
+    return result;
+  }
+
+  for (final key in ['serviceStartedAt', 'readyAt', 'deliveredAt', 'closedAt']) {
+    if (order[key] != null) order[key] = shifted(order[key]).toIso8601String();
+  }
+  for (final batch in (order['batches'] as List).cast<Map>()) {
+    final at = shifted(batch['createdAt'] ?? order['createdAt']);
+    batch['createdAt'] = at.toIso8601String();
+    batch['time'] = _saleClock(at);
+  }
+  order['createdAt'] = target.toIso8601String();
+  order['created'] = time;
+  final oldNumber = displayOrderNumber(live);
+  if (day != oldDay) {
+    order.remove('dailyNumber');
+    order.remove('numberDay');
+    // Number only the moved order. Leave unrelated legacy rows untouched.
+    assignDailyNumbers({
+      'orders': [
+        for (final o in asMaps(db['orders']))
+          if (o['id'] != id && o['numberDay'] == day && o['dailyNumber'] is int) o,
+        order,
+      ],
+      'trendyolGoOrders': asMaps(db['trendyolGoOrders']),
+    });
+  }
+  (order.putIfAbsent('events', () => <dynamic>[]) as List).add(
+    '${clock.toIso8601String()} · Kasa (PC) · Sipariş tarihi değiştirildi · '
+    '$oldDay $oldTime #$oldNumber → $day $time #${displayOrderNumber(order)} · '
+    'Tahsilat zamanı korundu · ${reason.trim()}');
+  live..clear()..addAll(order);
+}
+
+Future<String?> changeSaleDate(BuildContext context, Json original,
+    bool Function(void Function(Json)) edit) {
+  final snapshot = copyJson(original);
+  final before = DateTime.parse(snapshot['createdAt'] as String);
+  final initial = istanbulDay(before);
+  var day = initial;
+  var time = _saleClock(before);
+  var reason = '';
+  String? error;
+  return showDialog<String>(context: context, barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+      return AlertDialog(
+        title: const Text('Sipariş Tarihini Değiştir'),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('#${displayOrderNumber(snapshot)} · $initial ${_saleClock(before)} · '
+                '${formatTry(orderTotalCents(snapshot))}'),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              OutlinedButton.icon(icon: const Icon(Icons.calendar_month),
+                label: Text(day), onPressed: () async {
+                  final today = DateTime.parse(istanbulDay(DateTime.now()));
+                  final first = DateTime(2000);
+                  final d = DateTime.parse(day);
+                  final picked = await showDatePicker(context: ctx, firstDate: first,
+                    lastDate: today, initialDate: d.isBefore(first) || d.isAfter(today) ? today : d);
+                  if (picked != null && ctx.mounted) refresh(() {
+                    day = picked.toIso8601String().substring(0,10);
+                    error = null;
+                  });
+                }),
+              OutlinedButton.icon(icon: const Icon(Icons.schedule),
+                label: Text(time), onPressed: () async {
+                  final picked = await showTimePicker(context: ctx,
+                    initialTime: TimeOfDay(hour: int.parse(time.substring(0,2)),
+                      minute: int.parse(time.substring(3))),
+                    builder: (c, child) => MediaQuery(
+                      data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!));
+                  if (picked != null && ctx.mounted) refresh(() {
+                    time = '${picked.hour.toString().padLeft(2,'0')}:${picked.minute.toString().padLeft(2,'0')}';
+                    error = null;
+                  });
+                }),
+            ]),
+            const SizedBox(height: 12),
+            const Text('Türkiye saati · Satış ve teslim saatleri birlikte kaydırılır. '
+                'Kasa ve tahsilat zamanı değişmez. Gel-Al cirosu tahsilat gününde kalır. Yeni fiş basılmaz.'),
+            if (day != initial) const Text('Yeni gün için yeni sipariş numarası verilir.',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 16),
+            TextField(maxLength: 250, decoration: const InputDecoration(labelText: 'Değişiklik nedeni'),
+              onChanged: (s) => refresh(() => reason = s.trim())),
+            if (error != null) Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+          FilledButton(onPressed: reason.isEmpty || (day == initial && time == _saleClock(before))
+              ? null : () {
+            String? issue;
+            final ok = edit((db) {
+              try {
+                redateSale(db, snapshot, day, time, reason);
+              } on FormatException catch (e) {
+                issue = e.message;
+                rethrow;
+              }
+            });
+            if (ok) {
+              Navigator.pop(ctx, day);
+            } else {
+              refresh(() => error = issue ?? 'Kaydedilemedi. Siparişi yeniden açın.');
+            }
+          }, child: const Text('Tarihi Kaydet')),
+        ],
+      );
+    }));
+}

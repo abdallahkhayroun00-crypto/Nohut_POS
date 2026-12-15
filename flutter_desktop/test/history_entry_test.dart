@@ -1,3 +1,5 @@
+import "package:nohut_falafel_desktop/operations.dart" show sales, ledger;
+import "package:nohut_falafel_desktop/overview_metrics.dart" show daySales;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/history_entry.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
@@ -54,5 +56,54 @@ void main() {
     ]}),false);
     (updated['payments'] as List).single['refunds'] = [{'amount':1}];
     expect(canCorrectSale(updated),false);
+  });
+
+  test('settled pickup moves between Istanbul days without moving receipts', () {
+    final db = <String,dynamic>{'orders':<dynamic>[], 'nextId': 12};
+    final now = DateTime.utc(2026,12,15);
+    for (final day in ['2026-12-10','2026-12-11']) {
+      recordHistory(db, day:day,time:'10:00',table:0,method:'Kart',
+        lines:[{'qty':1,'price':40,'name':'Test'}],reason:'Test',now:now);
+    }
+    final original = copyJson(mutableOrder(db,13)!);
+    final payment = ledger(db).last.stamp;
+    redateSale(db,original,'2026-12-10','00:05','Yanlış gün',now:now);
+    final moved = mutableOrder(db,13)!;
+    expect(moved['createdAt'],'2026-12-09T21:05:00.000Z');
+    expect(moved['deliveredAt'],moved['createdAt']);
+    expect(moved['dailyNumber'],2);
+    expect(moved['numberDay'],'2026-12-10');
+    expect(moved['closed'],true);
+    expect(moved['payments'],original['payments']);
+    expect(ledger(db).last.stamp,payment);
+    expect(sales(db).last.stamp,moved['createdAt']);
+    expect(daySales(db,'2026-12-10').orders,2);
+    expect(daySales(db,'2026-12-11').orders,0);
+    expect((moved['events'] as List).last,contains('Yanlış gün'));
+    expect(() => redateSale(db,original,'2026-12-09','13:00','Test',now:now),throwsFormatException);
+    redateSale(db,copyJson(moved),'2026-12-10','13:45','Saat',now:now);
+    expect(moved['dailyNumber'],2);
+    expect(moved['created'],'13:45');
+    expect(db.keys,unorderedEquals(['orders','nextId']));
+  });
+
+  test('invalid, future, terminal and cancelled date edits leave record intact', () {
+    final db = <String,dynamic>{'orders':<dynamic>[], 'nextId':1};
+    final now = DateTime.utc(2026,12,15);
+    recordHistory(db,day:'2026-12-11',time:'10:00',table:2,method:'Nakit',
+        lines:[{'qty':1,'price':40,'name':'Test'}],reason:'Test',now:now);
+    final order = mutableOrder(db,1)!;
+    final original = copyJson(order);
+    void move(String day,String reason) =>
+        redateSale(db,copyJson(order),day,'11:00',reason,now:now);
+    expect(() => move('2026-12-15','Test'),throwsFormatException);
+    expect(() => move('2026-02-30','Test'),throwsFormatException);
+    expect(() => move('2026-12-10','  '),throwsFormatException);
+    db['terminalAttempts'] = [{'orderId':1,'status':'unknown'}];
+    expect(() => move('2026-12-10','Test'),throwsFormatException);
+    expect(order,original);
+    expect(canRedateSale({...order,'cancelled':true}),false);
+    expect(canRedateSale({...order,'source':'Yemeksepeti'}),false);
+    expect(canRedateSale({...order,'closed':false}),false);
   });
 }
