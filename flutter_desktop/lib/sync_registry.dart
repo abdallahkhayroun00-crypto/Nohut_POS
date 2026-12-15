@@ -286,6 +286,8 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'advanceCents': 'finance.weeklyPayroll row',
   'grossCents': 'manualDailyPlatformSales declaration/history row',
   'orderCount': 'manualDailyPlatformSales declaration/history row',
+  'reportedNetCents': 'manualDailyPlatformSales declaration/history row (local only)',
+  'importedOrders': 'manualDailyPlatformSales declaration/history row (local only)',
   'amountCents': 'finance row',
   'amountsCents': 'finance sync request body',
   'bonusCents': 'finance.weeklyPayroll row',
