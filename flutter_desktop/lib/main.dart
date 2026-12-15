@@ -2016,7 +2016,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             children: [
               for (final item in sections)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height < 800 ? 1 : 4),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -2025,6 +2025,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         horizontal: condensed ? 15 : 12,
                       ),
                       dense: true,
+                      minTileHeight: MediaQuery.sizeOf(context).height < 800 ? 44 : 48,
+                      minVerticalPadding: 4,
                       hoverColor: const Color(0x223EB879),
                       minLeadingWidth: 24,
                       horizontalTitleGap: 12,
@@ -2067,7 +2069,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             ],
           ),
         ),
-        if (!condensed)
+        if (!condensed && MediaQuery.sizeOf(context).height >= 800)
           const Padding(
             padding: EdgeInsets.fromLTRB(18, 0, 18, 24),
             child: Text(
