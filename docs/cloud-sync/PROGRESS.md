@@ -8,7 +8,7 @@ Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-managemen
 
 - Windows list / pickup view supports past paid local sales without printing or terminal commands. Corrections preserve the day, identifier and number, require a reason and reject stale snapshots, complex payments and multi-batch orders.
 - Reports store dated rates alongside the immutable legacy baseline. Mixed monthly manual gross remains unpriced when the breakdown is unknown. Review cross-device rate consumers before deployment.
-- Shared shell and Material theme refreshed. Synthetic history_entry_test.dart added. Windows CI, physical verification and integration with open #129 pending. No production changes.
+- Shared shell, quick page search, Material theme, Windows PIN screen, staff popups, alert banners and searchable unread notification cards refreshed. Opening PIN rules unchanged. Historical controls are primary-only. Initial analysis and HTTP integration passed before this visual pass. Synthetic history_entry_test.dart added. Windows CI, physical verification and integration with open #129 pending. No production changes.
 
 ## Owner request — Windows partner API connection checks (2026-12-12)
 

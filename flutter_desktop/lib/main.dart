@@ -675,10 +675,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final sourceNames = active.map((o) => o.platform).toSet().join(' · ');
     return MaterialBanner(
       backgroundColor: bg,
-      leading: Icon(
-        severity >= 2 ? Icons.emergency_outlined : Icons.notifications_active,
-        color: ink,
-        size: 30,
+      leading: CircleAvatar(
+        backgroundColor: ink,
+        child: Icon(severity >= 2 ? Icons.emergency_outlined : Icons.notifications_active,
+          color: Colors.white, size: 22),
       ),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1874,12 +1874,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
                   if (latestNotice != null)
                     MaterialBanner(
+                      backgroundColor: const Color(0xffE7F3EB),
+                      contentTextStyle: const TextStyle(color: NohutBrand.green, fontWeight: FontWeight.w700),
                       content: Text(
                         '${latestNotice!['staff']} · ${latestNotice!['action']} · ${latestNotice!['table'] == null ? 'Gel-Al' : 'Masa ${latestNotice!['table']}'}',
                       ),
-                      leading: const Icon(
-                        Icons.notifications_active,
-                        color: dark,
+                      leading: const CircleAvatar(
+                        backgroundColor: NohutBrand.green,
+                        child: Icon(Icons.notifications_active_outlined, color: Colors.white, size: 21),
                       ),
                       actions: [
                         TextButton(

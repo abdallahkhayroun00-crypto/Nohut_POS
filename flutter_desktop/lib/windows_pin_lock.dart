@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'local_accounts.dart';
+import 'brand.dart';
 
 enum PinResult { ok, wrong, locked }
 
@@ -192,29 +193,62 @@ class _PinScreenState extends State<_PinScreen> {
       );
 
   @override
+  void dispose() {
+    pin.dispose();
+    again.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
+    body: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xff0A2C21), Color(0xff174B39), Color(0xff27654E)]),
+      ),
+      child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Container(
+          width: 404,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+          decoration: BoxDecoration(
+            color: Colors.white, borderRadius: BorderRadius.circular(26),
+            boxShadow: const [BoxShadow(color: Color(0x40051B14), blurRadius: 36, offset: Offset(0,16))],
+          ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.lock_outline, size: 44),
-            const SizedBox(height: 12),
-            Text(creating ? 'PIN oluşturun' : 'Nohut POS', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 4),
-            Text(creating ? 'Bu bilgisayar için 4 haneli bir PIN belirleyin.' : '4 haneli PIN’inizi girin.'),
-            const SizedBox(height: 18),
+            Image.asset('assets/brand/nohut-logo.webp', width: 76, height: 76,
+              semanticLabel: 'Nohut Falafel'),
+            const SizedBox(height: 14),
+            Text(creating ? 'PIN oluşturun' : 'Nohut POS',
+              style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 6),
+            Text(creating ? 'Bu bilgisayar için 4 haneli bir PIN belirleyin.' : '4 haneli PIN’inizi girin.',
+              textAlign: TextAlign.center, style: const TextStyle(color: NohutBrand.muted)),
+            const SizedBox(height: 24),
             _field(pin, creating ? 'Yeni PIN' : 'PIN', const ValueKey('pin-entry'), submit: !creating),
             if (creating) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               _field(again, 'PIN tekrar', const ValueKey('pin-confirm'), submit: true),
             ],
             if (message != null)
-              Padding(padding: const EdgeInsets.only(top: 12),
-                  child: Text(message!, key: const ValueKey('pin-message'), style: const TextStyle(color: Color(0xffB3261E)))),
-            const SizedBox(height: 16),
-            FilledButton(key: const ValueKey('pin-submit'), onPressed: busy ? null : _submit,
-                child: Text(creating ? 'PIN’i Kaydet' : 'Aç')),
+              Container(
+                margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xffFFF0ED), borderRadius: BorderRadius.circular(10)),
+                child: Semantics(liveRegion: true, child: Text(message!, key: const ValueKey('pin-message'),
+                  textAlign: TextAlign.center, style: const TextStyle(color: Color(0xff982F24)))),
+              ),
+            const SizedBox(height: 18),
+            SizedBox(width: 260, height: 48, child: FilledButton.icon(
+              key: const ValueKey('pin-submit'), onPressed: busy ? null : _submit,
+              icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.lock_open_outlined, size: 19),
+              label: Text(creating ? 'PIN’i Kaydet' : 'Giriş Yap'),
+            )),
           ]),
         ),
-      );
+      )),
+    ),
+  );
 }
 
 /// Ayarlar › Güvenlik › PIN Değiştir.
