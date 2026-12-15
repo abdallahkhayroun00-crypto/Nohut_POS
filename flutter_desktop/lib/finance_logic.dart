@@ -801,7 +801,7 @@ List<FinancePlatformFigure> financePlatformFigures(Json state, String month) {
           final manual = manualPlatformIncome(state, p.source, month);
           final amount = manual?['amountCents'] as int?;
           final isGross = manual?['kind'] == 'Brüt';
-          final percent = deliveryDeductionPercent(state, p.source);
+          final percent = monthlyFee(state, p.source, month);
           final deduction = amount != null && isGross && percent != null
             ? (amount * percent / 100).round() : null;
           return FinancePlatformFigure(

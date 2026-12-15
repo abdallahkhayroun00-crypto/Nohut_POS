@@ -1,3 +1,4 @@
+import 'history_entry.dart';
 import 'order_reporting.dart';
 import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
@@ -674,10 +675,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final sourceNames = active.map((o) => o.platform).toSet().join(' · ');
     return MaterialBanner(
       backgroundColor: bg,
-      leading: Icon(
-        severity >= 2 ? Icons.emergency_outlined : Icons.notifications_active,
-        color: ink,
-        size: 30,
+      leading: CircleAvatar(
+        backgroundColor: ink,
+        child: Icon(severity >= 2 ? Icons.emergency_outlined : Icons.notifications_active,
+          color: Colors.white, size: 22),
       ),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1795,8 +1796,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 children: [
                   Container(
                     decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(bottom: BorderSide(color: Color(0xffE3EBE5))),
+                      gradient: LinearGradient(colors: [Colors.white, Color(0xffF4F8F2)]),
+                      border: Border(bottom: BorderSide(color: Color(0xffD5E2D9))),
+                      boxShadow: [BoxShadow(color: Color(0x08123B2D), blurRadius: 12)],
                     ),
                     height: 80,
                     padding: const EdgeInsets.symmetric(horizontal: 27),
@@ -1839,6 +1841,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ],
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Hızlı geçiş',
+                          onPressed: _findSection,
+                          icon: const Icon(Icons.manage_search_outlined, color: NohutBrand.green),
+                        ),
+                        const SizedBox(width: 8),
                         Icon(
                           lan.running ? Icons.wifi_tethering : Icons.wifi_off,
                           color: lan.running ? emerald : Colors.orange,
@@ -1866,12 +1874,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
                   if (latestNotice != null)
                     MaterialBanner(
+                      backgroundColor: const Color(0xffE7F3EB),
+                      contentTextStyle: const TextStyle(color: NohutBrand.green, fontWeight: FontWeight.w700),
                       content: Text(
                         '${latestNotice!['staff']} · ${latestNotice!['action']} · ${latestNotice!['table'] == null ? 'Gel-Al' : 'Masa ${latestNotice!['table']}'}',
                       ),
-                      leading: const Icon(
-                        Icons.notifications_active,
-                        color: dark,
+                      leading: const CircleAvatar(
+                        backgroundColor: NohutBrand.green,
+                        child: Icon(Icons.notifications_active_outlined, color: Colors.white, size: 21),
                       ),
                       actions: [
                         TextButton(
@@ -1905,6 +1915,49 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       );
     },
   );
+
+  Future<void> _findSection() async {
+    String normalize(String s) => s.replaceAll('İ', 'i').toLowerCase()
+        .replaceAll('ı', 'i').replaceAll('ş', 's').replaceAll('ğ', 'g')
+        .replaceAll('ü', 'u').replaceAll('ö', 'o').replaceAll('ç', 'c');
+    var query = '';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final matches = sections.where((item) =>
+            normalize(item.$3).contains(query)).toList();
+        return AlertDialog(
+          title: const Text('Hızlı geçiş'),
+          content: SizedBox(width: 440, height: 420, child: Column(children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Sayfa ara', prefixIcon: Icon(Icons.search)),
+              onChanged: (text) => refresh(() => query = normalize(text.trim())),
+              onSubmitted: (_) {
+                if (matches.isNotEmpty) Navigator.pop(ctx, matches.first.$1);
+              },
+            ),
+            const SizedBox(height: 12),
+            Expanded(child: matches.isEmpty
+              ? const Center(child: Text('Eşleşen sayfa yok'))
+              : ListView(children: [
+                  for (final item in matches) ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    selected: page == item.$1,
+                    selectedTileColor: const Color(0xffEAF2EC),
+                    leading: Icon(item.$2), title: Text(item.$3),
+                    trailing: Icon(page == item.$1 ? Icons.check : Icons.arrow_forward_ios, size: 16),
+                    onTap: () => Navigator.pop(ctx, item.$1),
+                  ),
+                ])),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
+        );
+      }),
+    );
+    if (mounted && selected != null && selected != page) _switch(selected);
+  }
 
   Widget _sidebar(bool condensed) => Material(
     color: dark,
@@ -1963,7 +2016,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             children: [
               for (final item in sections)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
+                  padding: EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height < 800 ? 1 : 4),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -1972,10 +2025,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         horizontal: condensed ? 15 : 12,
                       ),
                       dense: true,
+                      minTileHeight: MediaQuery.sizeOf(context).height < 800 ? 44 : 48,
+                      minVerticalPadding: 4,
+                      hoverColor: const Color(0x223EB879),
+                      minLeadingWidth: 24,
+                      horizontalTitleGap: 12,
+                      trailing: page == item.$1 && !condensed
+                          ? const Icon(Icons.chevron_right, size: 16, color: NohutBrand.gold)
+                          : null,
                       leading: Icon(
                         item.$2,
                         color: page == item.$1
-                            ? Colors.white
+                            ? const Color(0xffF5D69B)
                             : const Color(0xffbfd4c4),
                       ),
                       title: condensed
@@ -1987,14 +2048,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                                 fontWeight: page == item.$1
                                     ? FontWeight.w800
                                     : FontWeight.w500,
-                                fontSize: 12,
+                                fontSize: 13,
                               ),
                             ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(11),
                       ),
                       tileColor: page == item.$1
-                          ? const Color(0xff397757)
+                          ? const Color(0xff225E46)
                           : Colors.transparent,
                       onTap: () {
                         if (MediaQuery.sizeOf(context).width < 1050) {
@@ -2008,7 +2069,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             ],
           ),
         ),
-        if (!condensed)
+        if (!condensed && MediaQuery.sizeOf(context).height >= 800)
           const Padding(
             padding: EdgeInsets.fromLTRB(18, 0, 18, 24),
             child: Text(
@@ -2061,6 +2122,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (_authoritative && (localView == 'list' || localView == 'pickup'))
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.history_outlined),
+                        label: const Text('Geçmiş Sipariş Ekle'),
+                        onPressed: () async {
+                          final day = await historyDialog(context, _edit, initialDay: orderFrom);
+                          if (mounted && day != null) setState(() {
+                            localView = 'list';
+                            orderFrom = orderTo = day;
+                            orderFilter = 'Tümü';
+                            orderSearch = orderStatus = orderStaff = '';
+                          });
+                        },
+                      ),
                     if (localView == 'plan' && !floorEditing)
                       OutlinedButton.icon(
                         onPressed: () => setState(() {
@@ -2572,6 +2647,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ],
           if (closed) ...[
             const SizedBox(height: 12),
+            if (_authoritative && local && canCorrectSale(o) &&
+                !protectedSale(store.read().data, id) &&
+                DateTime.tryParse('${o['createdAt']}') != null &&
+                istanbulDay(DateTime.parse('${o['createdAt']}')).compareTo(businessDay) < 0)
+              OutlinedButton.icon(
+                onPressed: () => historyDialog(context, _edit, original: o, initialDay: businessDay),
+                icon: const Icon(Icons.edit_calendar_outlined),
+                label: const Text('Siparişi Düzelt'),
+              ),
             const Text(
               'Bu hesap kapalı. Ek ürün ve yeni ödeme eklenemez.',
               style: TextStyle(color: Colors.teal),

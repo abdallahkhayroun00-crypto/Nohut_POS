@@ -15,6 +15,7 @@ class DeliveryNetEstimate {
     required this.grossCents,
     required this.deductionPercent,
     this.manual = false,
+    this.periodFee, this.mixed = false,
     this.orderCountKnown = true,
   });
   final String source;
@@ -24,19 +25,60 @@ class DeliveryNetEstimate {
   /// Null means unverified; zero is a deliberate zero-fee setting.
   final double? deductionPercent;
 
-  int? get deductionCents => deductionPercent == null ? null :
+  final int? periodFee;
+  final bool mixed;
+  int? get deductionCents => mixed ? periodFee : deductionPercent == null ? null :
       (grossCents * deductionPercent! / 100).round();
   int? get estimatedNetCents => deductionCents == null
       ? null : grossCents - deductionCents!;
 }
 
-double? deliveryDeductionPercent(Json state, String source) {
+// Numeric legacy entries remain the baseline. Dated entries are append-only.
+Map<String, double> feeSchedule(Json state, String source) {
   final settings = state['settings'];
   final rates = settings is Map ? settings['platformDeductionRates'] : null;
-  final rate = rates is Map ? rates[source] : null;
-  if (rate is! num) return null;
-  final pct = rate.toDouble();
-  return pct.isFinite && pct >= 0 && pct <= 100 ? pct : null;
+  final result = <String,double>{};
+  if (rates is Map) {
+    for (final key in rates.keys.whereType<String>()) {
+      if (key != source && !key.startsWith('$source@')) continue;
+      final day = key == source ? '' : key.substring(source.length + 1);
+      if (key != source && !validManualSalesDay(day)) continue;
+      final value = rates[key];
+      if (value is num && value >= 0 && value <= 100) result[day] = value.toDouble();
+    }
+  }
+  return result;
+}
+
+double? feeAt(Map<String,double> schedule, String day) {
+  var start = '';
+  for (final date in schedule.keys) {
+    if (date.compareTo(start) > 0 && date.compareTo(day) <= 0) start = date;
+  }
+  return schedule[start];
+}
+
+double? deliveryDeductionPercent(Json state, String source, {String? day}) =>
+    feeAt(feeSchedule(state, source), day ?? istanbulDay(DateTime.now()));
+
+double? monthlyFee(Json state, String source, String month) {
+  final rates = feeSchedule(state, source);
+  final first = feeAt(rates, '$month-01');
+  if (rates.entries.any((e) => e.key.startsWith('$month-') && e.value != first)) return null;
+  return first;
+}
+
+void addFee(Json db, String source, String day, double rate) {
+  if (!deliverySources.contains(source) || !validManualSalesDay(day) ||
+      !rate.isFinite || rate < 0 || rate > 100) {
+    throw const FormatException('Geçerli tarih ve oran girin.');
+  }
+  final settings = db.putIfAbsent('settings', () => <String,dynamic>{}) as Map;
+  final rates = settings.putIfAbsent('platformDeductionRates', () => <String,dynamic>{}) as Map;
+  if (rates.containsKey('$source@$day')) {
+    throw const FormatException('Bu tarihte zaten bir oran var.');
+  }
+  rates['$source@$day'] = rate;
 }
 
 /// Delivered, non-demo records only. POS order totals are not guaranteed to
@@ -48,6 +90,17 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
 }) {
   final totals = <String, int>{for (final s in deliverySources) s: 0};
   final counts = <String, int>{for (final s in deliverySources) s: 0};
+  final schedules = {for (final s in deliverySources) s: feeSchedule(state,s)};
+  final bases = {for (final s in deliverySources) s: <double?,int>{}};
+  void record(String s, int amount, Json order) {
+    final date = DateTime.tryParse('${order['createdAt']}');
+    final rates = schedules[s]!;
+    final rate = date == null ? rates[''] : feeAt(rates, istanbulDay(date));
+    final groups = bases[s]!;
+    groups[rate] = (groups[rate] ?? 0) + amount;
+    totals[s] = totals[s]! + amount;
+    counts[s] = counts[s]! + 1;
+  }
   for (final o in asMaps(state['orders'])) {
     final s = (o['source'] ?? '').toString();
     if (s == 'Trendyol Go' || !totals.containsKey(s) ||
@@ -58,16 +111,14 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
     final amount = snapshot is Map && snapshot['orderTotal'] != null
         ? cents(snapshot['orderTotal']) : orderTotalCents(o);
     if (amount < 0) continue;
-    totals[s] = totals[s]! + amount;
-    counts[s] = counts[s]! + 1;
+    record(s, amount, o);
   }
   for (final o in tgoOrders(state)) {
     if (!tgoCountsAsSale(o) ||
         !inPeriod((o['createdAt'] ?? '').toString())) continue;
     final amount = o['totalCents'];
     if (amount is! int || amount < 0) continue;
-    totals['Trendyol Go'] = totals['Trendyol Go']! + amount;
-    counts['Trendyol Go'] = counts['Trendyol Go']! + 1;
+    record('Trendyol Go', amount, o);
   }
   return [
     for (final s in deliverySources)
@@ -76,7 +127,11 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
           source: s,
           orderCount: counts[s]!,
           grossCents: totals[s]!,
-          deductionPercent: deliveryDeductionPercent(state, s),
+          deductionPercent: bases[s]!.isEmpty ? deliveryDeductionPercent(state, s)
+              : bases[s]!.length == 1 ? bases[s]!.keys.first : null,
+          mixed: bases[s]!.length > 1,
+          periodFee: bases[s]!.containsKey(null) ? null :
+              bases[s]!.entries.fold<int>(0, (sum,e) => sum + (e.value * e.key! / 100).round()),
         ),
   ];
 }
@@ -156,11 +211,15 @@ List<DeliveryNetEstimate> dashboardDeliveryEstimates(Json state, String day) {
     for (final p in automatic)
       (() {
         final manual = manualDailyPlatformSale(state, p.source, day);
-        if (manual == null || manual['voided'] == true) return p;
+        final rate = deliveryDeductionPercent(state, p.source, day: day);
+        if (manual == null || manual['voided'] == true) {
+          return DeliveryNetEstimate(source: p.source, orderCount: p.orderCount,
+            grossCents: p.grossCents, deductionPercent: rate);
+        }
         final count = manual['orderCount'] as int?;
         return DeliveryNetEstimate(source: p.source,
           orderCount: count ?? 0, grossCents: manual['grossCents'] as int,
-          deductionPercent: p.deductionPercent, manual: true,
+          deductionPercent: rate, manual: true,
           orderCountKnown: count != null);
       })(),
   ];

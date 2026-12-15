@@ -70,31 +70,51 @@ class _SalesReportsState extends State<SalesReports> {
         (to.isEmpty || day.compareTo(to) <= 0);
   }
 
-  void _savePlatformRate(String platform, double percent) {
-    widget.edit((state) {
-      final settings = state.putIfAbsent(
-        'settings', () => <String, dynamic>{}) as Map;
-      final rates = settings.putIfAbsent(
-        'platformDeductionRates', () => <String, dynamic>{}) as Map;
-      rates[platform] = percent;
-    });
-  }
-
-  Future<void> _editPlatformRate(String platform) async {
-    final current = deliveryDeductionPercent(widget.state, platform);
+  Future<void> _editPlatformRate(String platform, {double? preset}) async {
+    final current = preset ?? deliveryDeductionPercent(widget.state, platform);
+    final schedule = feeSchedule(widget.state, platform);
     final answer = await askFields(context, '$platform · Kesinti Ayarı', [
-      ('Toplam kesinti (%) · KDV dahil',
-        current == null ? '' : current.toStringAsFixed(2)),
+      ('Toplam kesinti (%) · KDV dahil', current?.toString() ?? ''),
+      ('Başlangıç tarihi (YYYY-MM-DD)', preset == null
+          ? istanbulDay(DateTime.now()) : '2026-10-01'),
     ], validate: (values) {
-      if (values.isEmpty) return 'Kesinti yüzdesi gerekli';
       final p = double.tryParse(values.first.trim().replaceAll(',', '.'));
-      if (p == null || !p.isFinite || p < 0 || p > 100)
-        return '0 ile 100 arasında yüzde girin';
+      if (p == null || !p.isFinite || p < 0 || p > 100) return '0–100 arasında yüzde girin';
+      if (!validManualSalesDay(values[1].trim())) return 'Geçerli bir başlangıç tarihi girin';
+      if (schedule.containsKey(values[1].trim())) return 'Bu tarihte zaten bir oran var';
       return null;
     });
     if (answer == null || !mounted) return;
     final percent = double.parse(answer.first.trim().replaceAll(',', '.'));
-    _savePlatformRate(platform, percent);
+    final day = answer[1].trim();
+    final later = schedule.keys.where((d) => d.compareTo(day) > 0).toList()..sort();
+    final end = later.isEmpty ? 'sonraki oran değişikliğine' : later.first;
+    if (await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('$platform · %$percent'),
+      content: Text('$day dahil, $end kadar olan kayıtların tahmini kesintisi yeniden hesaplanır. Önceki günler korunur.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('Oranı ekle')),
+      ],
+    )) == true && mounted) {
+      widget.edit((db) => addFee(db, platform, day, percent));
+    }
+  }
+
+  Widget _rateHistory(String source) {
+    final rates = feeSchedule(widget.state, source);
+    final dates = rates.keys.toList()..sort((a,b) => b.compareTo(a));
+    return ExpansionTile(
+      leading: const Icon(Icons.history_outlined),
+      title: Text('Oran geçmişi · ${dates.length}'),
+      children: [
+        if (dates.isEmpty) const ListTile(title: Text('Henüz oran girilmedi')),
+        for (final d in dates) ListTile(
+          title: Text(d.isEmpty ? 'Önceki dönem' : '$d itibarıyla'),
+          trailing: Text('%${rates[d].toString().replaceAll('.', ',')}'),
+        ),
+      ],
+    );
   }
 
   Future<void> export(String name, String text) async {
@@ -464,7 +484,7 @@ class _SalesReportsState extends State<SalesReports> {
                             fontWeight: FontWeight.w800)),
                         subtitle: Text(
                           '${p.orderCount} kayıtlı teslim edilmiş sipariş · '
-                          'Kesinti: ${p.deductionPercent == null
+                          'Kesinti: ${p.mixed ? (p.deductionCents == null ? 'Eksik oran' : 'Birden fazla oran') : p.deductionPercent == null
                             ? 'Bilinmiyor'
                             : '%${p.deductionPercent!.toStringAsFixed(2)}'}'),
                         trailing: TextButton(
@@ -473,6 +493,7 @@ class _SalesReportsState extends State<SalesReports> {
                           child: const Text('Oranı Düzenle'),
                         ),
                       ),
+                      _rateHistory(p.source),
                       EvenGrid(
                         minTileWidth: 180, spacing: 10,
                         children: [
@@ -486,14 +507,14 @@ class _SalesReportsState extends State<SalesReports> {
                               ? '—' : formatTry(p.estimatedNetCents!)),
                         ],
                       ),
-                      if (p.source == 'Trendyol Go' &&
+                      if (!p.mixed && p.source == 'Trendyol Go' &&
                           p.deductionPercent == null)
                         Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
                             key: const ValueKey('trendyol-october-reference'),
-                            onPressed: () => _savePlatformRate(
-                              'Trendyol Go', 38.4),
+                            onPressed: () => _editPlatformRate(
+                              'Trendyol Go', preset: 38.4),
                             icon: const Icon(Icons.history_outlined, size: 17),
                             label: const Text(
                               'Ekim 2026 ekstre oranını (%38,4) uygula'),

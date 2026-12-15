@@ -19,6 +19,16 @@ class NotificationHistoryPanel extends StatefulWidget {
 
 class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
   String? category;
+  bool onlyUnread = false;
+  String query = '';
+
+  bool _inCategory(Json r) =>
+      (notificationCategories['${r['category']}']?.clients.contains('windows') ?? true) &&
+      (category == null || r['category'] == category);
+
+  bool _matches(Json r) => _inCategory(r) &&
+      "${r['title']} ${r['body'] ?? ''}".toLowerCase().contains(query);
+
 
   void _markRead(bool Function(Json) where) {
     final snap = widget.store.read(), next = copyJson(snap.data);
@@ -37,15 +47,20 @@ class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = asMaps(widget.store.read().data[notificationsStateKey]).reversed
-        .where((r) => notificationCategories['${r['category']}']?.clients.contains('windows') ?? true)
-        .where((r) => category == null || r['category'] == category).take(200).toList();
-    final unread = unreadNotifications([
-      for (final r in asMaps(widget.store.read().data[notificationsStateKey]))
-        if (notificationCategories['${r['category']}']?.clients.contains('windows') ?? true) r,
-    ]);
+    final filtered = asMaps(widget.store.read().data[notificationsStateKey])
+        .reversed.where(_matches).toList();
+    final rows = filtered.where((r) => !onlyUnread || r['read'] != true).take(200);
+    final unread = unreadNotifications(filtered);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      TextField(
+        decoration: const InputDecoration(prefixIcon: Icon(Icons.search),
+          hintText: 'Bildirimlerde ara'),
+        onChanged: (text) => setState(() => query = text.trim().toLowerCase()),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        FilterChip(label: const Text('Sadece okunmamış'),
+          selected: onlyUnread, onSelected: (v) => setState(() => onlyUnread = v)),
         Text('Okunmamış: $unread',
             style: const TextStyle(color: NohutBrand.green, fontWeight: FontWeight.w700)),
         LayoutBuilder(builder: (context, c) => SizedBox(width: c.maxWidth < 260 ? c.maxWidth : 260, child: DropdownButton<String?>(
@@ -63,15 +78,20 @@ class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
         ))),
         TextButton(
           key: const ValueKey('notifications-mark-all'),
-          onPressed: unread == 0 ? null : () => _markRead((r) => category == null || r['category'] == category),
-          child: const Text('Tümünü okundu say'),
+          onPressed: unread == 0 ? null : () => _markRead(_matches),
+          child: Text(query.isEmpty && category == null ? 'Tümünü okundu say' : 'Sonuçları okundu say'),
         ),
       ]),
-      if (rows.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Henüz bildirim yok.')),
+      const SizedBox(height: 10),
+      if (rows.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Center(child: Text(
+          onlyUnread || query.isNotEmpty ? 'Bu filtreye uygun bildirim yok.' : 'Henüz bildirim yok.'))),
       for (final r in rows)
-        ListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
+        Card(
+          color: r['read'] == true ? Colors.white :
+              r['severity'] == 'high' ? const Color(0xffFFF2EC) : const Color(0xffEDF6EF),
+          child: ListTile(
+          isThreeLine: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
           leading: Icon(
             r['severity'] == 'high' ? Icons.error_outline : Icons.notifications_none,
             color: r['read'] == true ? NohutBrand.muted
@@ -87,7 +107,7 @@ class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
             onPressed: () => _markRead((x) => x['eventId'] == r['eventId']),
             child: const Text('Okundu'),
           ),
-        ),
+        )),
     ]);
   }
 }

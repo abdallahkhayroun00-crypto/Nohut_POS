@@ -4,6 +4,12 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## Historical Windows entries and platform rates
+
+- Windows list / pickup view supports past paid local sales without printing or terminal commands. Corrections preserve the day, identifier and number, require a reason and reject stale snapshots, complex payments and multi-batch orders.
+- Reports store dated rates alongside the immutable legacy baseline. Mixed monthly manual gross remains unpriced when the breakdown is unknown. Review cross-device rate consumers before deployment.
+- Shared shell, quick page search, Material theme, Windows PIN screen, staff popups, alert banners and searchable unread notification cards refreshed. Opening PIN rules unchanged. Historical controls are primary-only. Initial analysis and HTTP integration passed before this visual pass. Synthetic history_entry_test.dart added. Windows CI, physical verification and integration with open #129 pending. No production changes.
+
 ## Owner request — Windows partner API connection checks (2026-12-12)
 
 - Implemented **Bağlantıyı Test Et** on the Migros Yemek and Yemeksepeti cards in **Ayarlar → Entegrasyonlar → Platform API Bilgileri**. Previously saved credentials can be used after entering the provider-assigned HTTPS base address in **Bilgileri Düzenle**.
