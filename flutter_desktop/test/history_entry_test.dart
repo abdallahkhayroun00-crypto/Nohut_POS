@@ -45,6 +45,13 @@ void main() {
     expect(updated['events'],hasLength(2));
     expect(() => save(old:old),throwsFormatException);
     expect(() => save(day:'2026-12-11'),throwsFormatException);
+    db['terminalAttempts'] = [{'orderId':12,'status':'unknown'}];
+    expect(() => save(old:updated),throwsFormatException);
+    db.remove('terminalAttempts');
+    expect(canCorrectSale({...updated,'cancelled':true}),false);
+    expect(canCorrectSale({...updated,'payments':[
+      ...asMaps(updated['payments']), ...asMaps(updated['payments']),
+    ]}),false);
     (updated['payments'] as List).single['refunds'] = [{'amount':1}];
     expect(canCorrectSale(updated),false);
   });

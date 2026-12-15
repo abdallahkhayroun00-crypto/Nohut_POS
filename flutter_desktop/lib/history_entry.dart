@@ -4,6 +4,10 @@ import 'operations_ui.dart' show askFields;
 import 'pos_logic.dart';
 import 'order_reporting.dart';
 
+bool protectedSale(Json db, int id) =>
+    asMaps(db['terminalAttempts']).any((r) => r['orderId'] == id) ||
+    asMaps(db['printJobs']).any((r) => r['orderId'] == id && r['state'] == 'Gönderiliyor');
+
 bool canCorrectSale(Json order) {
   final payments = asMaps(order['payments']);
   final batches = asMaps(order['batches']);
@@ -36,6 +40,7 @@ void recordHistory(Json db, {Json? original, required String day,
   final rows = db['orders'] as List;
   final index = original == null ? -1 : rows.indexWhere((o) => o['id'] == original['id']);
   if (original != null && (index < 0 || jsonEncode(rows[index]) != jsonEncode(original) ||
+      protectedSale(db, original['id'] as int) ||
       !canCorrectSale(original) || (original['table'] ?? 0) != table ||
       istanbulDay(DateTime.parse(original['createdAt'] as String)) != day)) {
     throw const FormatException('Kayıt değişti veya korumalı. Yeniden açın.');

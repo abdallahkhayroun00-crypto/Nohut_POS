@@ -1841,6 +1841,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ],
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Hızlı geçiş',
+                          onPressed: _findSection,
+                          icon: const Icon(Icons.manage_search_outlined, color: NohutBrand.green),
+                        ),
+                        const SizedBox(width: 8),
                         Icon(
                           lan.running ? Icons.wifi_tethering : Icons.wifi_off,
                           color: lan.running ? emerald : Colors.orange,
@@ -1907,6 +1913,49 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       );
     },
   );
+
+  Future<void> _findSection() async {
+    String normalize(String s) => s.replaceAll('İ', 'i').toLowerCase()
+        .replaceAll('ı', 'i').replaceAll('ş', 's').replaceAll('ğ', 'g')
+        .replaceAll('ü', 'u').replaceAll('ö', 'o').replaceAll('ç', 'c');
+    var query = '';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final matches = sections.where((item) =>
+            normalize(item.$3).contains(query)).toList();
+        return AlertDialog(
+          title: const Text('Hızlı geçiş'),
+          content: SizedBox(width: 440, height: 420, child: Column(children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Sayfa ara', prefixIcon: Icon(Icons.search)),
+              onChanged: (text) => refresh(() => query = normalize(text.trim())),
+              onSubmitted: (_) {
+                if (matches.isNotEmpty) Navigator.pop(ctx, matches.first.$1);
+              },
+            ),
+            const SizedBox(height: 12),
+            Expanded(child: matches.isEmpty
+              ? const Center(child: Text('Eşleşen sayfa yok'))
+              : ListView(children: [
+                  for (final item in matches) ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    selected: page == item.$1,
+                    selectedTileColor: const Color(0xffEAF2EC),
+                    leading: Icon(item.$2), title: Text(item.$3),
+                    trailing: Icon(page == item.$1 ? Icons.check : Icons.arrow_forward_ios, size: 16),
+                    onTap: () => Navigator.pop(ctx, item.$1),
+                  ),
+                ])),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
+        );
+      }),
+    );
+    if (mounted && selected != null && selected != page) _switch(selected);
+  }
 
   Widget _sidebar(bool condensed) => Material(
     color: dark,
@@ -2069,7 +2118,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (localView == 'list' || localView == 'pickup')
+                    if (_authoritative && (localView == 'list' || localView == 'pickup'))
                       OutlinedButton.icon(
                         icon: const Icon(Icons.history_outlined),
                         label: const Text('Geçmiş Sipariş Ekle'),
@@ -2594,7 +2643,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ],
           if (closed) ...[
             const SizedBox(height: 12),
-            if (local && canCorrectSale(o) &&
+            if (_authoritative && local && canCorrectSale(o) &&
+                !protectedSale(store.read().data, id) &&
                 DateTime.tryParse('${o['createdAt']}') != null &&
                 istanbulDay(DateTime.parse('${o['createdAt']}')).compareTo(businessDay) < 0)
               OutlinedButton.icon(
