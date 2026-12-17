@@ -37,7 +37,7 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
     }
     return bad('invalid');
   });
-  const shot = async n => shots && p.screenshot({path: path.join(shots, n + '.png'), fullPage: n.endsWith('full')});
+  const shot = async n => { if (!shots) return; await p.waitForTimeout(700); await p.screenshot({path: path.join(shots, n + '.png'), fullPage: n.endsWith('full') || n.startsWith('v3-')}); };
   await p.goto(base);
   await p.waitForSelector('.day');
   await shot('v2-1-ust');
@@ -45,33 +45,52 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   // Monday is closed, the first open day is chosen.
   const closed = await p.$$eval('.day', d => d.filter(x => x.disabled && x.textContent.includes('kapalı')).length);
   if (!closed) fail('no closed Monday in the strip');
-  await p.click('.day:not([disabled]) >> nth=1');
-  await p.click('.time:not([disabled]) >> text=19:30');
-  await p.waitForFunction(() => document.querySelector('.tbl[data-n="2"]').disabled);
+  // Step 1: party, day, time. Devam stays off until a time is picked.
   for (let i = 0; i < 4; i++) await p.click('#more');
-  // 6 guests → two tables suggested, never the busy one.
+  await p.click('.day:not([disabled]) >> nth=1');
+  if (!(await p.isDisabled('#submit'))) fail('step 1 continues without a time');
+  await p.click('.time:not([disabled]) >> text=19:30');
+  await shot('v3-1-zaman');
+  await p.click('#submit');
+  // Step 2: POS floor plan; 6 guests → two tables suggested, never the busy one.
+  await p.waitForSelector('[data-step="2"]:not([hidden]) .floor .door');
+  await p.waitForFunction(() => document.querySelector('.tbl[data-n="2"]').disabled);
   const picked = await p.$$eval('.tbl[aria-pressed=true]', t => t.map(x => +x.dataset.n));
   if (picked.length !== 2 || picked.includes(2)) fail('suggestion ' + picked);
-  await p.click('#food summary');
+  if ((await p.$$('.floor .chair')).length < 10) fail('chairs missing');
+  await shot('v3-2-masa');
+  // Deselect both → cannot continue; pick back.
+  for (const n of picked) await p.click(`.tbl[data-n="${n}"]`);
+  if (!(await p.isDisabled('#submit'))) fail('step 2 continues with no table');
+  for (const n of picked) await p.click(`.tbl[data-n="${n}"]`);
+  await p.click('#submit');
+  // Step 3: menu, skippable.
+  if ((await p.textContent('#submit')) !== 'Atla') fail('step 3 skip label');
   await p.click('.menu li >> nth=1 >> .add'); await p.click('.menu li >> nth=1 >> .add');
   await p.click('.cat >> text=İçecekler'); await p.click('.menu li >> nth=0 >> .add');
   if (!(await p.textContent('#food-count')).includes('3 ürün')) fail('food count');
-  await shot('v2-2-secim');
+  await shot('v3-3-menu');
+  await p.click('#submit');
+  // Step 4: details + review.
+  if (!(await p.textContent('#review')).includes('19:30')) fail('review');
+  // Back keeps choices.
+  await p.click('#back'); if (!(await p.textContent('#food-count')).includes('3 ürün')) fail('back lost food'); await p.click('#submit');
   // Validation: one word name is refused, without a request.
   await p.fill('#name', 'Örnek'); await p.fill('#phone', '0532 000 00 07');
   await p.click('#submit');
   if (calls.includes('create')) fail('created with an invalid name');
   if (!(await p.textContent('#error')).includes('soyad')) fail('name error text');
   await p.fill('#name', 'Örnek Misafir');
+  await shot('v3-4-bilgiler');
   await p.click('#submit');
   await p.waitForSelector('#ticket:not([hidden])');
   if ((await p.textContent('#t-ref')) !== '3FA9C21B') fail('ticket ref');
   if (!(await p.textContent('#t-state')).includes('Onay bekliyor')) fail('ticket state');
-  await shot('v2-3-bilet');
+  await shot('v3-5-bilet');
   // Edit → proposal note, buttons hidden while pending review.
   await p.click('#edit');
   await p.waitForSelector('dialog[open] .tbl');
-  await shot('v2-4-degistir');
+  await shot('v3-6-degistir');
   await p.click('dialog .go');
   await p.waitForFunction(() => document.querySelector('#t-note').textContent.includes('Değişiklik talebiniz'));
   if (await p.isVisible('#edit')) fail('edit visible while a proposal waits');

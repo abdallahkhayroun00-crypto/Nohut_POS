@@ -6,8 +6,13 @@ import {CATS, MENU} from './menu.js';
 const API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-inbox';
 const TZ = 'Europe/Istanbul';
 const OPEN_FROM = 11 * 60, LAST_START = 20 * 60 + 30, STEP = 30, HORIZON_DAYS = 28, TABLES = [1, 2, 3, 4, 5];
-// Plan positions (x, y, w, h in %), matching the Windows floor plan order.
-const PLAN = {1: [8, 30, 22, 22], 2: [39, 30, 22, 22], 3: [70, 30, 22, 22], 4: [12, 66, 30, 20], 5: [56, 66, 30, 20]};
+// Same floor plan as the Windows POS (flutter_desktop/lib/floor_plan.dart
+// floorDefaults): x, y, w, h as fractions of the room, wall at 1/3 with the
+// KAPI gap, chairs around each table. x is stretched like the phone apps so
+// the seating area fills the width.
+const PLAN = {1: [.456, .130, .143, .135], 2: [.255, .165, .130, .113], 3: [.265, .424, .343, .174], 4: [.261, .710, .346, .178], 5: [.032, .676, .076, .148]};
+const RIGHT = Math.max(...Object.values(PLAN).map(([x, , w]) => x + w + .035)), STRETCH = Math.min(1.42, .94 / RIGHT);
+const fx = x => `${(2.5 + x * STRETCH * 100).toFixed(2)}%`, fw = w => `${(w * STRETCH * 100).toFixed(2)}%`, fy = y => `${(y * 100).toFixed(2)}%`;
 const DAY = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 const DAY_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTH = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -74,7 +79,7 @@ let errTimer;
 function showError(e) { $('error').textContent = e?.message || 'Bağlantı kurulamadı. İnternetinizi kontrol edin.'; clearTimeout(errTimer); errTimer = setTimeout(() => $('error').textContent = '', 6000); }
 
 // ---- state ------------------------------------------------------------------
-const S = {date: null, time: null, party: 2, tables: [], busy: [], manual: false, food: new Map(), cat: CATS[0][0], epoch: 0, sending: false};
+const S = {step: 1, date: null, time: null, party: 2, tables: [], busy: [], manual: false, food: new Map(), cat: CATS[0][0], epoch: 0, sending: false};
 let current = null, access = null, poll = null, notifyOn = false;
 
 // ---- booking form -----------------------------------------------------------
@@ -111,21 +116,31 @@ function buildTimes() {
   }
 }
 
-function buildRoom() {
-  const room = $('room');
-  room.querySelectorAll('.tbl').forEach(n => n.remove());
+// Draws the room once into `room`; returns the table buttons by number.
+function drawFloor(room, onTap) {
+  room.replaceChildren(el('div', {className: 'wall wall-l'}), el('div', {className: 'wall wall-r'}), el('span', {className: 'door', textContent: 'KAPI'}));
+  const chair = (x, y, dir) => { const c = el('i', {className: 'chair ' + dir}); c.style.left = fx(x); c.style.top = fy(y); room.append(c); };
+  const buttons = {};
   for (const n of TABLES) {
-    const [x, y, w, h] = PLAN[n];
-    const b = el('button', {type: 'button', className: 'tbl'}, `Masa ${n}`, el('small'));
-    Object.assign(b.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'});
+    const [x, y, w, h] = PLAN[n], cx = x + w / 2, cy = y + h / 2;
+    if (n <= 2) { chair(x - .014, cy, 'v'); chair(x + w + .014, cy, 'v'); }
+    else if (n === 5) { chair(cx, y - .03, 'h'); chair(cx, y + h + .03, 'h'); }
+    else { for (const k of [.19, .76]) { chair(x + w * k, y - .03, 'h'); chair(x + w * k, y + h + .03, 'h'); } chair(x + w + .02, cy, 'v'); }
+    const b = el('button', {type: 'button', className: 'tbl' + (n === 5 ? ' small' : '')}, el('strong', {textContent: n === 5 ? 'M5' : `Masa ${n}`}), el('small'));
+    Object.assign(b.style, {left: fx(x), top: fy(y), width: fw(w), height: fy(h)});
     b.dataset.n = n;
-    b.onclick = () => {
-      S.manual = true;
-      S.tables = S.tables.includes(n) ? S.tables.filter(t => t !== n) : [...S.tables, n].sort((a, b) => a - b);
-      paintRoom();
-    };
+    b.onclick = () => onTap(n);
     room.append(b);
+    buttons[n] = b;
   }
+  return buttons;
+}
+function buildRoom() {
+  drawFloor($('room'), n => {
+    S.manual = true;
+    S.tables = S.tables.includes(n) ? S.tables.filter(t => t !== n) : [...S.tables, n].sort((a, b) => a - b);
+    paintRoom();
+  });
 }
 // Seats are not verified yet, so suggest one table per four guests.
 const needed = party => Math.min(TABLES.length, Math.max(1, Math.ceil(party / 4)));
@@ -139,7 +154,8 @@ function paintRoom() {
     const n = +b.dataset.n, busy = S.busy.includes(n);
     b.disabled = busy || !S.time;
     b.setAttribute('aria-pressed', S.tables.includes(n));
-    b.querySelector('small').textContent = !S.time ? '' : busy ? 'dolu' : S.tables.includes(n) ? 'sizin' : 'boş';
+    b.setAttribute('aria-label', `Masa ${n}, ${busy ? 'rezerve' : S.tables.includes(n) ? 'seçili' : 'seçilebilir'}`);
+    b.querySelector('small').textContent = !S.time ? '' : busy ? 'rezerve' : S.tables.includes(n) ? 'seçili' : '';
   }
   $('room-note').textContent = !S.time ? 'Saat seçince boş masaları gösteririz.'
     : !S.tables.length ? 'Bu saatte boş masa yok. Başka bir saat deneyin.'
@@ -192,16 +208,39 @@ const priceOf = name => MENU.find(m => m[1] === name)?.[2] || 0;
 const foodList = () => [...S.food].map(([name, qty]) => ({name, qty}));
 const foodTotal = list => list.reduce((s, f) => s + priceOf(f.name) * f.qty, 0);
 
+const stepReady = n => n === 1 ? Boolean(S.date && S.time) : n === 2 ? S.tables.length > 0 && !S.busy.some(t => S.tables.includes(t)) : true;
 function paintBar() {
   const items = foodList(), count = items.reduce((s, f) => s + f.qty, 0);
   $('food-count').textContent = count ? `${count} ürün · ${tl(foodTotal(items))}` : '';
   $('bar-when').textContent = S.date && S.time ? `${dayLabel(S.date).split(' ').slice(0, 2).join(' ')} · ${S.time}` : 'Gün ve saat seçin';
-  $('bar-what').textContent = [`${S.party} kişi`, S.tables.length ? `Masa ${S.tables.join(' + ')}` : '', count ? `${count} ürün ön sipariş` : ''].filter(Boolean).join(' · ');
-  $('submit').disabled = S.sending || !S.date || !S.time || !S.tables.length;
+  $('bar-what').textContent = [`${S.party} kişi`, S.tables.length && S.step > 1 ? `Masa ${S.tables.join(' + ')}` : '', count ? `${count} ürün ön sipariş` : ''].filter(Boolean).join(' · ');
+  $('submit').textContent = S.step === 4 ? (S.sending ? 'Gönderiliyor…' : 'Talep gönder') : S.step === 3 && !count ? 'Atla' : 'Devam';
+  $('submit').disabled = S.sending || ![1, 2, 3].slice(0, S.step).every(stepReady);
+  $('back').hidden = S.step === 1;
+}
+function goStep(n, scroll = true) {
+  S.step = n;
+  for (const sec of document.querySelectorAll('#book [data-step]')) sec.hidden = +sec.dataset.step !== n;
+  for (const li of $('stepper').children) {
+    const k = +li.dataset.s;
+    li.className = k < n ? 'done' : k === n ? 'on' : '';
+    li.toggleAttribute('aria-current', k === n);
+  }
+  if (n === 4) paintReview();
+  paintBar();
+  if (scroll) $('stepper').scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+function paintReview() {
+  $('review').replaceChildren(...[['Gün', dayLabel(S.date)], ['Saat', S.time], ['Kişi', S.party], ['Masa', S.tables.join(' + ')]]
+    .flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: String(v)})]));
+  const food = foodList();
+  $('review-food').replaceChildren(...food.map(f => el('li', {}, el('span', {textContent: `${f.qty} × ${f.name}`}), el('span', {textContent: tl(priceOf(f.name) * f.qty)}))));
+  if (food.length) $('review-food').append(el('li', {}, el('strong', {textContent: 'Tahmini toplam · restoranda ödeme'}), el('strong', {textContent: tl(foodTotal(food))})));
 }
 
 async function submit(e) {
   e.preventDefault();
+  if (S.step < 4) { if (stepReady(S.step)) goStep(S.step + 1); return; }
   const name = $('name').value.trim(), phone = normalizePhone($('phone').value);
   if (!nameOk(name)) { $('name').focus(); return showError({message: 'Lütfen adınızı ve soyadınızı yazın.'}); }
   if (!phone) { $('phone').focus(); return showError({message: 'Telefon numarasını 05xx xxx xx xx şeklinde yazın.'}); }
@@ -217,7 +256,7 @@ async function submit(e) {
     access = {token, ref: r.reference, phone};
     history.replaceState(null, '', '#' + token);
     showTicket(r);
-  } catch (err) { if (err.code === 'conflict') await refresh(); showError(err); }
+  } catch (err) { if (err.code === 'conflict') { S.manual = false; await refresh(); goStep(2); } showError(err); }
   finally { S.sending = false; paintBar(); }
 }
 
@@ -287,20 +326,18 @@ function openEdit() {
   const r = current, local = slotLocal(r.slot);
   const E = {date: local.date, time: local.time, party: r.party, tables: [...(r.tables || [])], busy: []};
   sheet((b, close) => {
-    const dateSel = el('select'), timeSel = el('select'), partyOut = el('output', {textContent: E.party}), room = el('div', {className: 'room'});
+    const dateSel = el('select'), timeSel = el('select'), partyOut = el('output', {textContent: E.party}), room = el('div', {className: 'floor'});
+    const btns = drawFloor(room, n => { if (E.busy.includes(n)) return; E.tables = E.tables.includes(n) ? E.tables.filter(v => v !== n) : [...E.tables, n].sort((a, b) => a - b); paint(); });
     const now = istanbulNow();
     for (let i = 0; i < HORIZON_DAYS; i++) { const iso = addDays(now.date, i); if (weekday(iso) !== 1) dateSel.add(new Option(dayLabel(iso), iso, false, iso === E.date)); }
     for (let m = OPEN_FROM; m <= LAST_START; m += STEP) { const t = `${two(Math.floor(m / 60))}:${two(m % 60)}`; timeSel.add(new Option(t, t, false, t === E.time)); }
     const save = el('button', {type: 'button', className: 'go', textContent: 'Değişikliği gönder'});
     const paint = () => {
-      room.querySelectorAll('.tbl').forEach(n => n.remove());
       for (const n of TABLES) {
-        const [x, y, w, h] = PLAN[n], busy = E.busy.includes(n);
-        const t = el('button', {type: 'button', className: 'tbl', disabled: busy}, `Masa ${n}`, el('small', {textContent: busy ? 'dolu' : ''}));
-        Object.assign(t.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'});
+        const t = btns[n], busy = E.busy.includes(n);
+        t.disabled = busy;
         t.setAttribute('aria-pressed', E.tables.includes(n));
-        t.onclick = () => { E.tables = E.tables.includes(n) ? E.tables.filter(v => v !== n) : [...E.tables, n].sort(); paint(); };
-        room.append(t);
+        t.querySelector('small').textContent = busy ? 'rezerve' : E.tables.includes(n) ? 'seçili' : '';
       }
       save.disabled = !E.tables.length;
     };
@@ -367,7 +404,8 @@ function switchView(v) {
 }
 
 function init() {
-  buildDays(); buildTimes(); buildRoom(); buildMenu(); setParty(2); paintRoom();
+  buildDays(); buildTimes(); buildRoom(); buildMenu(); setParty(2); paintRoom(); goStep(1, false);
+  $('back').onclick = () => goStep(Math.max(1, S.step - 1));
   $('less').onclick = () => setParty(S.party - 1);
   $('more').onclick = () => setParty(S.party + 1);
   $('book').onsubmit = submit;
@@ -375,7 +413,7 @@ function init() {
   $('notify').onclick = enableNotify;
   $('edit').onclick = openEdit;
   $('cancel').onclick = openCancel;
-  $('again').onclick = () => { history.replaceState(null, '', location.pathname); current = null; switchView('book'); };
+  $('again').onclick = () => { history.replaceState(null, '', location.pathname); current = null; S.food.clear(); buildMenu(); switchView('book'); goStep(1); };
   const saved = JSON.parse(localStorage.getItem('nohut-reservation') || 'null');
   for (const t of document.querySelectorAll('.tab')) t.onclick = () => {
     if (t.dataset.view === 'find' && current) return switchView('ticket');

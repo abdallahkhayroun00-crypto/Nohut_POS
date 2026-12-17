@@ -26,57 +26,67 @@
 <main>
   <!-- BOOK -->
   <form id="book" class="view" novalidate>
-    <section class="step" aria-labelledby="h-day">
-      <h2 id="h-day"><span class="no">01</span>Hangi gün?</h2>
-      <div class="days" id="days" role="radiogroup" aria-labelledby="h-day"></div>
-    </section>
+    <ol class="stepper" id="stepper" aria-label="Adımlar">
+      <li data-s="1"><b>1</b><span>Zaman</span></li>
+      <li data-s="2"><b>2</b><span>Masa</span></li>
+      <li data-s="3"><b>3</b><span>Menü</span></li>
+      <li data-s="4"><b>4</b><span>Bilgiler</span></li>
+    </ol>
 
-    <section class="step" aria-labelledby="h-time">
-      <h2 id="h-time"><span class="no">02</span>Saat kaçta?</h2>
-      <div class="times" id="times" role="radiogroup" aria-labelledby="h-time"></div>
-      <p class="fine">Masanız 90 dakika sizin. 15 dakikadan fazla gecikirseniz lütfen haber verin.</p>
-    </section>
-
-    <section class="step" aria-labelledby="h-party">
-      <h2 id="h-party"><span class="no">03</span>Kaç kişisiniz?</h2>
+    <section class="step" data-step="1" aria-labelledby="h-when">
+      <h2 id="h-when"><span class="no">01</span>Kaç kişi, ne zaman?</h2>
       <div class="party">
         <button type="button" class="round" id="less" aria-label="Bir kişi azalt">−</button>
         <output id="party" aria-live="polite">2</output>
         <button type="button" class="round" id="more" aria-label="Bir kişi ekle">+</button>
         <span class="party-note" id="party-note">kişi</span>
       </div>
+      <h3 class="sub" id="h-day">Gün</h3>
+      <div class="days" id="days" role="radiogroup" aria-labelledby="h-day"></div>
+      <h3 class="sub" id="h-time">Saat</h3>
+      <div class="times" id="times" role="radiogroup" aria-labelledby="h-time"></div>
+      <p class="fine">Masanız 90 dakika sizin. 15 dakikadan fazla gecikirseniz lütfen haber verin.</p>
     </section>
 
-    <section class="step" aria-labelledby="h-table">
-      <h2 id="h-table"><span class="no">04</span>Nerede oturalım?</h2>
-      <div class="room" id="room" aria-describedby="room-note">
-        <span class="door">giriş</span><span class="window">vitrin</span><span class="kitchen">mutfak</span>
+    <section class="step" data-step="2" aria-labelledby="h-table" hidden>
+      <div class="plan-head">
+        <h2 id="h-table"><span class="no">02</span>Masa seçimi</h2>
+        <ul class="legend" aria-hidden="true">
+          <li><i class="lg free"></i>Seçilebilir</li><li><i class="lg sel"></i>Seçili</li><li><i class="lg busy"></i>Rezerve</li>
+        </ul>
       </div>
-      <p class="fine" id="room-note">Sizin için uygun masayı seçtik. Değiştirmek için başka bir masaya dokunun. Kalabalık gruplarda masaları birleştiririz.</p>
+      <div class="floor" id="room" aria-describedby="room-note"></div>
+      <p class="fine" id="room-note"></p>
     </section>
 
-    <section class="step" aria-labelledby="h-food">
-      <h2 id="h-food"><span class="no">05</span>Önceden sipariş? <em>isteğe bağlı</em></h2>
-      <p class="fine">Geldiğinizde masanız hazır olsun. Ödeme restoranda yapılır, fiyatlar menü fiyatlarıdır.</p>
-      <details class="food" id="food">
-        <summary><span>Menüden seç</span><span class="food-count" id="food-count"></span></summary>
+    <section class="step" data-step="3" aria-labelledby="h-food" hidden>
+      <h2 id="h-food"><span class="no">03</span>Önceden sipariş <em>isteğe bağlı</em></h2>
+      <p class="fine">Geldiğinizde masanız hazır olsun. Ödeme restoranda yapılır, fiyatlar menü fiyatlarıdır. İstemezseniz "Devam" deyin.</p>
+      <div class="food" id="food">
+        <div class="food-head"><span>Menü</span><span class="food-count" id="food-count"></span></div>
         <div class="cats" id="cats"></div>
         <ul class="menu" id="menu"></ul>
-      </details>
+      </div>
     </section>
 
-    <section class="step" aria-labelledby="h-you">
-      <h2 id="h-you"><span class="no">06</span>Sizi nasıl tanıyalım?</h2>
+    <section class="step" data-step="4" aria-labelledby="h-you" hidden>
+      <h2 id="h-you"><span class="no">04</span>Sizi nasıl tanıyalım?</h2>
       <label class="field"><span>Ad soyad</span>
         <input id="name" autocomplete="name" required maxlength="88" placeholder="Adınız ve soyadınız"></label>
       <label class="field"><span>Telefon</span>
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="05xx xxx xx xx"></label>
       <p class="fine">Onay için WhatsApp'tan yazarız. Numaranız sadece bu rezervasyon için kullanılır.</p>
+      <div class="review">
+        <p class="eyebrow">Özet</p>
+        <dl class="facts" id="review"></dl>
+        <ul class="t-food" id="review-food"></ul>
+      </div>
     </section>
 
     <div class="bar" id="bar">
+      <button type="button" class="back" id="back" aria-label="Geri">‹</button>
       <div class="bar-text"><strong id="bar-when">Gün ve saat seçin</strong><span id="bar-what"></span></div>
-      <button class="go" id="submit" disabled>Talep gönder</button>
+      <button class="go" id="submit" disabled>Devam</button>
     </div>
   </form>
 
