@@ -11,6 +11,7 @@ import 'customer_pages.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
 import 'pos_api.dart';
+import 'reservations_page.dart';
 import 'style.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
@@ -989,6 +990,17 @@ class _StaffHomeState extends State<StaffHome> {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => StaffExpensePage(api: c.api))))
         ])),
+      ],
+      if (canWork || widget.ownerMode) ...[
+        const NohutSection('Restoran'),
+        Card(child: ListTile(
+          key: const ValueKey('open-reservations'),
+          leading: const Icon(Icons.event_seat_outlined),
+          title: const Text('Rezervasyonlar'),
+          subtitle: Text('${rows(c.state['reservations']).where((r) => ReservationsPage.live(r)).length} aktif · Misafir Geldi, WhatsApp onayı, yeni rezervasyon'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
       ],
       if (!widget.ownerMode) ...[
         const NohutSection('Müşteri'),
