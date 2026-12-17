@@ -1,0 +1,105 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rezervasyon · Nohut Falafel</title>
+<style>
+*{box-sizing:border-box}body{background:#f8f4e9;color:#193e31;font:16px system-ui;margin:0}main{max-width:640px;margin:auto;padding:20px}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header img{width:74px;height:74px;object-fit:contain}h1,h2,p{margin:8px 0}h1{font: bold 30px Georgia}h2{font-size:19px}small,label{font-size:14px}section,details{background:#fffefa;border-radius:20px;padding:18px;margin:14px 0;border:1px solid #deded0}input,select,button,textarea{font:inherit;color:inherit;border:1px solid #c5d1bf;background:white;border-radius:12px;padding:11px;max-width:100%}input,select,textarea{display:block;width:100%;margin:5px 0 10px}label{flex:1;min-width:110px}button,summary{cursor:pointer;font-weight:650}button:disabled{cursor:default;opacity:.6}.primary,.chosen{background:#24563d;color:white}.primary{width:100%;padding:15px}#room{position:relative;aspect-ratio:1.1;background:#faf9f4;border:1px solid #dddccc;border-radius:14px;margin:12px 0}#room:before{content:"";position:absolute;top:33.3%;width:100%;height:3px;background:linear-gradient(to right,#ce9682 17.4%,transparent 17.4% 32.6%,#ce9682 32.6%)}#room span{position:absolute;top:26%;left:19%;font-size:11px;color:#945844}#room button{position:absolute;padding:0;font-size:clamp(12px,3vw,16px);transition:left .35s,top .35s,width .35s;min-height:32px}#room button:disabled{background:#efd3cc;color:#8e2016;text-decoration:line-through}.product{display:grid;grid-template-columns:1fr 72px;align-items:center;gap:8px;border-bottom:1px solid #eee;padding:5px 0}.product input{margin:0}summary{padding:5px 0}#error{position:sticky;bottom:8px;background:#ffe0d4;border-radius:12px;color:#842b14;padding:12px}#error:empty{display:none}#total{font-weight:bold}#summary{white-space:pre-line}button:focus-visible{outline:3px solid #d59b39}
+</style>
+<main><header><img src="logo.webp" alt="Nohut Falafel"><div><small>NOHUT FALAFEL · TEST</small><h1>Rezervasyon</h1></div></header>
+<p>Yalnızca örnek bilgi girin. Mesaj gönderilmez.</p>
+<form id="form"><section><h2>Tarih ve kişi sayısı</h2>
+<div class="row"><label>Tarih<input id="date" required type="date"></label><label>Saat<select id="time"></select></label><label>Kişi sayısı<input id="people" type="number" min="1" max="8" required value="2"></label></div>
+<h2>Masanızı seçin</h2><small>Üzeri çizili masalar dolu. Birleştirme seçenekleri test amaçlıdır.</small>
+<div id="room"><span>KAPI</span></div><div class="row"><button type="button" id="suggest">Masa öner</button><button type="button" id="merge" disabled>Yan yana göster</button></div><p id="selection" aria-live="polite"></p></section>
+<details><summary>Ön sipariş · İsteğe bağlı</summary><input id="search" placeholder="Ürün ara" aria-label="Ürün ara"><div id="menu"></div></details>
+<p id="total"></p><section><h2>Misafir bilgileri</h2>
+<label>Ad soyad<input id="guest" required maxlength="100" autocomplete="off" placeholder="Örnek Misafir"></label>
+<label>Telefon<input id="phone" type="tel" required placeholder="+90 …" autocomplete="off"></label>
+<label>İletişim tercihi<select id="channel"><option>WhatsApp</option><option>SMS</option><option>WhatsApp + SMS</option><option>Telefon</option></select></label>
+<label>Rezervasyon notu<textarea id="note" maxlength="300"></textarea></label>
+<p>Ödeme restoranda yapılır.</p><button class="primary" id="submit" disabled>Rezervasyon talebi oluştur</button></section></form>
+<section id="result" hidden><h2 id="status"></h2><p id="summary"></p><div class="row"><button id="confirm" class="primary">Onaylıyorum</button><button id="cancel">Rezervasyonu iptal et</button><button id="new">Yeni rezervasyon</button></div></section>
+<p id="error" role="alert"></p></main>
+<script>
+const $=id=>document.getElementById(id), price=n=>(n/100).toLocaleString('tr-TR',{style:'currency',currency:'TRY'});
+const slot=()=>$('date').value+'T'+$('time').value;
+let data,selected=[],joined=false,epoch=0,token=location.hash.slice(1),sending=false;
+const makeToken=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+','-').replaceAll('/','_');
+const showError=e=>$('error').textContent=e.message||'Bağlantı kurulamadı';
+async function api(payload){
+ const r=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ if(!r.ok)throw Error(await r.text());return r.json()
+}
+function capacity(){return +(selected.length===1?data.seats[selected[0]]:data.pairs[selected.join('+')])||0}
+function paint(){
+ for(const b of $('room').querySelectorAll('button')){
+  const n=+b.value,[x,y,w,h]=data.layout[n],active=selected.includes(n);
+  b.classList.toggle('chosen',active);b.setAttribute('aria-pressed',active);
+  b.disabled=data.busy.includes(n);
+  const left=joined&&active?(selected[0]===1?.255+(n===1?.14:0):.24+(n===4?.2:0)):x;
+  const top=joined&&active?(selected[0]===1?.14:.5):y;
+  Object.assign(b.style,{left:left/.68*100+'%',top:top*100+'%',width:(joined&&active?(selected[0]===1?.14:.2):w)/.68*100+'%',height:(joined&&active?.14:h)*100+'%'});
+ }
+ const cap=capacity();
+ $('selection').textContent=selected.length?'Masa '+selected.join(' + ')+(cap?' · '+cap+' kişilik':' · Birleştirme uygun değil'):'Bir veya iki masa seçin.';
+ $('merge').disabled=!(selected.length===2&&cap);
+ $('merge').textContent=joined?'Ayır':'Yan yana göster';
+ $('submit').disabled=sending||!cap||cap<+$('people').value;
+}
+function buildMenu(){
+ $('menu').replaceChildren();
+ for(const p of data.menu){
+  const l=document.createElement('label'),q=document.createElement('input');
+  l.className='product';l.textContent=p.name+' · '+price(p.cents);
+  Object.assign(q,{type:'number',min:0,max:30,value:0});q.oninput=basket;
+  l.append(q);$('menu').append(l);p.input=q;
+ }
+ basket()
+}
+function basket(){
+ const items=data.menu.filter(p=>+p.input.value>0).map(p=>({id:p.id,qty:+p.input.value,cents:p.cents}));
+ $('total').textContent='Tahmini toplam · '+price(items.reduce((v,p)=>v+p.cents*p.qty,0));return items
+}
+async function refresh(){
+ const seq=++epoch;selected=[];joined=false;$('submit').disabled=true;$('error').textContent='';
+ $('room').querySelectorAll('button').forEach(b=>b.remove());$('selection').textContent='';
+ try{
+ const d=await api({action:'availability',slot:slot()});if(seq!==epoch)return;
+ const prev=new Map((data?.menu||[]).map(p=>[p.id,p.input.value]));data=d;
+ for(const k of Object.keys(data.layout)){
+  const n=+k,b=document.createElement('button');b.type='button';b.value=k;b.textContent='M'+k;
+  b.setAttribute('aria-label','Masa '+k+', '+data.seats[k]+' kişi'+(data.busy.includes(n)?', dolu':''));
+  b.onclick=()=>{joined=false;selected=selected.includes(n)?selected.filter(i=>i!==n):[...selected.slice(-1),n].sort();paint()};
+  $('room').append(b)
+ }
+ buildMenu();for(const p of data.menu)p.input.value=prev.get(p.id)||0;basket();paint()
+ }catch(e){if(seq===epoch)showError(e)}
+}
+$('suggest').onclick=()=>{
+ if(!data)return;
+ const option=Object.entries({...data.seats,...data.pairs}).filter(([k,c])=>c>=+$('people').value&&!k.split('+').some(n=>data.busy.includes(+n))).sort((a,b)=>a[1]-b[1])[0];
+ selected=option?option[0].split('+').map(Number):[];joined=false;paint();
+ if(!option)$('selection').textContent='Uygun masa bulunamadı. Başka bir saat deneyin.'
+};
+$('merge').onclick=()=>{joined=!joined;paint()};
+$('search').oninput=()=>{for(const l of $('menu').children)l.style.display=l.textContent.toLocaleLowerCase('tr').includes($('search').value.toLocaleLowerCase('tr'))?'':'none'};
+$('people').oninput=()=>{if(data)paint()};
+$('date').onchange=$('time').onchange=refresh;
+function receipt(r){
+ $('form').hidden=true;$('result').hidden=false;
+ $('status').textContent=({pending:'Onay bekliyor',confirmed:'Onaylandı',cancelled:'İptal edildi',expired:'Süresi doldu',arrived:'Misafir geldi',completed:'Tamamlandı',absent:'Gelmedi'})[r.state];
+ $('summary').textContent=[r.id,new Date(r.start).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}),'Masa '+r.tables.join(' + ')+' · '+r.guests+' kişi',...JSON.parse(r.items).map(p=>p.qty+' × '+p.name),price(r.total)+' · Restoranda ödeme'].join('\n');
+ $('confirm').hidden=r.state!=='pending';$('cancel').hidden=!['pending','confirmed'].includes(r.state);
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault();if(sending)return;sending=true;paint();token ||=makeToken();
+ try{const r=await api({action:'reserve',token,slot:slot(),people:+$('people').value,tables:selected,name:$('guest').value,phone:$('phone').value.replace(/\s/g,''),note:$('note').value,channel:$('channel').value,items:basket()});
+ history.replaceState(null,'','#'+token);$('error').textContent='';receipt(r)
+ }catch(e){showError(e)}finally{sending=false;paint()}
+};
+async function act(action){try{receipt(await api({action,token}));$('error').textContent=''}catch(e){showError(e)}}
+$('confirm').onclick=()=>act('confirmed');$('cancel').onclick=()=>{if(confirm('İptal edilsin mi?'))act('cancelled')};
+$('new').onclick=()=>location.replace(location.pathname);
+for(let h=11;h<=20;h++)for(const m of ['00','30'])$('time').add(new Option(h+':'+m,h+':'+m));
+$('time').value='18:00';$('date').value=new Date(Date.now()+27*3600000).toISOString().slice(0,10);
+if(token)act('status');else refresh();
+setInterval(()=>{if(token&&!$('result').hidden)act('status')},15000);
+</script></html>
