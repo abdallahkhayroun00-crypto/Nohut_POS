@@ -25,7 +25,8 @@ Deno.serve(async req=>{
    if(!["create","status","availability","referenceStatus","lookup","edit","editAvailability","cancel"].includes(action))return send({},400);
    
    if(["referenceStatus","lookup","edit","cancel","editAvailability"].includes(action)){
-    if(typeof input.ref!=="string"||!/^[A-F0-9]{8}$/.test(input.ref))return send({},400);if(action!=="referenceStatus"&&(!/^\+[1-9]\d{7,14}$/.test(input.phone)||typeof input.phone!=="string"))return send({},400);
+    if(action==="referenceStatus"&&typeof input.phone==="string"&&/^\+[1-9]\d{7,14}$/.test(input.phone)){delete input.ref}
+    else {if(typeof input.ref!=="string"||!/^[A-F0-9]{8}$/.test(input.ref))return send({},400);if(action==="referenceStatus")delete input.phone;}if(action!=="referenceStatus"&&(!/^\+[1-9]\d{7,14}$/.test(input.phone)||typeof input.phone!=="string"))return send({},400);
     const source=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key+(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")?.split(",")[0]||"other")))),v=>v.toString(16).padStart(2,"0")).join("");
     Object.assign(p,{ref:input.ref,phone:input.phone,revision:input.revision,source});
    }
