@@ -1,0 +1,388 @@
+// Nohut Falafel customer reservation page (v2 design, owner 2026-12-18).
+// Talks to the existing edge function `reservation-inbox` with the same
+// actions the first page used; no new backend. Staff confirm on WhatsApp.
+import {CATS, MENU} from './menu.js';
+
+const API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-inbox';
+const TZ = 'Europe/Istanbul';
+const OPEN_FROM = 11 * 60, LAST_START = 20 * 60 + 30, STEP = 30, HORIZON_DAYS = 28, TABLES = [1, 2, 3, 4, 5];
+// Plan positions (x, y, w, h in %), matching the Windows floor plan order.
+const PLAN = {1: [8, 30, 22, 22], 2: [39, 30, 22, 22], 3: [70, 30, 22, 22], 4: [12, 66, 30, 20], 5: [56, 66, 30, 20]};
+const DAY = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const DAY_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const MONTH = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const STATE = {
+  pending: ['Onay bekliyor', '', 1], confirmed: ['Onaylandı', 'ok', 2], arrived: ['Masanız hazır', 'ok', 3],
+  completed: ['Tamamlandı', 'ok', 3], cancelled: ['İptal edildi', 'no', 0], declined: ['Uygun değil', 'no', 0],
+  expired: ['Süresi doldu', 'no', 0], absent: ['Gelinmedi', 'no', 0],
+};
+const ERR = {
+  conflict: 'Bu masa az önce doldu. Başka bir masa veya saat seçin.',
+  slot: 'Bu saat rezervasyona açık değil.',
+  limit: 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
+  lookup: 'Bu rezervasyon numarası ve telefonla kayıt bulunamadı.',
+  stale: 'Rezervasyon az önce değişti. Güncel hali gösteriliyor.',
+  reference: 'Rezervasyon numarası hatalı.',
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const tl = n => `${n.toLocaleString('tr-TR')} ₺`;
+const two = n => String(n).padStart(2, '0');
+
+// ---- time in Istanbul -------------------------------------------------
+function istanbulNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return {date: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute};
+}
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const weekday = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
+const dayLabel = iso => { const d = new Date(iso + 'T12:00:00Z'); return `${d.getUTCDate()} ${MONTH[d.getUTCMonth()]} ${DAY_LONG[d.getUTCDay()]}`; };
+function slotLocal(isoUtc) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(isoUtc)).map(x => [x.type, x.value]));
+  return {date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`};
+}
+
+// ---- phone / name -------------------------------------------------------
+export function normalizePhone(raw) {
+  let s = String(raw).trim().replace(/[\s().-]/g, '');
+  if (s.startsWith('00')) s = '+' + s.slice(2);
+  if (!s.startsWith('+')) {
+    if (/^0[2-9]\d{9}$/.test(s)) s = '+9' + s;
+    else if (/^[2-9]\d{9}$/.test(s)) s = '+90' + s;
+    else if (/^90[2-9]\d{9}$/.test(s)) s = '+' + s;
+    else return null;
+  }
+  return /^\+[1-9]\d{7,14}$/.test(s) ? s : null;
+}
+const nameOk = s => /^\p{L}[\p{L} .’'-]{1,87} \p{L}[\p{L}’'-]*$/u.test(s.trim());
+
+// ---- api ------------------------------------------------------------------
+async function api(payload) {
+  const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || body.error) {
+    const e = new Error(ERR[body.error] || 'Bilgileri kontrol edip tekrar deneyin.');
+    e.code = body.error; throw e;
+  }
+  return body;
+}
+const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
+let errTimer;
+function showError(e) { $('error').textContent = e?.message || 'Bağlantı kurulamadı. İnternetinizi kontrol edin.'; clearTimeout(errTimer); errTimer = setTimeout(() => $('error').textContent = '', 6000); }
+
+// ---- state ------------------------------------------------------------------
+const S = {date: null, time: null, party: 2, tables: [], busy: [], manual: false, food: new Map(), cat: CATS[0][0], epoch: 0, sending: false};
+let current = null, access = null, poll = null, notifyOn = false;
+
+// ---- booking form -----------------------------------------------------------
+function buildDays() {
+  const now = istanbulNow(), box = $('days');
+  box.replaceChildren();
+  for (let i = 0; i < HORIZON_DAYS; i++) {
+    const iso = addDays(now.date, i), wd = weekday(iso), closed = wd === 1;
+    const lastToday = i === 0 && now.minutes >= LAST_START - 30;
+    const b = el('button', {type: 'button', className: 'day', disabled: closed || lastToday});
+    b.setAttribute('role', 'radio'); b.dataset.date = iso;
+    b.append(el('small', {textContent: i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : DAY[wd]}), el('b', {textContent: String(+iso.slice(8))}),
+      el('small', {className: closed ? 'closed' : '', textContent: closed ? 'kapalı' : MONTH[+iso.slice(5, 7) - 1].slice(0, 3)}));
+    b.onclick = () => { S.date = iso; S.time = null; paintDays(); buildTimes(); refresh(); };
+    box.append(b);
+  }
+  S.date ||= [...box.children].find(b => !b.disabled)?.dataset.date;
+  paintDays();
+}
+function paintDays() { for (const b of $('days').children) b.setAttribute('aria-checked', b.dataset.date === S.date); }
+
+function buildTimes() {
+  const box = $('times'), now = istanbulNow();
+  box.replaceChildren();
+  let group = '';
+  for (let m = OPEN_FROM; m <= LAST_START; m += STEP) {
+    const g = m < 17 * 60 ? 'Öğle' : 'Akşam';
+    if (g !== group) { box.append(el('span', {className: 'lbl', textContent: g})); group = g; }
+    const t = `${two(Math.floor(m / 60))}:${two(m % 60)}`;
+    const b = el('button', {type: 'button', className: 'time', textContent: t, disabled: S.date === now.date && m <= now.minutes + 30});
+    b.setAttribute('role', 'radio'); b.dataset.t = t; b.setAttribute('aria-checked', t === S.time);
+    b.onclick = () => { S.time = t; for (const x of box.querySelectorAll('.time')) x.setAttribute('aria-checked', x.dataset.t === t); refresh(); };
+    box.append(b);
+  }
+}
+
+function buildRoom() {
+  const room = $('room');
+  room.querySelectorAll('.tbl').forEach(n => n.remove());
+  for (const n of TABLES) {
+    const [x, y, w, h] = PLAN[n];
+    const b = el('button', {type: 'button', className: 'tbl'}, `Masa ${n}`, el('small'));
+    Object.assign(b.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'});
+    b.dataset.n = n;
+    b.onclick = () => {
+      S.manual = true;
+      S.tables = S.tables.includes(n) ? S.tables.filter(t => t !== n) : [...S.tables, n].sort((a, b) => a - b);
+      paintRoom();
+    };
+    room.append(b);
+  }
+}
+// Seats are not verified yet, so suggest one table per four guests.
+const needed = party => Math.min(TABLES.length, Math.max(1, Math.ceil(party / 4)));
+function suggest() {
+  const free = TABLES.filter(t => !S.busy.includes(t));
+  S.tables = free.slice(0, needed(S.party));
+  S.manual = false;
+}
+function paintRoom() {
+  for (const b of $('room').querySelectorAll('.tbl')) {
+    const n = +b.dataset.n, busy = S.busy.includes(n);
+    b.disabled = busy || !S.time;
+    b.setAttribute('aria-pressed', S.tables.includes(n));
+    b.querySelector('small').textContent = !S.time ? '' : busy ? 'dolu' : S.tables.includes(n) ? 'sizin' : 'boş';
+  }
+  $('room-note').textContent = !S.time ? 'Saat seçince boş masaları gösteririz.'
+    : !S.tables.length ? 'Bu saatte boş masa yok. Başka bir saat deneyin.'
+    : S.tables.length > 1 ? `Masa ${S.tables.join(' + ')} sizin için birleştirilecek. Değiştirmek için masaya dokunun.`
+    : 'Sizin için uygun masayı seçtik. Değiştirmek için başka bir masaya dokunun.';
+  paintBar();
+}
+
+async function refresh() {
+  paintBar();
+  if (!S.date || !S.time) return paintRoom();
+  const seq = ++S.epoch;
+  try {
+    const r = await api({action: 'availability', slot: `${S.date}T${S.time}`});
+    if (seq !== S.epoch) return;
+    S.busy = (r.busy || []).map(Number);
+    if (!S.manual || S.tables.some(t => S.busy.includes(t))) suggest();
+  } catch (e) { if (seq === S.epoch) { S.busy = []; S.tables = []; showError(e); } }
+  paintRoom();
+}
+
+function setParty(n) {
+  S.party = Math.max(1, Math.min(20, n));
+  $('party').value = $('party').textContent = S.party;
+  $('less').disabled = S.party <= 1; $('more').disabled = S.party >= 20;
+  $('party-note').textContent = S.party >= 9 ? 'kişi · büyük gruplar için sizi arayabiliriz' : 'kişi';
+  if (!S.manual && S.time) suggest();
+  paintRoom();
+}
+
+function buildMenu() {
+  const cats = $('cats');
+  cats.replaceChildren(...CATS.map(([k, label]) => {
+    const b = el('button', {type: 'button', className: 'cat', textContent: label});
+    b.setAttribute('aria-pressed', k === S.cat);
+    b.onclick = () => { S.cat = k; buildMenu(); };
+    return b;
+  }));
+  $('menu').replaceChildren(...MENU.filter(([c]) => c === S.cat).map(([, name, price]) => {
+    const q = S.food.get(name) || 0, li = el('li');
+    const qty = el('div', {className: 'qty'});
+    const set = n => { n > 0 ? S.food.set(name, Math.min(99, n)) : S.food.delete(name); buildMenu(); paintBar(); };
+    if (q) qty.append(el('button', {type: 'button', textContent: '−', ariaLabel: `${name} azalt`, onclick: () => set(q - 1)}), el('output', {textContent: q}));
+    qty.append(el('button', {type: 'button', className: 'add', textContent: '+', ariaLabel: `${name} ekle`, onclick: () => set(q + 1)}));
+    li.append(el('span', {className: 'nm', textContent: name}), qty, el('span', {className: 'pr', textContent: tl(price)}));
+    return li;
+  }));
+}
+const priceOf = name => MENU.find(m => m[1] === name)?.[2] || 0;
+const foodList = () => [...S.food].map(([name, qty]) => ({name, qty}));
+const foodTotal = list => list.reduce((s, f) => s + priceOf(f.name) * f.qty, 0);
+
+function paintBar() {
+  const items = foodList(), count = items.reduce((s, f) => s + f.qty, 0);
+  $('food-count').textContent = count ? `${count} ürün · ${tl(foodTotal(items))}` : '';
+  $('bar-when').textContent = S.date && S.time ? `${dayLabel(S.date).split(' ').slice(0, 2).join(' ')} · ${S.time}` : 'Gün ve saat seçin';
+  $('bar-what').textContent = [`${S.party} kişi`, S.tables.length ? `Masa ${S.tables.join(' + ')}` : '', count ? `${count} ürün ön sipariş` : ''].filter(Boolean).join(' · ');
+  $('submit').disabled = S.sending || !S.date || !S.time || !S.tables.length;
+}
+
+async function submit(e) {
+  e.preventDefault();
+  const name = $('name').value.trim(), phone = normalizePhone($('phone').value);
+  if (!nameOk(name)) { $('name').focus(); return showError({message: 'Lütfen adınızı ve soyadınızı yazın.'}); }
+  if (!phone) { $('phone').focus(); return showError({message: 'Telefon numarasını 05xx xxx xx xx şeklinde yazın.'}); }
+  if (S.sending) return;
+  S.sending = true; paintBar();
+  const token = sessionStorage.getItem('nohut-pending-token') || newToken();
+  sessionStorage.setItem('nohut-pending-token', token);
+  try {
+    const r = await api({action: 'create', token, slot: `${S.date}T${S.time}`, name, phone, party: S.party,
+      tables: S.tables, join: S.tables.length > 1, food: foodList()});
+    sessionStorage.removeItem('nohut-pending-token');
+    localStorage.setItem('nohut-reservation', JSON.stringify({token, ref: r.reference, phone}));
+    access = {token, ref: r.reference, phone};
+    history.replaceState(null, '', '#' + token);
+    showTicket(r);
+  } catch (err) { if (err.code === 'conflict') await refresh(); showError(err); }
+  finally { S.sending = false; paintBar(); }
+}
+
+// ---- ticket -------------------------------------------------------------------
+function showTicket(r) {
+  const before = current?.state;
+  const first = $('ticket').hidden;
+  current = r;
+  switchView('ticket');
+  if (first) { $('error').textContent = ''; scrollTo({top: 0}); }
+  const [label, tone, level] = STATE[r.state] || [r.state, '', 1];
+  $('t-ref').textContent = r.reference;
+  $('t-state').textContent = label; $('t-state').className = 'state ' + tone;
+  [...$('t-track').children].forEach((li, i) => li.classList.toggle('done', i < level));
+  $('t-track').hidden = tone === 'no';
+  const {date, time} = slotLocal(r.slot);
+  $('t-facts').replaceChildren(...[['Gün', dayLabel(date)], ['Saat', time], ['Kişi', r.party], ['Masa', (r.tables || []).join(' + ')]]
+    .flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: String(v)})]));
+  const food = Array.isArray(r.food) ? r.food : [];
+  $('t-food').replaceChildren(...food.map(f => el('li', {}, el('span', {textContent: `${f.qty} × ${f.name}`}), el('span', {textContent: tl(priceOf(f.name) * f.qty)}))));
+  if (food.length) $('t-food').append(el('li', {}, el('strong', {textContent: 'Tahmini toplam · restoranda ödeme'}), el('strong', {textContent: tl(foodTotal(food))})));
+  $('t-note').textContent = r.proposal ? (r.proposal.kind === 'cancel' ? 'İptal talebiniz restorana iletildi. Onaylanınca burada görünecek.'
+    : 'Değişiklik talebiniz restorana iletildi. Onaylanınca burada görünecek.')
+    : r.decision?.startsWith('reject') ? 'Son değişiklik talebiniz kabul edilemedi; rezervasyonunuz önceki haliyle geçerli.'
+    : r.state === 'pending' ? 'Kısa süre içinde WhatsApp\'tan onay mesajı göndereceğiz. "ONAYLIYORUM" yazmanız yeterli.'
+    : r.state === 'confirmed' ? 'Görüşmek üzere! Gecikecekseniz lütfen bize yazın.' : '';
+  const live = ['pending', 'confirmed'].includes(r.state) && !r.proposal && new Date(r.slot) > new Date();
+  $('edit').hidden = $('cancel').hidden = !live || !access?.phone;
+  $('calendar').hidden = tone === 'no';
+  $('calendar').href = ics(r);
+  if (before && before !== r.state && notifyOn) notifyChange(label);
+  startPolling();
+}
+function ics(r) {
+  const s = new Date(r.slot), e = new Date(s.getTime() + 90 * 60000), f = d => d.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nohut Falafel//Rezervasyon//TR', 'BEGIN:VEVENT', `UID:${r.reference}@nohutfalafel`,
+    `DTSTAMP:${f(new Date())}`, `DTSTART:${f(s)}`, `DTEND:${f(e)}`, `SUMMARY:Nohut Falafel · ${r.party} kişi`,
+    `DESCRIPTION:Rezervasyon no ${r.reference}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(body);
+}
+async function reload() {
+  if (!access) return;
+  try {
+    showTicket(access.token ? await api({action: 'status', token: access.token})
+      : await api({action: 'lookup', ref: access.ref, phone: access.phone}));
+  } catch (e) { if (e.code !== 'limit') showError(e); }
+}
+function startPolling() { clearInterval(poll); poll = setInterval(() => { if (!document.hidden) reload(); }, 30000); }
+
+// Notifications: free browser notifications while the page (or the installed
+// home-screen page) is open; no SMS or paid channel.
+async function enableNotify() {
+  if (!('Notification' in window)) return showError({message: 'Bu tarayıcı bildirimleri desteklemiyor. Sayfayı açık tuttuğunuzda durum kendiliğinden yenilenir.'});
+  const p = await Notification.requestPermission();
+  notifyOn = p === 'granted';
+  $('notify').textContent = notifyOn ? 'Bildirimler açık ✓' : 'Bildirime izin verilmedi';
+  $('notify').disabled = notifyOn;
+}
+function notifyChange(label) {
+  try { new Notification('Nohut Falafel rezervasyonu', {body: `${current.reference}: ${label}`, icon: 'assets/nohut-logo.webp'}); } catch { /* ignore */ }
+}
+
+// ---- edit / cancel ---------------------------------------------------------------
+function sheet(build) { const d = $('sheet'), b = $('sheet-body'); b.replaceChildren(); build(b, () => d.close()); d.showModal(); }
+
+function openEdit() {
+  const r = current, local = slotLocal(r.slot);
+  const E = {date: local.date, time: local.time, party: r.party, tables: [...(r.tables || [])], busy: []};
+  sheet((b, close) => {
+    const dateSel = el('select'), timeSel = el('select'), partyOut = el('output', {textContent: E.party}), room = el('div', {className: 'room'});
+    const now = istanbulNow();
+    for (let i = 0; i < HORIZON_DAYS; i++) { const iso = addDays(now.date, i); if (weekday(iso) !== 1) dateSel.add(new Option(dayLabel(iso), iso, false, iso === E.date)); }
+    for (let m = OPEN_FROM; m <= LAST_START; m += STEP) { const t = `${two(Math.floor(m / 60))}:${two(m % 60)}`; timeSel.add(new Option(t, t, false, t === E.time)); }
+    const save = el('button', {type: 'button', className: 'go', textContent: 'Değişikliği gönder'});
+    const paint = () => {
+      room.querySelectorAll('.tbl').forEach(n => n.remove());
+      for (const n of TABLES) {
+        const [x, y, w, h] = PLAN[n], busy = E.busy.includes(n);
+        const t = el('button', {type: 'button', className: 'tbl', disabled: busy}, `Masa ${n}`, el('small', {textContent: busy ? 'dolu' : ''}));
+        Object.assign(t.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'});
+        t.setAttribute('aria-pressed', E.tables.includes(n));
+        t.onclick = () => { E.tables = E.tables.includes(n) ? E.tables.filter(v => v !== n) : [...E.tables, n].sort(); paint(); };
+        room.append(t);
+      }
+      save.disabled = !E.tables.length;
+    };
+    const check = async () => {
+      E.date = dateSel.value; E.time = timeSel.value;
+      try {
+        const x = await api({action: 'editAvailability', ref: r.reference, phone: access.phone, revision: r.revision, slot: `${E.date}T${E.time}`});
+        E.busy = (x.busy || []).map(Number); E.tables = E.tables.filter(t => !E.busy.includes(t));
+      } catch (e) { showError(e); }
+      paint();
+    };
+    dateSel.onchange = timeSel.onchange = check;
+    const step = d => { E.party = Math.max(1, Math.min(20, E.party + d)); partyOut.textContent = E.party; };
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        await api({action: 'edit', ref: r.reference, phone: access.phone, revision: r.revision, slot: `${E.date}T${E.time}`,
+          party: E.party, tables: E.tables, join: E.tables.length > 1, food: Array.isArray(r.food) ? r.food : []});
+        close(); await reload();
+      } catch (e) { showError(e); if (e.code === 'stale') { close(); reload(); } save.disabled = false; }
+    };
+    b.append(el('h3', {textContent: 'Rezervasyonu değiştir'}),
+      el('p', {className: 'fine', textContent: 'Değişiklik restoran onaylayınca geçerli olur. O zamana kadar mevcut rezervasyonunuz geçerlidir.'}),
+      el('label', {className: 'field'}, el('span', {textContent: 'Gün'}), dateSel),
+      el('label', {className: 'field'}, el('span', {textContent: 'Saat'}), timeSel),
+      el('div', {className: 'party'}, el('button', {type: 'button', className: 'round', textContent: '−', onclick: () => step(-1)}), partyOut,
+        el('button', {type: 'button', className: 'round', textContent: '+', onclick: () => step(1)}), el('span', {className: 'party-note', textContent: 'kişi'})),
+      el('p', {className: 'fine', textContent: 'Masa'}), room,
+      el('div', {className: 'row'}, el('button', {type: 'button', className: 'ghost', textContent: 'Vazgeç', onclick: close}), save));
+    [dateSel, timeSel].forEach(s => s.classList.add('select'));
+    check();
+  });
+}
+
+function openCancel() {
+  sheet((b, close) => {
+    const yes = el('button', {type: 'button', className: 'go', textContent: 'Evet, iptal et'});
+    yes.onclick = async () => {
+      yes.disabled = true;
+      try { await api({action: 'cancel', ref: current.reference, phone: access.phone, revision: current.revision}); close(); await reload(); }
+      catch (e) { showError(e); yes.disabled = false; }
+    };
+    b.append(el('h3', {textContent: 'Rezervasyon iptal edilsin mi?'}),
+      el('p', {className: 'fine', textContent: `${current.reference} · ${dayLabel(slotLocal(current.slot).date)} ${slotLocal(current.slot).time}`}),
+      el('div', {className: 'row'}, el('button', {type: 'button', className: 'ghost', textContent: 'Vazgeç', onclick: close}), yes));
+  });
+}
+
+// ---- lookup --------------------------------------------------------------------------
+async function find(e) {
+  e.preventDefault();
+  const ref = $('f-ref').value.trim().toUpperCase(), phone = normalizePhone($('f-phone').value);
+  if (!/^[A-F0-9]{8}$/.test(ref)) return showError({message: 'Rezervasyon numarası 8 karakterdir (ör. 3FA9C21B).'});
+  if (!phone) return showError({message: 'Telefon numarasını 05xx xxx xx xx şeklinde yazın.'});
+  try { access = {ref, phone}; showTicket(await api({action: 'lookup', ref, phone})); }
+  catch (err) { access = null; showError(err); }
+}
+
+// ---- views ---------------------------------------------------------------------------
+function switchView(v) {
+  for (const id of ['book', 'find', 'ticket']) $(id).hidden = id !== v;
+  for (const t of document.querySelectorAll('.tab')) t.toggleAttribute('aria-current', t.dataset.view === v || (v === 'ticket' && t.dataset.view === 'find'));
+  if (v !== 'ticket') clearInterval(poll);
+}
+
+function init() {
+  buildDays(); buildTimes(); buildRoom(); buildMenu(); setParty(2); paintRoom();
+  $('less').onclick = () => setParty(S.party - 1);
+  $('more').onclick = () => setParty(S.party + 1);
+  $('book').onsubmit = submit;
+  $('find').onsubmit = find;
+  $('notify').onclick = enableNotify;
+  $('edit').onclick = openEdit;
+  $('cancel').onclick = openCancel;
+  $('again').onclick = () => { history.replaceState(null, '', location.pathname); current = null; switchView('book'); };
+  const saved = JSON.parse(localStorage.getItem('nohut-reservation') || 'null');
+  for (const t of document.querySelectorAll('.tab')) t.onclick = () => {
+    if (t.dataset.view === 'find' && current) return switchView('ticket');
+    if (t.dataset.view === 'find' && saved?.token) { access = saved; return reload(); }
+    switchView(t.dataset.view);
+  };
+  const hash = location.hash.slice(1);
+  if (/^[a-f0-9]{64}$/.test(hash)) { access = saved?.token === hash ? saved : {token: hash}; reload(); }
+}
+init();

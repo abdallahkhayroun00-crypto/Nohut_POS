@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123e30">
+<title>Rezervasyon · Nohut Falafel</title>
+<link rel="icon" href="assets/nohut-logo.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <img class="hero-photo" src="assets/hero-plate.webp" alt="" width="900" height="1180">
+  <div class="hero-text">
+    <a class="brand" href="../qr-menu/"><img src="assets/nohut-logo.webp" alt="Nohut Falafel" width="56" height="56"></a>
+    <p class="eyebrow">Nohut Falafel</p>
+    <h1>Size bir masa<br>ayıralım.</h1>
+    <p class="hand">humus, fatte &amp; salata sizi bekliyor</p>
+  </div>
+  <nav class="tabs" aria-label="Rezervasyon">
+    <button type="button" class="tab" data-view="book" aria-current="page">Masa ayırt</button>
+    <button type="button" class="tab" data-view="find">Rezervasyonum</button>
+  </nav>
+</header>
+
+<main>
+  <!-- BOOK -->
+  <form id="book" class="view" novalidate>
+    <section class="step" aria-labelledby="h-day">
+      <h2 id="h-day"><span class="no">01</span>Hangi gün?</h2>
+      <div class="days" id="days" role="radiogroup" aria-labelledby="h-day"></div>
+    </section>
+
+    <section class="step" aria-labelledby="h-time">
+      <h2 id="h-time"><span class="no">02</span>Saat kaçta?</h2>
+      <div class="times" id="times" role="radiogroup" aria-labelledby="h-time"></div>
+      <p class="fine">Masanız 90 dakika sizin. 15 dakikadan fazla gecikirseniz lütfen haber verin.</p>
+    </section>
+
+    <section class="step" aria-labelledby="h-party">
+      <h2 id="h-party"><span class="no">03</span>Kaç kişisiniz?</h2>
+      <div class="party">
+        <button type="button" class="round" id="less" aria-label="Bir kişi azalt">−</button>
+        <output id="party" aria-live="polite">2</output>
+        <button type="button" class="round" id="more" aria-label="Bir kişi ekle">+</button>
+        <span class="party-note" id="party-note">kişi</span>
+      </div>
+    </section>
+
+    <section class="step" aria-labelledby="h-table">
+      <h2 id="h-table"><span class="no">04</span>Nerede oturalım?</h2>
+      <div class="room" id="room" aria-describedby="room-note">
+        <span class="door">giriş</span><span class="window">vitrin</span><span class="kitchen">mutfak</span>
+      </div>
+      <p class="fine" id="room-note">Sizin için uygun masayı seçtik. Değiştirmek için başka bir masaya dokunun. Kalabalık gruplarda masaları birleştiririz.</p>
+    </section>
+
+    <section class="step" aria-labelledby="h-food">
+      <h2 id="h-food"><span class="no">05</span>Önceden sipariş? <em>isteğe bağlı</em></h2>
+      <p class="fine">Geldiğinizde masanız hazır olsun. Ödeme restoranda yapılır, fiyatlar menü fiyatlarıdır.</p>
+      <details class="food" id="food">
+        <summary><span>Menüden seç</span><span class="food-count" id="food-count"></span></summary>
+        <div class="cats" id="cats"></div>
+        <ul class="menu" id="menu"></ul>
+      </details>
+    </section>
+
+    <section class="step" aria-labelledby="h-you">
+      <h2 id="h-you"><span class="no">06</span>Sizi nasıl tanıyalım?</h2>
+      <label class="field"><span>Ad soyad</span>
+        <input id="name" autocomplete="name" required maxlength="88" placeholder="Adınız ve soyadınız"></label>
+      <label class="field"><span>Telefon</span>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="05xx xxx xx xx"></label>
+      <p class="fine">Onay için WhatsApp'tan yazarız. Numaranız sadece bu rezervasyon için kullanılır.</p>
+    </section>
+
+    <div class="bar" id="bar">
+      <div class="bar-text"><strong id="bar-when">Gün ve saat seçin</strong><span id="bar-what"></span></div>
+      <button class="go" id="submit" disabled>Talep gönder</button>
+    </div>
+  </form>
+
+  <!-- FIND -->
+  <form id="find" class="view" hidden novalidate>
+    <section class="step">
+      <h2><span class="no">—</span>Rezervasyonunuzu bulun</h2>
+      <p class="fine">Rezervasyon numarası ve telefonunuz birlikte gerekir.</p>
+      <label class="field"><span>Rezervasyon no</span>
+        <input id="f-ref" autocapitalize="characters" maxlength="8" placeholder="Örn. 3FA9C21B" required></label>
+      <label class="field"><span>Telefon</span>
+        <input id="f-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xx xxx xx xx" required></label>
+      <button class="go wide" id="f-go">Göster</button>
+    </section>
+  </form>
+
+  <!-- TICKET -->
+  <section id="ticket" class="view" hidden aria-live="polite">
+    <article class="ticket">
+      <p class="eyebrow">Rezervasyon no</p>
+      <p class="ref" id="t-ref"></p>
+      <p class="state" id="t-state"></p>
+      <ol class="track" id="t-track">
+        <li data-k="sent">Talep alındı</li>
+        <li data-k="ok">Onaylandı</li>
+        <li data-k="seat">Masanız hazır</li>
+      </ol>
+      <hr class="perf">
+      <dl class="facts" id="t-facts"></dl>
+      <ul class="t-food" id="t-food"></ul>
+      <p class="t-note" id="t-note"></p>
+    </article>
+    <div class="actions">
+      <button type="button" class="go wide" id="notify">Durum değişince bana haber ver</button>
+      <a class="ghost" id="calendar" download="nohut-rezervasyon.ics">Takvime ekle</a>
+      <button type="button" class="ghost" id="edit">Değiştir</button>
+      <button type="button" class="ghost danger" id="cancel">İptal et</button>
+      <button type="button" class="link" id="again">Yeni rezervasyon</button>
+    </div>
+  </section>
+
+  <p id="error" class="error" role="alert"></p>
+</main>
+
+<footer>
+  <img src="assets/storefront.webp" alt="Nohut Falafel dükkânı" width="800" height="600" loading="lazy">
+  <p>Rezervasyon saatleri 11:00–20:30 · Pazartesi kapalı</p>
+  <p class="hand">afiyet olsun</p>
+</footer>
+
+<dialog id="sheet"><form method="dialog" class="sheet-body" id="sheet-body"></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

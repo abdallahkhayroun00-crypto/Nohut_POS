@@ -1,0 +1,92 @@
+// Browser smoke test with a fake reservation-inbox (no network, synthetic data).
+// node web/reservasyon/test/smoke.cjs [shotDir]
+const {chromium} = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '..'), shots = process.argv[2];
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.ttf': 'font/ttf'};
+const server = http.createServer((q, s) => {
+  const f = path.join(root, decodeURIComponent(q.url.split('?')[0].split('#')[0]).replace(/\/$/, '/index.html'));
+  if (!f.startsWith(root) || !fs.existsSync(f)) { s.writeHead(404); return s.end(); }
+  s.writeHead(200, {'Content-Type': types[path.extname(f)] || 'application/octet-stream'}); fs.createReadStream(f).pipe(s);
+});
+const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
+(async () => {
+  await new Promise(r => server.listen(0, r));
+  const base = `http://localhost:${server.address().port}/`;
+  const b = await chromium.launch();
+  const p = await b.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: shots ? 2 : 1});
+  const errors = []; p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  let row = null; const calls = [];
+  await p.route('**/functions/v1/reservation-inbox', async route => {
+    const q = JSON.parse(route.request().postData()); calls.push(q.action);
+    const ok = json => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(json)});
+    const bad = code => route.fulfill({status: 409, contentType: 'application/json', body: JSON.stringify({error: code})});
+    switch (q.action) {
+      case 'availability': case 'editAvailability': return ok({busy: [2]});
+      case 'create':
+        if (!/^[a-f0-9]{64}$/.test(q.token) || !q.phone.startsWith('+90') || q.tables.includes(2)) return bad('invalid');
+        row = {reference: '3FA9C21B', slot: new Date(Date.parse(q.slot + ':00+03:00')).toISOString(), party: q.party, tables: q.tables,
+          state: 'pending', food: q.food, join: q.join, revision: 0, proposal: null, decision: null, phone: q.phone, token: q.token};
+        return ok(row);
+      case 'status': return q.token === row?.token ? ok(row) : bad('invalid');
+      case 'lookup': return q.ref === row?.reference && q.phone === row.phone ? ok(row) : bad('lookup');
+      case 'edit':
+        if (q.revision !== row.revision) return bad('stale');
+        row = {...row, revision: row.revision + 1, proposal: {kind: 'edit', slot: q.slot, tables: q.tables, party: q.party}}; return ok(row);
+      case 'cancel': row = {...row, revision: row.revision + 1, proposal: {kind: 'cancel'}}; return ok(row);
+    }
+    return bad('invalid');
+  });
+  const shot = async n => shots && p.screenshot({path: path.join(shots, n + '.png'), fullPage: n.endsWith('full')});
+  await p.goto(base);
+  await p.waitForSelector('.day');
+  await shot('v2-1-ust');
+  await shot('v2-0-full');
+  // Monday is closed, the first open day is chosen.
+  const closed = await p.$$eval('.day', d => d.filter(x => x.disabled && x.textContent.includes('kapalı')).length);
+  if (!closed) fail('no closed Monday in the strip');
+  await p.click('.day:not([disabled]) >> nth=1');
+  await p.click('.time:not([disabled]) >> text=19:30');
+  await p.waitForFunction(() => document.querySelector('.tbl[data-n="2"]').disabled);
+  for (let i = 0; i < 4; i++) await p.click('#more');
+  // 6 guests → two tables suggested, never the busy one.
+  const picked = await p.$$eval('.tbl[aria-pressed=true]', t => t.map(x => +x.dataset.n));
+  if (picked.length !== 2 || picked.includes(2)) fail('suggestion ' + picked);
+  await p.click('#food summary');
+  await p.click('.menu li >> nth=1 >> .add'); await p.click('.menu li >> nth=1 >> .add');
+  await p.click('.cat >> text=İçecekler'); await p.click('.menu li >> nth=0 >> .add');
+  if (!(await p.textContent('#food-count')).includes('3 ürün')) fail('food count');
+  await shot('v2-2-secim');
+  // Validation: one word name is refused, without a request.
+  await p.fill('#name', 'Örnek'); await p.fill('#phone', '0532 000 00 07');
+  await p.click('#submit');
+  if (calls.includes('create')) fail('created with an invalid name');
+  if (!(await p.textContent('#error')).includes('soyad')) fail('name error text');
+  await p.fill('#name', 'Örnek Misafir');
+  await p.click('#submit');
+  await p.waitForSelector('#ticket:not([hidden])');
+  if ((await p.textContent('#t-ref')) !== '3FA9C21B') fail('ticket ref');
+  if (!(await p.textContent('#t-state')).includes('Onay bekliyor')) fail('ticket state');
+  await shot('v2-3-bilet');
+  // Edit → proposal note, buttons hidden while pending review.
+  await p.click('#edit');
+  await p.waitForSelector('dialog[open] .tbl');
+  await shot('v2-4-degistir');
+  await p.click('dialog .go');
+  await p.waitForFunction(() => document.querySelector('#t-note').textContent.includes('Değişiklik talebiniz'));
+  if (await p.isVisible('#edit')) fail('edit visible while a proposal waits');
+  // Reload with the hash restores the ticket through status.
+  await p.reload(); await p.waitForSelector('#ticket:not([hidden])');
+  // Lookup with a wrong phone fails, with the right one works.
+  await p.evaluate(() => { localStorage.clear(); location.hash = ''; });
+  await p.goto(base); await p.click('.tab >> text=Rezervasyonum');
+  await p.fill('#f-ref', '3fa9c21b'); await p.fill('#f-phone', '0532 000 00 08'); await p.click('#f-go');
+  await p.waitForFunction(() => document.querySelector('#error').textContent.includes('bulunamadı'));
+  await p.fill('#f-phone', '+90 532 000 00 07'); await p.click('#f-go');
+  await p.waitForSelector('#ticket:not([hidden])');
+  await shot('v2-5-bulundu');
+  const real = errors.filter(e => !/favicon|404|409/.test(e));
+  if (real.length) fail('console: ' + real.join(' | '));
+  console.log(process.exitCode ? 'smoke FAILED' : 'smoke OK', calls.join(','));
+  await b.close(); server.close();
+})().catch(e => { console.error(e); process.exit(1); });
