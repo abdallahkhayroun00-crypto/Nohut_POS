@@ -77,6 +77,8 @@ export interface Order {
   serviceStartedAt?: string;
   readyAt?: string;
   deliveredAt?: string;
+  /** Set by the Windows POS when the bill belongs to a reservation. */
+  reservation?: { id: string; ref: string };
 }
 
 export type Platform = 'Trendyol Go' | 'Yemeksepeti' | 'Migros Yemek';
@@ -131,6 +133,31 @@ export interface StaffState {
   staffNotices: StaffNotice[];
   /** Which platform operations the Windows POS can actually perform now. */
   platformWritable: Partial<Record<Platform, boolean>>;
+  /** Today's reservations projected by the Windows POS (authoritative). */
+  reservations?: Reservation[];
+}
+
+export type ReservationStatus =
+  | 'requested' | 'pendingAuthority' | 'awaitingConfirmation' | 'confirmed' | 'checkedIn'
+  | 'completed' | 'cancelled' | 'expired' | 'noShow' | 'rejected';
+
+/** Staff projection. Phone is masked unless the Windows POS sends it for a
+ *  role allowed to call; never shown on public screens. */
+export interface Reservation {
+  id: string;
+  ref: string;
+  status: ReservationStatus;
+  start: string;
+  party: number;
+  tables: number[];
+  name: string;
+  phoneMasked?: string;
+  source: 'Website' | 'Telefon' | 'WhatsApp' | 'Instagram' | 'Yerinde';
+  note?: string;
+  preorder?: { name: string; qty: number }[];
+  preorderCents?: number;
+  orderId?: number;
+  contact?: string;
 }
 
 export interface OverviewOrder {

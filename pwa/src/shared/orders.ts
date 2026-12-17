@@ -14,6 +14,7 @@ import {
 } from './commands';
 import { asCents, categoryLabel, duration, hhmm, minutesBetween, money, orderLabel, orderLines, searchProducts } from './format';
 import type { Order, Product } from './model';
+import { linkReservationSheet, todaysReservations } from './reservations';
 import { type Ctx, actionButton, closeSheet, h, ic, openSheet, report, segmented } from './ui';
 
 function cmdCtx(ctx: Ctx) {
@@ -69,6 +70,8 @@ export function totals(order: Order): HTMLElement {
 }
 
 export function openOrder(ctx: Ctx, order: Order) {
+  const linkable = order.source === 'Masa' && !order.reservation ? todaysReservations(ctx).filter((r) => (r.status === 'confirmed' || r.status === 'checkedIn') && r.orderId == null) : [];
+  const here = linkable.find((r) => r.tables.includes(order.table ?? -1));
   const free = freeTables(ctx);
   const elapsed = minutesBetween(order.createdAt, ctx.now);
   const meta = h(
@@ -95,6 +98,11 @@ export function openOrder(ctx: Ctx, order: Order) {
         ...order.guestChecks.map((g) => h('span', { class: 'tag' }, `${g.name ?? `Kişi ${g.id}`}: ${money(g.balanceCents)}`)),
       )
     : null;
+  const resBanner = here
+    ? h('div', { class: 'res-banner' }, ic('clock', 20), h('span', { class: 'grow' }, h('strong', {}, `Bu masada ${hhmm(here.start)} rezervasyonu var`), `${here.name} · ${here.party} kişi${here.preorder?.length ? ' · ön sipariş var' : ''}`))
+    : order.reservation
+      ? h('div', { class: 'res-banner' }, ic('check', 20), h('span', { class: 'grow' }, h('strong', {}, `Rezervasyon ${order.reservation.ref}`), 'Bu adisyona bağlı'))
+      : null;
   const actions = h(
     'div',
     { class: 'action-grid' },
@@ -108,6 +116,9 @@ export function openOrder(ctx: Ctx, order: Order) {
         ctx.go(order.source === 'Masa' ? `siparis?table=${order.table}&order=${order.id}` : `siparis?gelal=${order.id}`);
       },
     }),
+    linkable.length
+      ? actionButton(ctx, { label: 'Rezervasyona Bağla', op: 'orders.create', icon: 'clock', onclick: () => linkReservationSheet(ctx, order) })
+      : null,
     order.dueCents > 0
       ? actionButton(ctx, { label: 'Ödeme Al', op: 'payments.take', icon: 'payment', onclick: () => openPayment(ctx, order) })
       : null,
@@ -149,7 +160,7 @@ export function openOrder(ctx: Ctx, order: Order) {
       onclick: () => openReceipt(ctx, order),
     }),
   );
-  openSheet(orderLabel(order), h('div', {}, meta, customer, lineRows(order), guests, totals(order)), actions);
+  openSheet(orderLabel(order), h('div', {}, resBanner, meta, customer, lineRows(order), guests, totals(order)), actions);
 }
 
 export function freeTables(ctx: Ctx): number[] {

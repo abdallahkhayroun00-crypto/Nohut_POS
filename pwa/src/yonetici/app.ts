@@ -9,6 +9,7 @@ import type { OverviewOrder } from '../shared/model';
 import { channelComparison } from '../shared/overview-channels';
 import { findOperation, operations } from '../shared/permissions';
 import { profileScreen } from '../shared/profile';
+import { reservationsScreen } from '../shared/reservations';
 import type { AppDef } from '../shared/runtime';
 import { type Ctx, actionButton, bars, closeSheet, columns, empty, h, ic, kpi, openSheet, report, section, segmented } from '../shared/ui';
 
@@ -615,6 +616,7 @@ function hesaplar(ctx: Ctx) {
 
 function daha(ctx: Ctx) {
   const items: [string, string, string, string?][] = [
+    ['rezervasyon', 'Rezervasyonlar', 'clock', 'tables.view'],
     ['bildirimler', 'Bildirimler', 'bell'],
     ['raporlar', 'Raporlar', 'report', 'reports.view'],
     ['hesaplar', 'Açık Hesaplar', 'wallet', 'accounts.view'],
@@ -647,7 +649,7 @@ export const yonetici: AppDef = {
     { id: 'daha', label: 'Daha Fazla', icon: 'more' },
   ],
   navOf: (route) =>
-    ({ bildirimler: 'daha', raporlar: 'daha', hesaplar: 'daha', menu: 'daha', entegrasyonlar: 'daha', kullanicilar: 'daha', gecmis: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route,
+    ({ rezervasyon: 'daha', bildirimler: 'daha', raporlar: 'daha', hesaplar: 'daha', menu: 'daha', entegrasyonlar: 'daha', kullanicilar: 'daha', gecmis: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route,
   screen(route, _params, ctx) {
     switch (route) {
       case 'genel':
@@ -664,6 +666,8 @@ export const yonetici: AppDef = {
         return { title: 'Personel', body: personelScreen(ctx) };
       case 'daha':
         return { title: 'Daha Fazla', body: daha(ctx) };
+      case 'rezervasyon':
+        return { title: 'Rezervasyonlar', back: 'daha', body: reservationsScreen(ctx) };
       case 'bildirimler':
         return { title: 'Bildirimler', back: 'daha', body: notificationScreen(ctx) };
       case 'raporlar':
