@@ -600,3 +600,85 @@ void markReservationNoShow(Json state, String reservationId, {required String st
   }
   _history(r, staffId, 'noShow');
 }
+
+/// What staff phones see (LAN and later cloud): yesterday to two weeks
+/// ahead. Staff may call or WhatsApp the guest, so the number is included;
+/// history, customer ids and composer line copies stay on the PC.
+List<Json> staffReservationProjection(Json state, DateTime now, {int utcOffsetMinutes = 180}) {
+  final from = now.toUtc().subtract(const Duration(days: 1)), to = now.toUtc().add(const Duration(days: 14));
+  return [
+    for (final r in asMaps(state['reservations']))
+      if (DateTime.tryParse('${r['start']}') case final start? when start.isAfter(from) && start.isBefore(to))
+        {
+          for (final key in ['id', 'ref', 'status', 'start', 'end', 'party', 'tables', 'name', 'phoneMasked', 'phone',
+              'source', 'note', 'contactState', 'orderId', 'seatedTable'])
+            if (r[key] != null) key: r[key],
+          if (r['contact'] != null) 'contact': r['contact'],
+          'preorder': [
+            for (final l in asMaps((r['preorder'] as Map?)?['lines']))
+              {'name': l['name'], 'qty': l['qty'], 'cents': l['cents']},
+          ],
+          if (reservationWhatsAppUrl(r, utcOffsetMinutes: utcOffsetMinutes) case final url?) 'whatsappUrl': url,
+        },
+  ]..sort((a, b) => '${a['start']}'.compareTo('${b['start']}'));
+}
+
+/// Reservation commands from staff phones (`/api/staff/actions`), validated
+/// here exactly like the Windows buttons.
+Json applyStaffReservationAction(Json s, Json payload, Json staff, {required DateTime now}) {
+  final staffId = 'emp-${staff['id']}', name = '${staff['name']}';
+  final id = payload['reservationId'];
+  String rid() => id is String ? id : throw const FormatException('Rezervasyon seçin');
+  switch (payload['action']) {
+    case 'reservation.checkIn':
+      final order = checkInReservation(s, rid(), staffName: name, staffId: staffId, posStaffId: staff['id'] as int?, now: now);
+      return {'ok': true, 'reservationId': id, 'orderId': ?order?['id']};
+    case 'reservation.linkOrder':
+      final orderId = payload['orderId'];
+      if (orderId is! int) throw const FormatException('Sipariş seçin');
+      linkOrderToReservation(s, orderId, rid(), staffName: name, staffId: staffId, now: now);
+      return {'ok': true, 'reservationId': id, 'orderId': orderId};
+    case 'reservation.whatsappRequested':
+      markWhatsAppRequested(s, rid(), staffId: staffId, now: now);
+    case 'reservation.whatsappConfirmed':
+      markWhatsAppConfirmed(s, rid(), staffId: staffId, now: now);
+    case 'reservation.cancel':
+      cancelStaffReservation(s, rid(), reason: '${payload['reason'] ?? ''}', staffId: staffId, now: now);
+    case 'reservation.noShow':
+      markReservationNoShow(s, rid(), staffId: staffId, now: now);
+    case 'reservation.create' || 'reservation.edit':
+      final tables = payload['tables'], party = payload['party'];
+      if (tables is! List || tables.any((t) => t is! int) || party is! int) {
+        throw const FormatException('Rezervasyon bilgisi eksik');
+      }
+      final start = '${payload['date']}T${payload['time']}';
+      if (payload['action'] == 'reservation.create') {
+        final lines = payload['lines'];
+        final r = createStaffReservation(s,
+            localStart: start,
+            party: party,
+            tables: tables.cast<int>(),
+            name: '${payload['name'] ?? ''}',
+            phone: '${payload['phone'] ?? ''}',
+            source: '${payload['source'] ?? 'Telefon'}',
+            note: '${payload['note'] ?? ''}',
+            cartLines: lines is List ? asMaps(lines) : const [],
+            staffId: staffId,
+            now: now);
+        return {'ok': true, 'reservationId': r['id'], 'ref': r['ref']};
+      }
+      updateStaffReservation(s, rid(),
+          localStart: start,
+          party: party,
+          tables: tables.cast<int>(),
+          name: '${payload['name'] ?? ''}',
+          phone: '${payload['phone'] ?? ''}',
+          source: '${payload['source'] ?? 'Telefon'}',
+          note: '${payload['note'] ?? ''}',
+          staffId: staffId,
+          now: now);
+    default:
+      throw const FormatException('Rezervasyon işlemi geçersiz');
+  }
+  return {'ok': true, 'reservationId': id};
+}

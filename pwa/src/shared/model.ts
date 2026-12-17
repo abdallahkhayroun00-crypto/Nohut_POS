@@ -135,6 +135,7 @@ export interface StaffState {
   platformWritable: Partial<Record<Platform, boolean>>;
   /** Today's reservations projected by the Windows POS (authoritative). */
   reservations?: Reservation[];
+  customers?: { id: number; name: string; phone: string }[];
 }
 
 export type ReservationStatus =
@@ -152,11 +153,17 @@ export interface Reservation {
   tables: number[];
   name: string;
   phoneMasked?: string;
+  /** Full number for calling / WhatsApp; staff devices only. */
+  phone?: string;
+  /** wa.me link with the ready confirmation message (Windows builds it). */
+  whatsappUrl?: string;
+  contactState?: 'requested' | 'customerReplied' | string;
   source: 'Website' | 'Telefon' | 'WhatsApp' | 'Instagram' | 'Yerinde';
   note?: string;
-  preorder?: { name: string; qty: number }[];
+  preorder?: { name: string; qty: number; cents?: number }[];
   preorderCents?: number;
   orderId?: number;
+  seatedTable?: number;
   contact?: string;
 }
 

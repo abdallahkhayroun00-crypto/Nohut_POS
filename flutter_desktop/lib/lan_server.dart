@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'staff_commands.dart';
 import 'pos_logic.dart';
+import 'reservation_checkin.dart' show staffReservationProjection;
 import 'campaign_menu.dart';
 import 'pos_store.dart';
 import 'mobile_pairing.dart';
@@ -237,6 +238,13 @@ class PosLanServer extends ChangeNotifier {
             'height': entry.value.height,
           },
       },
+      'reservations': staffReservationProjection(source, DateTime.now().toUtc()),
+      // Saved customers (owner 2026-12-18): staff phones suggest a guest
+      // after a few digits when taking a reservation or Gel-Al.
+      'customers': [
+        for (final c in asMaps(source['customers']))
+          {'id': c['id'], 'name': c['name'], 'phone': c['phone']},
+      ],
       'employees': asMaps(source['employees'])
           .map(
             (e) => {

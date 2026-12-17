@@ -8,7 +8,7 @@ import { menuScreen } from '../shared/menu';
 import type { Order } from '../shared/model';
 import { composer, openOrder, openReceipt, tableNumbers } from '../shared/orders';
 import { profileScreen } from '../shared/profile';
-import { reservationsScreen, todaysReservations } from '../shared/reservations';
+import { reservationForm, reservationsScreen, todaysReservations } from '../shared/reservations';
 import type { AppDef } from '../shared/runtime';
 import { manualEditor, type ManualKind, type ManualDraft } from './manual-work-editor';
 import { type Ctx, actionButton, empty, h, ic, kpi, openSheet, report, section, segmented } from '../shared/ui';
@@ -476,18 +476,28 @@ export const personel: AppDef = {
         return {
           title: 'Siparişler',
           action: h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn small gold',
-              disabled: !ctx.can('orders.create'),
-              onclick: () => {
-                pickupTarget = null;
-                ctx.go('siparis?gelal=new');
+            'span',
+            { class: 'head-actions' },
+            h(
+              'button',
+              { type: 'button', class: 'btn small', disabled: !ctx.can('orders.create'), onclick: () => reservationForm(ctx) },
+              ic('plus', 16),
+              'Rezervasyon',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn small gold',
+                disabled: !ctx.can('orders.create'),
+                onclick: () => {
+                  pickupTarget = null;
+                  ctx.go('siparis?gelal=new');
+                },
               },
-            },
-            ic('plus', 16),
-            'Gel-Al',
+              ic('plus', 16),
+              'Gel-Al',
+            ),
           ),
           body: siparisler(ctx),
         };

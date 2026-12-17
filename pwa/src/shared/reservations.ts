@@ -3,6 +3,7 @@
 // validates (status rules: packages/nohut_core/lib/reservation_rules.dart).
 // No new permission ids: seeing them needs tables.view, acting needs
 // orders.create (the same people who open table bills).
+import { newRequestId } from './commands';
 import { hhmm, money } from './format';
 import type { Order, Reservation, ReservationStatus } from './model';
 import { type Ctx, actionButton, closeSheet, empty, h, ic, openSheet, report, section } from './ui';
@@ -64,12 +65,17 @@ function row(ctx: Ctx, r: Reservation): HTMLElement {
 
 export function reservationsScreen(ctx: Ctx): HTMLElement {
   const all = todaysReservations(ctx);
-  if (!all.length) return empty('Bugün rezervasyon yok.', 'clock');
+  const today = istanbulDate(ctx.now);
+  const newButton = actionButton(ctx, { label: 'Yeni Rezervasyon', op: 'orders.create', primary: true, onclick: () => reservationForm(ctx) });
+  if (!all.length) return h('div', { class: 'stack' }, newButton, empty('Yakında rezervasyon yok.', 'clock'));
   const now = ctx.now.getTime();
-  const seated = all.filter((r) => r.status === 'checkedIn');
-  const next = all.filter((r) => r.status !== 'checkedIn' && active(r) && new Date(r.start).getTime() >= now - 30 * 60000);
-  const rest = all.filter((r) => !seated.includes(r) && !next.includes(r));
-  const guests = all.filter(active).reduce((n, r) => n + r.party, 0);
+  const todays = all.filter((r) => istanbulDate(r.start) === today);
+  const seated = todays.filter((r) => r.status === 'checkedIn');
+  const next = todays.filter((r) => r.status !== 'checkedIn' && active(r) && new Date(r.start).getTime() >= now - 30 * 60000);
+  const rest = todays.filter((r) => !seated.includes(r) && !next.includes(r));
+  const later = all.filter((r) => istanbulDate(r.start) > today && active(r));
+  const days = [...new Set(later.map((r) => istanbulDate(r.start)))];
+  const guests = todays.filter(active).reduce((n, r) => n + r.party, 0);
   const waiting = all.filter((r) => r.status === 'awaitingConfirmation').length;
   return h(
     'div',
@@ -77,18 +83,36 @@ export function reservationsScreen(ctx: Ctx): HTMLElement {
     h(
       'div',
       { class: 'summary' },
-      h('span', {}, h('strong', {}, String(all.filter(active).length)), ' rezervasyon'),
+      h('span', {}, h('strong', {}, String(todays.filter(active).length)), ' bugün'),
       h('span', {}, h('strong', {}, String(guests)), ' misafir'),
       waiting ? h('span', { class: 'gold-ink' }, h('strong', {}, String(waiting)), ' onay bekliyor') : null,
     ),
+    newButton,
     seated.length ? section('Masada', h('div', { class: 'list' }, ...seated.map((r) => row(ctx, r)))) : null,
-    next.length ? section('Sıradaki', h('div', { class: 'list' }, ...next.map((r) => row(ctx, r)))) : null,
-    rest.length ? section('Diğer', h('div', { class: 'list' }, ...rest.map((r) => row(ctx, r)))) : null,
+    next.length ? section('Bugün sıradaki', h('div', { class: 'list' }, ...next.map((r) => row(ctx, r)))) : null,
+    rest.length ? section('Bugün diğer', h('div', { class: 'list' }, ...rest.map((r) => row(ctx, r)))) : null,
+    ...days.map((d) => section(dayTitle(d, today), h('div', { class: 'list' }, ...later.filter((r) => istanbulDate(r.start) === d).map((r) => row(ctx, r))))),
   );
 }
 
+const cmd = (ctx: Ctx) => ({ requestId: newRequestId(), expectedRevision: ctx.snap.revision, staffId: ctx.snap.session.employeeId });
+const DAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+/** Istanbul calendar date (YYYY-MM-DD) of an instant. */
+export function istanbulDate(iso: string | Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+}
+function dayTitle(date: string, today: string): string {
+  const d = new Date(date + 'T12:00:00Z');
+  const tomorrow = istanbulDate(new Date(new Date(today + 'T12:00:00Z').getTime() + 86400000));
+  const label = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${DAY_NAMES[d.getUTCDay()]}`;
+  return date === today ? `Bugün · ${label}` : date === tomorrow ? `Yarın · ${label}` : label;
+}
+const preorderCents = (r: Reservation) => r.preorderCents ?? (r.preorder ?? []).reduce((n, l) => n + (l.cents ?? 0) * l.qty, 0);
+const late = (r: Reservation, now: Date) => now.getTime() > new Date(r.start).getTime() + 15 * 60000;
+
 async function act(ctx: Ctx, action: string, payload: object) {
-  const result = await ctx.send('action', { action, ...payload });
+  const result = await ctx.send('action', { ...cmd(ctx), action, ...payload });
   report(result);
   closeSheet();
   ctx.rerender();
@@ -106,12 +130,13 @@ export function openReservation(ctx: Ctx, r: Reservation) {
           'div',
           { class: 'list' },
           ...lines.map((l) => h('div', { class: 'list-row static' }, h('span', { class: 'grow' }, `${l.qty}× ${l.name}`))),
-          h('div', { class: 'list-row static' }, h('strong', { class: 'grow' }, 'Tahmini toplam'), h('strong', {}, money(r.preorderCents ?? 0))),
+          h('div', { class: 'list-row static' }, h('strong', { class: 'grow' }, 'Tahmini toplam'), h('strong', {}, money(preorderCents(r)))),
         )
       : h('p', { class: 'muted small' }, 'Ön sipariş yok.'),
     lines.length ? h('p', { class: 'muted small' }, 'Ön sipariş ödeme değildir; satış masada kapanır.') : null,
   );
   const canSeat = r.status === 'confirmed';
+  const live = r.status === 'confirmed' || r.status === 'awaitingConfirmation';
   const foot = h(
     'div',
     { class: 'stack' },
@@ -127,12 +152,50 @@ export function openReservation(ctx: Ctx, r: Reservation) {
     h(
       'div',
       { class: 'res-actions' },
-      r.phoneMasked ? h('span', { class: 'btn small static' }, ic('phone', 16), r.phoneMasked) : null,
+      r.phone
+        ? h('a', { class: 'btn small', href: `tel:${r.phone}` }, ic('phone', 16), 'Ara')
+        : r.phoneMasked
+          ? h('span', { class: 'btn small static' }, ic('phone', 16), r.phoneMasked)
+          : null,
       r.status === 'checkedIn' && r.orderId == null
         ? actionButton(ctx, { label: 'Sipariş Al', op: 'orders.create', onclick: () => (closeSheet(), ctx.go(`siparis?table=${r.tables[0]}`)) })
         : null,
-      canSeat ? actionButton(ctx, { label: 'Gelmedi', op: 'orders.create', onclick: () => act(ctx, 'reservation.noShow', { reservationId: r.id }) }) : null,
+      canSeat && late(r, ctx.now)
+        ? actionButton(ctx, { label: 'Gelmedi', op: 'orders.create', onclick: () => act(ctx, 'reservation.noShow', { reservationId: r.id }) })
+        : null,
     ),
+    live && r.whatsappUrl
+      ? h(
+          'a',
+          {
+            class: 'btn',
+            href: r.whatsappUrl,
+            target: '_blank',
+            rel: 'noopener',
+            onclick: () => void ctx.send('action', { ...cmd(ctx), action: 'reservation.whatsappRequested', reservationId: r.id }),
+          },
+          ic('phone', 16),
+          r.contactState === 'requested' ? 'WhatsApp Mesajını Tekrar Aç' : "WhatsApp'tan Onay İste",
+        )
+      : null,
+    live && (r.contactState === 'requested' || r.status === 'awaitingConfirmation') && r.whatsappUrl
+      ? actionButton(ctx, {
+          label: 'Müşteri Onayladı',
+          op: 'orders.create',
+          onclick: () => {
+            if (confirm('Müşterinin WhatsApp\'tan "ONAYLIYORUM" cevabını gördünüz mü?')) void act(ctx, 'reservation.whatsappConfirmed', { reservationId: r.id });
+          },
+        })
+      : null,
+    r.contactState === 'customerReplied' ? h('small', { class: 'muted center' }, "Müşteri WhatsApp'tan onayladı") : null,
+    live
+      ? h(
+          'div',
+          { class: 'res-actions' },
+          actionButton(ctx, { label: 'Düzenle', op: 'orders.create', onclick: () => reservationForm(ctx, r) }),
+          actionButton(ctx, { label: 'İptal Et', op: 'orders.create', onclick: () => cancelSheet(ctx, r) }),
+        )
+      : null,
   );
   openSheet(`${r.name} · ${r.party} kişi`, body, foot);
 }
@@ -169,5 +232,110 @@ export function linkReservationSheet(ctx: Ctx, order: Order) {
           onclick: () => chosen && act(ctx, 'reservation.linkOrder', { reservationId: chosen, orderId: order.id }),
         })
       : undefined,
+  );
+}
+
+function cancelSheet(ctx: Ctx, r: Reservation) {
+  const reason = h('input', { class: 'input', placeholder: 'İptal nedeni', 'aria-label': 'İptal nedeni' }) as HTMLInputElement;
+  const chips = h(
+    'div',
+    { class: 'res-actions' },
+    ...['Müşteri iptal etti', 'Ulaşılamadı', 'Restoran kapalı'].map((q) => h('button', { type: 'button', class: 'btn small', onclick: () => (reason.value = q) }, q)),
+  );
+  openSheet(
+    `${r.ref} iptal edilsin mi?`,
+    h('div', { class: 'stack' }, h('p', { class: 'muted' }, `${r.name} · ${hhmm(r.start)} · ${r.party} kişi`), chips, reason),
+    actionButton(ctx, {
+      label: 'İptal Et',
+      op: 'orders.create',
+      primary: true,
+      onclick: () => (reason.value.trim() ? void act(ctx, 'reservation.cancel', { reservationId: r.id, reason: reason.value.trim() }) : reason.focus()),
+    }),
+  );
+}
+
+/** New staff booking (phone, WhatsApp, Instagram, walk-in) or Düzenle. */
+export function reservationForm(ctx: Ctx, r?: Reservation) {
+  const local = r ? new Date(r.start) : null;
+  const time = local
+    ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(local)
+    : '';
+  const field = (label: string, input: HTMLElement) => h('label', { class: 'field' }, h('span', {}, label), input);
+  const phone = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: r?.phone ?? '', placeholder: '05xx xxx xx xx' }) as HTMLInputElement;
+  const name = h('input', { class: 'input', value: r?.name ?? '', placeholder: 'Ad Soyad' }) as HTMLInputElement;
+  const date = h('input', { class: 'input', type: 'date', value: local ? istanbulDate(local) : istanbulDate(ctx.now) }) as HTMLInputElement;
+  const hour = h('input', { class: 'input', type: 'time', step: 300, value: time }) as HTMLInputElement;
+  const party = h('input', { class: 'input', type: 'number', min: 1, max: 40, value: r?.party ?? 2 }) as HTMLInputElement;
+  const source = h('select', { class: 'input' }, ...['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].map((v) => h('option', { value: v, selected: (r?.source ?? 'Telefon') === v }, v))) as HTMLSelectElement;
+  const note = h('textarea', { class: 'input', maxlength: 300, placeholder: 'Not (isteğe bağlı)' }, r?.note ?? '') as HTMLTextAreaElement;
+  // A few digits (0537) or part of the name: saved customers to pick from.
+  const hints = h('div', { class: 'list' });
+  const suggest = () => {
+    let digits = phone.value.replace(/\D/g, '');
+    if (digits.startsWith('90') && digits.length > 10) digits = digits.slice(2);
+    if (digits.startsWith('0')) digits = digits.slice(1);
+    const found =
+      digits.length >= 3
+        ? (ctx.snap.staff.customers ?? []).filter((c) => c.phone.replace(/\D/g, '').includes(digits)).slice(0, 4)
+        : [];
+    hints.replaceChildren(
+      ...found.map((c) =>
+        h(
+          'button',
+          { type: 'button', class: 'list-row', onclick: () => ((phone.value = c.phone), (name.value = c.name), hints.replaceChildren()) },
+          h('span', { class: 'grow' }, h('strong', {}, c.name), h('small', {}, c.phone)),
+          h('span', { class: 'tag good' }, 'Seç'),
+        ),
+      ),
+    );
+  };
+  phone.addEventListener('input', suggest);
+  const picked = new Set<number>(r?.tables ?? []);
+  const tables = h('div', { class: 'res-actions' });
+  const paintTables = () =>
+    tables.replaceChildren(
+      ...[1, 2, 3, 4, 5].map((t) =>
+        h('button', { type: 'button', class: `btn small${picked.has(t) ? ' primary' : ''}`, 'aria-pressed': picked.has(t) ? 'true' : 'false', onclick: () => (picked.has(t) ? picked.delete(t) : picked.add(t), paintTables()) }, `Masa ${t}`),
+      ),
+    );
+  paintTables();
+  openSheet(
+    r ? `Rezervasyonu Düzenle · ${r.ref}` : 'Yeni Rezervasyon',
+    h(
+      'div',
+      { class: 'stack' },
+      field('Telefon *', phone),
+      hints,
+      field('Ad Soyad *', name),
+      h('div', { class: 'res-two' }, field('Tarih *', date), field('Saat *', hour)),
+      field('Kişi sayısı', party),
+      h('span', { class: 'muted small' }, 'Masa(lar) *'),
+      tables,
+      r?.source === 'Website' ? null : field('Kaynak', source),
+      note,
+      r ? null : h('p', { class: 'muted small' }, 'Ön sipariş Windows kasada eklenebilir. Rezervasyon onaylı kaydedilir ve numaraya bağlanır.'),
+    ),
+    actionButton(ctx, {
+      label: r ? 'Kaydet' : 'Rezervasyonu Kaydet',
+      op: 'orders.create',
+      primary: true,
+      onclick: () => {
+        if (!name.value.trim() || phone.value.replace(/\D/g, '').length < 10 || !hour.value || !picked.size) {
+          report({ state: 'rejected', message: 'Telefon, ad, saat ve masa gerekli.' });
+          return;
+        }
+        void act(ctx, r ? 'reservation.edit' : 'reservation.create', {
+          ...(r ? { reservationId: r.id } : {}),
+          name: name.value.trim(),
+          phone: phone.value.trim(),
+          date: date.value,
+          time: hour.value.slice(0, 5),
+          party: Number(party.value) || 1,
+          tables: [...picked].sort((a, b) => a - b),
+          source: r?.source === 'Website' ? 'Website' : source.value,
+          note: note.value.trim(),
+        });
+      },
+    }),
   );
 }

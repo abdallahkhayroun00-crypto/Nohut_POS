@@ -212,6 +212,9 @@ Json submitStaffAction(PosStore store, Json payload) {
         .where((e) => e['id'] == payload['staffId'] && e['active'] == true)
         .firstOrNull;
     if (staff == null) throw const FormatException('Aktif personel seçin');
+    if ('${payload['action']}'.startsWith('reservation.')) {
+      return applyStaffReservationAction(s, payload, staff, now: DateTime.now().toUtc());
+    }
     final orderId = payload['orderId'];
     if (orderId is! int) throw const FormatException('Sipariş seçin');
     final order = mutableOrder(s, orderId);

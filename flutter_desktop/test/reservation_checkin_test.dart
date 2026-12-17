@@ -36,6 +36,7 @@ void main() {
   group('link open bill', linkTests);
   group('whatsapp confirmation', whatsAppTests);
   group('edit, cancel, no-show, plan badge', lifecycleTests);
+  group('staff phone commands', phoneCommandTests);
   test('Misafir Geldi opens the table with the pre-order on the bill', () {
     final s = state(pre: [
       {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 2},
@@ -337,5 +338,33 @@ void lifecycleTests() {
     expect(matchingCustomers(customers, '532 000', ''), hasLength(1));
     expect(matchingCustomers(customers, '05', ''), isEmpty, reason: 'too few digits');
     expect(matchingCustomers(customers, '', 'örnek'), hasLength(1));
+  });
+}
+
+void phoneCommandTests() {
+  final made = DateTime.utc(2027, 3, 2, 9);
+  final staff = {'id': 2, 'name': 'Test Personel A', 'active': true};
+  test('phone commands: create, edit, WhatsApp, cancel; projection hides history', () {
+    final s = state()..['reservations'] = <dynamic>[];
+    final created = applyStaffReservationAction(s, {
+      'action': 'reservation.create', 'name': 'Örnek Misafir', 'phone': '0532 000 00 05', 'date': '2027-03-02',
+      'time': '19:30', 'party': 3, 'tables': [2], 'source': 'WhatsApp',
+    }, staff, now: made);
+    final id = created['reservationId'] as String;
+    applyStaffReservationAction(s, {'action': 'reservation.edit', 'reservationId': id, 'name': 'Örnek Misafir',
+      'phone': '0532 000 00 05', 'date': '2027-03-02', 'time': '20:00', 'party': 3, 'tables': [2], 'source': 'WhatsApp'}, staff, now: made);
+    applyStaffReservationAction(s, {'action': 'reservation.whatsappRequested', 'reservationId': id}, staff, now: made);
+    final view = staffReservationProjection(s, made).single;
+    expect(view['start'], '2027-03-02T17:00:00.000Z');
+    expect(view['contactState'], 'requested');
+    expect(view['whatsappUrl'], startsWith('https://wa.me/905320000005?text='));
+    expect(view.containsKey('history'), isFalse);
+    expect(view.containsKey('customerId'), isFalse);
+    expect(() => applyStaffReservationAction(s, {'action': 'reservation.cancel', 'reservationId': id}, staff, now: made),
+        throwsFormatException, reason: 'reason required');
+    applyStaffReservationAction(s, {'action': 'reservation.cancel', 'reservationId': id, 'reason': 'Ulaşılamadı'}, staff, now: made);
+    expect(staffReservationProjection(s, made).single['status'], 'cancelled');
+    expect(() => applyStaffReservationAction(s, {'action': 'reservation.delete', 'reservationId': id}, staff, now: made),
+        throwsFormatException);
   });
 }
