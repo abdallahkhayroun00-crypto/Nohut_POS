@@ -2123,6 +2123,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (!nohutTestBuild && _authoritative)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event_seat_outlined),
+                        label: const Text('Rezervasyonlar'),
+                        onPressed: () => openExternalPage(
+                          context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
+                      ),
                     if (nohutTestBuild && _authoritative)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.event_seat_outlined),
