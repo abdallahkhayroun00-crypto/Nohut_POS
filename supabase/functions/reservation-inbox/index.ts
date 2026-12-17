@@ -22,9 +22,10 @@ Deno.serve(async req=>{
    if(!user.id||claims.sub!==user.id||claims.aal!=="aal2"||!user.factors?.some((f:any)=>f.status==="verified"))return send({},403);
    Object.assign(p,{actor:user.id,revision:input.revision,id:input.id,reference:input.reference});
  }else{
-   if(!["create","status","availability","lookup","edit","editAvailability","cancel"].includes(action))return send({},400);
-   if(["lookup","edit","cancel","editAvailability"].includes(action)){
-    if(!/^[A-F0-9]{8}$/.test(input.ref)||!/^\+[1-9]\d{7,14}$/.test(input.phone)||typeof input.phone!=="string"||typeof input.ref!=="string")return send({},400);
+   if(!["create","status","availability","referenceStatus","lookup","edit","editAvailability","cancel"].includes(action))return send({},400);
+   
+   if(["referenceStatus","lookup","edit","cancel","editAvailability"].includes(action)){
+    if(typeof input.ref!=="string"||!/^[A-F0-9]{8}$/.test(input.ref))return send({},400);if(action!=="referenceStatus"&&(!/^\+[1-9]\d{7,14}$/.test(input.phone)||typeof input.phone!=="string"))return send({},400);
     const source=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key+(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")?.split(",")[0]||"other")))),v=>v.toString(16).padStart(2,"0")).join("");
     Object.assign(p,{ref:input.ref,phone:input.phone,revision:input.revision,source});
    }
@@ -42,7 +43,7 @@ Deno.serve(async req=>{
     Object.assign(p,{name,phone,party,tables,join:join===true,food:food.map(({name,qty})=>({name,qty}))});
    }
  }
- const res=await fetch(url+"/rest/v1/rpc/nohut_reservation_v2",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p})});
+ const res=await fetch(url+"/rest/v1/rpc/"+(action==="referenceStatus"?"nohut_reference_status_v1":"nohut_reservation_v2"),{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p})});
  if(!res.ok){const err=await res.json();return send({error:["conflict","slot","limit","denied","reference","stale"].includes(err.message)?err.message:"invalid"},409)}
  const result=await res.json();return send(result,result.error?409:200);
  }catch{return send({},400)}
