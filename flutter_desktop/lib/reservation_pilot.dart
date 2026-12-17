@@ -18,6 +18,17 @@ class _ReservationPilotState extends State<ReservationPilot> {
   ReservationBook? book;
   String? error;
   Timer? timer;
+  String search = '';
+  DateTime? selectedDay;
+  String dayKey(int stamp) => DateTime.fromMillisecondsSinceEpoch(stamp,isUtc:true)
+      .add(const Duration(hours:3)).toString().substring(0,10);
+  Future<void> selectDay() async {
+    final today = DateTime.now();
+    final choice = await showDatePicker(context:context,
+      initialDate:selectedDay??today,firstDate:today.subtract(const Duration(days:90)),
+      lastDate:today.add(const Duration(days:91)));
+    if(mounted && choice!=null) setState(()=>selectedDay=choice);
+  }
   String get origin=>'http://127.0.0.1:${server!.port}';
   @override
   void initState(){
@@ -105,7 +116,16 @@ class _ReservationPilotState extends State<ReservationPilot> {
   }
   @override
   Widget build(BuildContext context){
-    final rows=book?.list()??<BookingData>[];
+    final all=book?.list()??<BookingData>[];
+    final rows=all.where((r)=>
+      (selectedDay==null || dayKey(r['start'] as int)==selectedDay.toString().substring(0,10)) &&
+      [r['customer'],r['phone'],r['id']].any((value)=>value.toString().toLowerCase().contains(search))
+    ).toList();
+    final active=rows.where((r)=>['pending','confirmed','arrived'].contains(r['state']));
+    final guests=active.fold<int>(0,(sum,r)=>sum+(r['guests'] as int));
+    final pending=rows.where((r)=>r['state']=='pending').length;
+    final estimate=rows.where((r)=>['confirmed','arrived'].contains(r['state']))
+        .fold<int>(0,(sum,r)=>sum+(r['total'] as int));
     final counts=<String,int>{};
     for(final r in rows.where((r)=>['confirmed','arrived'].contains(r['state']))){
       for(final p in jsonDecode(r['items'] as String)){
@@ -119,6 +139,15 @@ class _ReservationPilotState extends State<ReservationPilot> {
         const Text('Sadece örnek bilgiler kullanın. Pencere kapanınca test kayıtları silinir. Mesaj ve satış işlemleri kapalı.'),
         if(book!=null) SelectableText('$origin/reservasyon/'),
         if(error!=null) Text(error!),
+        TextField(decoration:const InputDecoration(labelText:'Ad, telefon veya rezervasyon numarası'),
+          onChanged:(v)=>setState(()=>search=v.trim().toLowerCase())),
+        Wrap(spacing:12,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          OutlinedButton.icon(onPressed:selectDay,icon:const Icon(Icons.calendar_month),
+            label:Text(selectedDay==null?'Tarih seç':selectedDay.toString().substring(0,10))),
+          if(selectedDay!=null) TextButton(onPressed:()=>setState(()=>selectedDay=null),child:const Text('Tüm günler')),
+          Text('Aktif: ${active.length} · Misafir: $guests · Onay bekleyen: $pending'),
+          Text('Tahmini ön sipariş: ${(estimate/100).toStringAsFixed(2)} TL'),
+        ]),
         const Divider(),
         Text('Mutfak · Onaylanan ürünler',style:Theme.of(context).textTheme.titleLarge),
         for(final e in counts.entries) Text('${e.key} × ${e.value}'),
@@ -130,6 +159,11 @@ class _ReservationPilotState extends State<ReservationPilot> {
           Text("${DateTime.fromMillisecondsSinceEpoch(r['start'] as int,isUtc:true).add(const Duration(hours:3)).toString().substring(0,16)} · ${r['id']} · ${r['phone']} · ${r['channel']}"),
           Text("${r['note']}"),
           for(final p in jsonDecode(r['items'] as String)) Text("${p['name']} × ${p['qty']}"),
+          ExpansionTile(title:const Text('İşlem geçmişi'),children:[
+            for(final event in book!.db.select('SELECT * FROM booking_event WHERE booking=? ORDER BY rowid',[r['id']]))
+              ListTile(title:Text("${event['actor']} · ${event['action']}"),
+                subtitle:Text(DateTime.fromMillisecondsSinceEpoch(event['stamp'] as int).toString())),
+          ]),
           Wrap(spacing:8,children:[
             for(final e in <String,String>{
               if(r['state']=='pending')'confirmed':'Telefon ile Onayla',

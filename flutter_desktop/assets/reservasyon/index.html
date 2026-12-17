@@ -26,7 +26,7 @@ const makeToken=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8
 const showError=e=>$('error').textContent=e.message||'Bağlantı kurulamadı';
 async function api(payload){
  const r=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
- if(!r.ok)throw Error(await r.text());return r.json()
+ if(!r.ok){const err=Error(await r.text());err.status=r.status;throw err;}return r.json()
 }
 function capacity(){return +(selected.length===1?data.seats[selected[0]]:data.pairs[selected.join('+')])||0}
 function paint(){
@@ -34,9 +34,9 @@ function paint(){
   const n=+b.value,[x,y,w,h]=data.layout[n],active=selected.includes(n);
   b.classList.toggle('chosen',active);b.setAttribute('aria-pressed',active);
   b.disabled=data.busy.includes(n);
-  const left=joined&&active?(selected[0]===1?.255+(n===1?.14:0):.24+(n===4?.2:0)):x;
-  const top=joined&&active?(selected[0]===1?.14:.5):y;
-  Object.assign(b.style,{left:left/.68*100+'%',top:top*100+'%',width:(joined&&active?(selected[0]===1?.14:.2):w)/.68*100+'%',height:(joined&&active?.14:h)*100+'%'});
+  const left=joined&&active ? (selected[0]===1 ? .255+(n===1 ? .14:0) : .24+(n===4 ? .2:0)) : x;
+  const top=joined&&active?(selected[0]===1 ? .14:.5):y;
+  Object.assign(b.style,{left:left/.68*100+'%',top:top*100+'%',width:(joined&&active?(selected[0]===1 ? .14:.2):w)/.68*100+'%',height:(joined&&active ? .14:h)*100+'%'});
  }
  const cap=capacity();
  $('selection').textContent=selected.length?'Masa '+selected.join(' + ')+(cap?' · '+cap+' kişilik':' · Birleştirme uygun değil'):'Bir veya iki masa seçin.';
@@ -59,7 +59,7 @@ function basket(){
  $('total').textContent='Tahmini toplam · '+price(items.reduce((v,p)=>v+p.cents*p.qty,0));return items
 }
 async function refresh(){
- const seq=++epoch;selected=[];joined=false;$('submit').disabled=true;$('error').textContent='';
+ const seq=++epoch;$('suggest').disabled=true;$('merge').disabled=true;selected=[];joined=false;$('submit').disabled=true;$('error').textContent='';
  $('room').querySelectorAll('button').forEach(b=>b.remove());$('selection').textContent='';
  try{
  const d=await api({action:'availability',slot:slot()});if(seq!==epoch)return;
@@ -70,7 +70,7 @@ async function refresh(){
   b.onclick=()=>{joined=false;selected=selected.includes(n)?selected.filter(i=>i!==n):[...selected.slice(-1),n].sort();paint()};
   $('room').append(b)
  }
- buildMenu();for(const p of data.menu)p.input.value=prev.get(p.id)||0;basket();paint()
+ buildMenu();for(const p of data.menu)p.input.value=prev.get(p.id)||0;basket();$('suggest').disabled=false;paint()
  }catch(e){if(seq===epoch)showError(e)}
 }
 $('suggest').onclick=()=>{
@@ -93,7 +93,7 @@ $('form').onsubmit=async e=>{
  e.preventDefault();if(sending)return;sending=true;paint();token ||=makeToken();
  try{const r=await api({action:'reserve',token,slot:slot(),people:+$('people').value,tables:selected,name:$('guest').value,phone:$('phone').value.replace(/\s/g,''),note:$('note').value,channel:$('channel').value,items:basket()});
  history.replaceState(null,'','#'+token);$('error').textContent='';receipt(r)
- }catch(e){showError(e)}finally{sending=false;paint()}
+ }catch(e){if(e.status===409)await refresh();showError(e)}finally{sending=false;paint()}
 };
 async function act(action){try{receipt(await api({action,token}));$('error').textContent=''}catch(e){showError(e)}}
 $('confirm').onclick=()=>act('confirmed');$('cancel').onclick=()=>{if(confirm('İptal edilsin mi?'))act('cancelled')};
