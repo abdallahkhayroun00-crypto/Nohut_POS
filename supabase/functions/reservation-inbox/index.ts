@@ -12,7 +12,7 @@ Deno.serve(async req=>{
  const input=JSON.parse(body);
  const {action,slot,token}=input;
  const p:Record<string,unknown>={action};
- if(["list","confirmed","declined","cancelled"].includes(action)){
+ if(["list","confirmed","declined","cancelled","accept","reject"].includes(action)){
    const jwt=req.headers.get("Authorization")||"";
    if(!jwt.startsWith("Bearer "))return send({},403);
    const u=await fetch(url+"/auth/v1/user",{headers:{apikey:key,Authorization:jwt}});
@@ -20,25 +20,30 @@ Deno.serve(async req=>{
    const user=await u.json();
    const claims=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(jwt.split(".")[1].replaceAll("-","+").replaceAll("_","/")),s=>s.charCodeAt(0))));
    if(!user.id||claims.sub!==user.id||claims.aal!=="aal2"||!user.factors?.some((f:any)=>f.status==="verified"))return send({},403);
-   Object.assign(p,{actor:user.id,id:input.id,reference:input.reference});
+   Object.assign(p,{actor:user.id,revision:input.revision,id:input.id,reference:input.reference});
  }else{
-   if(!["create","status","availability"].includes(action))return send({},400);
-   if(action!=="status"){
+   if(!["create","status","availability","lookup","edit","editAvailability","cancel"].includes(action))return send({},400);
+   if(["lookup","edit","cancel","editAvailability"].includes(action)){
+    if(!/^[A-F0-9]{8}$/.test(input.ref)||!/^\+[1-9]\d{7,14}$/.test(input.phone)||typeof input.phone!=="string"||typeof input.ref!=="string")return send({},400);
+    const source=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key+(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")?.split(",")[0]||"other")))),v=>v.toString(16).padStart(2,"0")).join("");
+    Object.assign(p,{ref:input.ref,phone:input.phone,revision:input.revision,source});
+   }
+   if(["create","availability","edit","editAvailability"].includes(action)){
     if(typeof slot!=="string"||!/^\d{4}-\d{2}-\d{2}T\d\d:\d\d$/.test(slot))return send({},400);
     p.slot=slot;
    }
-   if(action!=="availability"){
+   if(["create","status"].includes(action)){
     if(typeof token!=="string"||! /^[a-f0-9]{64}$/.test(token))return send({},400);
     p.hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),v=>v.toString(16).padStart(2,"0")).join("");
    }
-   if(action==="create"){
-    const {name,phone,party,tables,food,join}=input;
+   if(action==="create"||action==="edit"){
+    const {phone,party,tables,food,join}=input;const name=action==="edit"?"Guest Edit":input.name;
     if(typeof name!=="string"||!/^\p{L}[\p{L} .’'-]{1,87} \p{L}[\p{L}’'-]*$/u.test(name.trim())||typeof phone!=="string"||!/^\+[1-9]\d{7,14}$/.test(phone)||!Number.isInteger(party)||!Array.isArray(tables)||tables.length>5||!tables.every(Number.isInteger)||!Array.isArray(food)||!food.every(i=>names.has(i.name)&&Number.isInteger(i.qty)&&i.qty>0&&i.qty<=99))return send({},400);
     Object.assign(p,{name,phone,party,tables,join:join===true,food:food.map(({name,qty})=>({name,qty}))});
    }
  }
- const res=await fetch(url+"/rest/v1/rpc/nohut_reservation_v1",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p})});
- if(!res.ok){const err=await res.json();return send({error:["conflict","slot","limit","denied","reference"].includes(err.message)?err.message:"invalid"},409)}
- return send(await res.json());
+ const res=await fetch(url+"/rest/v1/rpc/nohut_reservation_v2",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p})});
+ if(!res.ok){const err=await res.json();return send({error:["conflict","slot","limit","denied","reference","stale"].includes(err.message)?err.message:"invalid"},409)}
+ const result=await res.json();return send(result,result.error?409:200);
  }catch{return send({},400)}
 });
