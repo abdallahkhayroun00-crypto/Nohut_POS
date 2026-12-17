@@ -457,3 +457,146 @@ Uint8List escPosReceipt(ReceiptArtwork art, {int bandHeight = 128}) {
   out.add([27, 100, 3, 27, 97, 0]);
   return out.takeBytes();
 }
+
+/// Long-slip splitting (owner request 2026-12-17): some Windows receipt
+/// drivers refuse a page longer than their maximum paper length, so a long
+/// fiş never came out. When enabled (default), a slip taller than
+/// [ReceiptSplit.maxPartMm] is printed as 2 or more consecutive parts. Cuts
+/// fall only on blank rows between lines; the slip itself is not redrawn.
+class ReceiptSplit {
+  ReceiptSplit(Map? settings)
+    : enabled = settings?['receiptSplitLong'] != false,
+      maxPartMm = (settings?['receiptMaxPartMm'] as num? ?? defaultMaxPartMm)
+          .toDouble() {
+    if (!maxPartMm.isFinite || maxPartMm < minMm || maxPartMm > maxMm) {
+      throw const FormatException(
+        'Fiş parça uzunluğu 80–1000 mm olmalı',
+      );
+    }
+  }
+  static const double defaultMaxPartMm = 200, minMm = 80, maxMm = 1000;
+  final bool enabled;
+  final double maxPartMm;
+  int get maxDots => (maxPartMm * 8).floor();
+}
+
+const _labelDots = 34;
+
+bool _blankRow(ReceiptArtwork art, int y) {
+  for (var x = 0; x < art.width; x++) {
+    final i = (y * art.width + x) * 4;
+    final luminance =
+        (art.rgba[i] * 299 + art.rgba[i + 1] * 587 + art.rgba[i + 2] * 114) ~/
+        1000;
+    if (art.rgba[i + 3] > 127 && luminance < 170) return false;
+  }
+  return true;
+}
+
+/// Row ranges `[start, end)` of [art] for each part. Pure, for tests.
+List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots) {
+  final cuts = <(int, int)>[];
+  final edge = gapDots + _labelDots;
+  var start = 0;
+  while (true) {
+    final header = start == 0 ? 0 : edge;
+    if (art.height - start + header <= maxDots) {
+      cuts.add((start, art.height));
+      return cuts;
+    }
+    final limit = start + maxDots - header - edge;
+    if (limit - start < 64) throw const FormatException('Fiş bölünemedi');
+    // Cut in the middle of the lowest blank run (≥ 1 mm) above the limit,
+    // but never in the top half of the part, so no text line is sliced.
+    var end = limit, run = 0;
+    for (var y = limit - 1; y > start + (limit - start) ~/ 2; y--) {
+      run = _blankRow(art, y) ? run + 1 : 0;
+      if (run >= 8) {
+        end = y + run ~/ 2;
+        break;
+      }
+    }
+    cuts.add((start, end));
+    start = end;
+  }
+}
+
+/// [art] split for printing; a single-element list when it fits or the owner
+/// turned splitting off.
+Future<List<ReceiptArtwork>> splitReceipt(
+  ReceiptArtwork art, {
+  Map? settings,
+  String reference = '',
+}) async {
+  final split = ReceiptSplit(settings);
+  if (!split.enabled || art.height <= split.maxDots) return [art];
+  final gap = (ReceiptDimensions(settings).margin * 8).round();
+  final cuts = receiptCuts(art, split.maxDots, gap);
+  if (cuts.length == 1) return [art];
+  final codec = await ui.instantiateImageCodec(art.png);
+  final source = (await codec.getNextFrame()).image;
+  final parts = <ReceiptArtwork>[];
+  try {
+    for (var i = 0; i < cuts.length; i++) {
+      final (top, bottom) = cuts[i];
+      final first = i == 0, last = i == cuts.length - 1;
+      final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
+      final height =
+          (first ? 0 : gap + _labelDots) +
+          (bottom - top) +
+          (last ? 0 : _labelDots + gap);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, art.width.toDouble(), height.toDouble()),
+        Paint()..color = Colors.white,
+      );
+      void label(String text, double y) {
+        final p = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: const TextStyle(
+              color: Colors.black,
+              fontFamily: NohutBrand.bodyFont,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              height: 1.16,
+            ),
+          ),
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+        )..layout(minWidth: art.width.toDouble(), maxWidth: art.width.toDouble());
+        p.paint(canvas, Offset(0, y + (_labelDots - p.height) / 2));
+        p.dispose();
+      }
+      var y = 0.0;
+      if (!first) {
+        y = gap.toDouble();
+        label('— ${reference.isEmpty ? '' : '$reference · '}Devam · ${i + 1}/${cuts.length} —', y);
+        y += _labelDots;
+      }
+      canvas.drawImageRect(
+        source,
+        Rect.fromLTWH(0, top.toDouble(), art.width.toDouble(),
+            (bottom - top).toDouble()),
+        Rect.fromLTWH(0, y, art.width.toDouble(), (bottom - top).toDouble()),
+        Paint()..filterQuality = FilterQuality.none,
+      );
+      y += bottom - top;
+      if (!last) label('— Devamı var · ${i + 1}/${cuts.length} —', y);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(art.width, height);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png),
+          rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      image.dispose();
+      picture.dispose();
+      if (png == null || rgba == null) {
+        throw const FormatException('Fiş görseli oluşturulamadı');
+      }
+      parts.add(ReceiptArtwork(png.buffer.asUint8List(),
+          rgba.buffer.asUint8List(), art.width, height));
+    }
+  } finally {
+    source.dispose();
+    codec.dispose();
+  }
+  return parts;
+}
