@@ -1,5 +1,6 @@
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
+import 'reservation_form.dart';
 import 'reservations_panel.dart';
 import 'history_entry.dart';
 import 'order_reporting.dart';
@@ -40,7 +41,7 @@ import 'qr_publisher_client.dart';
 import 'qr_publisher_service.dart';
 
 import 'dart:convert';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -307,10 +308,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   ];
   // Kasa & Ödemeler lives inside Masalar & Siparişler on Windows
   // ("Ödeme Bekleyen" tab); the shared list keeps it for the Android app.
+  // Rezervasyonlar is a Windows section of its own right after Masalar &
+  // Siparişler (owner 2026-12-18); the shared Android list is unchanged.
   static final sections = [
     for (var i=0;i<managementSections.length;i++)
-      if (managementSections[i].$1 != 'payments')
+      if (managementSections[i].$1 != 'payments') ...[
         (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
+        if (managementSections[i].$1 == 'tables')
+          ('reservations', Icons.event_seat_outlined, 'Rezervasyonlar'),
+      ],
   ];
 
   @override
@@ -872,6 +878,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     int? table,
     int? addToOrder,
     bool pickup = false,
+    bool reservation = false,
   }) async {
     menu = _currentProducts();
     if (menu.isEmpty) {
@@ -879,6 +886,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       return;
     }
     int? created;
+    Json? createdReservation;
     bool saveRequest(OrderRequest request) => _edit((data) {
       if (request.source == 'Rezervasyon') {
         // Third order type (owner 2026-12-18): a staff booking with an
@@ -891,7 +899,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (person == null) {
           throw const FormatException('Rezervasyonu alan personeli seçin.');
         }
-        createStaffReservation(
+        createdReservation = createStaffReservation(
           data,
           localStart: '${r['date']}T${r['time']}',
           party: r['party'] as int,
@@ -996,6 +1004,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         originalOrder: addToOrder == null
             ? null : mutableOrder(store.read().data, addToOrder),
         pickupOnly: pickup,
+        initialSource: reservation ? 'Rezervasyon' : null,
         tableOrders: {
           for (var n = 1; n <= 5; n++)
             if (activeTable(store.read().data, n) != null)
@@ -1004,6 +1013,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       ),
     );
     if (request == null) return;
+    if (createdReservation case final r?) {
+      _switch('reservations');
+      _notify('Rezervasyon ${r['ref']} kaydedildi · ${r['name']} · ${r['party']} kişi.');
+      return;
+    }
     if (created != null) {
       final saved = mutableOrder(store.read().data, created!)!;
       _focusOrder(saved);
@@ -1232,46 +1246,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _showOrder(order['id'] as int);
   }
 
-  void _showReservations() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        child: SizedBox(
-          width: 1240,
-          height: MediaQuery.sizeOf(ctx).height * .9,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
-            child: Column(children: [
-              Row(children: [
-                const Expanded(
-                  child: Text('Rezervasyonlar', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24)),
-                ),
-                IconButton(tooltip: 'Kapat', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-              ]),
-              const SizedBox(height: 8),
-              Expanded(
-                child: AnimatedBuilder(
-                  animation: store,
-                  builder: (_, __) => ReservationsPanel(
-                    state: store.read().data,
-                    edit: _edit,
-                    now: DateTime.now().toUtc(),
-                    onOpenOrder: (id) {
-                      Navigator.pop(ctx);
-                      _showOrder(id);
-                    },
-                    onOnlineRequests: () => openExternalPage(
-                        context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
-                    onOpenUrl: (url) => openExternalPage(context, url),
-                  ),
-                ),
-              ),
-            ]),
-          ),
+  void _showReservations() => _switch(nohutTestBuild ? 'tables' : 'reservations');
+
+  Widget _reservationsPage(Json db) => SizedBox(
+        height: max(620, MediaQuery.sizeOf(context).height - 170),
+        child: ReservationsPanel(
+          state: db,
+          edit: _edit,
+          now: DateTime.now().toUtc(),
+          onOpenOrder: _showOrder,
+          onOnlineRequests: () => openExternalPage(context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
+          onOpenUrl: (url) => openExternalPage(context, url),
+          onNewReservation: _authoritative ? () => _composer(reservation: true) : null,
         ),
-      ),
-    );
-  }
+      );
 
   void _showOrder(int id) {
     if (orderModalOpen) return;
@@ -2302,6 +2290,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         return FinancePanel(
           state: db, edit: _edit, onlineWarning: _onlineDataWarning,
           onOpenMarketTracking: () => setState(() => page = 'market-prices'));
+      case 'reservations':
+        return _reservationsPage(db);
       case 'market-prices':
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
       case 'settings':

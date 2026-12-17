@@ -9,6 +9,7 @@ class _OrderComposer extends StatefulWidget {
     this.originalOrder,
     this.adding = false,
     this.pickupOnly = false,
+    this.initialSource,
     this.tableOrders = const {},
     this.onSubmit,
     this.refreshProducts,
@@ -20,6 +21,7 @@ class _OrderComposer extends StatefulWidget {
   final int? table;
   final Json? originalOrder;
   final bool adding, pickupOnly;
+  final String? initialSource;
   final Map<int, Json> tableOrders;
   final bool Function(OrderRequest)? onSubmit;
   final List<Product> Function()? refreshProducts;
@@ -48,110 +50,12 @@ class _OrderComposerState extends State<_OrderComposer> {
     table = widget.table;
     if (widget.pickupOnly || (widget.adding && table == null))
       source = 'Gel-Al';
+    if (widget.initialSource != null && !widget.adding) source = widget.initialSource!;
   }
 
 
   Future<void> editReservation() async {
-    final name = TextEditingController(text: '${reservation['name'] ?? ''}');
-    final phone = TextEditingController(text: '${reservation['phone'] ?? ''}');
-    final now = DateTime.now().toUtc().add(const Duration(hours: 3));
-    final date = TextEditingController(text: '${reservation['date'] ?? now.toIso8601String().substring(0, 10)}');
-    final time = TextEditingController(text: '${reservation['time'] ?? ''}');
-    final note = TextEditingController(text: '${reservation['note'] ?? ''}');
-    var party = (reservation['party'] as int?) ?? 2;
-    final tables = <int>{...((reservation['tables'] as List?) ?? const []).cast<int>()};
-    var from = '${reservation['source'] ?? 'Telefon'}';
-    final result = await showDialog<Json>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) {
-          final digits = customerPhoneKey(phone.text);
-          final known = digits.length < 7
-              ? null
-              : widget.customers
-                  .where((c) => customerPhoneKey('${c['phone'] ?? ''}').endsWith(digits.substring(digits.length - 10 < 0 ? 0 : digits.length - 10)))
-                  .firstOrNull;
-          return AlertDialog(
-            title: const Text('Rezervasyon Bilgisi'),
-            content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  TextField(
-                    controller: phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Telefon *', prefixIcon: Icon(Icons.phone_outlined), hintText: '05xx xxx xx xx'),
-                    onChanged: (_) => update(() {}),
-                  ),
-                  if (known != null)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.history),
-                      title: Text('Kayıtlı müşteri: ${known['name']}'),
-                      subtitle: const Text('Bu numaraya bağlı geçmiş kullanılacak'),
-                      onTap: () => update(() => name.text = '${known['name']}'),
-                    ),
-                  const SizedBox(height: 10),
-                  TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad Soyad *', prefixIcon: Icon(Icons.person_outline))),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(child: TextField(controller: date, decoration: const InputDecoration(labelText: 'Tarih (YYYY-AA-GG) *'))),
-                    const SizedBox(width: 10),
-                    Expanded(child: TextField(controller: time, decoration: const InputDecoration(labelText: 'Saat (SS:DD) *', hintText: '19:30'))),
-                  ]),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    const Text('Kişi sayısı'),
-                    const Spacer(),
-                    IconButton.outlined(onPressed: party > 1 ? () => update(() => party--) : null, icon: const Icon(Icons.remove)),
-                    SizedBox(width: 44, child: Text('$party', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-                    IconButton.outlined(onPressed: party < 40 ? () => update(() => party++) : null, icon: const Icon(Icons.add)),
-                  ]),
-                  const SizedBox(height: 12),
-                  const Text('Masa(lar) *', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Wrap(spacing: 8, children: [
-                    for (var t = 1; t <= 5; t++)
-                      FilterChip(
-                        label: Text('Masa $t'),
-                        selected: tables.contains(t),
-                        onSelected: (on) => update(() => on ? tables.add(t) : tables.remove(t)),
-                      ),
-                  ]),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: from,
-                    decoration: const InputDecoration(labelText: 'Kaynak'),
-                    items: [for (final s in ['Telefon', 'WhatsApp', 'Instagram', 'Yerinde']) DropdownMenuItem(value: s, child: Text(s))],
-                    onChanged: (v) => update(() => from = v!),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(controller: note, maxLength: 300, decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
-                ]),
-              ),
-            ),
-            actions: [
-              OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
-              FilledButton(
-                onPressed: name.text.trim().isEmpty || phone.text.trim().isEmpty || time.text.trim().isEmpty || tables.isEmpty
-                    ? null
-                    : () => Navigator.pop(ctx, {
-                          'name': name.text.trim(),
-                          'phone': phone.text.trim(),
-                          'date': date.text.trim(),
-                          'time': time.text.trim(),
-                          'party': party,
-                          'tables': (tables.toList()..sort()),
-                          'source': from,
-                          'note': note.text.trim(),
-                        }),
-                child: const Text('Tamam'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+    final result = await showReservationForm(context, customers: widget.customers, initial: reservation);
     if (result != null) setState(() => reservation = result);
   }
 

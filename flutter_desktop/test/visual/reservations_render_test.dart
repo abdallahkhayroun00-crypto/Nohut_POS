@@ -46,6 +46,9 @@ Json withReservations() {
     r('r4', 'NF-K7W3', 'cancelled', 70, 3, [5], 'Örnek Misafir D.'),
     r('r5', 'NF-8PZ4', 'confirmed', -10, 2, [4], 'Örnek Misafir C.', source: 'Telefon'),
   ];
+  s['customers'] = [
+    {'id': 41, 'name': 'Örnek Müşteri G.', 'phone': '0537 000 00 41', 'createdAt': at(-6000)},
+  ];
   return s;
 }
 
@@ -82,8 +85,8 @@ void main() {
       });
     }
     await mountReservations(t, const Size(1536, 864));
-    await click(t, find.text('Masalar & Siparişler').last);
-    await click(t, find.text('Rezervasyonlar').last);
+    await shot(t, 'res-1536-0-genel-bakis');
+    await click(t, find.text('Rezervasyonlar').first);
     expect(t.takeException(), isNull);
     await shot(t, 'res-1536-1-liste');
     expect(find.text('Misafir Geldi'), findsWidgets);
@@ -91,18 +94,19 @@ void main() {
     await shot(t, 'res-1536-2-coklu-masa');
     await click(t, find.text('Örnek Misafir B. · 2 kişi'));
     expect(find.text('WhatsApp\'tan Onay İste'), findsOneWidget);
-    expect(find.text('Müşteri Onayladı'), findsOneWidget);
     await shot(t, 'res-1536-2b-whatsapp-onay');
     await click(t, find.text('Müşteri Onayladı'));
-    await shot(t, 'res-1536-2c-onay-dialog');
     await click(t, find.text('Evet, onayladı'));
     expect(find.text('Müşteri WhatsApp\'tan onayladı'), findsOneWidget);
-    await t.sendKeyEvent(LogicalKeyboardKey.escape);
-    await t.pumpAndSettle();
+    await click(t, find.text('Düzenle'));
+    expect(find.textContaining('Rezervasyonu Düzenle'), findsOneWidget);
+    await shot(t, 'res-1536-2c-duzenle');
+    await click(t, find.text('Vazgeç').last);
 
+    await click(t, find.text('Masalar & Siparişler').last);
+    await shot(t, 'res-1536-3-masa-plani');
     await click(t, onPlan('Masa 3'));
     expect(find.text('Rezervasyona Bağla'), findsOneWidget);
-    await shot(t, 'res-1536-3-adisyon-banner');
     await click(t, find.text('Rezervasyona Bağla'));
     expect(find.text('Siparişi rezervasyona bağla'), findsOneWidget);
     await shot(t, 'res-1536-4-bagla-dialog');
@@ -117,12 +121,14 @@ void main() {
     await click(t, find.text('Masa').last);
     await click(t, find.text('Rezervasyon').last);
     expect(find.text('Rezervasyon Bilgisi *'), findsOneWidget);
-    await shot(t, 'res-1536-6-yeni-tur');
     await click(t, find.text('Rezervasyon Bilgisi *'));
-    await t.enterText(find.widgetWithText(TextField, 'Telefon *'), '0532 000 00 07');
-    await t.enterText(find.widgetWithText(TextField, 'Ad Soyad *'), 'Örnek Misafir E.');
-    await t.enterText(find.widgetWithText(TextField, 'Saat (SS:DD) *'), '21:30');
+    await t.enterText(find.byKey(const ValueKey('reservation-phone')), '0537');
     await t.pumpAndSettle();
+    expect(find.text('Örnek Müşteri G.'), findsOneWidget);
+    await shot(t, 'res-1536-6-numara-oneri');
+    await click(t, find.text('Örnek Müşteri G.'));
+    await t.enterText(find.widgetWithText(TextField, 'Saat (SS:DD) *'), '21:30');
+    await click(t, find.text('Masa 5').last);
     await shot(t, 'res-1536-7-bilgi');
     expect(t.takeException(), isNull);
     expect(line(0, 'x', 1, 1)['qty'], 1);

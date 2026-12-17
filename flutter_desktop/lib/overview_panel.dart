@@ -68,6 +68,8 @@ class OverviewPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _ChannelTotals(state: state, today: today, yesterday: comparableYesterday ? yesterday : null, businessDay: businessDay),
+        const SizedBox(height: 12),
         _Grid(minTileWidth: 210, equalHeight: true, children: [
           _Kpi(
             icon: Icons.payments_outlined,
@@ -90,14 +92,6 @@ class OverviewPanel extends StatelessWidget {
             value: moneyOrUnknown(netAverage),
             yesterday: comparableYesterday ? netChange(netAverage, yesterday.estimatedNetAverageCents) : null,
             lastWeek: comparableWeek ? netChange(netAverage, lastWeek.estimatedNetAverageCents) : null,
-          ),
-          _Kpi(
-            icon: Icons.account_balance_wallet_outlined,
-            label: 'Yerel Tahsilat',
-            value: formatTry(collected.cashCents + collected.cardCents),
-            detail: 'Nakit ${formatTry(collected.cashCents)} · '
-                'Kart ${formatTry(collected.cardCents)}'
-                '${collected.refundCents > 0 ? ' · İade ${formatTry(collected.refundCents)}' : ''}',
           ),
         ]),
         const SizedBox(height: 12),
@@ -325,12 +319,10 @@ class _Kpi extends StatelessWidget {
     required this.value,
     this.yesterday,
     this.lastWeek,
-    this.detail,
     this.highlight = false,
   });
   final IconData icon;
   final String label, value;
-  final String? detail;
   final double? yesterday, lastWeek;
   final bool highlight;
 
@@ -369,11 +361,7 @@ class _Kpi extends StatelessWidget {
               fontSize: 28, fontWeight: FontWeight.w900, color: fg)),
           ),
           const SizedBox(height: 6),
-          if (detail != null)
-            Text(detail!,
-              style: TextStyle(fontSize: 12, color: muted))
-          else
-            Wrap(
+          Wrap(
               spacing: 12,
               children: [
                 Tooltip(
@@ -904,4 +892,213 @@ class _ManualDailySalesDialogState extends State<_ManualDailySalesDialog> {
       ],
     );
   }
+}
+
+/// Owner 2026-12-18: today's sales split in four — Toplam, Masa (tables,
+/// reservations included), Gel-Al and Online. Gross amounts as recorded;
+/// the net estimates stay in the KPI row below.
+class _ChannelTotals extends StatelessWidget {
+  const _ChannelTotals({required this.state, required this.today, required this.businessDay, this.yesterday});
+  final Json state;
+  final DaySales today;
+  final DaySales? yesterday;
+  final String businessDay;
+
+  static const _online = ['Trendyol Go', 'Yemeksepeti', 'Migros Yemek'];
+
+  @override
+  Widget build(BuildContext context) {
+    final masa = today.channelCents['Masa'] ?? 0, gelAl = today.channelCents['Gel-Al'] ?? 0;
+    final online = today.onlineGrossCents, total = today.revenueCents;
+    final masaOrders = today.channelOrders['Masa'] ?? 0, gelAlOrders = today.channelOrders['Gel-Al'] ?? 0;
+    final onlineOrders = _online.fold<int>(0, (n, c) => n + (today.channelOrders[c] ?? 0));
+    final reserved = asMaps(state['orders'])
+        .where((o) => o['source'] == 'Masa' && o['reservation'] is Map && '${o['numberDay']}' == businessDay &&
+            o['cancelled'] != true)
+        .length;
+    final perPlatform = [
+      for (final c in _online)
+        if ((today.channelCents[c] ?? 0) > 0) '${c.split(' ').first} ${formatTry(today.channelCents[c]!)}'
+    ];
+    double? vs(int now, int? before) => before == null || before == 0 ? null : (now - before) * 100 / before;
+    final y = yesterday;
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 980;
+      final totalTile = _TotalTile(
+        total: total,
+        orders: today.orderCountComplete ? today.orders : null,
+        change: vs(total, y?.revenueCents),
+        parts: [
+          (const Color(0xffA8D5BA), masa),
+          (const Color(0xff5E9C86), gelAl),
+          (NohutBrand.gold, online),
+        ],
+      );
+      final tiles = [
+        _ChannelTile(
+          keyName: 'Masa',
+          color: _channelColors['Masa']!,
+          icon: Icons.table_restaurant_outlined,
+          title: 'Masa',
+          caption: 'rezervasyon dahil',
+          cents: masa,
+          share: total == 0 ? 0 : masa / total,
+          detail: '$masaOrders adisyon${reserved > 0 ? ' · $reserved rezervasyonlu' : ''}',
+          change: vs(masa, y?.channelCents['Masa']),
+        ),
+        _ChannelTile(
+          keyName: 'Gel-Al',
+          color: _channelColors['Gel-Al']!,
+          icon: Icons.shopping_bag_outlined,
+          title: 'Gel-Al',
+          caption: 'tahsil edilen',
+          cents: gelAl,
+          share: total == 0 ? 0 : gelAl / total,
+          detail: '$gelAlOrders sipariş',
+          change: vs(gelAl, y?.channelCents['Gel-Al']),
+        ),
+        _ChannelTile(
+          keyName: 'Online',
+          color: NohutBrand.gold,
+          icon: Icons.delivery_dining_outlined,
+          title: 'Online Siparişler',
+          caption: 'platform brüt',
+          cents: online,
+          share: total == 0 ? 0 : online / total,
+          detail: perPlatform.isEmpty ? '${today.orderCountComplete ? onlineOrders : '—'} sipariş' : perPlatform.join(' · '),
+          change: vs(online, y?.onlineGrossCents),
+        ),
+      ];
+      if (wide) {
+        return IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(flex: 13, child: totalTile),
+            for (final t in tiles) ...[const SizedBox(width: 12), Expanded(flex: 10, child: t)],
+          ]),
+        );
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        totalTile,
+        const SizedBox(height: 12),
+        _Grid(minTileWidth: 220, equalHeight: true, children: tiles),
+      ]);
+    });
+  }
+}
+
+class _TotalTile extends StatelessWidget {
+  const _TotalTile({required this.total, required this.orders, required this.change, required this.parts});
+  final int total;
+  final int? orders;
+  final double? change;
+  final List<(Color, int)> parts;
+
+  @override
+  Widget build(BuildContext context) {
+    final sum = parts.fold<int>(0, (n, p) => n + p.$2);
+    return Container(
+      key: const ValueKey('overview-channel-Toplam'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(color: NohutBrand.green, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Row(children: [
+          const Text('BUGÜN TOPLAM',
+              style: TextStyle(fontSize: 12, letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Color(0xffE2C47E))),
+          const Spacer(),
+          if (change != null) _Delta('Dün', change, onDark: true),
+        ]),
+        const SizedBox(height: 10),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(formatTry(total),
+              key: const ValueKey('overview-total'),
+              style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, color: Colors.white)),
+        ),
+        Text(orders == null ? 'Sipariş adedi eksik' : '$orders sipariş · tüm kanallar',
+            style: const TextStyle(fontSize: 13, color: Color(0xffBFD6C8), fontWeight: FontWeight.w600)),
+        const SizedBox(height: 14),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            height: 10,
+            child: sum == 0
+                ? const ColoredBox(color: Color(0x33FFFFFF))
+                : Row(children: [
+                    for (final (c, v) in parts)
+                      if (v > 0) Expanded(flex: (v * 1000 ~/ sum).clamp(1, 1000), child: ColoredBox(color: c)),
+                  ]),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(spacing: 12, children: [
+          for (final (c, label) in [(const Color(0xffA8D5BA), 'Masa'), (const Color(0xff5E9C86), 'Gel-Al'), (NohutBrand.gold, 'Online')])
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+              Text(label, style: const TextStyle(fontSize: 11.5, color: Color(0xffBFD6C8))),
+            ]),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _ChannelTile extends StatelessWidget {
+  const _ChannelTile({
+    required this.keyName,
+    required this.color,
+    required this.icon,
+    required this.title,
+    required this.caption,
+    required this.cents,
+    required this.share,
+    required this.detail,
+    this.change,
+  });
+  final String keyName, title, caption, detail;
+  final Color color;
+  final IconData icon;
+  final int cents;
+  final double share;
+  final double? change;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: ValueKey('overview-channel-$keyName'),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: _border)),
+        clipBehavior: Clip.antiAlias,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(width: 5, color: color),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(icon, size: 18, color: color == NohutBrand.gold ? const Color(0xff9B6F24) : color),
+                  const SizedBox(width: 7),
+                  Expanded(
+                      child: Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: NohutBrand.ink))),
+                  Text('%${(share * 100).round()}',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: NohutBrand.muted)),
+                ]),
+                Text(caption, style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
+                const SizedBox(height: 10),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(formatTry(cents), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: NohutBrand.ink)),
+                ),
+                const SizedBox(height: 4),
+                Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+                const SizedBox(height: 6),
+                if (change != null) _Delta('Dün', change),
+              ]),
+            ),
+          ),
+        ]),
+      );
 }

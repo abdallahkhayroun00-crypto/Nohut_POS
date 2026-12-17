@@ -5,6 +5,15 @@ import 'order_reporting.dart';
 String customerPhoneKey(String value) =>
     value.replaceAll(RegExp(r'[^0-9]'), '');
 
+/// Same subscriber for `+90 537…`, `90537…` and `0537…`: Turkish numbers
+/// compare on their last ten digits, others on every digit.
+bool samePhone(String a, String b) {
+  final x = customerPhoneKey(a), y = customerPhoneKey(b);
+  if (x.isEmpty || y.isEmpty) return false;
+  if (x.length >= 10 && y.length >= 10) return x.substring(x.length - 10) == y.substring(y.length - 10);
+  return x == y;
+}
+
 String customerNameKey(String value) =>
     value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
@@ -28,12 +37,11 @@ int savePickupCustomer(
   Map? match;
   for (final item in customers) {
     if (item is! Map) continue;
-    final previousPhone = customerPhoneKey((item['phone'] ?? '').toString());
     if (existingId != null && item['id'] == existingId) {
       match = item;
       break;
     }
-    if (phoneKey.isNotEmpty && phoneKey == previousPhone) {
+    if (phoneKey.isNotEmpty && samePhone(cleanPhone, (item['phone'] ?? '').toString())) {
       match = item;
       break;
     }

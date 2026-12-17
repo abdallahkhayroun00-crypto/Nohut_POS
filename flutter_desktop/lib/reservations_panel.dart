@@ -4,7 +4,9 @@ import 'package:nohut_core/reservation_rules.dart';
 import 'brand.dart';
 import 'operations_ui.dart' show EditState;
 import 'pos_logic.dart';
+import 'customer_accounts.dart' show savedCustomers;
 import 'reservation_checkin.dart';
+import 'reservation_form.dart';
 import 'tables_panel.dart' show StatusPill;
 
 /// Windows `Rezervasyonlar` (Masalar & Siparişler → Rezervasyonlar). Uses the
@@ -66,6 +68,7 @@ class ReservationsPanel extends StatefulWidget {
     this.onOpenOrder,
     this.onOnlineRequests,
     this.onOpenUrl,
+    this.onNewReservation,
     this.utcOffsetMinutes = 180,
   });
   final Json state;
@@ -76,6 +79,9 @@ class ReservationsPanel extends StatefulWidget {
 
   /// Opens a link with the system handler (WhatsApp Desktop / browser).
   final Future<bool> Function(String url)? onOpenUrl;
+
+  /// Opens + Masa Siparişi with the Rezervasyon type preselected.
+  final VoidCallback? onNewReservation;
   final int utcOffsetMinutes;
 
   @override
@@ -120,6 +126,13 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
           const SizedBox(width: 8),
           OutlinedButton(onPressed: () => setState(() => day = _today), child: const Text('Bugün')),
           const Spacer(),
+          if (widget.onNewReservation != null) ...[
+            FilledButton.icon(
+                onPressed: widget.onNewReservation,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Yeni Rezervasyon')),
+            const SizedBox(width: 8),
+          ],
           if (widget.onOnlineRequests != null)
             OutlinedButton.icon(
                 onPressed: widget.onOnlineRequests,
@@ -251,7 +264,21 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
               onPressed: () => widget.onOpenOrder!(orderId),
               icon: const Icon(Icons.receipt_long_outlined),
               label: const Text('Adisyonu Aç')),
-        if (r['status'] == 'awaitingConfirmation' || r['status'] == 'confirmed') ..._whatsApp(r),
+        if (r['status'] == 'awaitingConfirmation' || r['status'] == 'confirmed') ...[
+          ..._whatsApp(r),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(onPressed: () => _editReservation(r), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Düzenle')),
+            if (r['status'] == 'confirmed' && _late(r))
+              OutlinedButton.icon(onPressed: () => _noShow(r), icon: const Icon(Icons.person_off_outlined, size: 18), label: const Text('Gelmedi')),
+            OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: const Color(0xffA33A22)),
+                onPressed: () => _cancel(r),
+                icon: const Icon(Icons.event_busy_outlined, size: 18),
+                label: const Text('İptal Et')),
+          ]),
+        ],
+        if (r['customerId'] is int) _historyLine(r['customerId'] as int),
         if (r['status'] == 'checkedIn' && orderId == null)
           const Padding(
             padding: EdgeInsets.only(top: 4),
@@ -321,6 +348,120 @@ extension on _ReservationsPanelState {
           child: Text(note, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
         ),
     ];
+  }
+
+  bool _late(Json r) {
+    final start = DateTime.tryParse('${r['start']}');
+    return start != null && DateTime.now().toUtc().isAfter(start.add(Duration(minutes: reservationSettings(widget.state).lateGraceMinutes)));
+  }
+
+  Widget _historyLine(int customerId) {
+    final h = customerHistory(widget.state, customerId);
+    final past = h.reservations.length - 1, orders = h.orders.length;
+    if (past <= 0 && orders == 0) {
+      return const Padding(
+          padding: EdgeInsets.only(top: 10),
+          child: Text('İlk rezervasyonu · numara müşteri kaydına bağlandı', style: TextStyle(fontSize: 12.5, color: NohutBrand.muted)));
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(children: [
+        const Icon(Icons.history, size: 16, color: NohutBrand.green),
+        const SizedBox(width: 6),
+        Expanded(
+            child: Text('Bu numarayla ${past > 0 ? '$past rezervasyon' : ''}${past > 0 && orders > 0 ? ' · ' : ''}${orders > 0 ? '$orders sipariş' : ''} daha var',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: NohutBrand.green))),
+      ]),
+    );
+  }
+
+  void _fail(Object e) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(e is FormatException ? e.message : '$e')));
+  }
+
+  Future<void> _editReservation(Json r) async {
+    final start = DateTime.parse('${r['start']}').toUtc().add(Duration(minutes: widget.utcOffsetMinutes));
+    String two(int n) => n.toString().padLeft(2, '0');
+    final result = await showReservationForm(
+      context,
+      customers: savedCustomers(widget.state),
+      title: 'Rezervasyonu Düzenle · ${r['ref']}',
+      action: 'Kaydet',
+      initial: {
+        'name': r['name'],
+        'phone': r['phone'] ?? '',
+        'date': '${start.year}-${two(start.month)}-${two(start.day)}',
+        'time': '${two(start.hour)}:${two(start.minute)}',
+        'party': r['party'],
+        'tables': r['tables'],
+        'source': r['source'],
+        'note': r['note'] ?? '',
+        'customerId': ?r['customerId'],
+      },
+    );
+    if (result == null) return;
+    try {
+      widget.edit((s) => updateStaffReservation(s, '${r['id']}',
+          localStart: '${result['date']}T${result['time']}',
+          party: result['party'] as int,
+          tables: (result['tables'] as List).cast<int>(),
+          name: '${result['name']}',
+          phone: '${result['phone']}',
+          source: '${r['source']}' == 'Website' ? 'Website' : '${result['source']}',
+          note: '${result['note']}',
+          staffId: _windowsActor,
+          now: DateTime.now().toUtc()));
+    } on Object catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _cancel(Json r) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text('${r['ref']} iptal edilsin mi?'),
+          content: SizedBox(
+            width: 440,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${r['name']} · ${_hhmm(r['start'], widget.utcOffsetMinutes)} · ${r['party']} kişi'),
+              const SizedBox(height: 10),
+              Wrap(spacing: 6, children: [
+                for (final q in ['Müşteri iptal etti', 'Ulaşılamadı', 'Restoran kapalı'])
+                  ActionChip(label: Text(q), onPressed: () => update(() => reason.text = q)),
+              ]),
+              const SizedBox(height: 8),
+              TextField(controller: reason, decoration: const InputDecoration(labelText: 'İptal nedeni *'), onChanged: (_) => update(() {})),
+            ]),
+          ),
+          actions: [
+            OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xffA33A22)),
+                onPressed: reason.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+                child: const Text('İptal Et')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      widget.edit((s) => cancelStaffReservation(s, '${r['id']}', reason: reason.text, staffId: _windowsActor, now: DateTime.now().toUtc()));
+    } on Object catch (e) {
+      _fail(e);
+    }
+  }
+
+  void _noShow(Json r) {
+    try {
+      widget.edit((s) => markReservationNoShow(s, '${r['id']}', staffId: _windowsActor, now: DateTime.now().toUtc()));
+    } on Object catch (e) {
+      _fail(e);
+    }
   }
 
   Future<void> _confirmReply(Json r) async {

@@ -189,12 +189,11 @@ String? reservationBadgeForTable(Json state, int table, DateTime now,
     if (r['status'] == ReservationStatus.checkedIn.name && r['orderId'] == null) {
       return 'Misafir oturdu · sipariş bekleniyor';
     }
-    if (r['status'] == ReservationStatus.confirmed.name &&
-        start.isAfter(now.subtract(const Duration(minutes: 30))) &&
-        start.isBefore(now.add(lookAhead))) {
-      final local = LocalSlot.fromUtc(start, utcOffsetMinutes).toString().substring(11);
-      return 'Rezerve $local · ${r['party']} kişi';
-    }
+    final soon = start.isAfter(now.subtract(const Duration(minutes: 30))) && start.isBefore(now.add(lookAhead));
+    if (!soon) continue;
+    final local = LocalSlot.fromUtc(start, utcOffsetMinutes).toString().substring(11);
+    if (r['status'] == ReservationStatus.confirmed.name) return 'Rezerve $local · ${r['party']} kişi';
+    if (r['status'] == ReservationStatus.awaitingConfirmation.name) return 'Onay bekliyor $local · ${r['party']} kişi';
   }
   return null;
 }
@@ -483,4 +482,121 @@ void markWhatsAppConfirmed(Json state, String reservationId, {required String st
   }
   r['contactState'] = ContactState.customerReplied.name;
   _history(r, staffId, 'whatsappConfirmed');
+}
+
+/// `Düzenle` on the Windows Rezervasyonlar page (owner 2026-12-18). Same
+/// conflict rules as a new staff booking, ignoring the booking's own tables.
+/// A new time, party or table asks the guest again on WhatsApp.
+Json updateStaffReservation(
+  Json state,
+  String reservationId, {
+  required String localStart,
+  required int party,
+  required List<int> tables,
+  required String name,
+  required String phone,
+  required String source,
+  String note = '',
+  required String staffId,
+  required DateTime now,
+}) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  final status = ReservationStatus.values.byName('${r['status']}');
+  if (status != ReservationStatus.confirmed && status != ReservationStatus.awaitingConfirmation) {
+    throw FormatException('${reservationStatusText[status] ?? status.name} rezervasyon düzenlenemez');
+  }
+  final cleanName = normalizeFullName(name);
+  final hadPhone = r['phone'] != null;
+  final cleanPhone = phone.trim().isEmpty && !hadPhone ? null : normalizePhone(phone);
+  if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
+  if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde', 'Website'].contains(source)) {
+    throw const FormatException('Rezervasyon kaynağı geçersiz');
+  }
+  final AllocationDecision decision;
+  try {
+    decision = AvailabilityEngine(reservationSettings(state), allocations: reservationAllocations(state), now: now).decide(
+        AllocationRequest(
+            slot: LocalSlot.parse(localStart),
+            party: party,
+            tables: tables,
+            channel: BookingChannel.staff,
+            excludeReservation: reservationId));
+  } on ReservationException catch (e) {
+    throw FormatException(e.tables.isEmpty ? e.message : '${e.message} (Masa ${e.tables.join(', ')})');
+  }
+  final before = {'start': r['start'], 'party': r['party'], 'tables': r['tables'], 'name': r['name']};
+  final moved = r['start'] != decision.interval.start.toIso8601String() ||
+      r['party'] != party ||
+      '${r['tables']}' != '${decision.option.tables}';
+  r
+    ..['start'] = decision.interval.start.toIso8601String()
+    ..['end'] = decision.interval.end.toIso8601String()
+    ..['party'] = party
+    ..['tables'] = decision.option.tables
+    ..['arrangement'] = decision.option.kind.name
+    ..['name'] = cleanName
+    ..['source'] = source
+    ..['updatedAt'] = now.toUtc().toIso8601String()
+    ..['updatedBy'] = staffId;
+  if (note.trim().isEmpty) {
+    r.remove('note');
+  } else {
+    r['note'] = note.trim();
+  }
+  if (cleanPhone != null) {
+    r['phone'] = cleanPhone;
+    r['phoneMasked'] = maskPhone(cleanPhone);
+    r['customerId'] = savePickupCustomer(state, name: cleanName, phone: cleanPhone);
+  }
+  if (moved) {
+    r.remove('contactState');
+    r.remove('contactRequestedAt');
+  }
+  _history(r, staffId, 'edited', reason: '${before['start']} · ${before['party']} kişi · Masa ${before['tables']}');
+  return r;
+}
+
+/// Staff cancel with a reason; never while a bill is open for the booking.
+void cancelStaffReservation(Json state, String reservationId,
+    {required String reason, required String staffId, required DateTime now}) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  final order = r['orderId'] is int ? mutableOrder(state, r['orderId'] as int) : null;
+  try {
+    r['status'] = ReservationStateMachine.next(
+      ReservationStatus.values.byName('${r['status']}'),
+      ReservationAction.cancel,
+      TransitionContext(
+        actor: Actor.staff(staffId),
+        now: now,
+        serviceStart: DateTime.parse('${r['start']}'),
+        reason: reason,
+        hasActiveOrder: order != null && order['closed'] != true && order['cancelled'] != true,
+      ),
+    ).name;
+  } on ReservationException catch (e) {
+    throw FormatException(reason.trim().isEmpty ? 'İptal nedeni yazın' : e.message);
+  }
+  r['cancelledAt'] = now.toUtc().toIso8601String();
+  _history(r, staffId, 'cancelledByStaff', reason: reason.trim());
+}
+
+/// `Gelmedi`: only after the late grace and never with an open bill.
+void markReservationNoShow(Json state, String reservationId, {required String staffId, required DateTime now}) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  try {
+    r['status'] = ReservationStateMachine.next(
+      ReservationStatus.values.byName('${r['status']}'),
+      ReservationAction.noShow,
+      TransitionContext(
+        actor: Actor.staff(staffId),
+        now: now,
+        serviceStart: DateTime.parse('${r['start']}'),
+        lateGraceMinutes: reservationSettings(state).lateGraceMinutes,
+        hasActiveOrder: r['orderId'] != null,
+      ),
+    ).name;
+  } on ReservationException {
+    throw FormatException('Gelmedi, saatinden ${reservationSettings(state).lateGraceMinutes} dakika sonra işaretlenebilir');
+  }
+  _history(r, staffId, 'noShow');
 }

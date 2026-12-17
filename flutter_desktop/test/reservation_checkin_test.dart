@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/customer_accounts.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
+import 'package:nohut_falafel_desktop/reservation_form.dart';
 import 'package:nohut_falafel_desktop/reservation_checkin.dart';
 
 // Synthetic people and prices only.
@@ -33,6 +35,7 @@ void main() {
   group('staff create', staffCreateTests);
   group('link open bill', linkTests);
   group('whatsapp confirmation', whatsAppTests);
+  group('edit, cancel, no-show, plan badge', lifecycleTests);
   test('Misafir Geldi opens the table with the pre-order on the bill', () {
     final s = state(pre: [
       {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 2},
@@ -256,5 +259,83 @@ void whatsAppTests() {
   test('a cancelled booking cannot be confirmed by a reply', () {
     final s = booked('cancelled');
     expect(() => markWhatsAppConfirmed(s, 'r1', staffId: 'pos-windows', now: at), throwsFormatException);
+  });
+}
+
+void lifecycleTests() {
+  final made = DateTime.utc(2027, 3, 2, 9);
+  Json make(Json s, {String start = '2027-03-02T19:30', List<int> tables = const [3], String phone = '0532 000 00 01'}) =>
+      createStaffReservation(s, localStart: start, party: 4, tables: tables, name: 'Örnek Misafir', phone: phone, staffId: 'emp-1', now: made);
+  Json fresh() => state()..['reservations'] = <dynamic>[];
+
+  test('edit moves the booking, keeps its own slot free, refuses a taken table', () {
+    final s = fresh();
+    final a = make(s), b = make(s, start: '2027-03-02T19:30', tables: [4], phone: '0532 000 00 02');
+    a['contactState'] = 'customerReplied';
+    final moved = updateStaffReservation(s, a['id'] as String,
+        localStart: '2027-03-02T20:00', party: 5, tables: [3], name: 'Örnek Misafir', phone: '0532 000 00 01',
+        source: 'Telefon', staffId: 'emp-1', now: made);
+    expect(moved['start'], '2027-03-02T17:00:00.000Z', reason: '20:00 Istanbul, overlapping its own old slot is fine');
+    expect(moved['party'], 5);
+    expect(moved.containsKey('contactState'), isFalse, reason: 'a new time asks the guest again');
+    expect(() => updateStaffReservation(s, a['id'] as String,
+            localStart: '2027-03-02T19:30', party: 4, tables: [4], name: 'Örnek Misafir', phone: '0532 000 00 01',
+            source: 'Telefon', staffId: 'emp-1', now: made),
+        throwsFormatException, reason: 'table 4 is held by the other booking');
+    expect(b['tables'], [4]);
+    expect([for (final h in moved['history'] as List) h['action']], contains('edited'));
+  });
+
+  test('a seated or cancelled booking cannot be edited', () {
+    final s = fresh();
+    final r = make(s);
+    cancelStaffReservation(s, r['id'] as String, reason: 'Müşteri iptal etti', staffId: 'emp-1', now: made);
+    expect(r['status'], 'cancelled');
+    expect(() => updateStaffReservation(s, r['id'] as String,
+        localStart: '2027-03-02T20:00', party: 4, tables: [3], name: 'Örnek Misafir', phone: '05320000001',
+        source: 'Telefon', staffId: 'emp-1', now: made), throwsFormatException);
+    // Freed: the same table and time can be booked again.
+    expect(make(s, phone: '0532 000 00 09')['tables'], [3]);
+  });
+
+  test('cancel needs a reason and is refused while the bill is open', () {
+    final s = fresh();
+    final r = make(s);
+    expect(() => cancelStaffReservation(s, r['id'] as String, reason: ' ', staffId: 'emp-1', now: made), throwsFormatException);
+    checkInReservation(s, r['id'] as String, staffName: 'Test', staffId: 'emp-1', now: DateTime.utc(2027, 3, 2, 16, 35));
+    expect(() => cancelStaffReservation(s, r['id'] as String, reason: 'x', staffId: 'emp-1', now: made), throwsFormatException);
+  });
+
+  test('Gelmedi only after the grace period', () {
+    final s = fresh();
+    final r = make(s);
+    expect(() => markReservationNoShow(s, r['id'] as String, staffId: 'emp-1', now: DateTime.utc(2027, 3, 2, 16, 40)),
+        throwsFormatException);
+    markReservationNoShow(s, r['id'] as String, staffId: 'emp-1', now: DateTime.utc(2027, 3, 2, 16, 50));
+    expect(r['status'], 'noShow');
+  });
+
+  test('plan badge: confirmed and awaiting soon, never the guest name', () {
+    final s = fresh();
+    final r = make(s);
+    final at = DateTime.utc(2027, 3, 2, 15, 45);
+    expect(reservationBadgeForTable(s, 3, at), 'Rezerve 19:30 · 4 kişi');
+    r['status'] = 'awaitingConfirmation';
+    expect(reservationBadgeForTable(s, 3, at), 'Onay bekliyor 19:30 · 4 kişi');
+    expect(reservationBadgeForTable(s, 3, DateTime.utc(2027, 3, 2, 10)), isNull, reason: 'too far ahead');
+    expect(reservationBadgeForTable(s, 4, at), isNull);
+  });
+
+  test('one customer for 0532…, +90 532… and 90532…; suggestions from a few digits', () {
+    final s = fresh();
+    final id = savePickupCustomer(s, name: 'Örnek Gel-Al', phone: '0532 000 00 01');
+    final r = make(s, phone: '+90 532 000 00 01');
+    expect(r['customerId'], id);
+    expect(savePickupCustomer(s, name: 'Örnek Gel-Al', phone: '905320000001'), id);
+    final customers = savedCustomers(s);
+    expect(matchingCustomers(customers, '0532', ''), hasLength(1));
+    expect(matchingCustomers(customers, '532 000', ''), hasLength(1));
+    expect(matchingCustomers(customers, '05', ''), isEmpty, reason: 'too few digits');
+    expect(matchingCustomers(customers, '', 'örnek'), hasLength(1));
   });
 }
