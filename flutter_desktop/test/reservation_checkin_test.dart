@@ -30,6 +30,7 @@ Json? checkIn(Json s) =>
     checkInReservation(s, 'r1', staffName: 'Test Personel', staffId: 'emp-1', now: at);
 
 void main() {
+  group('link open bill', linkTests);
   test('Misafir Geldi opens the table with the pre-order on the bill', () {
     final s = state(pre: [
       {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 2},
@@ -103,5 +104,56 @@ void main() {
     final s = state();
     final badge = reservationBadgeForTable(s, 3, DateTime.utc(2027, 3, 2, 15, 30))!;
     expect(badge, 'Rezerve 19:30 · 4 kişi');
+  });
+}
+
+void linkTests() {
+  Json open(Json s, int table) => newLocalOrder(state: s, source: 'Masa', table: table, productLines: [
+        {'productId': 11, 'name': 'Büyük Ayran', 'price': 40, 'qty': 2},
+      ]);
+  Json link(Json s, int orderId) => linkOrderToReservation(s, orderId, 'r1',
+      staffName: 'Test Personel', staffId: 'emp-1', now: at);
+
+  test('Rezervasyona Bağla adds the pre-order to an open bill and keeps its lines', () {
+    final s = state(pre: [
+      {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 1},
+    ]);
+    final o = open(s, 3);
+    expect(linkableReservations(s, at).map((r) => r['id']), ['r1']);
+    link(s, o['id'] as int);
+    expect(orderTotalCents(o), 8000 + 30000);
+    expect((o['batches'] as List).length, 2);
+    final r = mutableReservation(s, 'r1')!;
+    expect(r['status'], 'checkedIn');
+    expect(r['orderId'], o['id']);
+    expect(linkableReservations(s, at), isEmpty);
+  });
+
+  test('repeat link is a no-op; a second bill or second reservation is refused', () {
+    final s = state(pre: [
+      {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 1},
+    ]);
+    final o = open(s, 3);
+    link(s, o['id'] as int);
+    link(s, o['id'] as int);
+    expect(orderTotalCents(o), 38000);
+    final other = open(s, 1);
+    expect(() => link(s, other['id'] as int), throwsFormatException);
+  });
+
+  test('guest seated at another table is recorded, not refused', () {
+    final s = state();
+    final o = open(s, 5);
+    link(s, o['id'] as int);
+    final r = mutableReservation(s, 'r1')!;
+    expect(r['seatedTable'], 5);
+    expect((r['history'] as List).any((h) => h['action'] == 'seatedAtOtherTable'), isTrue);
+  });
+
+  test('cancelled reservation cannot be linked', () {
+    final s = state(status: 'cancelled');
+    final o = open(s, 3);
+    expect(() => link(s, o['id'] as int), throwsFormatException);
+    expect(o['reservation'], isNull);
   });
 }

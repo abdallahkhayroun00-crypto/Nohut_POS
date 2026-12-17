@@ -178,3 +178,83 @@ String? reservationBadgeForTable(Json state, int table, DateTime now,
   }
   return null;
 }
+
+/// Reservations a staff member may attach to an open table bill: today's
+/// confirmed or seated bookings not yet linked to another bill.
+List<Json> linkableReservations(Json state, DateTime now, {int utcOffsetMinutes = 180}) {
+  final today = LocalSlot.fromUtc(now, utcOffsetMinutes).date;
+  return [
+    for (final r in asMaps(state['reservations']))
+      if (DateTime.tryParse('${r['start']}') case final start?)
+        if (LocalSlot.fromUtc(start, utcOffsetMinutes).date == today &&
+            r['orderId'] == null &&
+            (r['status'] == ReservationStatus.confirmed.name ||
+                r['status'] == ReservationStatus.checkedIn.name))
+          r
+  ]..sort((a, b) => '${a['start']}'.compareTo('${b['start']}'));
+}
+
+/// `Rezervasyona Bağla` on an already open table bill. The guest counts as
+/// arrived, the pre-order is added as an extra batch (existing lines stay),
+/// and the reservation records the table it was actually seated at. Repeating
+/// the same link is a no-op; linking a second bill is refused.
+Json linkOrderToReservation(
+  Json state,
+  int orderId,
+  String reservationId, {
+  required String staffName,
+  required String staffId,
+  int? posStaffId,
+  required DateTime now,
+}) {
+  final order = mutableOrder(state, orderId) ??
+      (throw const FormatException('Sipariş bulunamadı'));
+  final r = mutableReservation(state, reservationId) ??
+      (throw const FormatException('Rezervasyon bulunamadı'));
+  if (r['orderId'] == orderId) return order;
+  if (r['orderId'] != null) {
+    throw const FormatException('Bu rezervasyon başka bir adisyona bağlı');
+  }
+  if (order['reservation'] != null) {
+    throw const FormatException('Bu adisyon zaten bir rezervasyona bağlı');
+  }
+  if (order['source'] != 'Masa' || order['closed'] == true || order['cancelled'] == true) {
+    throw const FormatException('Yalnızca açık masa adisyonu bağlanabilir');
+  }
+  final status = ReservationStatus.values.byName(r['status'] as String);
+  if (status != ReservationStatus.checkedIn) {
+    try {
+      ReservationStateMachine.next(
+        status,
+        ReservationAction.checkIn,
+        TransitionContext(
+          actor: Actor.staff(staffId),
+          now: now,
+          serviceStart: DateTime.parse(r['start'] as String),
+        ),
+      );
+    } on ReservationException catch (e) {
+      throw FormatException(e.message);
+    }
+  }
+  final lines = preorderLinesForOrder(state, r);
+  if (lines.isNotEmpty) {
+    addOrderBatch(state, orderId, lines, cashier: staffName, staffId: posStaffId);
+    if (r['preorder'] is Map) (r['preorder'] as Map)['state'] = PreorderState.converted.name;
+  }
+  _link(order, r);
+  (order['events'] as List).add(
+      '${nowTime()} · $staffName — Rezervasyon ${r['ref']} bağlandı'
+      '${lines.isEmpty ? '' : ' · ön sipariş eklendi'}');
+  final planned = (r['tables'] as List).cast<int>();
+  if (!planned.contains(order['table'])) {
+    _history(r, staffId, 'seatedAtOtherTable', reason: 'Masa ${order['table']}');
+  }
+  r['orderId'] = orderId;
+  r['seatedTable'] = order['table'];
+  r['status'] = ReservationStatus.checkedIn.name;
+  r['checkedInAt'] ??= now.toUtc().toIso8601String();
+  r['checkedInBy'] ??= staffId;
+  _history(r, staffId, 'orderLinked');
+  return order;
+}

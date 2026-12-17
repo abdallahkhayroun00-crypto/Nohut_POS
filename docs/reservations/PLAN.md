@@ -49,7 +49,8 @@ A1 shared rules (nohut_core/reservation_rules.dart)      ← done, tested
   table order with the pre-order priced from the current menu (changed price
   stops and asks staff), exactly once; without pre-order the table is marked
   seated and the first order links to the reservation; live-table badge without
-  guest identity. 7 tests.
+  guest identity. `Rezervasyona Bağla` attaches an already open bill (pre-order
+  added as an extra batch, other-table seating recorded). 11 tests.
 - Design v1 mockups: `/mnt/project-files/reservations/design-v1/` (customer 4
   steps, status page with notification switch, staff phone, Windows day book).
 
