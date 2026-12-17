@@ -264,12 +264,13 @@ bool tgoKitchenActive(Json order) =>
     order['testPackage'] != true &&
     const ['Created', 'Picking', 'Invoiced'].contains(order['status']);
 
-/// A local explicit print action is allowed only for active, unprinted or
-/// uncertain tickets. Never queue a confirmed or in-flight ticket again.
+/// A local explicit print (Fiş Yazdır) is allowed for every accepted, active
+/// order, also after its ticket already printed (owner 2026-12-17: orders are
+/// now auto-confirmed, so printing again on request must stay possible). The
+/// UI asks for confirmation first. Never while a print is in flight.
 bool tgoManualPrintAllowed(Json order) => tgoKitchenActive(order) &&
     order['status'] != 'Created' &&
-    (order['kitchenPrintState'] == null ||
-     const ['Bekliyor', 'Kontrol gerekli'].contains(order['kitchenPrintState']));
+    order['kitchenPrintState'] != 'Gönderiliyor';
 
 bool queueTgoManualPrint(Json order, DateTime now) {
   if (!tgoManualPrintAllowed(order)) return false;
