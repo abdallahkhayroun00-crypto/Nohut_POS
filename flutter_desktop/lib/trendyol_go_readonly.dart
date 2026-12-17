@@ -242,6 +242,24 @@ String tgoOrderKey(Json order) {
 /// [settings] is kept for callers; older manual/arrival choices are retired.
 String tgoKitchenTiming(Object? settings) => 'accepted';
 
+/// True when this sync is the first to see [fresh] accepted, so its kitchen
+/// ticket must be queued once. Covers Kabul Et on the POS or a phone
+/// (Created → Picking), a fast kitchen that is already Hazır by the next
+/// sync (Created → Invoiced), and orders the POS never saw as Created:
+/// accepted on the Trendyol partner panel/tablet or by store auto-accept
+/// within the 60 s sync gap. Those used to be missed, so no fiş came out.
+/// A brand-new order is only queued when it was created in the last
+/// [recent] minutes, so a restart after a long outage does not print a
+/// backlog of orders that were already handled.
+bool tgoAcceptedSinceLastSync(Json? prior, Json fresh, DateTime now,
+    {Duration recent = const Duration(minutes: 45)}) {
+  if (!tgoKitchenActive(fresh) || fresh['status'] == 'Created') return false;
+  if (!onIstanbulDay(fresh['createdAt'], istanbulDay(now))) return false;
+  if (prior != null) return prior['status'] == 'Created';
+  final created = DateTime.tryParse('${fresh['createdAt'] ?? ''}');
+  return created != null && now.toUtc().difference(created.toUtc()) <= recent;
+}
+
 bool tgoKitchenActive(Json order) =>
     order['testPackage'] != true &&
     const ['Created', 'Picking', 'Invoiced'].contains(order['status']);
@@ -875,10 +893,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
             else if (last != null &&
                 sameAccount &&
                 kitchenTiming == 'accepted' &&
-                prior?['status'] == 'Created' &&
-                o['status'] == 'Picking' &&
-                tgoKitchenActive(o) &&
-                onIstanbulDay(o['createdAt'], istanbulDay(end))) ...{
+                tgoAcceptedSinceLastSync(prior, o, end)) ...{
               'kitchenPrintState': 'Bekliyor',
               'kitchenQueuedAt': end.toUtc().toIso8601String(),
             },

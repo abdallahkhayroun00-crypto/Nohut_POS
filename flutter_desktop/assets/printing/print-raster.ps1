@@ -39,15 +39,16 @@ public static class NohutRawSpool {
  }
 }
 '@
-  [NohutRawSpool]::Send($name,[System.IO.File]::ReadAllBytes([string]$job.rawPath))
+  foreach($raw in @($job.rawPaths)){[NohutRawSpool]::Send($name,[System.IO.File]::ReadAllBytes([string]$raw))}
   exit 0
 }
+foreach($imagePath in @($job.imagePaths)){
 $doc=New-Object System.Drawing.Printing.PrintDocument
 $image=$null
 try{
  $doc.PrinterSettings.PrinterName=$name
  if(-not $doc.PrinterSettings.IsValid){throw 'Invalid receipt printer.'}
- $image=[System.Drawing.Image]::FromFile([string]$job.imagePath)
+ $image=[System.Drawing.Image]::FromFile([string]$imagePath)
  $paper=[double]$job.paperWidthMm;$width=[double]$job.printableWidthMm
  $margin=[double]$job.marginMm;$offset=[double]$job.offsetMm
  $height=$image.Height/8.0
@@ -61,7 +62,7 @@ try{
  $doc.add_PrintPage({
   param($sender,$e)
   $actualW=$e.PageBounds.Width*0.254;$actualH=$e.PageBounds.Height*0.254
-  if([Math]::Abs($actualW-$paper) -gt 1 -or $actualH -lt $height-0.5){throw 'Driver changed the receipt page size. Select Receipt mode and continuous variable-length paper, or use ESC/POS in Receipt mode.'}
+  if([Math]::Abs($actualW-$paper) -gt 1 -or $actualH -lt $height-0.5){throw 'Driver changed the receipt page size (fiş çok uzun olabilir). Ayarlar > Yazıcı > Uzun fişi böl açık olsun ve parça uzunluğunu düşürün, ya da ESC/POS fiş modunu kullanın.'}
   $area=$e.PageSettings.PrintableArea
   $left=($paper-$width)/2+$offset
   $safeLeft=$area.Left*0.254;$safeRight=($area.Left+$area.Width)*0.254
@@ -76,3 +77,4 @@ try{
  })
  $doc.Print()
 }finally{if($image){$image.Dispose()};$doc.Dispose()}
+}
