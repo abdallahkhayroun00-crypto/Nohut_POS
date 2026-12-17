@@ -48,6 +48,7 @@ AvailabilityEngine engine(ReservationSettings s,
     AvailabilityEngine(s, allocations: a, blocks: b, now: now);
 
 void main() {
+  group('staff channel', staffChannelTests);
   group('time', () {
     test('local Istanbul slot maps to UTC with configured offset', () {
       expect(slot.toUtc(180), DateTime.utc(2027, 3, 2, 16));
@@ -244,6 +245,15 @@ void main() {
       expect(go(s, ReservationAction.confirm, ctx(staff, m: ConfirmationMethod.phoneCall, spoke: true)),
           ReservationStatus.confirmed);
     });
+    test('manual WhatsApp reply: staff record it only with the explicit tick', () {
+      const s = ReservationStatus.awaitingConfirmation;
+      expect(() => go(s, ReservationAction.confirm, ctx(staff, m: ConfirmationMethod.whatsappReply)),
+          throwsA(isA<ReservationException>()));
+      expect(go(s, ReservationAction.confirm, ctx(staff, m: ConfirmationMethod.whatsappReply, spoke: true)),
+          ReservationStatus.confirmed);
+      expect(() => go(s, ReservationAction.confirm, ctx(staff, m: ConfirmationMethod.secureLink, spoke: true)),
+          throwsA(isA<ReservationException>()), reason: 'staff can never fake a secure-link confirmation');
+    });
     test('confirmation without a valid allocation fails (expired hold)', () {
       expect(
           () => go(ReservationStatus.awaitingConfirmation, ReservationAction.confirm,
@@ -352,5 +362,29 @@ void main() {
           combinations: [TableCombination([1, 9], 4)]);
       expect(bad.validate, throwsFormatException);
     });
+  });
+}
+
+void staffChannelTests() {
+  final unverified = AvailabilityEngine(ReservationSettings.unverifiedDefaults(), allocations: const [], now: now);
+  test('staff can book unverified tables at any 5-minute time; online cannot', () {
+    final d = unverified.decide(AllocationRequest(
+        slot: LocalSlot.parse('2027-03-01T21:15'), party: 6, tables: const [5], channel: BookingChannel.staff));
+    expect(d.option.tables, [5]);
+    expect(() => unverified.decide(AllocationRequest(slot: LocalSlot.parse('2027-03-01T21:15'), party: 2, tables: const [5])),
+        throwsA(isA<ReservationException>()));
+    expect(
+        () => unverified.decide(AllocationRequest(
+            slot: LocalSlot.parse('2027-03-01T21:17'), party: 2, tables: const [5], channel: BookingChannel.staff)),
+        throwsA(isA<ReservationException>()));
+  });
+  test('staff multi-table still conflicts with a booked table', () {
+    final i = Interval(DateTime.utc(2027, 3, 1, 18), DateTime.utc(2027, 3, 1, 19, 30));
+    final e = AvailabilityEngine(ReservationSettings.unverifiedDefaults(),
+        allocations: [alloc('x', 4, i)], now: now);
+    expect(
+        () => e.decide(AllocationRequest(
+            slot: LocalSlot.parse('2027-03-01T21:15'), party: 8, tables: const [3, 4], channel: BookingChannel.staff)),
+        throwsA(predicate((x) => x is ReservationException && x.code == ReservationErrorCode.conflict)));
   });
 }

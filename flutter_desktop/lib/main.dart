@@ -1,4 +1,6 @@
 import 'reservation_pilot.dart';
+import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
+import 'reservations_panel.dart';
 import 'history_entry.dart';
 import 'order_reporting.dart';
 import 'package:nohut_core/management_sections.dart';
@@ -878,6 +880,32 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     }
     int? created;
     bool saveRequest(OrderRequest request) => _edit((data) {
+      if (request.source == 'Rezervasyon') {
+        // Third order type (owner 2026-12-18): a staff booking with an
+        // optional pre-order. Nothing is sold until the guest arrives.
+        if (request.lines.isNotEmpty) validateCashierDraft(data, request.lines);
+        final r = request.customer;
+        final person = asMaps(data['employees'])
+            .where((e) => e['id'] == request.staffId && e['active'] == true)
+            .firstOrNull;
+        if (person == null) {
+          throw const FormatException('Rezervasyonu alan personeli seçin.');
+        }
+        createStaffReservation(
+          data,
+          localStart: '${r['date']}T${r['time']}',
+          party: r['party'] as int,
+          tables: (r['tables'] as List).cast<int>(),
+          name: '${r['name']}',
+          phone: '${r['phone']}',
+          source: '${r['source'] ?? 'Telefon'}',
+          note: '${r['note'] ?? ''}',
+          cartLines: request.lines,
+          staffId: 'emp-${person['id']}',
+          now: DateTime.now().toUtc(),
+        );
+        return;
+      }
       validateCashierDraft(data, request.lines);
       final existing = addToOrder != null
           ? mutableOrder(data, addToOrder)
@@ -942,6 +970,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             : null,
       );
       if (request.source != 'Gel-Al') o['customer'] = request.customer;
+      linkSeatedReservation(data, o);
       created = o['id'] as int;
     });
     final request = await showDialog<OrderRequest>(
@@ -1201,6 +1230,47 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       selectedOrder = order['id'] as int;
     });
     _showOrder(order['id'] as int);
+  }
+
+  void _showReservations() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 1240,
+          height: MediaQuery.sizeOf(ctx).height * .9,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
+            child: Column(children: [
+              Row(children: [
+                const Expanded(
+                  child: Text('Rezervasyonlar', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24)),
+                ),
+                IconButton(tooltip: 'Kapat', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+              ]),
+              const SizedBox(height: 8),
+              Expanded(
+                child: AnimatedBuilder(
+                  animation: store,
+                  builder: (_, __) => ReservationsPanel(
+                    state: store.read().data,
+                    edit: _edit,
+                    now: DateTime.now().toUtc(),
+                    onOpenOrder: (id) {
+                      Navigator.pop(ctx);
+                      _showOrder(id);
+                    },
+                    onOnlineRequests: () => openExternalPage(
+                        context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
+                    onOpenUrl: (url) => openExternalPage(context, url),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showOrder(int id) {
@@ -2127,8 +2197,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       OutlinedButton.icon(
                         icon: const Icon(Icons.event_seat_outlined),
                         label: const Text('Rezervasyonlar'),
-                        onPressed: () => openExternalPage(
-                          context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
+                        onPressed: _showReservations,
                       ),
                     if (nohutTestBuild && _authoritative)
                       OutlinedButton.icon(
@@ -2702,6 +2771,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (local && !closed)
+          ReservationLinkBar(state: store.read().data, order: o, edit: _edit, now: DateTime.now().toUtc()),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: panel(),

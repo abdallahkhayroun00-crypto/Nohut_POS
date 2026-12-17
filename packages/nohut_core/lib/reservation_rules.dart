@@ -513,8 +513,14 @@ class AvailabilityEngine {
   }
 
   /// Validates time rules and returns the UTC service interval.
+  /// Online requests must hit a configured slot. Staff (phone / in person)
+  /// may book any 5-minute start, also outside the online windows, because
+  /// they agree the time with the guest; conflicts are still enforced.
   Interval intervalFor(LocalSlot slot, {BookingChannel channel = BookingChannel.online}) {
-    if (!slotsFor(slot.date).contains(slot)) {
+    final allowed = channel == BookingChannel.staff
+        ? slot.minuteOfDay % 5 == 0
+        : slotsFor(slot.date).contains(slot);
+    if (!allowed) {
       throw const ReservationException(ReservationErrorCode.closedSlot);
     }
     final start = slot.toUtc(settings.utcOffsetMinutes);
@@ -539,11 +545,16 @@ class AvailabilityEngine {
       (!b.onlineOnly || channel == BookingChannel.online) &&
       b.interval.overlaps(interval));
 
+  /// Online: verified seats and online-visible. Staff: any known table; an
+  /// unverified seat count is then simply not checked (staff see the room).
   bool _offerable(int table, BookingChannel channel) {
     final spec = settings.table(table);
-    if (spec == null || spec.seats == null) return false;
-    return channel == BookingChannel.staff || spec.onlineVisible;
+    if (spec == null) return false;
+    if (channel == BookingChannel.staff) return true;
+    return spec.seats != null && spec.onlineVisible;
   }
+
+  bool _seatsKnown(List<int> tables) => tables.every((t) => settings.table(t)?.seats != null);
 
   /// Per-table state for one interval. Never contains who booked a table.
   Map<int, PublicTableState> tableStates(Interval interval,
@@ -578,9 +589,9 @@ class AvailabilityEngine {
     if (tables.isEmpty || tables.toSet().length != tables.length) return null;
     if (!tables.every((t) => _offerable(t, channel))) return null;
     if (tables.length == 1) {
-      return TableOption(tables, settings.table(tables.single)!.seats!, TableOptionKind.single);
+      return TableOption(tables, settings.table(tables.single)!.seats ?? 0, TableOptionKind.single);
     }
-    if (!settings.allowMultiTable) return null;
+    if (!settings.allowMultiTable && channel == BookingChannel.online) return null;
     for (final c in settings.combinations) {
       if (c.key == tables.join('+') &&
           (channel == BookingChannel.staff || c.onlineVisible) &&
@@ -590,7 +601,12 @@ class AvailabilityEngine {
       }
     }
     if (settings.allowSeparateSeating && acceptsSeparate) {
-      final seats = tables.fold<int>(0, (s, t) => s + settings.table(t)!.seats!);
+      final seats = tables.fold<int>(0, (s, t) => s + (settings.table(t)!.seats ?? 0));
+      return TableOption(tables, seats, TableOptionKind.separate);
+    }
+    // Staff may seat one group at several tables they choose themselves.
+    if (channel == BookingChannel.staff) {
+      final seats = tables.fold<int>(0, (s, t) => s + (settings.table(t)!.seats ?? 0));
       return TableOption(tables, seats, TableOptionKind.separate);
     }
     return null;
@@ -637,17 +653,19 @@ class AvailabilityEngine {
       throw const ReservationException(ReservationErrorCode.partySize);
     }
     final interval = intervalFor(r.slot, channel: r.channel);
-    for (final t in r.tables) {
-      final spec = settings.table(t);
-      if (spec != null && spec.seats == null) {
-        throw ReservationException(ReservationErrorCode.unverifiedCapacity, tables: [t]);
+    if (r.channel == BookingChannel.online) {
+      for (final t in r.tables) {
+        final spec = settings.table(t);
+        if (spec != null && spec.seats == null) {
+          throw ReservationException(ReservationErrorCode.unverifiedCapacity, tables: [t]);
+        }
       }
     }
     final option = optionFor(r.tables, r.channel, acceptsSeparate: r.acceptsSeparateSeating);
     if (option == null) {
       throw const ReservationException(ReservationErrorCode.invalidArrangement);
     }
-    if (option.seats < r.party) {
+    if (_seatsKnown(option.tables) && option.seats < r.party) {
       throw const ReservationException(ReservationErrorCode.invalidCapacity);
     }
     final states =
@@ -835,8 +853,12 @@ class ReservationStateMachine {
           case ConfirmationMethod.phoneCall:
           case ConfirmationMethod.inPerson:
             if (!c.actor.isStaff || !c.spokeToCustomer) deny();
-          case ConfirmationMethod.secureLink:
           case ConfirmationMethod.whatsappReply:
+            // Manual WhatsApp (owner 2026-12-18): staff may record a reply
+            // they read themselves, but only by explicitly ticking it.
+            if (c.actor.isStaff && c.spokeToCustomer) break;
+            if (c.actor.kind != 'customer' && c.actor.kind != 'system') deny();
+          case ConfirmationMethod.secureLink:
             if (c.actor.kind != 'customer' && c.actor.kind != 'system') deny();
           case null:
             deny();

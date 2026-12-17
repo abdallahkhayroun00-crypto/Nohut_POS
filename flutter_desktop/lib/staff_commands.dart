@@ -5,6 +5,7 @@ import 'campaign_menu.dart';
 import 'operations.dart';
 import 'order_actions.dart';
 import 'pos_store.dart';
+import 'reservation_checkin.dart';
 
 class StaffConflict implements Exception {
   const StaffConflict();
@@ -163,6 +164,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
         serviceMode: '${payload['serviceMode'] ?? 'Paket'}',
         customer: pickup,
       );
+      linkSeatedReservation(s, order);
     }
     finishPickupIfSettled(order);
     recordStaffNotice(

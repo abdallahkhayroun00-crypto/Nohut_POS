@@ -1,0 +1,485 @@
+import 'package:flutter/material.dart';
+import 'package:nohut_core/reservation_rules.dart';
+
+import 'brand.dart';
+import 'operations_ui.dart' show EditState;
+import 'pos_logic.dart';
+import 'reservation_checkin.dart';
+import 'tables_panel.dart' show StatusPill;
+
+/// Windows `Rezervasyonlar` (Masalar & Siparişler → Rezervasyonlar). Uses the
+/// existing POS look: white bordered tiles, green actions, status pills.
+/// Data lives in the authoritative snapshot (`state['reservations']`).
+
+const _border = Color(0xffE1E7E3);
+const _windowsActor = 'pos-windows';
+const _windowsName = 'Kasa (PC)';
+
+(String, Color, Color) reservationStatusStyle(String status) => switch (status) {
+      'confirmed' => ('Onaylandı', const Color(0xff1F6B45), const Color(0xffE3F2E8)),
+      'checkedIn' => ('Misafir Geldi', Colors.white, NohutBrand.green),
+      'awaitingConfirmation' || 'pendingAuthority' || 'requested' => (
+          reservationStatusText[ReservationStatus.values.byName(status)]!,
+          const Color(0xff765720),
+          const Color(0xfffff1d6)
+        ),
+      'completed' => ('Tamamlandı', NohutBrand.muted, const Color(0xffeeeeea)),
+      _ => (
+          reservationStatusText[ReservationStatus.values.asNameMap()[status] ?? ReservationStatus.cancelled]!,
+          const Color(0xff8d3930),
+          const Color(0xfff6e6e3)
+        ),
+    };
+
+/// +905320000007 → +90 532 000 00 07 (Turkish mobiles); others unchanged.
+String? _phone(Object? raw) {
+  if (raw == null) return null;
+  final m = RegExp(r'^\+90(\d{3})(\d{3})(\d{2})(\d{2})$').firstMatch('$raw');
+  return m == null ? '$raw' : '+90 ${m[1]} ${m[2]} ${m[3]} ${m[4]}';
+}
+
+String _hhmm(Object? iso, int offset) {
+  final t = DateTime.tryParse('$iso');
+  return t == null ? '—' : LocalSlot.fromUtc(t, offset).toString().substring(11);
+}
+
+String _tables(Json r) {
+  final t = (r['tables'] as List?)?.cast<int>() ?? const [];
+  return t.isEmpty ? 'Masa —' : 'Masa ${t.join(' + ')}';
+}
+
+int _preItems(Json r) => asMaps((r['preorder'] as Map?)?['lines']).fold<int>(0, (n, l) => n + ((l['qty'] as int?) ?? 0));
+int _preCents(Json r) =>
+    asMaps((r['preorder'] as Map?)?['lines']).fold<int>(0, (n, l) => n + ((l['qty'] as int?) ?? 0) * ((l['cents'] as int?) ?? 0));
+
+List<Json> reservationsForDay(Json state, String day, {int offset = 180}) => [
+      for (final r in asMaps(state['reservations']))
+        if (DateTime.tryParse('${r['start']}') case final s? when LocalSlot.fromUtc(s, offset).date == day) r
+    ]..sort((a, b) => '${a['start']}'.compareTo('${b['start']}'));
+
+class ReservationsPanel extends StatefulWidget {
+  const ReservationsPanel({
+    super.key,
+    required this.state,
+    required this.edit,
+    required this.now,
+    this.onOpenOrder,
+    this.onOnlineRequests,
+    this.onOpenUrl,
+    this.utcOffsetMinutes = 180,
+  });
+  final Json state;
+  final EditState edit;
+  final DateTime now;
+  final ValueChanged<int>? onOpenOrder;
+  final VoidCallback? onOnlineRequests;
+
+  /// Opens a link with the system handler (WhatsApp Desktop / browser).
+  final Future<bool> Function(String url)? onOpenUrl;
+  final int utcOffsetMinutes;
+
+  @override
+  State<ReservationsPanel> createState() => _ReservationsPanelState();
+}
+
+class _ReservationsPanelState extends State<ReservationsPanel> {
+  // Business day in Istanbul time, not the UTC date (after 21:00 UTC the
+  // restaurant is already on the next calendar day).
+  DateTime get _today {
+    final l = widget.now.toUtc().add(Duration(minutes: widget.utcOffsetMinutes));
+    return DateTime.utc(l.year, l.month, l.day);
+  }
+
+  late DateTime day = _today;
+  String? selected;
+
+  String get dayKey => LocalSlot.fromUtc(day.add(const Duration(hours: 12)), 0).date;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = reservationsForDay(widget.state, dayKey, offset: widget.utcOffsetMinutes);
+    final pick = list.where((r) => r['id'] == selected).firstOrNull ?? list.firstOrNull;
+    final live = list.where((r) => ReservationStateMachine.holdsTables(ReservationStatus.values.byName('${r['status']}')));
+    final waiting = list.where((r) => r['status'] == 'awaitingConfirmation').length;
+    final pre = list.where((r) => _preItems(r) > 0 && r['status'] == 'confirmed');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          IconButton.outlined(
+              tooltip: 'Önceki gün',
+              onPressed: () => setState(() => day = day.subtract(const Duration(days: 1))),
+              icon: const Icon(Icons.chevron_left)),
+          const SizedBox(width: 8),
+          Text(_dayLabel(day), style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 20)),
+          const SizedBox(width: 8),
+          IconButton.outlined(
+              tooltip: 'Sonraki gün',
+              onPressed: () => setState(() => day = day.add(const Duration(days: 1))),
+              icon: const Icon(Icons.chevron_right)),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: () => setState(() => day = _today), child: const Text('Bugün')),
+          const Spacer(),
+          if (widget.onOnlineRequests != null)
+            OutlinedButton.icon(
+                onPressed: widget.onOnlineRequests,
+                icon: const Icon(Icons.public, size: 18),
+                label: const Text('Online Talepler')),
+        ]),
+        const SizedBox(height: 12),
+        _Strip(items: [
+          (Icons.event_seat_outlined, 'Rezervasyon', '${live.length}', '${live.fold<int>(0, (n, r) => n + ((r['party'] as int?) ?? 0))} misafir'),
+          (Icons.hourglass_bottom, 'Onay Bekliyor', '$waiting', waiting == 0 ? 'Bekleyen yok' : 'Müşteriyle iletişime geçin'),
+          (Icons.restaurant_menu, 'Ön Sipariş', '${pre.length}', '${pre.fold<int>(0, (n, r) => n + _preItems(r))} ürün · ödeme değil'),
+          (Icons.how_to_reg_outlined, 'Geldi', '${list.where((r) => r['status'] == 'checkedIn').length}', 'Masada'),
+        ]),
+        const SizedBox(height: 12),
+        Expanded(
+          child: list.isEmpty
+              ? const _Empty('Bu gün için rezervasyon yok.')
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: list.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: _border),
+                        itemBuilder: (_, i) => _row(list[i], list[i]['id'] == pick?['id']),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(width: 380, child: pick == null ? const SizedBox() : _detail(pick)),
+                ]),
+        ),
+      ],
+    );
+  }
+
+  String _dayLabel(DateTime d) {
+    const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+    const months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+    return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]}';
+  }
+
+  Widget _row(Json r, bool active) {
+    final faded = !ReservationStateMachine.holdsTables(ReservationStatus.values.byName('${r['status']}'));
+    final items = _preItems(r);
+    return Material(
+      color: active ? NohutBrand.green.withValues(alpha: .06) : Colors.transparent,
+      child: InkWell(
+        onTap: () => setState(() => selected = r['id'] as String),
+        child: Opacity(
+          opacity: faded ? .55 : 1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              SizedBox(
+                  width: 58,
+                  child: Text(_hhmm(r['start'], widget.utcOffsetMinutes),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${r['name']} · ${r['party']} kişi',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  Text(
+                      [_tables(r), '${r['ref']}', if (items > 0) 'ön sipariş $items ürün', if (r['source'] != null) '${r['source']}'].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+                ]),
+              ),
+              StatusPill(reservationStatusStyle('${r['status']}'), width: 112),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _checkIn(Json r) => widget.edit((s) =>
+      checkInReservation(s, r['id'] as String, staffName: _windowsName, staffId: _windowsActor, now: DateTime.now().toUtc()));
+
+  Widget _detail(Json r) {
+    final lines = asMaps((r['preorder'] as Map?)?['lines']);
+    final canSeat = r['status'] == 'confirmed';
+    final orderId = r['orderId'];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+      child: ListView(children: [
+        Text('REZERVASYON · ${r['ref']}',
+            style: const TextStyle(fontSize: 11.5, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: Color(0xff8A6A2E))),
+        const SizedBox(height: 4),
+        Text('${r['name']}', style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24)),
+        if ((r['phone'] ?? r['phoneMasked']) != null)
+          Text('${_phone(r['phone']) ?? r['phoneMasked']}${r['contact'] != null ? ' · ${r['contact']}' : ''}',
+              style: const TextStyle(color: NohutBrand.muted)),
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerLeft, child: StatusPill(reservationStatusStyle('${r['status']}'))),
+        const SizedBox(height: 12),
+        for (final (k, v) in [
+          ('Saat', _hhmm(r['start'], widget.utcOffsetMinutes)),
+          ('Kişi', '${r['party']}'),
+          ('Masa', _tables(r)),
+          ('Kaynak', '${r['source'] ?? '—'}'),
+          if (r['note'] != null) ('Not', '${r['note']}'),
+        ])
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
+              SizedBox(width: 90, child: Text(k, style: const TextStyle(color: NohutBrand.muted))),
+              Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w700))),
+            ]),
+          ),
+        const SizedBox(height: 14),
+        if (canSeat) ...[
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: NohutBrand.green),
+            onPressed: () => _checkIn(r),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Misafir Geldi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              Text('${_tables(r)} açılır${lines.isEmpty ? '' : ', ön sipariş adisyona eklenir'}',
+                  style: const TextStyle(fontSize: 12, color: Color(0xffCFE0D6))),
+            ]),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (orderId is int && widget.onOpenOrder != null)
+          FilledButton.tonalIcon(
+              onPressed: () => widget.onOpenOrder!(orderId),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Adisyonu Aç')),
+        if (r['status'] == 'awaitingConfirmation' || r['status'] == 'confirmed') ..._whatsApp(r),
+        if (r['status'] == 'checkedIn' && orderId == null)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Misafir oturdu. Masaya ilk ürünler eklenince adisyon bu rezervasyona bağlanır.',
+                style: TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+          ),
+        if (lines.isNotEmpty) ...[
+          const Divider(height: 28, color: _border),
+          const Text('Ön sipariş · tahmini', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 16)),
+          const SizedBox(height: 6),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(children: [
+                Expanded(child: Text('${l['qty']}× ${l['name']}')),
+                Text(formatTry(((l['qty'] as int?) ?? 0) * ((l['cents'] as int?) ?? 0))),
+              ]),
+            ),
+          const SizedBox(height: 4),
+          Row(children: [
+            const Expanded(child: Text('Tahmini toplam', style: TextStyle(fontWeight: FontWeight.w800))),
+            Text(formatTry(_preCents(r)), style: const TextStyle(fontWeight: FontWeight.w800)),
+          ]),
+          const Text('Ödeme değildir · satış masada kapanır', style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+        ],
+      ]),
+    );
+  }
+}
+
+extension on _ReservationsPanelState {
+  List<Widget> _whatsApp(Json r) {
+    final url = reservationWhatsAppUrl(r, utcOffsetMinutes: widget.utcOffsetMinutes);
+    final contact = '${r['contactState'] ?? ''}';
+    final sentAt = DateTime.tryParse('${r['contactRequestedAt'] ?? ''}');
+    final note = switch (contact) {
+      'requested' => 'Onay mesajı açıldı${sentAt == null ? '' : ' · ${_hhmm(sentAt.toIso8601String(), widget.utcOffsetMinutes)}'}'
+          ' · müşterinin cevabı bekleniyor',
+      'customerReplied' => 'Müşteri WhatsApp\'tan onayladı',
+      _ => url == null ? 'Tam telefon numarası yok · WhatsApp mesajı açılamaz' : null,
+    };
+    return [
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: const Color(0xff1F6B45)),
+        onPressed: url == null || widget.onOpenUrl == null
+            ? null
+            : () async {
+                if (!await widget.onOpenUrl!(url)) return;
+                widget.edit((s) => markWhatsAppRequested(s, '${r['id']}', staffId: _windowsActor, now: DateTime.now().toUtc()));
+              },
+        icon: const Icon(Icons.chat_outlined, size: 18),
+        label: Text(contact == 'requested' ? 'WhatsApp Mesajını Tekrar Aç' : 'WhatsApp\'tan Onay İste'),
+      ),
+      if (contact == 'requested' || (r['status'] == 'awaitingConfirmation' && url != null)) ...[
+        const SizedBox(height: 8),
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+          onPressed: () => _confirmReply(r),
+          icon: const Icon(Icons.verified_outlined, size: 18),
+          label: const Text('Müşteri Onayladı'),
+        ),
+      ],
+      if (note != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(note, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+        ),
+    ];
+  }
+
+  Future<void> _confirmReply(Json r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Müşteri onayladı mı?'),
+        content: Text('${r['ref']} · ${r['name']}\n\nMüşterinin WhatsApp\'tan "ONAYLIYORUM" cevabını gördüyseniz kaydedin.'),
+        actions: [
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Evet, onayladı')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      widget.edit((s) => markWhatsAppConfirmed(s, '${r['id']}', staffId: _windowsActor, now: DateTime.now().toUtc()));
+    }
+  }
+}
+
+class _Strip extends StatelessWidget {
+  const _Strip({required this.items});
+  final List<(IconData, String, String, String)> items;
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        for (final (i, (icon, label, value, note)) in items.indexed) ...[
+          if (i > 0) const SizedBox(width: 12),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+              child: Row(children: [
+                Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(color: NohutBrand.green.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(icon, size: 20, color: NohutBrand.green)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(label, style: const TextStyle(fontSize: 12, color: NohutBrand.muted, fontWeight: FontWeight.w600)),
+                    Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ],
+      ]);
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+        child: Text(text, style: const TextStyle(color: NohutBrand.muted)),
+      );
+}
+
+/// Banner + button on an open table bill (`Rezervasyona Bağla`).
+class ReservationLinkBar extends StatelessWidget {
+  const ReservationLinkBar({super.key, required this.state, required this.order, required this.edit, required this.now});
+  final Json state;
+  final Json order;
+  final EditState edit;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    if (order['source'] != 'Masa') return const SizedBox.shrink();
+    final linked = order['reservation'];
+    if (linked is Map) {
+      return _bar(Icons.check_circle_outline, 'Rezervasyon ${linked['ref']}', 'Bu adisyona bağlı', null);
+    }
+    final options = linkableReservations(state, now);
+    if (options.isEmpty) return const SizedBox.shrink();
+    final here = options.where((r) => ((r['tables'] as List?) ?? const []).contains(order['table'])).firstOrNull;
+    return _bar(
+      Icons.event_seat_outlined,
+      here == null ? 'Bugün bağlanabilecek ${options.length} rezervasyon var' : 'Bu masada ${_hhmm(here['start'], 180)} rezervasyonu var',
+      here == null ? 'Misafir başka masaya oturduysa bağlayın' : '${here['name']} · ${here['party']} kişi${_preItems(here) > 0 ? ' · ön sipariş ${_preItems(here)} ürün' : ''}',
+      () => _pick(context, options, here),
+    );
+  }
+
+  Widget _bar(IconData icon, String title, String sub, VoidCallback? onLink) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+            color: const Color(0xfffbf4e4), borderRadius: BorderRadius.circular(12), border: Border.all(color: NohutBrand.gold)),
+        child: Row(children: [
+          Icon(icon, color: const Color(0xff765720)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(sub, style: const TextStyle(fontSize: 12.5, color: Color(0xff765720))),
+            ]),
+          ),
+          if (onLink != null)
+            FilledButton.icon(onPressed: onLink, icon: const Icon(Icons.link, size: 18), label: const Text('Rezervasyona Bağla')),
+        ]),
+      );
+
+  Future<void> _pick(BuildContext context, List<Json> options, Json? here) async {
+    var chosen = (here ?? options.first)['id'] as String;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Siparişi rezervasyona bağla'),
+          content: SizedBox(
+            width: 560,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Masa ${order['table']} · Adisyon #${order['dailyNumber'] ?? order['id']} · bugün',
+                  style: const TextStyle(color: NohutBrand.muted)),
+              const SizedBox(height: 10),
+              for (final r in options)
+                RadioListTile<String>(
+                  value: r['id'] as String,
+                  groupValue: chosen,
+                  onChanged: (v) => set(() => chosen = v!),
+                  title: Row(children: [
+                    Expanded(
+                      child: Text('${_hhmm(r['start'], 180)} · ${r['name']} · ${r['party']} kişi',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    StatusPill(reservationStatusStyle('${r['status']}')),
+                  ]),
+                  subtitle: Text([
+                    '${r['ref']}',
+                    _tables(r) + (((r['tables'] as List?) ?? const []).contains(order['table']) ? '' : ' (başka masa)'),
+                    _preItems(r) > 0 ? 'ön sipariş ${_preItems(r)} ürün (~${formatTry(_preCents(r))})' : 'ön sipariş yok',
+                  ].join(' · ')),
+                ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xfffbf4e4), borderRadius: BorderRadius.circular(10)),
+                child: const Text(
+                    'Bağlanınca rezervasyon Misafir Geldi olur, ön siparişteki ürünler bu adisyona ek sipariş olarak eklenir. '
+                    'Mevcut ürünler korunur. Ödeme masada her zamanki gibi alınır.'),
+              ),
+            ]),
+          ),
+          actions: [
+            OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Bağla ve ön siparişi ekle')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      edit((s) => linkOrderToReservation(s, order['id'] as int, chosen,
+          staffName: _windowsName, staffId: _windowsActor, now: DateTime.now().toUtc()));
+    }
+  }
+}

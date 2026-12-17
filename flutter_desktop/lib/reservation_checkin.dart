@@ -1,6 +1,9 @@
 import 'package:nohut_core/reservation_rules.dart';
 
+import 'dart:math';
+
 import 'campaign_menu.dart';
+import 'customer_accounts.dart';
 import 'pos_logic.dart';
 
 /// Owner request 2026-12-18: staff press `Misafir Geldi`, the reservation's
@@ -48,14 +51,19 @@ List<Json> preorderLinesForOrder(Json state, Json reservation) {
       changed.add('${raw['name'] ?? raw['productId']}');
       continue;
     }
-    lines.add({
-      'productId': product['id'],
-      'name': product['name'],
-      'productKey': product['name'],
-      'qty': qty,
-      'price': product['price'],
-      if (raw['note'] is String && (raw['note'] as String).isNotEmpty) 'note': raw['note'],
-    });
+    // A staff pre-order keeps the full cart line (notes, removed ingredients,
+    // campaign components); its base price was checked above.
+    final full = raw['line'];
+    lines.add(full is Map
+        ? copyJson(full.cast<String, dynamic>())
+        : {
+            'productId': product['id'],
+            'name': product['name'],
+            'productKey': product['name'],
+            'qty': qty,
+            'price': product['price'],
+            if (raw['note'] is String && (raw['note'] as String).isNotEmpty) 'note': raw['note'],
+          });
   }
   if (changed.isNotEmpty) {
     throw FormatException(
@@ -133,12 +141,24 @@ Json? checkInReservation(
   return order;
 }
 
-void _link(Json order, Json r) => order['reservation'] = {
-      'id': r['id'],
-      'ref': r['ref'],
-      'tables': r['tables'],
-      'party': r['party'],
+void _link(Json order, Json r) {
+  order['reservation'] = {
+    'id': r['id'],
+    'ref': r['ref'],
+    'tables': r['tables'],
+    'party': r['party'],
+  };
+  // Phone-keyed customer history (owner 2026-12-18): the bill carries the
+  // customer id and name, never the phone (it is printed on nothing).
+  if (r['customerId'] is int) {
+    final c = order['customer'];
+    order['customer'] = {
+      if (c is Map) ...c.cast<String, dynamic>(),
+      'id': r['customerId'],
+      'name': r['name'],
     };
+  }
+}
 
 /// Call right after a table order is created: if a guest of a checked-in
 /// reservation without a pre-order sits there, link the order to it once.
@@ -257,4 +277,210 @@ Json linkOrderToReservation(
   r['checkedInBy'] ??= staffId;
   _history(r, staffId, 'orderLinked');
   return order;
+}
+
+
+ReservationSettings reservationSettings(Json state) {
+  final raw = state['reservationSettings'];
+  if (raw is Map) {
+    try {
+      return ReservationSettings.fromJson(raw.cast<String, Object?>());
+    } on Object {
+      // fall through: invalid stored settings never block staff bookings
+    }
+  }
+  return ReservationSettings.unverifiedDefaults();
+}
+
+List<TableAllocation> reservationAllocations(Json state) => [
+      for (final r in asMaps(state['reservations']))
+        if (ReservationStatus.values.asNameMap()[r['status']] case final st?
+            when ReservationStateMachine.holdsTables(st))
+          if (DateTime.tryParse('${r['start']}') case final start?)
+            if (DateTime.tryParse('${r['end']}') case final end?)
+              for (final t in ((r['tables'] as List?) ?? const []).cast<int>())
+                TableAllocation(
+                  reservationId: r['id'] as String,
+                  table: t,
+                  interval: Interval(start, end),
+                  state: st == ReservationStatus.awaitingConfirmation
+                      ? AllocationState.hold
+                      : AllocationState.confirmed,
+                  holdExpires: DateTime.tryParse('${r['holdExpires']}'),
+                  online: r['source'] == 'Website',
+                ),
+    ];
+
+String _newRef(Json state) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  final rng = Random.secure();
+  final taken = {for (final r in asMaps(state['reservations'])) r['ref']};
+  while (true) {
+    final ref = 'NF-${List.generate(4, (_) => alphabet[rng.nextInt(alphabet.length)]).join()}';
+    if (!taken.contains(ref)) return ref;
+  }
+}
+
+/// `+ Yeni Sipariş → Rezervasyon`: a booking staff take by phone, WhatsApp
+/// or in person. Same conflict rules as the website, confirmed at once (staff
+/// spoke to the guest). The phone number is the customer key: the first
+/// booking creates the customer, later bookings and bills join that record.
+Json createStaffReservation(
+  Json state, {
+  required String localStart,
+  required int party,
+  required List<int> tables,
+  required String name,
+  required String phone,
+  String source = 'Telefon',
+  String note = '',
+  List<Json> cartLines = const [],
+  required String staffId,
+  required DateTime now,
+}) {
+  final settings = reservationSettings(state);
+  final cleanName = normalizeFullName(name);
+  final cleanPhone = normalizePhone(phone);
+  if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
+  if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].contains(source)) {
+    throw const FormatException('Rezervasyon kaynağı geçersiz');
+  }
+  final AllocationDecision decision;
+  try {
+    decision = AvailabilityEngine(settings, allocations: reservationAllocations(state), now: now).decide(
+        AllocationRequest(slot: LocalSlot.parse(localStart), party: party, tables: tables, channel: BookingChannel.staff));
+  } on ReservationException catch (e) {
+    throw FormatException(e.tables.isEmpty ? e.message : '${e.message} (Masa ${e.tables.join(', ')})');
+  }
+  if (cartLines.isNotEmpty) validateProductLines(cartLines);
+  final customerId = savePickupCustomer(state, name: cleanName, phone: cleanPhone);
+  final reservations = state.putIfAbsent('reservations', () => <dynamic>[]) as List;
+  final r = <String, dynamic>{
+    'id': 'R${now.microsecondsSinceEpoch}${Random.secure().nextInt(1000)}',
+    'ref': _newRef(state),
+    'status': ReservationStatus.confirmed.name,
+    'start': decision.interval.start.toIso8601String(),
+    'end': decision.interval.end.toIso8601String(),
+    'party': party,
+    'tables': decision.option.tables,
+    'arrangement': decision.option.kind.name,
+    'name': cleanName,
+    'phone': cleanPhone,
+    'customerId': customerId,
+    'source': source,
+    if (note.trim().isNotEmpty) 'note': note.trim(),
+    'confirmation': {'method': ConfirmationMethod.phoneCall.name, 'by': staffId, 'at': now.toUtc().toIso8601String()},
+    if (cartLines.isNotEmpty)
+      'preorder': {
+        'state': PreorderState.accepted.name,
+        'lines': [
+          for (final l in cartLines)
+            {
+              'productId': l['productId'],
+              'name': l['name'],
+              'qty': l['qty'],
+              'cents': cents(l['basePrice'] ?? l['price']),
+              'line': copyJson(l),
+            }
+        ],
+      },
+    'createdAt': now.toUtc().toIso8601String(),
+    'createdBy': staffId,
+  };
+  reservations.add(r);
+  _history(r, staffId, 'createdByStaff');
+  return r;
+}
+
+/// Everything known for one phone-keyed customer, newest first.
+({List<Json> reservations, List<Json> orders}) customerHistory(Json state, int customerId) => (
+      reservations: [
+        for (final r in asMaps(state['reservations']))
+          if (r['customerId'] == customerId) r
+      ]..sort((a, b) => '${b['start']}'.compareTo('${a['start']}')),
+      orders: [
+        for (final o in asMaps(state['orders']))
+          if (o['customer'] is Map && (o['customer'] as Map)['id'] == customerId) o
+      ]..sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}')),
+    );
+
+const _trMonths = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const _trDays = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+/// The ready-made WhatsApp text staff send to ask the guest to confirm
+/// (owner 2026-12-18). Free: it only opens WhatsApp with the text filled in;
+/// staff press send themselves. No paid messaging API is involved.
+String reservationWhatsAppText(Json r, {int utcOffsetMinutes = 180}) {
+  final start = DateTime.parse('${r['start']}').toUtc().add(Duration(minutes: utcOffsetMinutes));
+  two(int n) => n.toString().padLeft(2, '0');
+  final tables = ((r['tables'] as List?) ?? const []).join(' + ');
+  final lines = asMaps((r['preorder'] as Map?)?['lines']);
+  final total = lines.fold<int>(0, (n, l) => n + ((l['cents'] as int?) ?? 0) * ((l['qty'] as int?) ?? 1));
+  return [
+    'Merhaba ${r['name']},',
+    'Nohut Falafel rezervasyon bilgileriniz:',
+    '',
+    'Rezervasyon No: ${r['ref']}',
+    'Tarih: ${start.day} ${_trMonths[start.month - 1]} ${_trDays[start.weekday - 1]}',
+    'Saat: ${two(start.hour)}:${two(start.minute)}',
+    'Kişi: ${r['party']}',
+    if (tables.isNotEmpty) 'Masa: $tables',
+    if (lines.isNotEmpty) ...[
+      'Ön sipariş:',
+      for (final l in lines) '• ${l['qty']} × ${l['name']}',
+      'Ön sipariş toplamı: ${formatTry(total)} (ödeme restoranda)',
+    ],
+    if ('${r['note'] ?? ''}'.trim().isNotEmpty) 'Not: ${r['note']}',
+    '',
+    'Rezervasyonunuzu onaylamak için lütfen bu mesaja "ONAYLIYORUM" yazın.',
+    'Değişiklik veya iptal için bize yazabilirsiniz. Teşekkürler!',
+  ].join('\n');
+}
+
+/// `https://wa.me/<digits>?text=...` for the guest's full phone, or null
+/// when the POS only knows a masked number.
+String? reservationWhatsAppUrl(Json r, {int utcOffsetMinutes = 180}) {
+  final phone = '${r['phone'] ?? ''}';
+  final digits = phone.replaceAll(RegExp(r'\D'), '');
+  if (!phone.startsWith('+') || digits.length < 8) return null;
+  return Uri.https('wa.me', '/$digits', {'text': reservationWhatsAppText(r, utcOffsetMinutes: utcOffsetMinutes)})
+      .toString();
+}
+
+/// Staff opened WhatsApp with the confirmation request.
+void markWhatsAppRequested(Json state, String reservationId, {required String staffId, required DateTime now}) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  r['contactState'] = ContactState.requested.name;
+  r['contactRequestedAt'] = now.toUtc().toIso8601String();
+  _history(r, staffId, 'whatsappRequested');
+}
+
+/// Staff read the guest's "ONAYLIYORUM" reply and record it explicitly.
+/// An awaiting booking becomes confirmed; a confirmed one only gets the reply.
+void markWhatsAppConfirmed(Json state, String reservationId, {required String staffId, required DateTime now}) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  final status = ReservationStatus.values.byName('${r['status']}');
+  if (status == ReservationStatus.awaitingConfirmation) {
+    try {
+      r['status'] = ReservationStateMachine.next(
+        status,
+        ReservationAction.confirm,
+        TransitionContext(
+          actor: Actor.staff(staffId),
+          now: now,
+          serviceStart: DateTime.parse('${r['start']}'),
+          method: ConfirmationMethod.whatsappReply,
+          spokeToCustomer: true,
+          allocationValid: true,
+        ),
+      ).name;
+    } on ReservationException catch (e) {
+      throw FormatException(e.message);
+    }
+    r['confirmation'] = {'method': ConfirmationMethod.whatsappReply.name, 'by': staffId, 'at': now.toUtc().toIso8601String()};
+  } else if (status != ReservationStatus.confirmed) {
+    throw FormatException('Bu rezervasyon ${reservationStatusText[status] ?? status.name}');
+  }
+  r['contactState'] = ContactState.customerReplied.name;
+  _history(r, staffId, 'whatsappConfirmed');
 }
