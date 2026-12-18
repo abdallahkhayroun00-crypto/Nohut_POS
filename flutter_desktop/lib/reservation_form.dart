@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nohut_core/reservation_rules.dart' show staffMaxParty;
 
 import 'brand.dart';
 import 'customer_accounts.dart';
@@ -55,6 +56,7 @@ Future<Json?> showReservationForm(
   final time = TextEditingController(text: '${initial['time'] ?? ''}');
   final note = TextEditingController(text: '${initial['note'] ?? ''}');
   var party = (initial['party'] as int?) ?? 2;
+  final partyText = TextEditingController();
   final tables = <int>{
     ...((initial['tables'] as List?) ?? const []).cast<int>(),
   };
@@ -76,8 +78,7 @@ Future<Json?> showReservationForm(
           return name.text.trim().isNotEmpty &&
               customerPhoneKey(phone.text).length >= 10 &&
               d != null &&
-              RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim()) &&
-              tables.isNotEmpty;
+              RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         }
 
         return AlertDialog(
@@ -205,18 +206,23 @@ Future<Json?> showReservationForm(
                         icon: const Icon(Icons.remove),
                       ),
                       SizedBox(
-                        width: 44,
-                        child: Text(
-                          '$party',
+                        width: 64,
+                        // Big groups: type the number instead of pressing +.
+                        child: TextField(
+                          key: const ValueKey('reservation-party'),
+                          controller: partyText..text = '$party'..selection = TextSelection.collapsed(offset: '$party'.length),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(isDense: true, border: InputBorder.none),
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                          onChanged: (v) {
+                            final n = int.tryParse(v.trim());
+                            if (n != null && n >= 1 && n <= staffMaxParty) update(() => party = n);
+                          },
                         ),
                       ),
                       IconButton.outlined(
-                        onPressed: party < 40
+                        onPressed: party < staffMaxParty
                             ? () => update(() => party++)
                             : null,
                         icon: const Icon(Icons.add),
@@ -225,8 +231,12 @@ Future<Json?> showReservationForm(
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Masa(lar) *',
+                    'Masa(lar)',
                     style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const Text(
+                    'İsterseniz boş bırakın: masa, misafir gelince seçilir.',
+                    style: TextStyle(fontSize: 12.5, color: Colors.black54),
                   ),
                   const SizedBox(height: 6),
                   Wrap(

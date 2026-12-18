@@ -63,7 +63,10 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   for (const n of picked) await p.click(`.tbl[data-n="${n}"]`);
   if (!(await p.isDisabled('#submit'))) fail('step 2 continues with no table');
   for (const n of picked) await p.click(`.tbl[data-n="${n}"]`);
-  await p.click('#submit');
+  // "Masa seçmeden devam et" suggests free tables and moves on.
+  await p.click('#skip-table');
+  if (!(await p.isVisible('[data-step="3"]'))) fail('skip table did not move on');
+  await p.click('#back'); await p.click('#submit');
   // Step 3: menu, skippable.
   if ((await p.textContent('#submit')) !== 'Atla') fail('step 3 skip label');
   await p.click('.menu li >> nth=1 >> .add'); await p.click('.menu li >> nth=1 >> .add');
@@ -73,6 +76,7 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   await p.click('#submit');
   // Step 4: details + review.
   if (!(await p.textContent('#review')).includes('19:30')) fail('review');
+  if (!(await p.textContent('#review')).includes('Restoran seçecek')) fail('skip label');
   // Back keeps choices.
   await p.click('#back'); if (!(await p.textContent('#food-count')).includes('3 ürün')) fail('back lost food'); await p.click('#submit');
   // Validation: one word name is refused, without a request.

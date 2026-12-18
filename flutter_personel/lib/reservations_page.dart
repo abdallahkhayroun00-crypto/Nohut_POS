@@ -77,7 +77,7 @@ class ReservationsPage extends StatelessWidget {
                             onTap: () => _detail(context, r),
                             leading: Text(hhmm(r['start']), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                             title: Text('${r['name']} · ${r['party']} kişi', style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('Masa ${(r['tables'] as List).join(' + ')} · ${r['ref']}'
+                            subtitle: Text('${tablesLabel(r)} · ${r['ref']}'
                                 '${rows((r['preorder'])).isEmpty ? '' : ' · ön sipariş'}'),
                             trailing: _StatusChip(statusText['${r['status']}'] ?? '${r['status']}', '${r['status']}'),
                           ),
@@ -110,7 +110,7 @@ class ReservationsPage extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('REZERVASYON · ${r['ref']}', style: const TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800)),
             Text('${r['name']}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-            Text('${hhmm(r['start'])} · ${r['party']} kişi · Masa ${(r['tables'] as List).join(' + ')} · ${r['source'] ?? ''}'),
+            Text('${hhmm(r['start'])} · ${r['party']} kişi · ${tablesLabel(r)} · ${r['source'] ?? ''}'),
             if (r['note'] != null) Text('Not: ${r['note']}'),
             const SizedBox(height: 8),
             Align(alignment: Alignment.centerLeft, child: _StatusChip(statusText['${r['status']}'] ?? '${r['status']}', '${r['status']}')),
@@ -125,11 +125,27 @@ class ReservationsPage extends StatelessWidget {
               FilledButton(
                 key: const ValueKey('reservation-checkin'),
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                onPressed: () {
+                onPressed: () async {
                   Navigator.pop(ctx);
-                  _send(context, 'reservation.checkIn', {'reservationId': r['id']});
+                  final planned = (r['tables'] as List?) ?? const [];
+                  int? table;
+                  if (planned.isEmpty) {
+                    // Booked without a table: choose a free one now.
+                    table = await showDialog<int>(
+                        context: context,
+                        builder: (d) => SimpleDialog(title: const Text('Hangi masa?'), children: [
+                              for (var t = 1; t <= 5; t++)
+                                SimpleDialogOption(
+                                    key: ValueKey('seat-table-$t'), onPressed: () => Navigator.pop(d, t), child: Text('Masa $t')),
+                            ]));
+                    if (table == null) return;
+                  }
+                  if (!context.mounted) return;
+                  _send(context, 'reservation.checkIn', {'reservationId': r['id'], 'table': ?table});
                 },
-                child: Text('Misafir Geldi · Masa ${(r['tables'] as List).first} açılır'),
+                child: Text((r['tables'] as List).isEmpty
+                    ? 'Misafir Geldi · masa seç'
+                    : 'Misafir Geldi · Masa ${(r['tables'] as List).first} açılır'),
               ),
             if (live(r) && r['whatsappUrl'] != null) ...[
               const SizedBox(height: 8),
@@ -251,8 +267,7 @@ class ReservationsPage extends StatelessWidget {
         final valid = name.text.trim().isNotEmpty &&
             phone.text.replaceAll(RegExp(r'\D'), '').length >= 10 &&
             RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date.text.trim()) &&
-            RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim()) &&
-            tables.isNotEmpty;
+            RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         return AlertDialog(
           title: Text(r == null ? 'Yeni Rezervasyon' : 'Düzenle · ${r['ref']}'),
           content: SingleChildScrollView(
@@ -292,7 +307,8 @@ class ReservationsPage extends StatelessWidget {
                 const Spacer(),
                 IconButton(onPressed: party > 1 ? () => update(() => party--) : null, icon: const Icon(Icons.remove_circle_outline)),
                 Text('$party', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                IconButton(onPressed: party < 40 ? () => update(() => party++) : null, icon: const Icon(Icons.add_circle_outline)),
+                IconButton(onPressed: party < 200 ? () => update(() => party = party + 5 > 200 ? 200 : party + 5) : null, icon: const Text('+5')),
+                IconButton(onPressed: party < 200 ? () => update(() => party++) : null, icon: const Icon(Icons.add_circle_outline)),
               ]),
               Wrap(spacing: 6, children: [
                 for (var t = 1; t <= 5; t++)
@@ -350,4 +366,9 @@ class _StatusChip extends StatelessWidget {
       child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: fg)),
     );
   }
+}
+
+String tablesLabel(Map r) {
+  final t = (r['tables'] as List?) ?? const [];
+  return t.isEmpty ? 'Masa atanmadı' : 'Masa ${t.join(' + ')}';
 }

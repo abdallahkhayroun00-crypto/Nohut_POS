@@ -137,7 +137,7 @@ function drawFloor(room, onTap) {
 }
 function buildRoom() {
   drawFloor($('room'), n => {
-    S.manual = true;
+    S.manual = true; S.auto = false;
     S.tables = S.tables.includes(n) ? S.tables.filter(t => t !== n) : [...S.tables, n].sort((a, b) => a - b);
     paintRoom();
   });
@@ -161,6 +161,7 @@ function paintRoom() {
     : !S.tables.length ? 'Bu saatte boş masa yok. Başka bir saat deneyin.'
     : S.tables.length > 1 ? `Masa ${S.tables.join(' + ')} sizin için birleştirilecek. Değiştirmek için masaya dokunun.`
     : 'Sizin için uygun masayı seçtik. Değiştirmek için başka bir masaya dokunun.';
+  $('skip-table').disabled = !S.time || TABLES.every(t => S.busy.includes(t));
   paintBar();
 }
 
@@ -178,9 +179,9 @@ async function refresh() {
 }
 
 function setParty(n) {
-  S.party = Math.max(1, Math.min(20, n));
+  S.party = Math.max(1, Math.min(99, n));
   $('party').value = $('party').textContent = S.party;
-  $('less').disabled = S.party <= 1; $('more').disabled = S.party >= 20;
+  $('less').disabled = S.party <= 1; $('more').disabled = S.party >= 99;
   $('party-note').textContent = S.party >= 9 ? 'kişi · büyük gruplar için sizi arayabiliriz' : 'kişi';
   if (!S.manual && S.time) suggest();
   paintRoom();
@@ -231,7 +232,7 @@ function goStep(n, scroll = true) {
   if (scroll) $('stepper').scrollIntoView({block: 'start', behavior: 'smooth'});
 }
 function paintReview() {
-  $('review').replaceChildren(...[['Gün', dayLabel(S.date)], ['Saat', S.time], ['Kişi', S.party], ['Masa', S.tables.join(' + ')]]
+  $('review').replaceChildren(...[['Gün', dayLabel(S.date)], ['Saat', S.time], ['Kişi', S.party], ['Masa', S.auto ? 'Restoran seçecek' : S.tables.join(' + ')]]
     .flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: String(v)})]));
   const food = foodList();
   $('review-food').replaceChildren(...food.map(f => el('li', {}, el('span', {textContent: `${f.qty} × ${f.name}`}), el('span', {textContent: tl(priceOf(f.name) * f.qty)}))));
@@ -251,6 +252,7 @@ async function submit(e) {
   try {
     const r = await api({action: 'create', token, slot: `${S.date}T${S.time}`, name, phone, party: S.party,
       tables: S.tables, join: S.tables.length > 1, food: foodList()});
+    S.auto = false;
     sessionStorage.removeItem('nohut-pending-token');
     localStorage.setItem('nohut-reservation', JSON.stringify({token, ref: r.reference, phone}));
     access = {token, ref: r.reference, phone};
@@ -406,6 +408,8 @@ function switchView(v) {
 function init() {
   buildDays(); buildTimes(); buildRoom(); buildMenu(); setParty(2); paintRoom(); goStep(1, false);
   $('back').onclick = () => goStep(Math.max(1, S.step - 1));
+  // Skip the table choice: the free tables we suggest are sent, staff may move them.
+  $('skip-table').onclick = () => { suggest(); S.auto = true; paintRoom(); if (stepReady(2)) goStep(3); };
   $('less').onclick = () => setParty(S.party - 1);
   $('more').onclick = () => setParty(S.party + 1);
   $('book').onsubmit = submit;

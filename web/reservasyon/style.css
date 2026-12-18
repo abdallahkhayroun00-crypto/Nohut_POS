@@ -202,3 +202,6 @@ dialog::backdrop{background:rgba(18,62,48,.45)}
 .select{width:100%;border:0;border-bottom:2px solid var(--line);background:transparent;padding:10px 2px;font-size:18px}
 .sheet-body .floor{margin:6px 0 4px}
 [hidden]{display:none!important}
+
+.wide-ghost{width:100%;margin-top:12px;font-size:16px}
+.wide-ghost:disabled{opacity:.45;cursor:default}

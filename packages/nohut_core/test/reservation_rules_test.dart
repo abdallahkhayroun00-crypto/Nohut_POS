@@ -146,6 +146,10 @@ void main() {
     });
     test('over capacity rejected', () {
       expect(codeOf(() => engine(fixture()).decide(req([1], 3))), ReservationErrorCode.invalidCapacity);
+      // Staff may seat more than the chairs (extra chairs), and big groups.
+      expect(engine(fixture()).decide(req([1], 3, ch: BookingChannel.staff)).option.tables, [1]);
+      expect(engine(fixture()).decide(req([3], 16, ch: BookingChannel.staff)).option.tables, [3]);
+      expect(codeOf(() => engine(fixture()).decide(req([3], 201, ch: BookingChannel.staff))), ReservationErrorCode.partySize);
     });
     test('unverified capacity table is never bookable', () {
       expect(codeOf(() => engine(fixture()).decide(req([5], 1))), ReservationErrorCode.unverifiedCapacity);
@@ -189,6 +193,13 @@ void main() {
       expect(codeOf(() => engine(fixture(online: false)).decide(req([3], 2))), ReservationErrorCode.onlineDisabled);
       expect(engine(fixture(online: false)).decide(req([3], 2, ch: BookingChannel.staff)).option.tables, [3]);
       expect(codeOf(() => engine(fixture()).decide(req([3], 0))), ReservationErrorCode.partySize);
+      expect(codeOf(() => engine(fixture()).decide(req([3], 100))), ReservationErrorCode.partySize);
+    });
+    test('staff may book without a table; the website may not', () {
+      final d = engine(fixture()).decide(req([], 16, ch: BookingChannel.staff));
+      expect(d.option.tables, isEmpty);
+      expect(d.option.kind, TableOptionKind.unassigned);
+      expect(codeOf(() => engine(fixture()).decide(req([], 2))), isNot(isNull));
       expect(
           codeOf(() => engine(fixture()).decide(
               AllocationRequest(slot: slot, party: 2, tables: const [3], settingsVersion: 2))),

@@ -2367,16 +2367,17 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           label: const Text('Sipariş Al'),
         ),
       ),
+      // Owner 2026-12-18: Personel Performansı first; no Platformlar block
+      // here (Platform Yönetimi stays its own page).
+      StaffPerformanceChart(state: db, day: businessDay),
+      const SizedBox(height: 16),
       OverviewPanel(
         state: db,
         businessDay: businessDay,
         onlineWarning: _onlineDataWarning,
         onNavigate: _switch,
         onEdit: _edit,
-        platformPanel: PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
       ),
-      const SizedBox(height: 16),
-      StaffPerformanceChart(state: db, day: businessDay),
     ],
   );
 

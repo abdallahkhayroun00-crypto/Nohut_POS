@@ -32,7 +32,7 @@ const tone: Partial<Record<ReservationStatus, string>> = {
 };
 
 const tablesText = (r: Reservation) =>
-  r.tables.length > 1 ? `Masa ${r.tables.join(' + ')}` : `Masa ${r.tables[0] ?? '—'}`;
+  r.tables.length > 1 ? `Masa ${r.tables.join(' + ')}` : r.tables.length ? `Masa ${r.tables[0]}` : 'Masa atanmadı';
 const active = (r: Reservation) => ['confirmed', 'checkedIn', 'awaitingConfirmation', 'pendingAuthority', 'requested'].includes(r.status);
 
 export function todaysReservations(ctx: Ctx): Reservation[] {
@@ -145,10 +145,10 @@ export function openReservation(ctx: Ctx, r: Reservation) {
           label: 'Misafir Geldi',
           op: 'orders.create',
           primary: true,
-          onclick: () => act(ctx, 'reservation.checkIn', { reservationId: r.id }),
+          onclick: () => (r.tables.length ? act(ctx, 'reservation.checkIn', { reservationId: r.id }) : seatSheet(ctx, r)),
         })
       : null,
-    canSeat ? h('small', { class: 'muted center' }, `${tablesText(r)} açılır${lines.length ? ', ön sipariş adisyona eklenir' : ''}`) : null,
+    canSeat ? h('small', { class: 'muted center' }, `${r.tables.length ? `${tablesText(r)} açılır` : 'Masayı şimdi seçersiniz'}${lines.length ? ', ön sipariş adisyona eklenir' : ''}`) : null,
     h(
       'div',
       { class: 'res-actions' },
@@ -235,6 +235,21 @@ export function linkReservationSheet(ctx: Ctx, order: Order) {
   );
 }
 
+/** Booked without a table: pick a free one when the guest arrives. */
+function seatSheet(ctx: Ctx, r: Reservation) {
+  const open = new Set(ctx.snap.staff.orders.filter((o) => o.source === 'Masa' && o.table != null).map((o) => o.table));
+  openSheet(
+    'Misafiri hangi masaya oturtalım?',
+    h(
+      'div',
+      { class: 'res-actions' },
+      ...[1, 2, 3, 4, 5].map((t) =>
+        h('button', { type: 'button', class: 'btn', disabled: open.has(t), onclick: () => act(ctx, 'reservation.checkIn', { reservationId: r.id, table: t }) }, open.has(t) ? `Masa ${t} · dolu` : `Masa ${t}`),
+      ),
+    ),
+  );
+}
+
 function cancelSheet(ctx: Ctx, r: Reservation) {
   const reason = h('input', { class: 'input', placeholder: 'İptal nedeni', 'aria-label': 'İptal nedeni' }) as HTMLInputElement;
   const chips = h(
@@ -265,7 +280,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
   const name = h('input', { class: 'input', value: r?.name ?? '', placeholder: 'Ad Soyad' }) as HTMLInputElement;
   const date = h('input', { class: 'input', type: 'date', value: local ? istanbulDate(local) : istanbulDate(ctx.now) }) as HTMLInputElement;
   const hour = h('input', { class: 'input', type: 'time', step: 300, value: time }) as HTMLInputElement;
-  const party = h('input', { class: 'input', type: 'number', min: 1, max: 40, value: r?.party ?? 2 }) as HTMLInputElement;
+  const party = h('input', { class: 'input', type: 'number', min: 1, max: 200, inputmode: 'numeric', value: r?.party ?? 2 }) as HTMLInputElement;
   const source = h('select', { class: 'input' }, ...['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].map((v) => h('option', { value: v, selected: (r?.source ?? 'Telefon') === v }, v))) as HTMLSelectElement;
   const note = h('textarea', { class: 'input', maxlength: 300, placeholder: 'Not (isteğe bağlı)' }, r?.note ?? '') as HTMLTextAreaElement;
   // A few digits (0537) or part of the name: saved customers to pick from.
@@ -309,7 +324,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
       field('Ad Soyad *', name),
       h('div', { class: 'res-two' }, field('Tarih *', date), field('Saat *', hour)),
       field('Kişi sayısı', party),
-      h('span', { class: 'muted small' }, 'Masa(lar) *'),
+      h('span', { class: 'muted small' }, 'Masa(lar) · isterseniz boş bırakın, misafir gelince seçilir'),
       tables,
       r?.source === 'Website' ? null : field('Kaynak', source),
       note,
@@ -320,8 +335,8 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
       op: 'orders.create',
       primary: true,
       onclick: () => {
-        if (!name.value.trim() || phone.value.replace(/\D/g, '').length < 10 || !hour.value || !picked.size) {
-          report({ state: 'rejected', message: 'Telefon, ad, saat ve masa gerekli.' });
+        if (!name.value.trim() || phone.value.replace(/\D/g, '').length < 10 || !hour.value) {
+          report({ state: 'rejected', message: 'Telefon, ad ve saat gerekli.' });
           return;
         }
         void act(ctx, r ? 'reservation.edit' : 'reservation.create', {

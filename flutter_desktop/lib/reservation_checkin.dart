@@ -83,8 +83,10 @@ Json? checkInReservation(
   required String staffName,
   required String staffId,
   int? posStaffId,
+  int? table,
   required DateTime now,
 }) {
+  final chosen = table;
   final r = mutableReservation(state, reservationId) ??
       (throw const FormatException('Rezervasyon bulunamadı'));
   final status = ReservationStatus.values.byName(r['status'] as String);
@@ -105,13 +107,18 @@ Json? checkInReservation(
   } on ReservationException catch (e) {
     throw FormatException(e.message);
   }
-  final tables = [...(r['tables'] as List).cast<int>()]..sort();
-  if (tables.isEmpty) throw const FormatException('Rezervasyona masa atanmamış');
-  final table = tables.first;
-  final busy = activeTable(state, table);
+  final planned = [...((r['tables'] as List?) ?? const []).cast<int>()]..sort();
+  // A booking made without a table gets one when the guest arrives; staff
+  // may also seat a guest at another free table than planned.
+  if (planned.isEmpty && chosen == null) throw const FormatException('Misafiri oturtmak için masa seçin');
+  if (chosen != null && (chosen < 1 || chosen > reservationSettings(state).tables.length)) {
+    throw const FormatException('Masa geçersiz');
+  }
+  final seatAt = chosen ?? planned.first;
+  final busy = activeTable(state, seatAt);
   if (busy != null) {
     throw FormatException(
-        'Masa $table dolu (açık hesap #${busy['dailyNumber'] ?? busy['id']}). '
+        'Masa $seatAt dolu (açık hesap #${busy['dailyNumber'] ?? busy['id']}). '
         'Önce hesabı kapatın veya rezervasyonun masasını değiştirin.');
   }
   final lines = preorderLinesForOrder(state, r);
@@ -120,7 +127,7 @@ Json? checkInReservation(
     order = newLocalOrder(
       state: state,
       source: 'Masa',
-      table: table,
+      table: seatAt,
       productLines: lines,
       cashier: staffName,
       staffId: posStaffId,
@@ -131,7 +138,8 @@ Json? checkInReservation(
     r['orderId'] = order['id'];
   }
   r['status'] = ReservationStatus.checkedIn.name;
-  r['seatedTable'] = table;
+  if (planned.isEmpty) r['tables'] = [seatAt];
+  r['seatedTable'] = seatAt;
   r['checkedInAt'] = now.toUtc().toIso8601String();
   r['checkedInBy'] = staffId;
   if (r['preorder'] is Map && lines.isNotEmpty) {
@@ -265,8 +273,10 @@ Json linkOrderToReservation(
   (order['events'] as List).add(
       '${nowTime()} · $staffName — Rezervasyon ${r['ref']} bağlandı'
       '${lines.isEmpty ? '' : ' · ön sipariş eklendi'}');
-  final planned = (r['tables'] as List).cast<int>();
-  if (!planned.contains(order['table'])) {
+  final planned = ((r['tables'] as List?) ?? const []).cast<int>();
+  if (planned.isEmpty && order['table'] is int) {
+    r['tables'] = [order['table']];
+  } else if (!planned.contains(order['table'])) {
     _history(r, staffId, 'seatedAtOtherTable', reason: 'Masa ${order['table']}');
   }
   r['orderId'] = orderId;
@@ -631,7 +641,9 @@ Json applyStaffReservationAction(Json s, Json payload, Json staff, {required Dat
   String rid() => id is String ? id : throw const FormatException('Rezervasyon seçin');
   switch (payload['action']) {
     case 'reservation.checkIn':
-      final order = checkInReservation(s, rid(), staffName: name, staffId: staffId, posStaffId: staff['id'] as int?, now: now);
+      final t = payload['table'];
+      final order = checkInReservation(s, rid(),
+          staffName: name, staffId: staffId, posStaffId: staff['id'] as int?, table: t is int ? t : null, now: now);
       return {'ok': true, 'reservationId': id, 'orderId': ?order?['id']};
     case 'reservation.linkOrder':
       final orderId = payload['orderId'];

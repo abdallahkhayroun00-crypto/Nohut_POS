@@ -47,7 +47,7 @@ String _hhmm(Object? iso, int offset) {
 
 String _tables(Json r) {
   final t = (r['tables'] as List?)?.cast<int>() ?? const [];
-  return t.isEmpty ? 'Masa —' : 'Masa ${t.join(' + ')}';
+  return t.isEmpty ? 'Masa atanmadı' : 'Masa ${t.join(' + ')}';
 }
 
 int _preItems(Json r) => asMaps((r['preorder'] as Map?)?['lines']).fold<int>(0, (n, l) => n + ((l['qty'] as int?) ?? 0));
@@ -211,8 +211,33 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
     );
   }
 
-  void _checkIn(Json r) => widget.edit((s) =>
-      checkInReservation(s, r['id'] as String, staffName: _windowsName, staffId: _windowsActor, now: DateTime.now().toUtc()));
+  Future<void> _checkIn(Json r) async {
+    int? table;
+    if (((r['tables'] as List?) ?? const []).isEmpty) {
+      // Booked without a table: pick a free one now.
+      final count = reservationSettings(widget.state).tables.length;
+      table = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Misafiri hangi masaya oturtalım?'),
+          content: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var t = 1; t <= count; t++)
+              if (activeTable(widget.state, t) case final busy)
+                ChoiceChip(
+                  key: ValueKey('seat-table-$t'),
+                  label: Text(busy == null ? 'Masa $t' : 'Masa $t · dolu'),
+                  selected: false,
+                  onSelected: busy == null ? (_) => Navigator.pop(ctx, t) : null,
+                ),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç'))],
+        ),
+      );
+      if (table == null) return;
+    }
+    widget.edit((s) => checkInReservation(s, r['id'] as String,
+        staffName: _windowsName, staffId: _windowsActor, table: table, now: DateTime.now().toUtc()));
+  }
 
   Widget _detail(Json r) {
     final lines = asMaps((r['preorder'] as Map?)?['lines']);

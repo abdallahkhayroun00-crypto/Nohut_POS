@@ -207,6 +207,21 @@ void staffCreateTests() {
             localStart: '2027-03-02T19:30', party: 2, tables: const [1], name: 'Tek', phone: '05320000001', staffId: 'e', now: created),
         throwsA(anything));
   });
+
+  test('16 guests and no table: booked, the table is chosen at check-in', () {
+    final s = state()..['reservations'] = <dynamic>[];
+    final r = createStaffReservation(s,
+        localStart: '2027-03-02T19:30', party: 16, tables: const [], name: 'Büyük Grup', phone: '05320000009', staffId: 'emp-1', now: created);
+    expect(r['tables'], isEmpty);
+    expect(r['arrangement'], 'unassigned');
+    final serve = DateTime.parse(r['start'] as String).add(const Duration(minutes: 1));
+    expect(() => checkInReservation(s, r['id'] as String, staffName: 'Ali', staffId: 'emp-1', now: serve),
+        throwsA(isA<FormatException>()));
+    checkInReservation(s, r['id'] as String, staffName: 'Ali', staffId: 'emp-1', table: 4, now: serve);
+    expect(r['status'], 'checkedIn');
+    expect(r['tables'], [4]);
+    expect(r['seatedTable'], 4);
+  });
 }
 
 void whatsAppTests() {

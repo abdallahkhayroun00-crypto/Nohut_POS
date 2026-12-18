@@ -134,21 +134,19 @@ class OverviewPanel extends StatelessWidget {
             detail: 'Kart ${formatTry(collected.cardCents)} · iade düşülmüş',
             onTap: () => onNavigate('reports'),
           ),
+          // Unpaid in one place (owner 2026-12-18): open tables + Gel-Al
+          // balances and the Gel-Al veresiye accounts.
           _Live(
+            key: const ValueKey('overview-unpaid'),
             icon: Icons.pending_actions_outlined,
             label: 'Ödenmemiş',
-            value: formatTry(live.unpaidCents),
-            detail: live.cancelledToday == 0
-                ? 'Açık masa ve Gel-Al bakiyesi'
-                : 'Bugün ${live.cancelledToday} iptal',
-            onTap: () => onNavigate('payments'),
-          ),
-          _Live(
-            icon: Icons.menu_book_outlined,
-            label: 'Açık Hesaplar',
-            value: formatTry(accounts.fold<int>(0, (sum, a) => sum + a.dueCents)),
-            detail: '${accounts.length} müşteri · Gel-Al veresiye',
-            onTap: () => onNavigate('open-accounts'),
+            value: formatTry(live.unpaidCents + accounts.fold<int>(0, (sum, a) => sum + a.dueCents)),
+            detail: [
+              'Açık hesap ${formatTry(live.unpaidCents)}',
+              if (accounts.isNotEmpty) 'Veresiye ${formatTry(accounts.fold<int>(0, (sum, a) => sum + a.dueCents))} · ${accounts.length} müşteri',
+              if (live.cancelledToday > 0) 'Bugün ${live.cancelledToday} iptal',
+            ].join(' · '),
+            onTap: () => onNavigate(accounts.isNotEmpty && live.unpaidCents == 0 ? 'open-accounts' : 'payments'),
           ),
         ]),
         const SizedBox(height: 18),
@@ -474,6 +472,7 @@ class _SalesBreakdown extends StatelessWidget {
 
 class _Live extends StatelessWidget {
   const _Live({
+    super.key,
     required this.icon,
     required this.label,
     required this.value,

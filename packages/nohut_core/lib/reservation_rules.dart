@@ -195,7 +195,7 @@ class ReservationSettings {
     this.holdMinutes = 30,
     this.lateGraceMinutes = 15,
     this.minParty = 1,
-    this.maxParty = 12,
+    this.maxParty = 99,
     this.onlineTablePercent = 100,
     this.allowMultiTable = true,
     this.allowSeparateSeating = false,
@@ -432,7 +432,9 @@ const publicTableStateText = <PublicTableState, String>{
   PublicTableState.unavailable: 'Uygun Değil',
 };
 
-enum TableOptionKind { single, merged, separate }
+/// `unassigned`: staff booked the guest without choosing a table yet; the
+/// table is picked when the guest arrives (owner 2026-12-18).
+enum TableOptionKind { single, merged, separate, unassigned }
 
 class TableOption {
   final List<int> tables;
@@ -469,6 +471,9 @@ class AllocationRequest {
     this.settingsVersion,
   });
 }
+
+/// Largest group staff may book (phone / WhatsApp / walk-in).
+const staffMaxParty = 200;
 
 class AllocationDecision {
   final Interval interval;
@@ -649,10 +654,16 @@ class AvailabilityEngine {
     if (r.channel == BookingChannel.online && !settings.onlineEnabled) {
       throw const ReservationException(ReservationErrorCode.onlineDisabled);
     }
-    if (r.party < settings.minParty || r.party > settings.maxParty) {
+    // Staff take big groups by phone too (owner 2026-12-18: 16 was refused);
+    // the online limit only applies to the website.
+    final staff = r.channel == BookingChannel.staff;
+    if (staff ? r.party < 1 || r.party > staffMaxParty : r.party < settings.minParty || r.party > settings.maxParty) {
       throw const ReservationException(ReservationErrorCode.partySize);
     }
     final interval = intervalFor(r.slot, channel: r.channel);
+    if (staff && r.tables.isEmpty) {
+      return AllocationDecision(interval, const TableOption([], 0, TableOptionKind.unassigned));
+    }
     if (r.channel == BookingChannel.online) {
       for (final t in r.tables) {
         final spec = settings.table(t);
@@ -665,7 +676,8 @@ class AvailabilityEngine {
     if (option == null) {
       throw const ReservationException(ReservationErrorCode.invalidArrangement);
     }
-    if (_seatsKnown(option.tables) && option.seats < r.party) {
+    // Staff may squeeze a group in (extra chairs); the website may not.
+    if (!staff && _seatsKnown(option.tables) && option.seats < r.party) {
       throw const ReservationException(ReservationErrorCode.invalidCapacity);
     }
     final states =
