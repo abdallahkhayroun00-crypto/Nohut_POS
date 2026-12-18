@@ -14,7 +14,8 @@ import {
 } from './commands';
 import { asCents, categoryLabel, duration, hhmm, minutesBetween, money, orderLabel, orderLines, searchProducts } from './format';
 import type { Order, Product } from './model';
-import { type Ctx, actionButton, closeSheet, h, ic, openSheet, report, segmented } from './ui';
+import { linkReservationSheet, todaysReservations } from './reservations';
+import { type Ctx, actionButton, closeSheet, h, ic, openSheet, report, segmented, toast } from './ui';
 
 function cmdCtx(ctx: Ctx) {
   return { requestId: newRequestId(), expectedRevision: ctx.snap.revision, staffId: ctx.snap.session.employeeId };
@@ -62,6 +63,9 @@ export function totals(order: Order): HTMLElement {
   return h(
     'div',
     { class: 'totals' },
+    order.discount && order.grossCents !== undefined
+      ? h('div', {}, h('span', {}, `İndirim %${order.discount.percent}`), h('strong', {}, `−${money(order.grossCents - order.totalCents)}`))
+      : null,
     h('div', {}, h('span', {}, 'Toplam'), h('strong', {}, money(order.totalCents))),
     h('div', {}, h('span', {}, 'Ödenen'), h('strong', {}, money(order.paidCents))),
     h('div', { class: order.dueCents > 0 ? 'due' : 'paid' }, h('span', {}, 'Kalan'), h('strong', {}, money(order.dueCents))),
@@ -69,6 +73,8 @@ export function totals(order: Order): HTMLElement {
 }
 
 export function openOrder(ctx: Ctx, order: Order) {
+  const linkable = order.source === 'Masa' && !order.reservation ? todaysReservations(ctx).filter((r) => (r.status === 'confirmed' || r.status === 'checkedIn') && r.orderId == null) : [];
+  const here = linkable.find((r) => r.tables.includes(order.table ?? -1));
   const free = freeTables(ctx);
   const elapsed = minutesBetween(order.createdAt, ctx.now);
   const meta = h(
@@ -95,6 +101,11 @@ export function openOrder(ctx: Ctx, order: Order) {
         ...order.guestChecks.map((g) => h('span', { class: 'tag' }, `${g.name ?? `Kişi ${g.id}`}: ${money(g.balanceCents)}`)),
       )
     : null;
+  const resBanner = here
+    ? h('div', { class: 'res-banner' }, ic('clock', 20), h('span', { class: 'grow' }, h('strong', {}, `Bu masada ${hhmm(here.start)} rezervasyonu var`), `${here.name} · ${here.party} kişi${here.preorder?.length ? ' · ön sipariş var' : ''}`))
+    : order.reservation
+      ? h('div', { class: 'res-banner' }, ic('check', 20), h('span', { class: 'grow' }, h('strong', {}, `Rezervasyon ${order.reservation.ref}`), 'Bu adisyona bağlı'))
+      : null;
   const actions = h(
     'div',
     { class: 'action-grid' },
@@ -108,8 +119,14 @@ export function openOrder(ctx: Ctx, order: Order) {
         ctx.go(order.source === 'Masa' ? `siparis?table=${order.table}&order=${order.id}` : `siparis?gelal=${order.id}`);
       },
     }),
+    linkable.length
+      ? actionButton(ctx, { label: 'Rezervasyona Bağla', op: 'orders.create', icon: 'clock', onclick: () => linkReservationSheet(ctx, order) })
+      : null,
     order.dueCents > 0
       ? actionButton(ctx, { label: 'Ödeme Al', op: 'payments.take', icon: 'payment', onclick: () => openPayment(ctx, order) })
+      : null,
+    order.paidCents === 0 && !order.guestChecks.length
+      ? actionButton(ctx, { label: order.discount ? `İndirim %${order.discount.percent}` : 'İndirim %', op: 'payments.take', icon: 'payment', onclick: () => openDiscount(ctx, order) })
       : null,
     order.source === 'Masa'
       ? actionButton(ctx, {
@@ -149,7 +166,7 @@ export function openOrder(ctx: Ctx, order: Order) {
       onclick: () => openReceipt(ctx, order),
     }),
   );
-  openSheet(orderLabel(order), h('div', {}, meta, customer, lineRows(order), guests, totals(order)), actions);
+  openSheet(orderLabel(order), h('div', {}, resBanner, meta, customer, lineRows(order), guests, totals(order)), actions);
 }
 
 export function freeTables(ctx: Ctx): number[] {
@@ -186,6 +203,48 @@ function openMove(ctx: Ctx, order: Order, free: number[]) {
         )
       : h('p', { class: 'muted' }, 'Boş masa yok.'),
   );
+}
+
+/** Owner rule 2026-12-18: anyone who can take payment may give a % discount,
+ * with a reason; only before the first payment and without a split bill. */
+export function openDiscount(ctx: Ctx, order: Order) {
+  const gross = order.grossCents ?? order.totalCents;
+  const percent = h('input', { inputmode: 'numeric', value: String(order.discount?.percent ?? ''), placeholder: '%', 'aria-label': 'İndirim yüzdesi' }) as HTMLInputElement;
+  const reason = h('input', { value: order.discount?.reason ?? '', placeholder: 'Sebep (zorunlu)', maxlength: '120', 'aria-label': 'İndirim sebebi' }) as HTMLInputElement;
+  const preview = h('p', { class: 'muted' });
+  const body = h('div', { class: 'pay' });
+  const send = async (p: number) => {
+    const r = await ctx.send('action', { ...cmdCtx(ctx), orderId: order.id, action: 'discount', percent: p, reason: reason.value.trim() });
+    report(r);
+    if (r.state === 'confirmed') closeSheet();
+  };
+  const draw = () => {
+    const p = Number(percent.value);
+    const ok = Number.isInteger(p) && p >= 1 && p <= 100;
+    const cut = ok ? Math.round((gross * p) / 100) : 0;
+    preview.textContent = ok ? `${money(gross)} − ${money(cut)} = ${money(gross - cut)}` : 'Yüzde 1 ile 100 arasında olmalı';
+  };
+  percent.oninput = draw;
+  body.append(
+    h('div', { class: 'due-line' }, 'Ara toplam', h('strong', {}, money(gross))),
+    h('div', { class: 'pick-grid' }, ...[5, 10, 15, 20, 25, 50, 100].map((n) =>
+      h('button', { class: 'pick', type: 'button', onclick: () => { percent.value = String(n); draw(); } }, `%${n}`))),
+    h('div', { class: 'field' }, h('label', {}, 'İndirim %'), percent),
+    h('div', { class: 'field' }, h('label', {}, 'Sebep'), reason),
+    preview,
+    h('button', {
+      class: 'btn primary wide', type: 'button', disabled: !ctx.snap.posOnline,
+      onclick: async () => {
+        const p = Number(percent.value);
+        if (!Number.isInteger(p) || p < 1 || p > 100) return toast('Yüzde 1 ile 100 arasında olmalı', 'err');
+        if (reason.value.trim().length < 2) return toast('İndirim sebebini yazın', 'err');
+        await send(p);
+      },
+    }, ctx.snap.posOnline ? 'İndirimi Uygula' : 'Kasa çevrimdışı'),
+  );
+  if (order.discount) body.append(h('button', { class: 'btn wide', type: 'button', onclick: () => send(0) }, 'İndirimi Kaldır'));
+  draw();
+  openSheet('İndirim', body);
 }
 
 export function openPayment(ctx: Ctx, order: Order) {

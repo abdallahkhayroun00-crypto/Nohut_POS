@@ -249,9 +249,13 @@ class StaffPerformanceChart extends StatelessWidget {
     super.key,
     required this.state,
     required this.day,
+    this.compact = false,
   });
   final Json state;
   final String day;
+
+  /// Small card for the bottom of Genel Bakış (owner 2026-12-18).
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -270,6 +274,7 @@ class StaffPerformanceChart extends StatelessWidget {
       Color(0xff8F72B6),
       Color(0xff4D7C6D),
     ];
+    if (compact) return _compact(context, summaries, allCents, allOrders, maxCents, colors);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(19),
@@ -344,6 +349,55 @@ class StaffPerformanceChart extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _compact(BuildContext context, List<StaffOrderSummary> rows, int allCents, int allOrders, int maxCents,
+      List<Color> colors) {
+    const small = TextStyle(fontSize: 11.5, color: NohutBrand.muted);
+    return Card(
+      key: const ValueKey('staff-performance-compact'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.groups_outlined, color: NohutBrand.green, size: 18),
+            const SizedBox(width: 8),
+            const Expanded(
+                child: Text('Personel Performansı',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: NohutBrand.ink))),
+            Text('$allOrders sipariş · ${formatTry(allCents)}', style: small),
+          ]),
+          if (rows.isEmpty)
+            const Padding(padding: EdgeInsets.only(top: 8), child: Text('Bugün personel siparişi kaydedilmedi.', style: small)),
+          for (var i = 0; i < rows.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                SizedBox(
+                    width: 110,
+                    child: Text(rows[i].name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: NohutBrand.ink))),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      minHeight: 6,
+                      value: maxCents == 0 ? 0 : (rows[i].totalCents / maxCents).clamp(0.0, 1.0).toDouble(),
+                      backgroundColor: const Color(0xffEFF2ED),
+                      valueColor: AlwaysStoppedAnimation<Color>(rows[i].unassigned ? const Color(0xff97A39B) : colors[i % colors.length]),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text('${rows[i].orders} · ${formatTry(rows[i].totalCents)}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: NohutBrand.green)),
+              ]),
+            ),
+        ]),
       ),
     );
   }

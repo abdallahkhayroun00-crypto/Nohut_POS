@@ -65,9 +65,40 @@ int paymentNetCents(Json p) => p['reversed'] == true
     : cents(p['amount']) -
           asMaps(p['refunds']).fold<int>(0, (n, r) => n + cents(r['amount']));
 
+/// İndirim % (owner 2026-12-18: anyone who takes payment, with a reason).
+/// Only before the first payment and before the bill is split per person or
+/// product, so every payment and split adds up to the discounted total.
+/// `percent` 0 removes the discount.
+void applyOrderDiscount(Json o, int percent, String reason, {required String by, int? staffId}) {
+  requireLocal(o);
+  requireOpen(o);
+  if (!(o['source'] == 'Masa' || o['source'] == 'Gel-Al')) {
+    throw const FormatException('İndirim yalnız masa ve gel-al hesabında');
+  }
+  if (percent < 0 || percent > 100) throw const FormatException('İndirim %0 ile %100 arasında olmalı');
+  if (asMaps(o['payments']).any((p) => paymentNetCents(p) > 0)) {
+    throw const FormatException('Ödeme alınmış hesapta indirim değiştirilemez');
+  }
+  if (asMaps(o['guestChecks']).isNotEmpty) {
+    throw const FormatException('Hesap kişilere bölünmüş; önce bölmeyi sıfırlayın');
+  }
+  final events = o.putIfAbsent('events', () => <dynamic>[]) as List;
+  if (percent == 0) {
+    if (o.remove('discount') != null) events.add('${nowTime()} · $by — İndirim kaldırıldı');
+    return;
+  }
+  final why = reason.trim();
+  if (why.length < 2 || why.length > 120) throw const FormatException('İndirim nedeni yazın');
+  o['discount'] = {'percent': percent, 'reason': why, 'by': by, 'staffId': ?staffId, 'at': utcNow()};
+  events.add('${nowTime()} · $by — İndirim %$percent · $why');
+}
+
 void addGuest(Json o, String name) {
   requireLocal(o);
   requireOpen(o);
+  if (orderDiscountPercent(o) > 0) {
+    throw const FormatException('İndirimli hesap kişiye veya ürüne göre bölünmez; tutar girerek ödeyin');
+  }
   if (name.trim().isEmpty) throw const FormatException('Kişi adı gerekli');
   final guests = o.putIfAbsent('guestChecks', () => <dynamic>[]) as List;
   final id =
@@ -185,6 +216,11 @@ String billText(Json o) {
       if ((l.line['qty'] as int? ?? 1) > 1)
         '  ${l.line['qty']} × ${formatTry(cents(l.line['price']))}',
       ...receiptLineDetails(l.line),
+    ],
+    if (orderDiscountPercent(o) > 0) ...[
+      'Ara toplam ${formatTry(orderGrossCents(o))}',
+      'İndirim %${orderDiscountPercent(o)} ${formatTry(-orderDiscountCents(o))}',
+      if ('${(o['discount'] as Map)['reason'] ?? ''}'.isNotEmpty) '  ${(o['discount'] as Map)['reason']}',
     ],
     'Toplam ${formatTry(total)}',
     if (paid > 0) 'Ödenen ${formatTry(paid)}',

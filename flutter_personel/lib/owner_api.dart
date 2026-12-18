@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
@@ -20,7 +23,102 @@ class OwnerApi extends NohutApi {
     if (id == null) return null;
     final store = ExpenseDraftStore.forServer(id);
     store.cloudMonth = null;
+    store.sessionRequest = kIsWeb ? _ownerSession : null;
     return store;
+  }
+
+  // ---- Yönetim app in the restaurant browser (served by Windows at
+  // /yonetim-app/): the owner signs in with username + PIN; the browser
+  // keeps the LAN session cookie and every request goes to /api/owner/v1.
+  bool webSignedIn = false;
+
+  Future<Json> _webJson(String method, String path, [Json? body]) async {
+    final uri = Uri.parse(host!).replace(path: path,
+        queryParameters: method == 'GET' ? {'client': 'yonetici'} : null);
+    final r = method == 'GET'
+        ? await http.get(uri).timeout(const Duration(seconds: 10))
+        : await http.post(uri, headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body ?? const {})).timeout(const Duration(seconds: 30));
+    final decoded = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+    final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    if (r.statusCode == 401) {
+      webSignedIn = false;
+      throw const FormatException('Giriş gerekli. Kullanıcı adı ve PIN ile girin.');
+    }
+    if (r.statusCode >= 400) {
+      throw FormatException('${data['message'] ?? switch ('${data['error']}') {
+        'invalid_credentials' => 'Kullanıcı adı veya PIN hatalı.',
+        'too_many_attempts' || 'locked_out' => 'Çok fazla hatalı deneme. Biraz sonra tekrar deneyin.',
+        'owner_only' => 'Yönetim uygulaması yalnızca işletme sahibi içindir.',
+        _ => 'Bağlantı hatası',
+      }}');
+    }
+    return data;
+  }
+
+  Future<Json> _ownerSession(Json payload) async {
+    final r = await _webJson('POST', '/api/owner/v1', payload);
+    return r;
+  }
+
+  // The owner's browser session is the identity (no Personel login inside).
+  @override
+  bool get signedIn => kIsWeb ? webSignedIn : super.signedIn;
+  @override
+  bool get loginRequired => kIsWeb ? false : super.loginRequired;
+  @override
+  int? get sessionEmployeeId => kIsWeb ? int.tryParse(employeeId ?? '') : super.sessionEmployeeId;
+  @override
+  Future<Json> refreshSession() async => kIsWeb
+      ? sessionInfo = {'required': false, 'session': {'status': webSignedIn ? 'ok' : 'unknown',
+          'employeeId': int.tryParse(employeeId ?? '')}}
+      : super.refreshSession();
+
+  @override
+  Future<List<Json>> notificationFeed() async {
+    if (!kIsWeb) return super.notificationFeed();
+    final r = await _webJson('GET', '/api/notifications');
+    final raw = r['notifications'] is List ? r['notifications'] as List : const [];
+    return [
+      for (final e in raw.whereType<Map>())
+        if (e['eventId'] != null)
+          {'id': '${e['eventId']}', 'category': '${e['category'] ?? ''}',
+           'title': '${e['title'] ?? ''}', 'body': '${e['body'] ?? ''}',
+           'createdAt': '${e['createdAt'] ?? ''}', 'read': e['read'] == true},
+    ];
+  }
+
+  Future<void> _webHello() async {
+    final health = await _webJson('GET', '/api/health');
+    serverId = '${health['serverId']}';
+    final hello = await request({'operation': 'ownerHello'});
+    if (hello['ownerId'] is! int) throw const FormatException('İşletme sahibi yetkisi gerekli.');
+    employeeId = '${hello['ownerId']}';
+    ownerName = hello['ownerName'] is String ? hello['ownerName'] as String : null;
+    webSignedIn = true;
+  }
+
+  Future<String> _webDeviceId() async {
+    var id = await _ownerStorage.read(key: 'owner_web_device');
+    if (id == null || !RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(id)) {
+      final r = Random.secure();
+      id = 'web-yonetim-${List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join()}';
+      await _ownerStorage.write(key: 'owner_web_device', value: id);
+    }
+    return id;
+  }
+
+  Future<void> webLogin(String username, String pin) async {
+    host = NohutApi.webOrigin.toString();
+    final r = await _webJson('POST', '/api/auth/login', {
+      'client': 'yonetici', 'username': username.trim(), 'password': pin,
+      'deviceId': await _webDeviceId(), 'label': 'Yönetim Tarayıcı'});
+    final session = r['session'];
+    if (session is! Map || session['isOwner'] != true) {
+      try { await _webJson('POST', '/api/auth/logout', {'client': 'yonetici'}); } catch (_) {}
+      throw const FormatException('Yönetim uygulaması yalnızca işletme sahibi içindir.');
+    }
+    await _webHello();
   }
   ExpenseDraftStore? get finance {
     if (!cloudMode) return _lanFinance;
@@ -51,7 +149,7 @@ class OwnerApi extends NohutApi {
 
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
-  bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
+  bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
   /// An authenticated owner session takes precedence over an old LAN pairing.
   @override
   bool get cloudMode => cloud?.signedIn == true && cloud?.info?.isOwner == true;
@@ -61,6 +159,11 @@ class OwnerApi extends NohutApi {
   String? get sessionUser => cloudMode ? cloud!.info!.username : null;
   @override
   Future<void> restore() async {
+    if (kIsWeb) {
+      host = NohutApi.webOrigin.toString();
+      try { await _webHello(); } catch (_) { webSignedIn = false; }
+      return;
+    }
     final raw = await _ownerStorage.read(key:'owner_pairing_v1');
     if (raw == null) return;
     final data = Map<String,dynamic>.from(jsonDecode(raw) as Map);
@@ -141,6 +244,11 @@ class OwnerApi extends NohutApi {
   }
   Future<Json> request(Json payload) async {
     if (cloudMode) return _cloudRequest(payload);
+    if (kIsWeb) {
+      final r = await _ownerSession(payload);
+      if (r['ok'] != true) throw FormatException('${r['message'] ?? 'İşlem yapılamadı.'}');
+      return r;
+    }
     final f = finance;
     if (f == null || !paired) throw const FormatException('Yönetim eşleştirmesi gerekli.');
     f.host=host;
@@ -242,7 +350,7 @@ class OwnerApi extends NohutApi {
 
   @override
   Future<bool> discover() async {
-    if (!ownerLanPaired || cloudMode) return false;
+    if (kIsWeb || !ownerLanPaired || cloudMode) return false;
     RawDatagramSocket? socket;
     StreamSubscription<RawSocketEvent>? sub;
     final old = host;
@@ -298,6 +406,10 @@ class OwnerApi extends NohutApi {
   @override
   Future<void> forget() async {
     if (cloud?.info != null) { try { await cloud!.logout(); } catch (_) {} }
+    if (kIsWeb) {
+      try { await _webJson('POST', '/api/auth/logout', {'client': 'yonetici'}); } catch (_) {}
+      webSignedIn = false;
+    }
     final id=serverId;
     if(id!=null) {
       await _lanFinance?.disconnect();

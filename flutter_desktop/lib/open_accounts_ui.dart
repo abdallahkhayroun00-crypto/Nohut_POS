@@ -12,12 +12,15 @@ class OpenAccountsPanel extends StatefulWidget {
     required this.onPayOrder,
     required this.onPayAccount,
     required this.onLinkCustomer,
+    this.onPrintAccount,
     this.onCorrectDate,
   });
   final Json state;
   final ValueChanged<Json> onOpenOrder;
   final ValueChanged<Json> onPayOrder;
   final ValueChanged<List<Json>> onPayAccount;
+  /// Toplu Hesap Fişi: one non-fiscal slip for all unpaid orders.
+  final ValueChanged<PickupAccount>? onPrintAccount;
   final void Function(int orderId, String expectedDate, String date, String reason)?
       onCorrectDate;
   final void Function(int orderId, int? customerId, String? newName, String phone)
@@ -246,21 +249,32 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
                 trailing: Text(formatTry(account.dueCents),
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                 children: [
-                  if (account.key.startsWith('id:') || account.key.startsWith('phone:'))
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
-                          key: ValueKey('combined-pay-' + account.key),
-                          onPressed: account.orders.length > 1
-                              ? () => widget.onPayAccount(account.orders)
-                              : null,
-                          icon: const Icon(Icons.library_add_check),
-                          label: const Text('Tüm Siparişleri Birlikte Öde'),
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        if (widget.onPrintAccount != null)
+                          OutlinedButton.icon(
+                            key: ValueKey('account-print-' + account.key),
+                            onPressed: () => widget.onPrintAccount!(account),
+                            icon: const Icon(Icons.print_outlined),
+                            label: Text(account.orders.length > 1
+                                ? 'Tümünün Fişini Yazdır'
+                                : 'Hesap Fişi Yazdır'),
+                          ),
+                        if (account.key.startsWith('id:') || account.key.startsWith('phone:'))
+                          FilledButton.icon(
+                            key: ValueKey('combined-pay-' + account.key),
+                            onPressed: account.orders.length > 1
+                                ? () => widget.onPayAccount(account.orders)
+                                : null,
+                            icon: const Icon(Icons.library_add_check),
+                            label: const Text('Tüm Siparişleri Birlikte Öde'),
+                          ),
+                      ]),
                     ),
+                  ),
                   if (account.key.startsWith('order:'))
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 0, 16, 10),

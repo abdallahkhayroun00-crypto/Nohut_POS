@@ -59,8 +59,12 @@ Source: "{#ReleaseDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ReleaseDir}\build-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\QRPublisher\server.mjs"; DestDir: "{app}\QRPublisher"; Flags: ignoreversion
+; Phone apps for the restaurant browser (served by POS at /app/).
+Source: "{#ReleaseDir}\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+; A new release brings a complete browser app build; old files must not stay.
+Type: filesandordirs; Name: "{app}\web"
 ; Older releases started the publisher through PowerShell with
 ; ExecutionPolicy Bypass (scripts, a Start menu entry and a sign-in shortcut).
 ; POS now starts Node.js itself, so all of that is removed on upgrade.

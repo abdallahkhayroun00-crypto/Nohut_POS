@@ -118,6 +118,13 @@ function snapshot(app: 'personel' | 'yonetici'): Snapshot {
         { id: 2, staff: 'Deniz', action: 'Masa 2 → Masa 4 taşındı', table: 4, at: iso(30) },
       ],
       platformWritable: { 'Trendyol Go': true },
+      reservations: [
+        { id: 'r1', ref: 'NF-7K2Q', status: 'confirmed', start: iso(-20), party: 4, tables: [3], name: 'Örnek Misafir A.', phoneMasked: '+90 ••• ••• 00', source: 'Website', note: 'Bebek sandalyesi', contact: 'WhatsApp', preorder: [{ name: 'Falafel Tabak', qty: 2 }, { name: 'Humus Tabak', qty: 1 }, { name: 'Ayran', qty: 4 }], preorderCents: 72000 },
+        { id: 'r2', ref: 'NF-3MA1', status: 'awaitingConfirmation', start: iso(-50), party: 2, tables: [2], name: 'Örnek Misafir B.', phoneMasked: '+90 ••• ••• 11', source: 'Website', contact: 'yanıt yok' },
+        { id: 'r3', ref: 'NF-8PZ4', status: 'checkedIn', start: iso(40), party: 2, tables: [1], name: 'Örnek Misafir C.', source: 'Telefon', orderId: 1 },
+        { id: 'r4', ref: 'NF-Q2D9', status: 'confirmed', start: iso(-110), party: 8, tables: [3, 4], name: 'Örnek Doğum Günü', phoneMasked: '+90 ••• ••• 22', source: 'WhatsApp' },
+        { id: 'r5', ref: 'NF-K7W3', status: 'cancelled', start: iso(-80), party: 3, tables: [5], name: 'Örnek Misafir D.', source: 'Website' },
+      ],
     },
     shifts: [
       { employeeId: 2, employeeName: 'Deniz', start: iso(60 * 24 * 2 + 300), end: iso(60 * 24 * 2 - 180) },

@@ -1,7 +1,15 @@
+import 'dart:io' show File;
+import 'reservation_pilot.dart';
+import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
+import 'reservation_form.dart';
+import 'reservation_cloud_bridge.dart';
+import 'reservations_panel.dart';
 import 'history_entry.dart';
 import 'order_reporting.dart';
+import 'package:nohut_core/reservation_rules.dart' show ReservationException;
 import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
+import 'discount_dialog.dart';
 import 'product_customization.dart';
 import 'service_metrics.dart';
 import 'simple_settings.dart';
@@ -18,6 +26,7 @@ import 'tables_panel.dart';
 import 'finance_ui.dart';
 import 'order_alerts.dart';
 import 'staff_order_popup.dart';
+import 'event_popup.dart';
 import 'online_order_alarm.dart';
 import 'online_orders.dart';
 import 'google_business.dart';
@@ -37,7 +46,7 @@ import 'qr_publisher_client.dart';
 import 'qr_publisher_service.dart';
 
 import 'dart:convert';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -218,6 +227,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final BackupService backups;
   IncrementalSyncRuntime? _incrementalSync;
   Timer? _projectionTimer;
+  Timer? _reservationTimer;
+  bool _reservationBusy = false;
+  String? _staffMirrorSent;
+  DateTime _staffMirrorAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _projectionBusy = false;
   bool _incrementalStartupFailed = false;
   FirstSyncController? _firstSync;
@@ -277,6 +290,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Json? latestNotice;
   final Queue<Json> _staffPopupQueue = Queue<Json>();
   bool _staffPopupOpen = false;
+  final Queue<PosEvent> _eventPopupQueue = Queue<PosEvent>();
+  bool _eventRetry = false;
   bool _marketPopupOpen = false;
   final Set<String> _seenMarketPopupIds = {};
   bool orderModalOpen = false;
@@ -304,10 +319,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   ];
   // Kasa & Ödemeler lives inside Masalar & Siparişler on Windows
   // ("Ödeme Bekleyen" tab); the shared list keeps it for the Android app.
+  // Rezervasyonlar is a Windows section of its own right after Masalar &
+  // Siparişler (owner 2026-12-18); the shared Android list is unchanged.
   static final sections = [
     for (var i=0;i<managementSections.length;i++)
-      if (managementSections[i].$1 != 'payments')
+      if (managementSections[i].$1 != 'payments') ...[
         (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
+        if (managementSections[i].$1 == 'tables')
+          ('reservations', Icons.event_seat_outlined, 'Rezervasyonlar'),
+      ],
   ];
 
   @override
@@ -381,10 +401,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       store,
       onNewOrders: (orders) {
         if (!mounted) return;
-        final message = orders.length == 1
-            ? "Trendyol Go · Yeni sipariş ${orders.single['orderNumber']}"
-            : 'Trendyol Go · ${orders.length} yeni sipariş';
-        _notify(message);
+        for (final o in orders) {
+          _queueEvent(onlineOrderEvent(o, platform: 'Trendyol Go'));
+        }
       },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
@@ -407,7 +426,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     google = GoogleBusiness(
       store.filePath,
       onNewReviews: (count) {
-        if (mounted) _notify('$count yeni Google yorumu');
+        if (mounted) _queueEvent(googleReviewEvent(count));
       },
     );
     if (_runsServices) {
@@ -530,6 +549,81 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       _projectionBusy = true;
       try { await reporter.push(); } finally { _projectionBusy = false; }
     });
+    // Website reservations: pull new requests, send staff decisions.
+    _reservationTimer?.cancel();
+    _reservationTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (runtime.active) unawaited(_syncWebsiteReservations(vault));
+    });
+    unawaited(_syncWebsiteReservations(vault));
+  }
+
+  Future<void> _syncWebsiteReservations(File vault) async {
+    if (_reservationBusy || !mounted) return;
+    _reservationBusy = true;
+    try {
+      final credentials = await AgentCredentials.load(WindowsVault(vault));
+      if (credentials == null) return;
+      final transport = SupabaseAgentTransport(credentials);
+      try {
+        for (final d in pendingCloudDecisions(store.read().data)) {
+          final answer = await transport.reservationInbox(d.payload);
+          if (!mounted) return;
+          final status = '${answer['status']}';
+          _edit((s) => applyCloudDecisionResult(s, d.reservationId, status, now: DateTime.now().toUtc()));
+          if (status != 'ok') _notify('Web sitesi rezervasyonu: karar gönderilemedi ($status)', error: true);
+        }
+        final pulled = await transport.reservationInbox({'action': 'pull'});
+        final rows = pulled['rows'];
+        // Guests' phones: welcome after Misafir Geldi, thanks after the bill,
+        // then every queued notification (answers, reminders).
+        for (final e in pendingGuestEvents(store.read().data)) {
+          final status = await transport.reservationGuestEvent(e.payload);
+          if (!mounted) return;
+          if (status == 'ok' || status == 'missing') {
+            _edit((s) => markGuestEventSent(s, e.reservationId, '${e.payload['kind']}'));
+          }
+        }
+        try { await transport.flushReservationPush(); } catch (_) {}
+        // Restaurant-made bookings → guest page (minimal data), when changed
+        // or every 10 min. A failure never blocks the website inbox.
+        try {
+          final mirror = staffReservationMirror(store.read().data, now: DateTime.now().toUtc());
+          final bills = reservationBills(store.read().data, now: DateTime.now().toUtc());
+          final sig = jsonEncode([mirror, bills]);
+          if (sig != _staffMirrorSent ||
+              DateTime.now().difference(_staffMirrorAt) > const Duration(minutes: 10)) {
+            if (await transport.staffReservations(mirror, bills: bills) == 'ok') {
+              _staffMirrorSent = sig;
+              _staffMirrorAt = DateTime.now();
+            }
+          }
+        } catch (_) {}
+        if (!mounted || rows is! List) return;
+        final known = {
+          for (final r in asMaps(store.read().data['reservations']))
+            if (r['cloudId'] != null) '${r['cloudId']}'
+        };
+        final probe = copyJson(store.read().data);
+        if (mergeCloudReservations(probe, rows, now: DateTime.now().toUtc()) == 0) return;
+        _edit((s) => mergeCloudReservations(s, rows, now: DateTime.now().toUtc()));
+        final fresh = [
+          for (final r in asMaps(store.read().data['reservations']))
+            if (r['cloudId'] != null && !known.contains('${r['cloudId']}')) r
+        ];
+        if (fresh.isNotEmpty && store.read().data['settings']?['soundAlerts'] != false) {
+          queueStaffPhoneOrderSoundTwice();
+        }
+        for (final r in fresh) {
+          _queueEvent(reservationEvent(r));
+        }
+      } finally {
+        transport.close();
+      }
+    } catch (_) {
+      // Offline or not linked: retried on the next tick.
+    } finally {
+      _reservationBusy = false;
+    }
   }
 
   /// Rolls daily dashboard and report filters over at 00:00 Europe/Istanbul,
@@ -635,6 +729,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
+    _reservationTimer?.cancel();
     backups.dispose();
     marketApi.close();
     tgo.dispose();
@@ -737,50 +832,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   void _showReviewPopups() {
     if (!mounted || _pendingReviewPopups.isEmpty) return;
-    final route = ModalRoute.of(context);
-    if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
-      return; // a dialog or page is open: retry later, never interrupt it
-    }
     final events = List<Json>.from(_pendingReviewPopups);
     _pendingReviewPopups.clear();
-    final ids = {for (final e in events) '${e['eventId']}'};
-    final high = events.any((e) => e['severity'] == 'high');
-    final first = events.first;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearMaterialBanners();
-    messenger.showMaterialBanner(MaterialBanner(
-      backgroundColor: high ? const Color(0xfffbeaea) : const Color(0xffeef5ec),
-      leading: Icon(Icons.rate_review_outlined,
-          color: high ? const Color(0xffa63831) : NohutBrand.green),
-      content: Text(events.length == 1
-          ? '${first['title']}\n${first['body']}'
-          : 'Yeni Yorum · Trendyol Go\n${events.length} yeni değerlendirme'),
-      actions: [
-        TextButton(
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'shown');
-            setState(() => page = 'reviews');
-          },
-          child: const Text('Yorumu Gör'),
-        ),
-        TextButton(
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'later');
-          },
-          child: const Text('Daha Sonra'),
-        ),
-        IconButton(
-          tooltip: 'Kapat',
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'dismissed');
-          },
-          icon: const Icon(Icons.close),
-        ),
-      ],
-    ));
+    _queueEvent(reviewEvent(events));
+  }
+
+  /// Website reservations, online orders and reviews share the centred card
+  /// used for orders sent from staff phones; one at a time, never over an
+  /// open dialog (see _showNextStaffPopup).
+  void _queueEvent(PosEvent event) {
+    if (!mounted) return;
+    _eventPopupQueue.add(event);
+    _scheduleStaffPopup();
+  }
+
+  void _openEvent(PosEvent event) {
+    switch (event.kind) {
+      case 'reservation':
+        setState(() => page = 'reservations');
+      case 'online':
+        setState(() {
+          page = 'online';
+          onlinePlatform = '${event.payload['platform'] ?? 'Trendyol Go'}';
+          _onlineView++;
+        });
+      case 'review':
+        setState(() => page = 'reviews');
+      case 'google':
+        setState(() => page = 'google');
+    }
+  }
+
+  void _closeEvent(PosEvent event, bool open) {
+    if (event.kind == 'review') {
+      final ids = {for (final id in (event.payload['ids'] as List? ?? const [])) '$id'};
+      reviewSync.markDelivered(ids, open ? 'shown' : 'later');
+    }
+    if (open) _openEvent(event);
   }
 
   void _notify(String message, {bool error = false}) {
@@ -811,6 +899,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       );
       return true;
     } on FormatException catch (e) {
+      _notify(e.message, error: true);
+      return false;
+    } on ReservationException catch (e) {
       _notify(e.message, error: true);
       return false;
     } catch (e) {
@@ -869,6 +960,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     int? table,
     int? addToOrder,
     bool pickup = false,
+    bool reservation = false,
   }) async {
     menu = _currentProducts();
     if (menu.isEmpty) {
@@ -876,7 +968,35 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       return;
     }
     int? created;
+    Json? createdReservation;
     bool saveRequest(OrderRequest request) => _edit((data) {
+      if (request.source == 'Rezervasyon') {
+        // Third order type (owner 2026-12-18): a staff booking with an
+        // optional pre-order. Nothing is sold until the guest arrives.
+        if (request.lines.isNotEmpty) validateCashierDraft(data, request.lines);
+        final r = request.customer;
+        final person = asMaps(data['employees'])
+            .where((e) => e['id'] == request.staffId && e['active'] == true)
+            .firstOrNull;
+        if (person == null) {
+          throw const FormatException('Rezervasyonu alan personeli seçin.');
+        }
+        createdReservation = createStaffReservation(
+          data,
+          localStart: '${r['date']}T${r['time']}',
+          party: r['party'] as int,
+          tables: (r['tables'] as List).cast<int>(),
+          name: '${r['name']}',
+          phone: '${r['phone']}',
+          source: '${r['source'] ?? 'Telefon'}',
+          note: '${r['note'] ?? ''}',
+          contact: '${r['contact'] ?? ''}',
+          cartLines: request.lines,
+          staffId: 'emp-${person['id']}',
+          now: DateTime.now().toUtc(),
+        );
+        return;
+      }
       validateCashierDraft(data, request.lines);
       final existing = addToOrder != null
           ? mutableOrder(data, addToOrder)
@@ -941,6 +1061,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             : null,
       );
       if (request.source != 'Gel-Al') o['customer'] = request.customer;
+      linkSeatedReservation(data, o);
       created = o['id'] as int;
     });
     final request = await showDialog<OrderRequest>(
@@ -966,6 +1087,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         originalOrder: addToOrder == null
             ? null : mutableOrder(store.read().data, addToOrder),
         pickupOnly: pickup,
+        initialSource: reservation ? 'Rezervasyon' : null,
         tableOrders: {
           for (var n = 1; n <= 5; n++)
             if (activeTable(store.read().data, n) != null)
@@ -974,6 +1096,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       ),
     );
     if (request == null) return;
+    if (createdReservation case final r?) {
+      _switch('reservations');
+      _notify('Rezervasyon ${r['ref']} kaydedildi · ${r['name']} · ${r['party']} kişi.');
+      return;
+    }
     if (created != null) {
       final saved = mutableOrder(store.read().data, created!)!;
       _focusOrder(saved);
@@ -1160,8 +1287,39 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   void _showNextStaffPopup() {
-    if (!mounted || _staffPopupOpen || orderModalOpen ||
-        _staffPopupQueue.isEmpty) return;
+    if (!mounted || _staffPopupOpen || _marketPopupOpen || orderModalOpen) return;
+    if (_staffPopupQueue.isEmpty) {
+      if (_eventPopupQueue.isEmpty) return;
+      final route = ModalRoute.of(context);
+      if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
+        // A payment, order or other dialog is open: try again shortly.
+        if (!_eventRetry) {
+          _eventRetry = true;
+          Future<void>.delayed(const Duration(seconds: 3), () {
+            _eventRetry = false;
+            _scheduleStaffPopup();
+          });
+        }
+        return;
+      }
+      final event = _eventPopupQueue.removeFirst();
+      _staffPopupOpen = true;
+      showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PosEventPopup(
+          event: event,
+          onOpen: () => Navigator.pop(ctx, true),
+          onDismiss: () => Navigator.pop(ctx, false),
+        ),
+      ).then((open) {
+        _staffPopupOpen = false;
+        if (!mounted) return;
+        _closeEvent(event, open == true);
+        _scheduleStaffPopup();
+      });
+      return;
+    }
     final notice = _staffPopupQueue.removeFirst();
     _staffPopupOpen = true;
     final orderId = notice['orderId'];
@@ -1201,6 +1359,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     });
     _showOrder(order['id'] as int);
   }
+
+  void _showReservations() => _switch(nohutTestBuild ? 'tables' : 'reservations');
+
+  Widget _reservationsPage(Json db) => SizedBox(
+        height: max(620, MediaQuery.sizeOf(context).height - 170),
+        child: ReservationsPanel(
+          state: db,
+          edit: _edit,
+          now: DateTime.now().toUtc(),
+          onOpenOrder: _showOrder,
+          onOnlineRequests: () => openExternalPage(context, 'https://nohutfalafel.github.io/reservasyon/yonetim/'),
+          onOpenUrl: (url) => openExternalPage(context, url),
+          onNewReservation: _authoritative ? () => _composer(reservation: true) : null,
+        ),
+      );
 
   void _showOrder(int id) {
     if (orderModalOpen) return;
@@ -1500,6 +1673,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (selected != null && mounted) await _pay(order, productShares: selected);
   }
 
+  /// İndirim % on the bill (anyone who takes payment, reason required).
+  Future<void> _discount(Json order) async {
+    final current = orderDiscountPercent(order);
+    final result = await showDialog<(int, String)>(
+      context: context,
+      builder: (ctx) => DiscountDialog(
+        grossCents: orderGrossCents(order),
+        initialPercent: current,
+        initialReason: '${(order['discount'] as Map?)?['reason'] ?? ''}',
+      ),
+    );
+    if (result == null || !mounted) return;
+    final ok = _edit((data) {
+      final target = mutableOrder(data, order['id'] as int) ?? (throw const FormatException('Sipariş bulunamadı'));
+      applyOrderDiscount(target, result.$1, result.$2, by: 'Kasa (PC)');
+    });
+    if (ok) _notify(result.$1 == 0 ? 'İndirim kaldırıldı' : 'İndirim %${result.$1} uygulandı');
+  }
+
   Future<void> _pay(
     Json order, {
     int? guestId,
@@ -1731,6 +1923,49 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       _notify('Hesap özeti yazıcıya gönderildi. Ödeme kaydedilmedi.');
     } catch (e) {
       _notify('Ön fiş yazdırılamadı: $e', error: true);
+    }
+  }
+
+  /// Açık Hesaplar › Tümünün Fişini Yazdır: one NON-fiscal slip with every
+  /// unpaid order of the customer (different days included). Prints only.
+  Future<void> _printAccountStatement(PickupAccount account) async {
+    final settings = store.read().data['settings'] as Map?;
+    final selectedPrinter = (settings?['printerName'] ?? '').toString().trim();
+    final text = accountStatementText(account);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Toplu Hesap Fişi · ' + account.name),
+        content: SizedBox(
+          width: 330,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(account.orders.length.toString() + ' ödenmemiş sipariş tek fişte. '
+                'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
+                style: const TextStyle(color: NohutBrand.muted, fontSize: 12)),
+              const SizedBox(height: 11),
+              ReceiptPreview(text: text, settings: settings),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç')),
+          FilledButton.icon(
+            key: const ValueKey('account-print-confirm'),
+            onPressed: selectedPrinter.isEmpty ? null : () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.print_outlined, size: 18),
+            label: Text(selectedPrinter.isEmpty ? 'Yazıcı seçilmedi' : 'Yazdır')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await windowsPrint(text, selectedPrinter, settings: settings);
+      _notify('Toplu hesap fişi yazıcıya gönderildi. Ödeme kaydedilmedi.');
+    } catch (e) {
+      _notify('Toplu hesap fişi yazdırılamadı: $e', error: true);
     }
   }
 
@@ -2122,6 +2357,24 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (!nohutTestBuild && _authoritative)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event_seat_outlined),
+                        label: const Text('Rezervasyonlar'),
+                        onPressed: _showReservations,
+                      ),
+                    if (nohutTestBuild && _authoritative)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event_seat_outlined),
+                        label: const Text('Rezervasyonlar'),
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => ReservationPilot(
+                            positionsFromJson(db['floorPositions']),
+                          ),
+                        ),
+                      ),
                     if (_authoritative && (localView == 'list' || localView == 'pickup'))
                       OutlinedButton.icon(
                         icon: const Icon(Icons.history_outlined),
@@ -2191,6 +2444,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onOpenOrder: _focusOrder,
           onPayOrder: (order) => unawaited(_pay(order)),
           onPayAccount: (orders) => unawaited(_payOpenAccount(orders)),
+          onPrintAccount: (account) => unawaited(_printAccountStatement(account)),
           onCorrectDate: !_authoritative ? null : (id, before, date, reason) {
             if (_edit((state) => correctPickupAccountDate(state,
                 orderId: id, expectedDate: before, date: date, reason: reason))) {
@@ -2213,6 +2467,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         return FinancePanel(
           state: db, edit: _edit, onlineWarning: _onlineDataWarning,
           onOpenMarketTracking: () => setState(() => page = 'market-prices'));
+      case 'reservations':
+        return _reservationsPage(db);
       case 'market-prices':
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
       case 'settings':
@@ -2294,10 +2550,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onlineWarning: _onlineDataWarning,
         onNavigate: _switch,
         onEdit: _edit,
-        platformPanel: PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform')),
       ),
-      const SizedBox(height: 16),
-      StaffPerformanceChart(state: db, day: businessDay),
+      // Owner 2026-12-18: Personel and Platformlar at the end, small, side by side.
+      const SizedBox(height: 12),
+      LayoutBuilder(builder: (context, c) {
+        final staff = StaffPerformanceChart(state: db, day: businessDay, compact: true);
+        final platforms = PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform'));
+        if (c.maxWidth < 900) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [staff, const SizedBox(height: 12), platforms]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: staff),
+          const SizedBox(width: 12),
+          Expanded(child: platforms),
+        ]);
+      }),
     ],
   );
 
@@ -2483,7 +2748,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       ),
     );
 
-    final canSplitByProduct = due > 0 &&
+    final discount = orderDiscountPercent(o);
+    final canSplitByProduct = due > 0 && discount == 0 &&
         checkLines(o).any((line) => line.total > allocatedTo(o, line.key));
     final payment = Container(
       padding: const EdgeInsets.all(16),
@@ -2518,6 +2784,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             Text('Alınan: ${formatTry(paid)}',
               style: const TextStyle(color: NohutBrand.muted)),
           ]),
+          if (discount > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'İndirim %$discount · ${formatTry(-orderDiscountCents(o))} · ${(o['discount'] as Map)['reason']} '
+              '(${(o['discount'] as Map)['by']}) · Ara toplam ${formatTry(orderGrossCents(o))}',
+              key: const ValueKey('order-discount-line'),
+              style: const TextStyle(color: Color(0xff8A6A2E), fontWeight: FontWeight.w600),
+            ),
+          ],
           if (o['terminalPending'] != null) ...[
             const SizedBox(height: 12),
             const Text(
@@ -2572,7 +2847,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 icon: const Icon(Icons.done_all),
                 label: const Text('Masayı Kapat'),
               )),
-            if (canSplitByProduct || (split.isEmpty && paid == 0))
+            if (canSplitByProduct || (split.isEmpty && paid == 0 && discount == 0))
               const SizedBox(height: 8),
             Row(children: [
               if (canSplitByProduct)
@@ -2586,9 +2861,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
-              if (canSplitByProduct && split.isEmpty && paid == 0)
+              if (canSplitByProduct && split.isEmpty && paid == 0 && discount == 0)
                 const SizedBox(width: 8),
-              if (split.isEmpty && paid == 0)
+              if (split.isEmpty && paid == 0 && discount == 0)
                 Expanded(
                   child: PopupMenuButton<int>(
                     tooltip: 'Hesabı eşit böl',
@@ -2631,6 +2906,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (split.isEmpty && paid == 0 && due > 0 || discount > 0 && paid == 0)
+                  OutlinedButton.icon(
+                    key: const ValueKey('order-discount'),
+                    onPressed: () => _discount(o),
+                    icon: const Icon(Icons.percent, size: 18),
+                    label: Text(discount > 0 ? 'İndirim %$discount' : 'İndirim %'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () => _editProducts(o),
                   icon: const Icon(Icons.edit_outlined, size: 18),
@@ -2682,6 +2964,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (local && !closed)
+          ReservationLinkBar(state: store.read().data, order: o, edit: _edit, now: DateTime.now().toUtc()),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: panel(),
@@ -3502,6 +3786,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         'Port: ${lan.port}',
                         style: const TextStyle(fontSize: 14),
                       ),
+                      if (lan.running) ...[
+                        const SizedBox(height: 10),
+                        SelectableText(
+                          'Telefon adresi (sabit): ${lan.stableUrl}',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          lan.stableNameActive
+                              ? 'Wi-Fi IP değişse de bu adres aynı kalır. Olmazsa aşağıdaki IP adresini kullanın.'
+                              : 'Sabit ad şu an kapalı; aşağıdaki IP adresini kullanın.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Text(
                         'SQLite: ${store.filePath}',

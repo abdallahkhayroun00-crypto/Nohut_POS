@@ -2,6 +2,7 @@ import 'cloud_notifications.dart';
 import 'dart:async';
 import 'live_sync.dart';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:nohut_core/management_sections.dart';
@@ -17,17 +18,22 @@ import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
 import 'sales_page.dart';
+import 'browser_storage.dart';
 import 'pos_api.dart';
 import 'style.dart';
+import 'web_sign_in.dart' show WebLogin;
 import 'work_page.dart' show WorkFormat;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  useBrowserStorageIfNeeded();
   runApp(const NohutOwnerApp());
 }
 
 class NohutOwnerApp extends StatefulWidget {
-  const NohutOwnerApp({super.key});
+  const NohutOwnerApp({super.key, this.signIn});
+  /// Restaurant browser build: shared three-step sign-in (web_main.dart).
+  final Widget Function(WebLogin login)? signIn;
   @override
   State<NohutOwnerApp> createState() => _NohutOwnerAppState();
 }
@@ -65,6 +71,11 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
     title:'Nohut Yönetim',debugShowCheckedModeBanner:false,theme:NohutStyle.theme,darkTheme:NohutStyle.darkTheme,
     home: !ready ? const Scaffold(body:Center(child:CircularProgressIndicator())) :
       api.paired ? OwnerHome(controller:controller,api:api,onUnpair:()=>setState((){})) :
+      widget.signIn!=null ? widget.signIn!((user,pin) async {
+        await api.webLogin(user,pin);
+        if(mounted) setState((){});
+        await controller.refresh();
+      }) :
       _OwnerPair(api:api,onPaired:() async {
         if(mounted) setState((){});
         await controller.refresh();
@@ -112,6 +123,24 @@ class _OwnerPairState extends State<_OwnerPair> {
       if(mounted){password.clear();totp.clear();pin.clear();setState(()=>busy=false);}
     }
   }
+  Future<void> webSignIn() async {
+    if(busy)return;
+    if(user.text.trim().length<3 || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text)){
+      setState(()=>error='Kullanıcı adı ve 5 haneli PIN girin.');
+      return;
+    }
+    setState((){busy=true;error=null;});
+    try {
+      await widget.api.webLogin(user.text,pin.text);
+      if(mounted) await widget.onPaired();
+    } on FormatException catch (e) {
+      if(mounted)setState(()=>error=e.message);
+    } catch (_) {
+      if(mounted)setState(()=>error='Restoran bilgisayarına ulaşılamadı.');
+    } finally {
+      if(mounted){pin.clear();setState(()=>busy=false);}
+    }
+  }
   Future<void> pair(String raw) async {
     if(busy)return;
     setState((){busy=true;scanning=false;error=null;});
@@ -134,7 +163,26 @@ class _OwnerPairState extends State<_OwnerPair> {
         child:ListView(padding:const EdgeInsets.fromLTRB(16,16,16,24),children:[
           const NohutBrandHeader(subtitle:'İşletme sahibi paneli'),
           const SizedBox(height:18),
-          if(widget.api.cloud!=null) Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
+          if(kIsWeb) Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('Restoran Wi-Fi girişi',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+            const SizedBox(height:4),
+            Text('İşletme sahibi kullanıcı adı ve 5 haneli PIN.',style:TextStyle(color:nc.muted,fontSize:13)),
+            const SizedBox(height:12),
+            TextField(key:const ValueKey('owner-web-user'),controller:user,autocorrect:false,
+              textInputAction:TextInputAction.next,
+              decoration:const InputDecoration(labelText:'Kullanıcı adı',prefixIcon:Icon(Icons.person_outline))),
+            const SizedBox(height:10),
+            TextField(key:const ValueKey('owner-web-pin'),controller:pin,obscureText:true,maxLength:5,
+              keyboardType:TextInputType.number,onSubmitted:(_)=>webSignIn(),
+              decoration:const InputDecoration(labelText:'PIN (5 hane)',prefixIcon:Icon(Icons.lock_outline),counterText:'')),
+            FilledButton.icon(key:const ValueKey('owner-web-submit'),onPressed:busy?null:webSignIn,
+              icon:const Icon(Icons.login),label:const Text('Giriş Yap')),
+            if(busy) const Padding(padding:EdgeInsets.only(top:8),child:LinearProgressIndicator()),
+            if(error!=null) Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,
+              style:TextStyle(color:scheme.error,fontWeight:FontWeight.w600))),
+          ]))),
+          if(!kIsWeb && widget.api.cloud!=null) Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             const Text('Her yerden giriş',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
             const SizedBox(height:4),
@@ -161,8 +209,8 @@ class _OwnerPairState extends State<_OwnerPair> {
             TextButton(onPressed:busy?null:()=>setState((){newCloudDevice=!newCloudDevice;skipUnlock=true;error=null;password.clear();totp.clear();pin.clear();}),
                 child:Text(newCloudDevice?'Kullanıcı adı ve PIN ile giriş':'Yeni sahip cihazını doğrula')),
           ]))),
-          if(widget.api.cloud!=null) const SizedBox(height:12),
-          Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
+          if(!kIsWeb && widget.api.cloud!=null) const SizedBox(height:12),
+          if(!kIsWeb) Card(child:Padding(padding:const EdgeInsets.fromLTRB(16,16,16,16),child:Column(
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Row(children:[
               Icon(Icons.admin_panel_settings_outlined,color:nc.heading),
@@ -241,6 +289,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   @override
   void initState(){
     super.initState();
+    widget.controller.addListener(_checkPopups);
     unawaited(refresh());
     unawaited(loadNotifications());
     timer=Timer.periodic(const Duration(seconds:30),(_){
@@ -256,7 +305,28 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   LiveSync? live;
   @override
-  void dispose(){timer?.cancel();live?.dispose();super.dispose();}
+  void dispose(){widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();super.dispose();}
+  bool _popupOpen=false;
+  /// New booking / online order / review: the same centred card as on Windows.
+  void _checkPopups(){
+    final c=widget.controller;
+    if(!mounted||_popupOpen||c.popups.isEmpty)return;
+    final route=ModalRoute.of(context);
+    if(route!=null&&!route.isCurrent)return;
+    final e=c.popups.removeAt(0);
+    _popupOpen=true;
+    showDialog<String>(context:context,builder:(_)=>EventPopup(event:e,more:c.popups.length)).then((action){
+      _popupOpen=false;
+      if(!mounted)return;
+      if(action=='open'){
+        final cat='${e['category']}';
+        if(cat=='order.platform')go('online');
+        else if(cat.startsWith('order')||cat=='reservation')go('tables');
+        else if(cat=='review')go('reviews');
+      }
+      Future<void>.delayed(const Duration(milliseconds:300),_checkPopups);
+    });
+  }
   Future<void> refresh() async {
     if(loading)return;
     final selected=day;

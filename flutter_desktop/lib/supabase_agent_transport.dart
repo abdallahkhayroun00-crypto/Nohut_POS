@@ -241,5 +241,45 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     if (r is! Map || r['status'] != 'accepted') throw AgentTransportException('${r is Map ? r['status'] : r}');
   }
 
+  /// Website reservation inbox (`pull`, or a staff decision). The answer
+  /// carries `status`: ok, conflict, stale, reference or denied.
+  Future<Map<String, dynamic>> reservationInbox(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_inbox', {'p_payload': payload});
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return r.cast<String, dynamic>();
+  }
+
+  /// Sends queued guest notifications (Web Push) through the
+  /// `reservation-push` function. Best effort: a failure is retried next tick.
+  /// Guest notification only the POS knows about (arrived / bill closed).
+  Future<String> reservationGuestEvent(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_guest_event', {'p_payload': payload});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
+  /// Mirror of the restaurant-made bookings (see staffReservationMirror).
+  Future<String> staffReservations(List<Map<String, Object?>> rows,
+      {List<Map<String, Object?>> bills = const []}) async {
+    final r = await _rpc('nohut_agent_staff_reservations', {'p_payload': {'rows': rows, 'bills': bills}});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
+  Future<void> flushReservationPush() async {
+    HttpClientRequest? request;
+    try {
+      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/reservation-push')).timeout(timeout);
+      request.followRedirects = false;
+      request.headers.set('apikey', credentials.publishableKey);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'action': 'flush', 'token': credentials.token}));
+      final response = await request.close().timeout(timeout);
+      await response.drain<void>();
+    } on TimeoutException {
+      request?.abort();
+    } on IOException {
+      request?.abort();
+    }
+  }
+
   void close() => _client.close(force: true);
 }

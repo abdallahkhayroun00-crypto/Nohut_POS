@@ -83,10 +83,27 @@ int orderTotalCents(Json order) {
     final cancelled = cents(order['platformCancelledAmount']);
     return (total - cancelled).clamp(0, 1 << 55).toInt();
   }
-  return activeLines(order).fold<int>(0, (sum, row) {
-    final quantity = row['qty'] is num ? (row['qty'] as num).toInt() : 0;
-    return sum + cents(row['price']) * quantity;
-  });
+  return orderGrossCents(order) - orderDiscountCents(order);
+}
+
+/// Sum of the bill's lines before any discount.
+int orderGrossCents(Json order) => activeLines(order).fold<int>(0, (sum, row) {
+      final quantity = row['qty'] is num ? (row['qty'] as num).toInt() : 0;
+      return sum + cents(row['price']) * quantity;
+    });
+
+/// İndirim % on a Masa / Gel-Al bill (owner 2026-12-18): `order.discount`
+/// `{percent, reason, by, at}`; the amount follows the current lines.
+int orderDiscountPercent(Json order) {
+  final d = order['discount'];
+  if (d is! Map || !(order['source'] == 'Masa' || order['source'] == 'Gel-Al')) return 0;
+  final p = d['percent'];
+  return p is int && p > 0 && p <= 100 ? p : 0;
+}
+
+int orderDiscountCents(Json order) {
+  final p = orderDiscountPercent(order);
+  return p == 0 ? 0 : (orderGrossCents(order) * p / 100).round();
 }
 
 int orderPaidCents(Json order) {

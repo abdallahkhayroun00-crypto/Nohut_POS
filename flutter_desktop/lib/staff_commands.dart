@@ -5,6 +5,7 @@ import 'campaign_menu.dart';
 import 'operations.dart';
 import 'order_actions.dart';
 import 'pos_store.dart';
+import 'reservation_checkin.dart';
 
 class StaffConflict implements Exception {
   const StaffConflict();
@@ -163,6 +164,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
         serviceMode: '${payload['serviceMode'] ?? 'Paket'}',
         customer: pickup,
       );
+      linkSeatedReservation(s, order);
     }
     finishPickupIfSettled(order);
     recordStaffNotice(
@@ -210,6 +212,9 @@ Json submitStaffAction(PosStore store, Json payload) {
         .where((e) => e['id'] == payload['staffId'] && e['active'] == true)
         .firstOrNull;
     if (staff == null) throw const FormatException('Aktif personel seçin');
+    if ('${payload['action']}'.startsWith('reservation.')) {
+      return applyStaffReservationAction(s, payload, staff, now: DateTime.now().toUtc());
+    }
     final orderId = payload['orderId'];
     if (orderId is! int) throw const FormatException('Sipariş seçin');
     final order = mutableOrder(s, orderId);
@@ -352,6 +357,12 @@ Json submitStaffAction(PosStore store, Json payload) {
         }
         if (payload['printReceipt'] == true)
           queuePaymentReceipt(s, order, requestId: requestId);
+      case 'discount':
+        if (payload['percent'] is! int || payload['reason'] != null && payload['reason'] is! String) {
+          throw const FormatException('İndirim bilgisi geçersiz');
+        }
+        applyOrderDiscount(order, payload['percent'] as int, '${payload['reason'] ?? ''}',
+            by: by, staffId: staff['id'] as int?);
       case 'pay':
         if (payload['amountCents'] is! int ||
             !['Nakit', 'Kart'].contains(payload['method']) ||

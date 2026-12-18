@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'pos_logic.dart';
+import 'reservation_checkin.dart' show reservationBadgeForTable, reservationGroupHost;
 
 const floorDefaults = <int, Rect>{
   1: Rect.fromLTWH(.456, .130, .143, .135),
@@ -138,11 +139,13 @@ class RestaurantFloorPlan extends StatelessWidget {
                         TableStatusTile(
                           key: ValueKey('table-tile-$n'),
                           number: n,
-                          order: activeTable(state, n),
-                          minutes: activeTable(state, n) == null
-                              ? 0 : _minutes(activeTable(state, n)!),
+                          order: activeTable(state, reservationGroupHost(state, n)?.table ?? n),
+                          minutes: activeTable(state, reservationGroupHost(state, n)?.table ?? n) == null
+                              ? 0 : _minutes(activeTable(state, reservationGroupHost(state, n)?.table ?? n)!),
                           selected: selected == n,
-                          onTap: () => onTable(n),
+                          reservation: reservationGroupHost(state, n)?.label ??
+                              reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc()),
+                          onTap: () => onTable(reservationGroupHost(state, n)?.table ?? n),
                         ),
                     ],
                   );
@@ -219,7 +222,10 @@ class RestaurantFloorPlan extends StatelessWidget {
 
   Widget _table(BuildContext context, int n, double width, double height) {
     final r = positions[n] ?? floorDefaults[n]!;
-    final order = activeTable(state, n);
+    // A seated group on several tables: every one of them shows (and opens)
+    // the group's single bill on its host table.
+    final group = reservationGroupHost(state, n);
+    final order = activeTable(state, group?.table ?? n);
     final busy = order != null;
     final paid = busy && orderDueCents(order) == 0;
     final tone = TableTone.of(order);
@@ -229,13 +235,14 @@ class RestaurantFloorPlan extends StatelessWidget {
     final roomy = r.height * height >= 85 && r.width * width >= 200;
     final minutes = busy ? _minutes(order) : 0;
     final status = !busy ? 'Boş' : paid ? 'Ödendi · Masa açık' : 'Dolu';
+    final booked = group?.label ?? reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc());
     return Positioned(
       left: r.left * width,
       top: r.top * height,
       width: r.width * width,
       height: r.height * height,
       child: GestureDetector(
-        onTap: editing ? null : () => onTable(n),
+        onTap: editing ? null : () => onTable(group?.table ?? n),
         onPanUpdate: editing
             ? (details) => onMove(
                 n,
@@ -243,9 +250,10 @@ class RestaurantFloorPlan extends StatelessWidget {
               )
             : null,
         child: Tooltip(
-          message: busy
-              ? 'Masa $n · $status · Kalan ${formatTry(orderDueCents(order))}'
-              : 'Masa $n · Boş · Yeni sipariş',
+          message: (busy
+                  ? 'Masa $n · $status · Kalan ${formatTry(orderDueCents(order))}'
+                  : 'Masa $n · Boş · Yeni sipariş') +
+              (booked == null ? '' : '\n$booked'),
           child: MouseRegion(
             cursor: editing ? SystemMouseCursors.move : SystemMouseCursors.click,
             child: DecoratedBox(
@@ -280,6 +288,10 @@ class RestaurantFloorPlan extends StatelessWidget {
                             fontSize: small ? 14 : 18,
                           ),
                         ),
+                        if (booked != null) ...[
+                          const SizedBox(height: 4),
+                          ReservationChip(booked, small: small),
+                        ],
                         const SizedBox(height: 4),
                         if (!busy)
                           Row(
@@ -446,7 +458,9 @@ class TableStatusTile extends StatelessWidget {
     required this.minutes,
     required this.onTap,
     this.selected = false,
+    this.reservation,
   });
+  final String? reservation;
   final int number;
   final Json? order;
   final int minutes;
@@ -502,6 +516,10 @@ class TableStatusTile extends StatelessWidget {
                     ),
                   ])),
               ]),
+              if (reservation != null) ...[
+                const SizedBox(height: 4),
+                ReservationChip(reservation!, small: true),
+              ],
               const SizedBox(height: 4),
               Text(status, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, color: tone.ink,
@@ -527,4 +545,29 @@ class TableStatusTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Gold "Rezerve 20:30 · 4 kişi" chip on a table (never the guest's name).
+class ReservationChip extends StatelessWidget {
+  const ReservationChip(this.text, {super.key, this.small = false});
+  final String text;
+  final bool small;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(horizontal: small ? 6 : 8, vertical: 2),
+        decoration: BoxDecoration(
+            color: const Color(0xffF6E7C1),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xffD9B35F))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.event_seat_outlined, size: small ? 11 : 13, color: const Color(0xff7A5514)),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: small ? 10 : 11.5, fontWeight: FontWeight.w800, color: const Color(0xff7A5514))),
+          ),
+        ]),
+      );
 }

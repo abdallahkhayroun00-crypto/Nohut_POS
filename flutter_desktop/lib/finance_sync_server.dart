@@ -507,15 +507,31 @@ class FinanceSyncServer {
     if (key is! String) throw const FormatException('Finans erişimi kapalı.');
     final payload = await FinanceWire.open(key, serverId, 'request', envelope);
     if (_changing || generation != _generation) throw const FormatException('Finans erişimi değişti.');
+    final result = await operate(payload, serverId,
+        ownerId: access?['ownerId'], managerReports: access?['managerReports'] == true);
+    if (_changing || generation != _generation) throw const FormatException('Finans erişimi değişti.');
+    return FinanceWire.seal(key, serverId,
+      'response:' + envelope['nonce'].toString(), result);
+  }
+
+  /// The owner signed in with username + PIN in the restaurant browser
+  /// (Yönetim app at /yonetim-app/). The LAN session proves who it is.
+  Future<Json> handleOwnerSession(Json payload, String serverId) {
+    final owner = _owner(store.read().data);
+    return operate(payload, serverId, ownerId: owner['id'], managerReports: true);
+  }
+
+  /// One Yönetim / finance operation for an already verified caller.
+  Future<Json> operate(Json payload, String serverId, {Object? ownerId, required bool managerReports}) async {
     Json result;
     try {
-      if (access?['ownerId'] != null && _owner(store.read().data)['id'] != access?['ownerId']) {
+      if (ownerId != null && _owner(store.read().data)['id'] != ownerId) {
         throw const FormatException('Yönetici yetkisi kaldırıldı.');
       }
       final op = payload['operation'];
       if (op is String && op.startsWith('owner')) {
         final employee = _owner(store.read().data);
-        if (access?['ownerId'] != employee['id']) throw const FormatException('İşletme sahibi eşleştirmesi gerekli.');
+        if (ownerId != employee['id']) throw const FormatException('İşletme sahibi eşleştirmesi gerekli.');
         if (op == 'ownerHello') {
           result = {'ok':true,'ownerId':employee['id'],'ownerName':employee['name']};
         } else if (op == 'ownerOverview') {
@@ -612,11 +628,10 @@ class FinanceSyncServer {
         } else {
           throw const FormatException('Yönetici işlemi desteklenmiyor.');
         }
-        if (_changing || generation != _generation) throw const FormatException('Finans erişimi değişti.');
-        return await FinanceWire.seal(key,serverId,'response:' + envelope['nonce'].toString(),result);
+        return result;
       }
       if (['monthView', 'report', 'managerWrite'].contains(payload['operation']) &&
-          access?['managerReports'] != true) {
+          !managerReports) {
         throw const FormatException('Yeni yönetici finans anahtarı gerekli.');
       }
       if (payload['operation'] == 'managerWrite') {
@@ -652,9 +667,7 @@ class FinanceSyncServer {
     } on FormatException catch (e) {
       result = {'ok': false, 'error': 'invalid', 'message': e.message};
     }
-    if (_changing || generation != _generation) throw const FormatException('Finans erişimi değişti.');
-    return FinanceWire.seal(key, serverId,
-      'response:' + envelope['nonce'].toString(), result);
+    return result;
   }
 }
 

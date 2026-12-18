@@ -183,6 +183,22 @@ const syncEntityRegistry = <String, SyncEntity>{
         'do not expand, no platform customers',
   ),
 
+  // Reservations (owner 2026-12-18; PR #136). Windows is authoritative; the
+  // cloud inbox only carries requests. Phone-keyed into `customers`.
+  'reservations': SyncEntity(
+    classes: {DataClass.personalPii, DataClass.internal},
+    cloudTarget: 'reservation projection (planned)',
+    policy: 'Bookings with history; full phone stays on the PC, phones see masked; '
+        'pre-orders are never revenue',
+    status: InventoryStatus.inFlightPr,
+  ),
+  'reservationSettings': SyncEntity(
+    classes: {DataClass.internal},
+    cloudTarget: 'reservation projection (planned)',
+    policy: 'Versioned hours/tables/limits; unverified defaults keep online booking off',
+    status: InventoryStatus.inFlightPr,
+  ),
+
   // Finance and market prices.
   'manualDailyPlatformSales': SyncEntity(
     classes: {DataClass.financial}, cloudTarget: null,

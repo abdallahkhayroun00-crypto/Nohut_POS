@@ -4,17 +4,24 @@ import 'package:flutter/material.dart';
 
 import 'home.dart';
 import 'pair_page.dart';
+import 'browser_storage.dart';
 import 'pos_api.dart';
 import 'style.dart';
+import 'web_sign_in.dart' show WebLogin;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  useBrowserStorageIfNeeded();
   runApp(const NohutPersonelApp());
 }
 
 /// Separate Android Flutter engine, not an embedded web page.
 class NohutPersonelApp extends StatefulWidget {
-  const NohutPersonelApp({super.key});
+  const NohutPersonelApp({super.key, this.signIn});
+
+  /// Restaurant browser build: the shared three-step sign-in replaces the
+  /// pairing page (see web_main.dart).
+  final Widget Function(WebLogin login)? signIn;
 
   @override
   State<NohutPersonelApp> createState() => _NohutPersonelAppState();
@@ -70,9 +77,16 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
                 controller: controller,
                 onUnpair: () => setState(() {}),
               )
-            : PairPage(
-                controller: controller,
-                onPaired: () => setState(() {}),
-              ),
+            : widget.signIn != null
+                ? widget.signIn!((user, pin) async {
+                    controller.api.useServer(NohutApi.webOrigin!);
+                    await controller.api.login(user, pin);
+                    await controller.refresh();
+                    if (mounted) setState(() {});
+                  })
+                : PairPage(
+                    controller: controller,
+                    onPaired: () => setState(() {}),
+                  ),
   );
 }

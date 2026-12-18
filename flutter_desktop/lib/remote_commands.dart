@@ -85,7 +85,7 @@ class _Route {
 const _routes = <String, _Route>{
   'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
   'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
-  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts'}, ttl: Duration(minutes: 15)),
+  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: Duration(minutes: 15)),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
   'close_order': _Route('orders.release', 'action', actions: {'close'}),

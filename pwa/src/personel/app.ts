@@ -8,6 +8,7 @@ import { menuScreen } from '../shared/menu';
 import type { Order } from '../shared/model';
 import { composer, openOrder, openReceipt, tableNumbers } from '../shared/orders';
 import { profileScreen } from '../shared/profile';
+import { reservationForm, reservationsScreen, todaysReservations } from '../shared/reservations';
 import type { AppDef } from '../shared/runtime';
 import { manualEditor, type ManualKind, type ManualDraft } from './manual-work-editor';
 import { type Ctx, actionButton, empty, h, ic, kpi, openSheet, report, section, segmented } from '../shared/ui';
@@ -34,6 +35,9 @@ function masalar(ctx: Ctx) {
       h('span', {}, h('strong', {}, String(busy)), ' dolu'),
       h('span', {}, h('strong', {}, String(tables.length - busy)), ' boş'),
       h('button', { type: 'button', class: 'link', onclick: () => ctx.go('siparisler') }, h('strong', {}, String(pickups.length)), ' Gel-Al'),
+      todaysReservations(ctx).length
+        ? h('button', { type: 'button', class: 'link', onclick: () => ctx.go('rezervasyon') }, h('strong', {}, String(todaysReservations(ctx).length)), ' rezervasyon')
+        : null,
     ),
     floorPlan(ctx, byTable),
     pickups.length
@@ -429,6 +433,7 @@ function bildirimler(ctx: Ctx) {
 
 function daha(ctx: Ctx) {
   const items: [string, string, string, string?][] = [
+    ['rezervasyon', 'Rezervasyonlar', 'clock', 'tables.view'],
     ['maas', 'Maaş & Avans', 'wallet', 'payroll.self.view'],
     ['menu', 'Menü & Kampanya', 'menu', 'menu.view'],
     ['fisler', 'Fişler', 'receipt', 'receipts.print'],
@@ -461,7 +466,7 @@ export const personel: AppDef = {
     ];
   },
   navOf(route) {
-    return ({ siparis: 'siparisler', maas: 'daha', menu: 'daha', fisler: 'daha', bildirimler: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route;
+    return ({ siparis: 'siparisler', rezervasyon: 'daha', maas: 'daha', menu: 'daha', fisler: 'daha', bildirimler: 'daha', profil: 'daha' } as Record<string, string>)[route] ?? route;
   },
   screen(route, params, ctx) {
     switch (route) {
@@ -471,18 +476,28 @@ export const personel: AppDef = {
         return {
           title: 'Siparişler',
           action: h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn small gold',
-              disabled: !ctx.can('orders.create'),
-              onclick: () => {
-                pickupTarget = null;
-                ctx.go('siparis?gelal=new');
+            'span',
+            { class: 'head-actions' },
+            h(
+              'button',
+              { type: 'button', class: 'btn small', disabled: !ctx.can('orders.create'), onclick: () => reservationForm(ctx) },
+              ic('plus', 16),
+              'Rezervasyon',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn small gold',
+                disabled: !ctx.can('orders.create'),
+                onclick: () => {
+                  pickupTarget = null;
+                  ctx.go('siparis?gelal=new');
+                },
               },
-            },
-            ic('plus', 16),
-            'Gel-Al',
+              ic('plus', 16),
+              'Gel-Al',
+            ),
           ),
           body: siparisler(ctx),
         };
@@ -517,6 +532,8 @@ export const personel: AppDef = {
         return { title: 'Mesailerim', body: mesai(ctx) };
       case 'daha':
         return { title: 'Daha Fazla', body: daha(ctx) };
+      case 'rezervasyon':
+        return { title: 'Rezervasyonlar', back: 'daha', body: reservationsScreen(ctx) };
       case 'maas':
         return { title: 'Maaş & Avans', back: 'daha', body: maas(ctx) };
       case 'menu':
