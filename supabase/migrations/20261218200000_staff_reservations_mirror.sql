@@ -2,9 +2,15 @@
 -- become findable on the guest page (owner 2026-12-18, card "Yes, minimal
 -- data"). Windows mirrors ONLY number, time, party, tables, status and a
 -- keyed hash of the phone. No name, no raw phone is stored in the cloud.
-select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'nohut_phone_pepper',
-  'HMAC key for staff booking phone hashes')
- where not exists (select 1 from vault.secrets where name = 'nohut_phone_pepper');
+-- The HMAC key lives in Supabase Vault (created here where Vault exists;
+-- plain Postgres CI has no Vault, so phone hashing is refused there).
+do $v$ begin
+  if to_regnamespace('vault') is not null then
+    execute $q$select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'nohut_phone_pepper',
+      'HMAC key for staff booking phone hashes')
+     where not exists (select 1 from vault.secrets where name = 'nohut_phone_pepper')$q$;
+  end if;
+end $v$;
 
 create table nohut_private.staff_reservations (
   restaurant_id uuid not null references nohut_private.restaurants(restaurant_id),
@@ -18,13 +24,19 @@ create table nohut_private.staff_reservations (
   primary key (restaurant_id, ref));
 create index staff_reservations_phone on nohut_private.staff_reservations (phone_hash) where phone_hash is not null;
 alter table nohut_private.staff_reservations enable row level security;
-revoke all on nohut_private.staff_reservations from public, anon, authenticated;
+alter table nohut_private.staff_reservations force row level security;
+revoke all on nohut_private.staff_reservations from public, anon, authenticated, service_role;
 
 create function nohut_private.phone_hash(ph text) returns text
-language sql stable security definer set search_path = '' as $$
-  select encode(extensions.hmac(ph, (select decrypted_secret from vault.decrypted_secrets
-    where name = 'nohut_phone_pepper' limit 1), 'sha256'), 'hex')
-$$;
+language plpgsql stable security definer set search_path = '' as $$
+declare k text;
+begin
+  if to_regnamespace('vault') is not null then
+    execute $q$select decrypted_secret from vault.decrypted_secrets where name = 'nohut_phone_pepper' limit 1$q$ into k;
+  end if;
+  if k is null or k = '' then raise exception 'phone_pepper_missing' using errcode = '55000'; end if;
+  return encode(extensions.hmac(ph, k, 'sha256'), 'hex');
+end $$;
 revoke all on function nohut_private.phone_hash(text) from public, anon, authenticated;
 
 -- Windows sends the whole current set (bookings from 2 days ago onwards);
