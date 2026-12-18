@@ -16,8 +16,10 @@ create table nohut_private.reservation_push_outbox(
   created_at timestamptz not null default now(),
   claimed_at timestamptz);
 alter table nohut_private.reservation_push_subs enable row level security;
+alter table nohut_private.reservation_push_subs force row level security;
 alter table nohut_private.reservation_push_outbox enable row level security;
-revoke all on nohut_private.reservation_push_subs, nohut_private.reservation_push_outbox from public, anon, authenticated;
+alter table nohut_private.reservation_push_outbox force row level security;
+revoke all on nohut_private.reservation_push_subs, nohut_private.reservation_push_outbox from public, anon, authenticated, service_role;
 
 create function nohut_private.reservation_push_queue() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -89,11 +91,13 @@ grant execute on function public.nohut_reservation_push_subscribe(jsonb), public
 -- once by the operator, never in the repo):
 --   select vault.create_secret('<public>', 'nohut_vapid_public');
 --   select vault.create_secret('<private>', 'nohut_vapid_private');
+-- plpgsql so the body is only resolved when called (CI Postgres has no Vault).
 create function public.nohut_reservation_push_keys() returns jsonb
-language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object(
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return jsonb_build_object(
     'public', (select decrypted_secret from vault.decrypted_secrets where name = 'nohut_vapid_public'),
     'private', (select decrypted_secret from vault.decrypted_secrets where name = 'nohut_vapid_private'));
-$$;
+end $$;
 revoke all on function public.nohut_reservation_push_keys() from public, anon, authenticated;
 grant execute on function public.nohut_reservation_push_keys() to service_role;
