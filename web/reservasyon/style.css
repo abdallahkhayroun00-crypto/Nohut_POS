@@ -208,3 +208,13 @@ dialog::backdrop{background:rgba(18,62,48,.45)}
 
 .guide{padding-left:20px;margin:6px 0 4px;line-height:1.45}
 .guide li{margin:6px 0}
+.share-hint{text-align:center;font-size:34px;line-height:1;margin-top:10px;animation:nudge 1s ease-in-out infinite alternate}
+@keyframes nudge{to{transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.share-hint{animation:none}}
+
+.history{margin-top:22px}
+.history h3{font-size:18px;margin:0 0 8px}
+.history ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.history li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;cursor:pointer}
+.history .h-when{font-weight:700}.history .h-what{grid-row:2;color:var(--muted);font-size:15px}
+.history .state.small{grid-row:1/3;grid-column:2;align-self:center;font-size:14px;padding:4px 10px;margin:0}

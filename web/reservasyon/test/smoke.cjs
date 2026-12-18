@@ -37,6 +37,11 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
     }
     return bad('invalid');
   });
+  await p.route('**/functions/v1/reservation-push', route => {
+    const q = JSON.parse(route.request().postData()); calls.push('push:' + q.action);
+    const items = row ? [row, {reference: '0A1B2C3D', slot: '2026-11-02T15:00:00Z', party: 3, tables: [1], state: 'confirmed', food: []}] : [];
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items})});
+  });
   const shot = async n => { if (!shots) return; await p.waitForTimeout(700); await p.screenshot({path: path.join(shots, n + '.png'), fullPage: n.endsWith('full') || n.startsWith('v3-')}); };
   await p.goto(base);
   await p.waitForSelector('.day');
@@ -101,13 +106,36 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   // Reload with the hash restores the ticket through status.
   await p.reload(); await p.waitForSelector('#ticket:not([hidden])');
   // Lookup with a wrong phone fails, with the right one works.
-  await p.evaluate(() => { localStorage.clear(); location.hash = ''; });
+  await p.evaluate(() => { localStorage.clear(); location.hash = ''; }); await p.context().clearCookies();
   await p.goto(base); await p.click('.tab >> text=Rezervasyonum');
   await p.fill('#f-ref', '3fa9c21b'); await p.fill('#f-phone', '0532 000 00 08'); await p.click('#f-go');
   await p.waitForFunction(() => document.querySelector('#error').textContent.includes('bulunamadı'));
   await p.fill('#f-phone', '+90 532 000 00 07'); await p.click('#f-go');
   await p.waitForSelector('#ticket:not([hidden])');
   await shot('v2-5-bulundu');
+  if (!(await p.isVisible('#history li'))) fail('history list');
+  // Name and phone are prefilled for the next booking.
+  await p.evaluate(() => localStorage.setItem('nohut-reservation', JSON.stringify({ref: '3FA9C21B', phone: '+905320000007', name: 'Örnek', full: 'Örnek Misafir'})));
+  await p.goto(base);
+  if (await p.inputValue('#name') !== 'Örnek Misafir' || await p.inputValue('#phone') !== '05320000007') fail('prefill ' + await p.inputValue('#name') + ' ' + await p.inputValue('#phone'));
+  // The cookie alone (what iPhone copies into a Home Screen app) restores the booking.
+  await p.evaluate(() => { localStorage.clear(); location.hash = ''; });
+  await p.goto(base); await p.click('.tab >> text=Rezervasyonum');
+  await p.waitForSelector('#ticket:not([hidden])');
+  // iPhone Safari: the notify button explains the Home Screen step with a greeting.
+  await p.evaluate(() => localStorage.setItem('nohut-reservation', JSON.stringify({ref: '3FA9C21B', phone: '+905320000007', name: 'Örnek'})));
+  const ios = await b.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: shots ? 2 : 1,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'});
+  await ios.goto(base); await ios.evaluate(() => localStorage.setItem('nohut-reservation', JSON.stringify({ref: '3FA9C21B', phone: '+905320000007', name: 'Örnek'})));
+  await ios.route('**/functions/v1/reservation-inbox', r => r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(row)}));
+  await ios.route('**/functions/v1/reservation-push', r => r.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({items: [row, {reference: '0A1B2C3D', slot: '2026-11-02T15:00:00Z', party: 3, tables: [1], state: 'confirmed', food: []}]})}));
+  await ios.reload(); await ios.click('.tab >> text=Rezervasyonum'); await ios.waitForSelector('#ticket:not([hidden])');
+  await ios.waitForSelector('#history li');
+  if (shots) { await ios.waitForTimeout(700); await ios.screenshot({path: path.join(shots, 'v4-gecmis.png'), fullPage: true}); }
+  await ios.click('#notify'); await ios.waitForSelector('dialog[open] .share-hint');
+  if (!(await ios.textContent('dialog[open] h3')).includes('Merhaba Örnek')) fail('guide greeting');
+  if (shots) { await ios.waitForTimeout(700); await ios.screenshot({path: path.join(shots, 'v4-ios-rehber.png')}); }
   const real = errors.filter(e => !/favicon|404|409/.test(e));
   if (real.length) fail('console: ' + real.join(' | '));
   console.log(process.exitCode ? 'smoke FAILED' : 'smoke OK', calls.join(','));

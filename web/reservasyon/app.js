@@ -5,7 +5,7 @@ import {CATS, MENU} from './menu.js';
 
 const API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-inbox';
 const PUSH_API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-push';
-// Public VAPID key (the private half lives only in the Supabase function secrets).
+// Public VAPID key (the private half lives only in Supabase Vault).
 const VAPID_PUBLIC = 'BPRu6Tdxlkvo_ibNvaEIPZTrykjF-Gp50n3b8SKZuxkj7UERdUChcNhUujhVhl1bkSnKpGtAlzWW5HiMvspMSng';
 const TZ = 'Europe/Istanbul';
 const OPEN_FROM = 11 * 60, LAST_START = 20 * 60 + 30, STEP = 30, HORIZON_DAYS = 28, TABLES = [1, 2, 3, 4, 5];
@@ -257,7 +257,7 @@ async function submit(e) {
       tables: S.tables, join: S.tables.length > 1, food: foodList()});
     S.auto = false;
     sessionStorage.removeItem('nohut-pending-token');
-    localStorage.setItem('nohut-reservation', JSON.stringify({token, ref: r.reference, phone}));
+    remember({token, ref: r.reference, phone, name: name.split(/\s+/)[0], full: name});
     access = {token, ref: r.reference, phone};
     history.replaceState(null, '', '#' + token);
     showTicket(r);
@@ -298,6 +298,28 @@ function showTicket(r) {
   $('notify').hidden = tone === 'no';
   if (before && before !== r.state && notifyOn) notifyChange(label);
   startPolling();
+  if (first || before !== r.state) loadHistory();
+}
+
+// Every booking on the same phone (needs this booking's token or ref + phone).
+async function loadHistory() {
+  if (!access) return;
+  try {
+    const res = await fetch(PUSH_API, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'history', ...(access.token ? {token: access.token} : {ref: access.ref, phone: access.phone})})});
+    if (!res.ok) return;
+    const items = ((await res.json()).items || []).filter(h => h.reference !== current?.reference);
+    $('h-list').replaceChildren(...items.map(h => {
+      const {date, time} = slotLocal(h.slot);
+      const [label, tone] = STATE[h.state] || [h.state, ''];
+      const li = el('li', {}, el('span', {className: 'h-when', textContent: `${dayLabel(date)} · ${time}`}),
+        el('span', {className: 'h-what', textContent: `${h.party} kişi · ${h.reference}`}),
+        el('span', {className: 'state small ' + tone, textContent: label}));
+      if (access.phone) { li.tabIndex = 0; li.role = 'button'; li.onclick = () => { access = {ref: h.reference, phone: access.phone}; reload(); scrollTo({top: 0}); }; }
+      return li;
+    }));
+    $('history').hidden = !items.length;
+  } catch { /* history is optional */ }
 }
 function ics(r) {
   const s = new Date(r.slot), e = new Date(s.getTime() + 90 * 60000), f = d => d.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
@@ -323,20 +345,45 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/.test(navigator.userAgent);
 const keyBytes = b64 => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)), c => c.charCodeAt(0));
 
+// The booking is kept in localStorage and in a cookie: iPhone copies Safari's
+// cookies into a Home Screen app when it is added, so the app opens straight
+// on this booking (no typing the number again).
+const COOKIE = 'nohut_rez';
+function remember(rec) {
+  localStorage.setItem('nohut-reservation', JSON.stringify(rec));
+  document.cookie = `${COOKIE}=${encodeURIComponent(JSON.stringify(rec))}; max-age=${60 * 86400}; path=${location.pathname.replace(/[^/]*$/, '')}; samesite=lax; secure`;
+}
+function recall() {
+  const local = JSON.parse(localStorage.getItem('nohut-reservation') || 'null');
+  if (local) return local;
+  const c = document.cookie.split('; ').find(x => x.startsWith(COOKIE + '='));
+  try { const rec = c && JSON.parse(decodeURIComponent(c.slice(COOKIE.length + 1))); if (rec) localStorage.setItem('nohut-reservation', JSON.stringify(rec)); return rec || null; }
+  catch { return null; }
+}
+
+// Android/Chrome can show the real "add to Home Screen" prompt; iPhone cannot
+// (Apple allows it only from Safari's Share menu), so there we show 2 steps.
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
 function iosGuide() {
+  const first = recall()?.name;
+  const safari = !inApp && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
   sheet((b, close) => b.append(
-    el('h3', {textContent: 'iPhone\'da bildirim almak için'}),
+    el('h3', {textContent: first ? `Merhaba ${first} 👋` : 'Merhaba 👋'}),
+    el('p', {textContent: 'iPhone, bildirimleri yalnızca ana ekrana eklenen sayfalara gönderir. Bir kez yapmanız yeterli:'}),
     el('ol', {className: 'guide'},
-      el('li', {textContent: inApp || !navigator.userAgent.includes('Safari') ? 'Bu sayfayı Safari\'de açın (sağ üstteki ⋯ veya pusula simgesi → "Safari\'de Aç").' : 'Safari\'desiniz, devam edin.'}),
-      el('li', {textContent: 'Alttaki Paylaş simgesine (kare ve ok) dokunun → "Ana Ekrana Ekle".'}),
-      el('li', {textContent: 'Ana ekrandaki Nohut Rezervasyon simgesinden açın → "Rezervasyonum" → numaranızı ve telefonunuzu yazın.'}),
-      el('li', {textContent: '"Durum değişince bana haber ver"e dokunup izin verin.'})),
-    current ? el('p', {className: 'fine', textContent: `Rezervasyon numaranız: ${current.reference}`}) : '',
-    el('div', {className: 'row'}, el('button', {type: 'button', className: 'go', textContent: 'Tamam', onclick: close}))));
+      safari ? '' : el('li', {textContent: 'Bu sayfayı Safari\'de açın (⋯ veya pusula simgesi → "Safari\'de Aç").'}),
+      el('li', {}, 'Aşağıdaki ', el('strong', {textContent: 'Paylaş'}), ' simgesine (kare ve ok ⬆︎) dokunun → ', el('strong', {textContent: 'Ana Ekrana Ekle'}), '.'),
+      el('li', {}, 'Ana ekrandaki ', el('strong', {textContent: 'Nohut Rezervasyon'}), ' simgesini açın; rezervasyonunuz kendiliğinden açılır → ',
+        el('strong', {textContent: 'Durum değişince bana haber ver'}), '.')),
+    current ? el('p', {className: 'fine', textContent: `Açılmazsa "Rezervasyonum" sekmesinde numaranız: ${current.reference}`}) : '',
+    el('div', {className: 'row'}, el('button', {type: 'button', className: 'go', textContent: 'Tamam', onclick: close})),
+    safari ? el('div', {className: 'share-hint', textContent: '⬇︎'}) : ''));
 }
 
 async function enableNotify() {
   if (isIOS && !standalone) return iosGuide();
+  if (installPrompt && !standalone) { installPrompt.prompt(); installPrompt = null; }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return showError({message: inApp ? 'Bu uygulamanın içindeki tarayıcı bildirim desteklemiyor. Sayfayı Chrome veya Safari\'de açın.'
       : 'Bu tarayıcı bildirimleri desteklemiyor. Sayfayı açık tuttuğunuzda durum kendiliğinden yenilenir.'});
@@ -441,7 +488,8 @@ async function find(e) {
   try {
     access = {ref, phone}; showTicket(await api({action: 'lookup', ref, phone}));
     // Kept on this device (also for the Home Screen app, which has its own storage).
-    if (!JSON.parse(localStorage.getItem('nohut-reservation') || 'null')?.token) localStorage.setItem('nohut-reservation', JSON.stringify({ref, phone}));
+    const old = recall();
+    if (!old?.token || old.phone !== phone) remember({ref, phone, ...(old?.phone === phone ? {name: old.name, full: old.full} : {})});
   }
   catch (err) { access = null; showError(err); }
 }
@@ -466,7 +514,10 @@ function init() {
   $('edit').onclick = openEdit;
   $('cancel').onclick = openCancel;
   $('again').onclick = () => { history.replaceState(null, '', location.pathname); current = null; S.food.clear(); buildMenu(); switchView('book'); goStep(1); };
-  const saved = JSON.parse(localStorage.getItem('nohut-reservation') || 'null');
+  const saved = recall();
+  // Name and phone are kept on this phone, so the next booking needs no typing.
+  if (saved?.full && !$('name').value) $('name').value = saved.full;
+  if (saved?.phone && !$('phone').value) $('phone').value = saved.phone.startsWith('+90') ? '0' + saved.phone.slice(3) : saved.phone;
   for (const t of document.querySelectorAll('.tab')) t.onclick = () => {
     if (t.dataset.view === 'find' && current) return switchView('ticket');
     if (t.dataset.view === 'find' && (saved?.token || saved?.ref)) { access = saved; return reload(); }
