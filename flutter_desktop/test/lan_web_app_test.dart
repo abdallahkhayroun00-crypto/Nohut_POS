@@ -69,6 +69,8 @@ void main() {
     expect((await get('/app/../secret.txt')).$2, isNot(contains('no\n')));
     expect((await get('/app/%2e%2e/secret.txt')).$1, 404);
     expect((await get('/personel/eski')).$2, contains('eski'));
+    // Old Yönetim links land on the shared sign-in with Yönetici chosen.
+    expect((await get('/yonetim-app/')).$3, '/app/?rol=yonetici');
   });
 
   test('app files are gzipped and revalidated with a 304', () async {

@@ -21,6 +21,7 @@ import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'pos_api.dart';
 import 'style.dart';
+import 'web_sign_in.dart' show WebLogin;
 import 'work_page.dart' show WorkFormat;
 
 void main() {
@@ -30,7 +31,9 @@ void main() {
 }
 
 class NohutOwnerApp extends StatefulWidget {
-  const NohutOwnerApp({super.key});
+  const NohutOwnerApp({super.key, this.signIn});
+  /// Restaurant browser build: shared three-step sign-in (web_main.dart).
+  final Widget Function(WebLogin login)? signIn;
   @override
   State<NohutOwnerApp> createState() => _NohutOwnerAppState();
 }
@@ -68,6 +71,11 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
     title:'Nohut Yönetim',debugShowCheckedModeBanner:false,theme:NohutStyle.theme,darkTheme:NohutStyle.darkTheme,
     home: !ready ? const Scaffold(body:Center(child:CircularProgressIndicator())) :
       api.paired ? OwnerHome(controller:controller,api:api,onUnpair:()=>setState((){})) :
+      widget.signIn!=null ? widget.signIn!((user,pin) async {
+        await api.webLogin(user,pin);
+        if(mounted) setState((){});
+        await controller.refresh();
+      }) :
       _OwnerPair(api:api,onPaired:() async {
         if(mounted) setState((){});
         await controller.refresh();

@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nohut_core/nohut_core.dart';
 
 import 'manager_finance.dart';
+import 'pos_api.dart' show NohutApi;
 
 /// Secure, restaurant-scoped outbox and cached quick expenses. An operation
 /// is frozen on disk BEFORE transport and removed only after authenticated

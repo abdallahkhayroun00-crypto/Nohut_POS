@@ -32,9 +32,9 @@ class PosLanServer extends ChangeNotifier {
     : _staffHtml = staffHtml, _yoneticiHtml = yoneticiHtml,
       webRoot = webRoot ?? '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}web';
   /// Folder with the browser builds of the phone apps, next to the exe:
-  /// web/personel (served at /app/) and web/yonetim (served at /yonetim-app/).
+  /// web/personel, served at /app/ (Personel + Yönetim in one browser app).
   final String webRoot;
-  static const _webApps = {'/app/': 'personel', '/yonetim-app/': 'yonetim'};
+  static const _webApps = {'/app/': 'personel'};
   static const _webTypes = {
     'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8', 'mjs': 'text/javascript; charset=utf-8',
     'json': 'application/json', 'wasm': 'application/wasm', 'png': 'image/png', 'ico': 'image/x-icon',
@@ -50,6 +50,13 @@ class PosLanServer extends ChangeNotifier {
   /// Serves one file of a browser app. Restaurant network only; no path
   /// can leave the app folder.
   Future<bool> _serveWebApp(HttpRequest request, String resource) async {
+    // Personel and Yönetim are one app now; old Yönetim links open its sign-in.
+    if ((resource == '/yonetim-app' || resource.startsWith('/yonetim-app/')) && webAppInstalled('personel')) {
+      request.response.statusCode = HttpStatus.movedTemporarily;
+      request.response.headers.set(HttpHeaders.locationHeader, '/app/?rol=yonetici');
+      await request.response.close();
+      return true;
+    }
     for (final e in _webApps.entries) {
       final prefix = e.key;
       if (resource != prefix.substring(0, prefix.length - 1) && !resource.startsWith(prefix)) continue;
