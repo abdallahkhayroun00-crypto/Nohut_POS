@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'activation_page.dart';
 import 'pos_api.dart';
@@ -212,6 +214,14 @@ class _PairPageState extends State<PairPage> {
                 icon: const Icon(Icons.key_outlined),
                 label: const Text('İlk kez mi? Aktivasyon kodum var'),
               ),
+              // Restaurant browser: the owner opens the Yönetim app (same PC).
+              if (kIsWeb)
+                TextButton.icon(
+                  key: const ValueKey('open-yonetim-web'),
+                  onPressed: () => launchUrl(Uri.parse('/yonetim-app/'), webOnlyWindowName: '_self'),
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: const Text('İşletme sahibi misiniz? Yönetim girişi'),
+                ),
               const SizedBox(height: 12),
               Text('Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır; internet gerekmez. '
                 'Gün içinde uygulama kilitlenirse yalnızca PIN’inizi girersiniz.',

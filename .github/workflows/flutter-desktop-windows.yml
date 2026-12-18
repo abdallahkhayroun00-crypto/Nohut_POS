@@ -118,7 +118,7 @@ jobs:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
-      - name: Build the Personel app for restaurant browsers (served at /app/)
+      - name: Build the Personel and Yönetim apps for restaurant browsers (/app/, /yonetim-app/)
         working-directory: flutter_personel
         shell: pwsh
         run: |
@@ -130,6 +130,13 @@ jobs:
           Copy-Item -Path 'build/web/*' -Destination $dest -Recurse -Force
           if (-not (Test-Path -LiteralPath (Join-Path $dest 'index.html'))) { throw 'Personel web index.html missing' }
           if (-not (Test-Path -LiteralPath (Join-Path $dest 'canvaskit/canvaskit.wasm'))) { throw 'Local CanvasKit missing (must work without internet)' }
+          # Yönetim app (owner) at /yonetim-app/
+          flutter build web -t lib/manager_main.dart --release --no-web-resources-cdn --base-href /yonetim-app/
+          if ($LASTEXITCODE -ne 0) { throw 'Yönetim web build failed' }
+          $owner = '../flutter_desktop/build/windows/x64/runner/Release/web/yonetim'
+          New-Item -ItemType Directory -Path $owner -Force | Out-Null
+          Copy-Item -Path 'build/web/*' -Destination $owner -Recurse -Force
+          if (-not (Test-Path -LiteralPath (Join-Path $owner 'index.html'))) { throw 'Yönetim web index.html missing' }
       - name: Bundle the Visual C++ runtime
         shell: pwsh
         run: |

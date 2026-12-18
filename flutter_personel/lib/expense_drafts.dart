@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:nohut_core/finance_wire.dart';
@@ -29,6 +28,12 @@ class ExpenseDraftStore extends ChangeNotifier {
   /// Full-cloud owner: the month comes from the authorised cloud projection
   /// instead of the LAN Windows channel (set by the owner API).
   Future<Map<String, dynamic>> Function(String month)? cloudMonth;
+  /// Yönetim app in the restaurant browser: the owner's LAN session carries
+  /// each request (POST /api/owner/v1) instead of the paired owner key.
+  Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)? sessionRequest;
+  static const _sessionSecret = 'lan-session';
+  Future<String?> _secret() async =>
+      sessionRequest != null ? _sessionSecret : await storage.read(key: accessKey);
   bool syncing = false;
   String? syncError;
   DateTime? lastSync;
@@ -55,7 +60,7 @@ class ExpenseDraftStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> configured() async => await storage.read(key: accessKey) != null;
+  Future<bool> configured() async => await _secret() != null;
 
   Future<void> disconnect() async {
     host = null;
@@ -110,6 +115,8 @@ class ExpenseDraftStore extends ChangeNotifier {
 
   Future<Map<String, dynamic>> _send(String secret, Uri uri,
       Map<String, dynamic> payload) async {
+    final viaSession = sessionRequest;
+    if (viaSession != null) return viaSession(payload);
     final envelope = await FinanceWire.seal(secret, serverId, 'request', payload);
     final client = _client ?? http.Client();
     final http.Response response;
@@ -192,7 +199,7 @@ class ExpenseDraftStore extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _managerRequest(Map<String, dynamic> payload) async {
-    final secret = await storage.read(key: accessKey);
+    final secret = await _secret();
     final uri = Uri.tryParse(host ?? '');
     if (secret == null || uri == null || !_local(uri)) {
       throw const FormatException('Windows bağlantısı ve yönetici finans anahtarı gerekli.');
@@ -224,10 +231,12 @@ class ExpenseDraftStore extends ChangeNotifier {
   });
 
   bool _local(Uri uri) {
-    final b = InternetAddress.tryParse(uri.host)?.rawAddress;
-    return uri.scheme == 'http' && uri.userInfo.isEmpty && b != null &&
-      b.length == 4 && (b[0] == 10 || (b[0] == 192 && b[1] == 168) ||
-        (b[0] == 172 && b[1] >= 16 && b[1] <= 31));
+    final parts = uri.host.split('.');
+    final b = [for (final p in parts) int.tryParse(p) ?? -1];
+    return uri.scheme == 'http' && uri.userInfo.isEmpty && b.length == 4 &&
+      b.every((v) => v >= 0 && v <= 255) &&
+      (b[0] == 10 || (b[0] == 192 && b[1] == 168) ||
+        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || uri.host == '127.0.0.1');
   }
 
   Future<void> sync({bool force = false}) async {
@@ -240,7 +249,7 @@ class ExpenseDraftStore extends ChangeNotifier {
     notifyListeners();
     try {
       await exclusive(() async {
-        final secret = await storage.read(key: accessKey);
+        final secret = await _secret();
         if (secret == null) return;
         final endpoint = uri.replace(path: '/api/finance/v1', query: '');
         var entries = await read();

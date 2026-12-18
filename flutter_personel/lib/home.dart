@@ -1476,7 +1476,7 @@ class EventPopup extends StatelessWidget {
     final (icon, label) = kind(cat);
     final urgent = const {'reservation', 'order.platform', 'print.error', 'payment.error'}.contains(cat);
     final ink = urgent ? const Color(0xff8A5000) : const Color(0xff2E7D4F);
-    final canOpen = cat == 'reservation' || cat.startsWith('order');
+    final canOpen = cat == 'reservation' || cat.startsWith('order') || cat == 'review';
     return AlertDialog(
       key: const ValueKey('event-popup'),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -1508,7 +1508,7 @@ class EventPopup extends StatelessWidget {
               key: const ValueKey('event-popup-open'),
               onPressed: () => Navigator.pop(context, 'open'),
               icon: Icon(icon),
-              label: Text(cat == 'reservation' ? 'Rezervasyonlar' : 'Siparişler')),
+              label: Text(cat == 'reservation' ? 'Rezervasyonlar' : cat == 'review' ? 'Yorumlar' : 'Siparişler')),
       ],
     );
   }

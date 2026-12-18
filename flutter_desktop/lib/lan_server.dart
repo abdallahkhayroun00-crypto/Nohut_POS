@@ -579,6 +579,38 @@ class PosLanServer extends ChangeNotifier {
       await request.response.close();
       return;
     }
+    if (request.method == 'POST' && resource == '/api/owner/v1') {
+      // Yönetim app in the restaurant browser: the owner's own LAN session
+      // (username + PIN) instead of the phone's paired owner key.
+      final gate = authGate;
+      final addr = request.connectionInfo?.remoteAddress.address ?? '';
+      if (gate == null || (!_privateIp(addr) && addr != '127.0.0.1' && addr != '::1')) {
+        _json(request.response, 403, {'error': 'lan_only'});
+        return;
+      }
+      final origin = request.headers.value('origin');
+      if (origin != null && Uri.tryParse(origin)?.authority != request.headers.value('host')) {
+        _json(request.response, 403, {'error': 'origin'});
+        return;
+      }
+      final d = gate.guard(token: _token(request), client: 'yonetici', operation: 'dashboard.view', forceRequired: true);
+      if (!d.allowed || d.context?.ok != true) {
+        _json(request.response, d.allowed ? 401 : d.status, {'error': d.allowed ? 'auth_required' : d.error});
+        return;
+      }
+      if (d.context!.isOwner != true) {
+        _json(request.response, 403, {'error': 'owner_only', 'message': 'Yönetim uygulaması yalnızca işletme sahibi içindir.'});
+        return;
+      }
+      final body = await _lanJsonBody(request, 256 * 1024);
+      if (body == null) return;
+      try {
+        _json(request.response, 200, await financeSync.handleOwnerSession(body, pairing.serverId));
+      } on FormatException catch (e) {
+        _json(request.response, 422, {'ok': false, 'error': 'invalid', 'message': e.message});
+      }
+      return;
+    }
     if (request.method == 'POST' && resource == '/api/finance/v1') {
       final addr = request.connectionInfo?.remoteAddress.address ?? '';
       if (!_privateIp(addr) && addr != '127.0.0.1') {

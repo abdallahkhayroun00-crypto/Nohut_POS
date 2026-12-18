@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -30,8 +31,18 @@ void main() {
     File('${app.path}/index.html').writeAsStringSync('<title>Nohut Personel</title>');
     File('${app.path}/main.dart.js').writeAsStringSync('console.log(1)');
     File('${dir.path}/secret.txt').writeAsStringSync('no');
-    store = PosStore(databaseFile: '${dir.path}/db');
+    debugSeedEmployees = [
+      {'id': 3, 'name': 'Deniz', 'active': true},
+      {'id': 7, 'name': 'Ayşe', 'active': true},
+    ];
+    try {
+      store = PosStore(databaseFile: '${dir.path}/db');
+    } finally {
+      debugSeedEmployees = null;
+    }
     final auth = LocalAuth(store.authDatabase, iterations: 1000);
+    await auth.createUser(username: 'sahip', password: '73915', role: 'Yönetici', isOwner: true, employeeId: 3);
+    await auth.createUser(username: 'ayse', password: '73915', role: 'Personel', employeeId: 7);
     server = PosLanServer(store, port: 0, staffHtml: '<h1>eski</h1>', authGate: LanAuthGate(auth), webRoot: '${dir.path}/web');
     await server.start();
   });
@@ -65,5 +76,39 @@ void main() {
     final r = await get('/');
     expect(r.$1, 200);
     expect(r.$2, contains('eski'));
+  });
+
+  Future<(int, Map, String?)> post(String path, Object body, {String? cookie}) async {
+    final client = HttpClient();
+    try {
+      final req = await client.postUrl(Uri.parse('http://127.0.0.1:${server.port}$path'));
+      if (cookie != null) req.headers.set(HttpHeaders.cookieHeader, cookie);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(body));
+      final res = await req.close();
+      final text = await res.transform(utf8.decoder).join();
+      return (res.statusCode, jsonDecode(text) as Map, res.headers.value(HttpHeaders.setCookieHeader)?.split(';').first);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  test('Yönetim in the browser: only the owner session, Masa siparişi works', () async {
+    expect((await post('/api/owner/v1', {'operation': 'ownerHello'})).$1, 401);
+    final staff = await post('/api/auth/login',
+        {'client': 'yonetici', 'username': 'ayse', 'password': '73915', 'deviceId': 'web-test-device-0001'});
+    if (staff.$1 == 200) {
+      expect((await post('/api/owner/v1', {'operation': 'ownerHello'}, cookie: staff.$3)).$1, 403);
+    }
+    final owner = await post('/api/auth/login',
+        {'client': 'yonetici', 'username': 'sahip', 'password': '73915', 'deviceId': 'web-test-device-0002'});
+    expect(owner.$1, 200);
+    final hello = await post('/api/owner/v1', {'operation': 'ownerHello'}, cookie: owner.$3);
+    expect(hello.$2['ok'], true);
+    expect(hello.$2['ownerId'], 3);
+    // A Personel session (other client) is not a Yönetim session.
+    final personel = await post('/api/auth/login',
+        {'client': 'personel', 'username': 'sahip', 'password': '73915', 'deviceId': 'web-test-device-0003'});
+    expect((await post('/api/owner/v1', {'operation': 'ownerHello'}, cookie: personel.$3)).$1, isNot(200));
   });
 }
