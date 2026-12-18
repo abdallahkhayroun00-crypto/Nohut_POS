@@ -1910,6 +1910,49 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     }
   }
 
+  /// Açık Hesaplar › Tümünün Fişini Yazdır: one NON-fiscal slip with every
+  /// unpaid order of the customer (different days included). Prints only.
+  Future<void> _printAccountStatement(PickupAccount account) async {
+    final settings = store.read().data['settings'] as Map?;
+    final selectedPrinter = (settings?['printerName'] ?? '').toString().trim();
+    final text = accountStatementText(account);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Toplu Hesap Fişi · ' + account.name),
+        content: SizedBox(
+          width: 330,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(account.orders.length.toString() + ' ödenmemiş sipariş tek fişte. '
+                'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
+                style: const TextStyle(color: NohutBrand.muted, fontSize: 12)),
+              const SizedBox(height: 11),
+              ReceiptPreview(text: text, settings: settings),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç')),
+          FilledButton.icon(
+            key: const ValueKey('account-print-confirm'),
+            onPressed: selectedPrinter.isEmpty ? null : () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.print_outlined, size: 18),
+            label: Text(selectedPrinter.isEmpty ? 'Yazıcı seçilmedi' : 'Yazdır')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await windowsPrint(text, selectedPrinter, settings: settings);
+      _notify('Toplu hesap fişi yazıcıya gönderildi. Ödeme kaydedilmedi.');
+    } catch (e) {
+      _notify('Toplu hesap fişi yazdırılamadı: $e', error: true);
+    }
+  }
+
   Future<void> _offerReceipt(int orderId, {String? receipt}) async {
     if (!mounted) return;
     final print = await confirmAction(
@@ -2385,6 +2428,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onOpenOrder: _focusOrder,
           onPayOrder: (order) => unawaited(_pay(order)),
           onPayAccount: (orders) => unawaited(_payOpenAccount(orders)),
+          onPrintAccount: (account) => unawaited(_printAccountStatement(account)),
           onCorrectDate: !_authoritative ? null : (id, before, date, reason) {
             if (_edit((state) => correctPickupAccountDate(state,
                 orderId: id, expectedDate: before, date: date, reason: reason))) {
