@@ -3466,14 +3466,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     integration: tgo,
     businessDay: businessDay,
     initialSource: onlinePlatform,
-    // Explicit local print for an unprinted or uncertain active ticket.
-    // Recheck live state after the operator confirmation; never requeue a confirmed ticket.
+    // Explicit local print for any accepted active ticket, also a second
+    // copy (orders are auto-confirmed now). Recheck live state after the
+    // operator confirmation; never requeue a ticket that is printing.
     onReprint: (order) async {
+      final printed = order['kitchenPrintState'] == 'Kuyruğa gönderildi';
       if (!await confirmAction(
         context,
-        'Sipariş fişini yazdır?',
-        'Önce yazıcıyı kontrol edin. Fiş zaten çıktıysa tekrar yazdırmayın.',
-        confirm: 'Kontrol Ettim · Yazdır',
+        printed ? 'Fişi tekrar yazdır?' : 'Sipariş fişini yazdır?',
+        printed
+            ? 'Bu siparişin fişi daha önce yazdırıldı. Bir kopya daha yazdırılacak.'
+            : 'Önce yazıcıyı kontrol edin. Fiş zaten çıktıysa tekrar yazdırmayın.',
+        confirm: printed ? 'Tekrar Yazdır' : 'Kontrol Ettim · Yazdır',
       )) return;
       final key = tgoOrderKey(order);
       _edit((data) {

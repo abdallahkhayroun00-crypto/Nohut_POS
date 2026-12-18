@@ -606,7 +606,7 @@ class TgoOrderCard extends StatelessWidget {
                           visualDensity: VisualDensity.compact),
                         onPressed: onReprint,
                         icon: const Icon(Icons.refresh, size: 16),
-                        label: Text(printState == 'Kontrol gerekli' ? 'Fişi Tekrar Yazdır' : 'Fiş Yazdır'),
+                        label: Text(const ['Kontrol gerekli', 'Kuyruğa gönderildi'].contains(printState) ? 'Fişi Tekrar Yazdır' : 'Fiş Yazdır'),
                       ),
                   ],
                 ),

@@ -193,16 +193,27 @@ Future<void> windowsPrint(String text, String printer, {Map? settings}) async {
         'ESC/POS için yatay kaydırma 0 olmalı; kağıdı ortalayın',
       );
     final artwork = await renderReceipt(text, settings: settings);
-    await File('${dir.path}/receipt.png').writeAsBytes(artwork.png);
-    if (transport == 'escpos')
-      await File('${dir.path}/receipt.bin')
-          .writeAsBytes(escPosReceipt(artwork));
+    // A very long slip goes out as consecutive parts (Ayarlar › Yazıcı ›
+    // Uzun fişi böl), because receipt drivers reject over-long pages.
+    final parts = await splitReceipt(
+      artwork,
+      settings: settings,
+      reference: RegExp(r'#\d+').firstMatch(text)?.group(0) ?? '',
+    );
+    final images = <String>[], raws = <String>[];
+    for (var i = 0; i < parts.length; i++) {
+      images.add('${dir.path}/receipt-${i + 1}.png');
+      await File(images.last).writeAsBytes(parts[i].png);
+      raws.add('${dir.path}/receipt-${i + 1}.bin');
+      if (transport == 'escpos')
+        await File(raws.last).writeAsBytes(escPosReceipt(parts[i]));
+    }
     await File('${dir.path}/job.json').writeAsString(
       jsonEncode({
         'printer': printer,
         'transport': transport,
-        'imagePath': '${dir.path}/receipt.png',
-        'rawPath': '${dir.path}/receipt.bin',
+        'imagePaths': images,
+        'rawPaths': raws,
         'paperWidthMm': cfg.paper,
         'printableWidthMm': cfg.width,
         'marginMm': cfg.margin,
