@@ -15,7 +15,13 @@ import 'pos_flow_render_test.dart' show click, line, onPlan, seed, shot;
 
 Json withReservations() {
   final s = seed();
-  final now = DateTime.now().toUtc();
+  // Every fixture (−10 … +190 min) must stay on today's Istanbul page, so
+  // late in the evening / just after midnight the anchor moves inside the day.
+  var now = DateTime.now().toUtc();
+  final local = now.add(const Duration(hours: 3));
+  final minute = local.hour * 60 + local.minute;
+  if (minute + 191 > 1440) now = now.subtract(Duration(minutes: minute + 191 - 1440));
+  if (minute < 11) now = now.add(Duration(minutes: 11 - minute));
   String at(int minutes) => now.add(Duration(minutes: minutes)).toIso8601String();
   Json r(String id, String ref, String status, int inMinutes, int party, List<int> tables, String name,
           {List<Json> pre = const [], String source = 'Website', String? note}) =>
