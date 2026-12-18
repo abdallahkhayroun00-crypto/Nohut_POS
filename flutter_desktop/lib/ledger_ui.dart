@@ -278,7 +278,10 @@ class LedgerLine extends StatelessWidget {
         Text(amount!, style: Ledger.figure(strong ? 17 : 15.5,
           color: amountColor ?? Ledger.ink,
           weight: strong ? FontWeight.w700 : FontWeight.w600)),
-      if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+      if (trailing != null) ...[const SizedBox(width: 12), Theme(
+        data: Theme.of(context).copyWith(visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        child: trailing!)],
     ]),
   );
 }
@@ -382,7 +385,14 @@ class LedgerTable extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => Theme(
+    // Row buttons stay compact so a ledger line keeps its rhythm.
+    data: Theme.of(context).copyWith(visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    child: _table(),
+  );
+
+  Widget _table() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _cells([

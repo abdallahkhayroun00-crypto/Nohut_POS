@@ -29,7 +29,7 @@ void main() {
         'Yoğunluk',
         'Genel Bakış',
       ]) {
-        final chip = find.widgetWithText(ChoiceChip, tab);
+        final chip = find.byKey(ValueKey('report-tab-$tab'));
         await t.ensureVisible(chip);
         await t.tap(chip);
         await t.pumpAndSettle();

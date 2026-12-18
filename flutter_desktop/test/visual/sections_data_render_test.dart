@@ -244,6 +244,18 @@ void main() {
       }
       await open('Raporlar');
       await shot(t, 'data-$name-raporlar');
+      // Not "Bu Ay": that label is also the Finans month shortcut.
+      await t.tap(find.byKey(const ValueKey('report-preset-chip-Son 30 Gün')));
+      await settle(t);
+      for (final (key, label) in const [
+        ('satislar', 'Satışlar'), ('urunler', 'Ürünler'),
+        ('trendyol', 'Trendyol Analitik'), ('genel', 'Genel Bakış'),
+      ]) {
+        await t.tap(find.byKey(ValueKey('report-tab-$label')));
+        await settle(t);
+        expect(t.takeException(), isNull, reason: 'Raporlar $label at $name');
+        await shot(t, 'data-$name-raporlar-$key');
+      }
       await open('Geri Bildirimler');
       await shot(t, 'data-$name-geri-bildirim');
       await open('Google İşletme Profili');
