@@ -80,7 +80,7 @@ class LanAuthGate {
   static String operationForAction(Json payload) => switch ('${payload['action']}') {
     'printProductPayment' || 'printOrder' => 'receipts.print',
     'move' => 'orders.move',
-    'pay' || 'payProducts' || 'payMixed' => 'payments.take',
+    'pay' || 'payProducts' || 'payMixed' || 'discount' => 'payments.take',
     'close' => 'orders.release',
     _ => 'orders.edit',
   };

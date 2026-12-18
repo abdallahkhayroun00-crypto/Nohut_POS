@@ -555,7 +555,9 @@ Json updateStaffReservation(
   }
   final cleanName = normalizeFullName(name);
   final hadPhone = r['phone'] != null;
-  final cleanPhone = phone.trim().isEmpty && !hadPhone ? null : normalizePhone(phone);
+  // Instagram / walk-in: clearing the number removes it from the booking.
+  final dropPhone = phone.trim().isEmpty && hadPhone && _phoneOptional.contains(source);
+  final cleanPhone = phone.trim().isEmpty && (!hadPhone || dropPhone) ? null : normalizePhone(phone);
   if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
   if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde', 'Website'].contains(source)) {
     throw const FormatException('Rezervasyon kaynağı geçersiz');
@@ -599,6 +601,14 @@ Json updateStaffReservation(
       r['contact'] = c;
     }
   }
+  if (dropPhone) {
+    r
+      ..remove('phone')
+      ..remove('phoneMasked')
+      ..remove('customerId')
+      ..remove('contactState')
+      ..remove('contactRequestedAt');
+  }
   if (cleanPhone != null) {
     r['phone'] = cleanPhone;
     r['phoneMasked'] = maskPhone(cleanPhone);
@@ -613,6 +623,22 @@ Json updateStaffReservation(
 }
 
 /// Staff cancel with a reason; never while a bill is open for the booking.
+/// Sil (owner 2026-12-18, clean up test bookings): removes a booking for
+/// good. Never one at the table or with a bill; a website request only once
+/// it is closed there (declined, cancelled, expired), so the next pull does
+/// not bring it back.
+void deleteReservation(Json state, String reservationId) {
+  final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
+  if (r['status'] == ReservationStatus.checkedIn.name || r['orderId'] != null) {
+    throw const FormatException('Masada olan veya adisyonu olan rezervasyon silinemez');
+  }
+  if (r['cloudId'] != null &&
+      (r['cloudOutbox'] is Map || !const {'rejected', 'cancelled', 'expired'}.contains(r['status']))) {
+    throw const FormatException('Web sitesi talebini önce reddedin veya iptal edin');
+  }
+  (state['reservations'] as List).removeWhere((x) => x is Map && x['id'] == reservationId);
+}
+
 void cancelStaffReservation(Json state, String reservationId,
     {required String reason, required String staffId, required DateTime now}) {
   final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));

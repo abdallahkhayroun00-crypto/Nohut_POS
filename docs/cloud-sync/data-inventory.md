@@ -155,6 +155,7 @@ Fields:
 - **Payment:** `{createdAt, method (Nakit/Kart/Platform), amount (TL decimal), received, change, time, by, staffId? (employee id of whoever collected it; set by staff `pay`/`payMixed`/`payProducts`, absent on Windows-cashier rows), productPaymentId? (request id of a staff product payment), productReceipt? (its non-fiscal summary text), guestCheckId?, guestAllocations[], refunds[{amount, reason, createdAt}], reversed, combinedPaymentId?}`. No payment ID exists today; payments are addressed by list index. PR-04 must assign stable IDs.
 - **Money storage:** stored as decimal TL `num` and converted with `cents()` everywhere. The cloud should use integer kuruş (spec §11.2).
 - **`guestChecks`:** `{id, name, allocations[{key, cents}]}`.
+- **`discount`** (Masa / Gel-Al, owner 2026-12-18): `{percent (1–100), reason, by, staffId?, at}`. `orderTotalCents` = line total − round(line total × percent / 100), so revenue, due and reports are net. Set only before the first payment and before any per-person/product split (`applyOrderDiscount`); given by anyone with `payments.take` (Windows or phone action `discount`).
 
 ### 3.4 `trendyolGoOrders` row (normalized, no raw payload stored)
 - **Identity:** `packageId`, `orderId`, `orderNumber`, `orderCode`, `supplierId`, `storeId`, `packageItemIds[]`.

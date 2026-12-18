@@ -8,6 +8,7 @@ import 'history_entry.dart';
 import 'order_reporting.dart';
 import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
+import 'discount_dialog.dart';
 import 'product_customization.dart';
 import 'service_metrics.dart';
 import 'simple_settings.dart';
@@ -24,6 +25,7 @@ import 'tables_panel.dart';
 import 'finance_ui.dart';
 import 'order_alerts.dart';
 import 'staff_order_popup.dart';
+import 'event_popup.dart';
 import 'online_order_alarm.dart';
 import 'online_orders.dart';
 import 'google_business.dart';
@@ -285,6 +287,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Json? latestNotice;
   final Queue<Json> _staffPopupQueue = Queue<Json>();
   bool _staffPopupOpen = false;
+  final Queue<PosEvent> _eventPopupQueue = Queue<PosEvent>();
+  bool _eventRetry = false;
   bool _marketPopupOpen = false;
   final Set<String> _seenMarketPopupIds = {};
   bool orderModalOpen = false;
@@ -394,10 +398,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       store,
       onNewOrders: (orders) {
         if (!mounted) return;
-        final message = orders.length == 1
-            ? "Trendyol Go · Yeni sipariş ${orders.single['orderNumber']}"
-            : 'Trendyol Go · ${orders.length} yeni sipariş';
-        _notify(message);
+        for (final o in orders) {
+          _queueEvent(onlineOrderEvent(o, platform: 'Trendyol Go'));
+        }
       },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
@@ -420,7 +423,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     google = GoogleBusiness(
       store.filePath,
       onNewReviews: (count) {
-        if (mounted) _notify('$count yeni Google yorumu');
+        if (mounted) _queueEvent(googleReviewEvent(count));
       },
     );
     if (_runsServices) {
@@ -579,12 +582,23 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         }
         try { await transport.flushReservationPush(); } catch (_) {}
         if (!mounted || rows is! List) return;
-        final before = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length;
+        final known = {
+          for (final r in asMaps(store.read().data['reservations']))
+            if (r['cloudId'] != null) '${r['cloudId']}'
+        };
         final probe = copyJson(store.read().data);
         if (mergeCloudReservations(probe, rows, now: DateTime.now().toUtc()) == 0) return;
         _edit((s) => mergeCloudReservations(s, rows, now: DateTime.now().toUtc()));
-        final added = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length - before;
-        if (added > 0) _notify('Web sitesinden $added yeni rezervasyon talebi · Rezervasyonlar');
+        final fresh = [
+          for (final r in asMaps(store.read().data['reservations']))
+            if (r['cloudId'] != null && !known.contains('${r['cloudId']}')) r
+        ];
+        if (fresh.isNotEmpty && store.read().data['settings']?['soundAlerts'] != false) {
+          queueStaffPhoneOrderSoundTwice();
+        }
+        for (final r in fresh) {
+          _queueEvent(reservationEvent(r));
+        }
       } finally {
         transport.close();
       }
@@ -801,50 +815,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   void _showReviewPopups() {
     if (!mounted || _pendingReviewPopups.isEmpty) return;
-    final route = ModalRoute.of(context);
-    if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
-      return; // a dialog or page is open: retry later, never interrupt it
-    }
     final events = List<Json>.from(_pendingReviewPopups);
     _pendingReviewPopups.clear();
-    final ids = {for (final e in events) '${e['eventId']}'};
-    final high = events.any((e) => e['severity'] == 'high');
-    final first = events.first;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearMaterialBanners();
-    messenger.showMaterialBanner(MaterialBanner(
-      backgroundColor: high ? const Color(0xfffbeaea) : const Color(0xffeef5ec),
-      leading: Icon(Icons.rate_review_outlined,
-          color: high ? const Color(0xffa63831) : NohutBrand.green),
-      content: Text(events.length == 1
-          ? '${first['title']}\n${first['body']}'
-          : 'Yeni Yorum · Trendyol Go\n${events.length} yeni değerlendirme'),
-      actions: [
-        TextButton(
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'shown');
-            setState(() => page = 'reviews');
-          },
-          child: const Text('Yorumu Gör'),
-        ),
-        TextButton(
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'later');
-          },
-          child: const Text('Daha Sonra'),
-        ),
-        IconButton(
-          tooltip: 'Kapat',
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            reviewSync.markDelivered(ids, 'dismissed');
-          },
-          icon: const Icon(Icons.close),
-        ),
-      ],
-    ));
+    _queueEvent(reviewEvent(events));
+  }
+
+  /// Website reservations, online orders and reviews share the centred card
+  /// used for orders sent from staff phones; one at a time, never over an
+  /// open dialog (see _showNextStaffPopup).
+  void _queueEvent(PosEvent event) {
+    if (!mounted) return;
+    _eventPopupQueue.add(event);
+    _scheduleStaffPopup();
+  }
+
+  void _openEvent(PosEvent event) {
+    switch (event.kind) {
+      case 'reservation':
+        setState(() => page = 'reservations');
+      case 'online':
+        setState(() {
+          page = 'online';
+          onlinePlatform = '${event.payload['platform'] ?? 'Trendyol Go'}';
+          _onlineView++;
+        });
+      case 'review':
+        setState(() => page = 'reviews');
+      case 'google':
+        setState(() => page = 'google');
+    }
+  }
+
+  void _closeEvent(PosEvent event, bool open) {
+    if (event.kind == 'review') {
+      final ids = {for (final id in (event.payload['ids'] as List? ?? const [])) '$id'};
+      reviewSync.markDelivered(ids, open ? 'shown' : 'later');
+    }
+    if (open) _openEvent(event);
   }
 
   void _notify(String message, {bool error = false}) {
@@ -1260,8 +1267,39 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   void _showNextStaffPopup() {
-    if (!mounted || _staffPopupOpen || orderModalOpen ||
-        _staffPopupQueue.isEmpty) return;
+    if (!mounted || _staffPopupOpen || _marketPopupOpen || orderModalOpen) return;
+    if (_staffPopupQueue.isEmpty) {
+      if (_eventPopupQueue.isEmpty) return;
+      final route = ModalRoute.of(context);
+      if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
+        // A payment, order or other dialog is open: try again shortly.
+        if (!_eventRetry) {
+          _eventRetry = true;
+          Future<void>.delayed(const Duration(seconds: 3), () {
+            _eventRetry = false;
+            _scheduleStaffPopup();
+          });
+        }
+        return;
+      }
+      final event = _eventPopupQueue.removeFirst();
+      _staffPopupOpen = true;
+      showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PosEventPopup(
+          event: event,
+          onOpen: () => Navigator.pop(ctx, true),
+          onDismiss: () => Navigator.pop(ctx, false),
+        ),
+      ).then((open) {
+        _staffPopupOpen = false;
+        if (!mounted) return;
+        _closeEvent(event, open == true);
+        _scheduleStaffPopup();
+      });
+      return;
+    }
     final notice = _staffPopupQueue.removeFirst();
     _staffPopupOpen = true;
     final orderId = notice['orderId'];
@@ -1613,6 +1651,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       ),
     );
     if (selected != null && mounted) await _pay(order, productShares: selected);
+  }
+
+  /// İndirim % on the bill (anyone who takes payment, reason required).
+  Future<void> _discount(Json order) async {
+    final current = orderDiscountPercent(order);
+    final result = await showDialog<(int, String)>(
+      context: context,
+      builder: (ctx) => DiscountDialog(
+        grossCents: orderGrossCents(order),
+        initialPercent: current,
+        initialReason: '${(order['discount'] as Map?)?['reason'] ?? ''}',
+      ),
+    );
+    if (result == null || !mounted) return;
+    final ok = _edit((data) {
+      final target = mutableOrder(data, order['id'] as int) ?? (throw const FormatException('Sipariş bulunamadı'));
+      applyOrderDiscount(target, result.$1, result.$2, by: 'Kasa (PC)');
+    });
+    if (ok) _notify(result.$1 == 0 ? 'İndirim kaldırıldı' : 'İndirim %${result.$1} uygulandı');
   }
 
   Future<void> _pay(
@@ -2627,7 +2684,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       ),
     );
 
-    final canSplitByProduct = due > 0 &&
+    final discount = orderDiscountPercent(o);
+    final canSplitByProduct = due > 0 && discount == 0 &&
         checkLines(o).any((line) => line.total > allocatedTo(o, line.key));
     final payment = Container(
       padding: const EdgeInsets.all(16),
@@ -2662,6 +2720,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             Text('Alınan: ${formatTry(paid)}',
               style: const TextStyle(color: NohutBrand.muted)),
           ]),
+          if (discount > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'İndirim %$discount · ${formatTry(-orderDiscountCents(o))} · ${(o['discount'] as Map)['reason']} '
+              '(${(o['discount'] as Map)['by']}) · Ara toplam ${formatTry(orderGrossCents(o))}',
+              key: const ValueKey('order-discount-line'),
+              style: const TextStyle(color: Color(0xff8A6A2E), fontWeight: FontWeight.w600),
+            ),
+          ],
           if (o['terminalPending'] != null) ...[
             const SizedBox(height: 12),
             const Text(
@@ -2716,7 +2783,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 icon: const Icon(Icons.done_all),
                 label: const Text('Masayı Kapat'),
               )),
-            if (canSplitByProduct || (split.isEmpty && paid == 0))
+            if (canSplitByProduct || (split.isEmpty && paid == 0 && discount == 0))
               const SizedBox(height: 8),
             Row(children: [
               if (canSplitByProduct)
@@ -2730,9 +2797,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
-              if (canSplitByProduct && split.isEmpty && paid == 0)
+              if (canSplitByProduct && split.isEmpty && paid == 0 && discount == 0)
                 const SizedBox(width: 8),
-              if (split.isEmpty && paid == 0)
+              if (split.isEmpty && paid == 0 && discount == 0)
                 Expanded(
                   child: PopupMenuButton<int>(
                     tooltip: 'Hesabı eşit böl',
@@ -2775,6 +2842,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (split.isEmpty && paid == 0 && due > 0 || discount > 0 && paid == 0)
+                  OutlinedButton.icon(
+                    key: const ValueKey('order-discount'),
+                    onPressed: () => _discount(o),
+                    icon: const Icon(Icons.percent, size: 18),
+                    label: Text(discount > 0 ? 'İndirim %$discount' : 'İndirim %'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () => _editProducts(o),
                   icon: const Icon(Icons.edit_outlined, size: 18),

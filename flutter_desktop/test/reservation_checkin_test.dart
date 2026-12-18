@@ -246,6 +246,25 @@ void staffCreateTests() {
     expect(r['contact'], '@nohut.misafir');
   });
 
+  test('Sil removes a booking; a seated one cannot be deleted; Instagram number can be cleared', () {
+    final s = state()..['reservations'] = <dynamic>[];
+    final a = createStaffReservation(s,
+        localStart: '2027-03-02T19:30', party: 16, tables: const [1, 2, 3, 4, 5], name: 'Ömer Yılmaz', phone: '05320000055',
+        source: 'Instagram', staffId: 'emp-1', now: created);
+    final b = createStaffReservation(s,
+        localStart: '2027-03-02T14:00', party: 2, tables: const [1], name: 'Test Misafir', phone: '05320000056', staffId: 'emp-1', now: created);
+    deleteReservation(s, b['id'] as String);
+    expect((s['reservations'] as List).length, 1);
+    updateStaffReservation(s, a['id'] as String,
+        localStart: '2027-03-02T19:30', party: 16, tables: const [1, 2, 3, 4, 5], name: 'Selma Yılmaz', phone: '',
+        source: 'Instagram', staffId: 'emp-1', now: created);
+    expect(a['name'], 'Selma Yılmaz');
+    expect(a.containsKey('phone'), isFalse);
+    expect(a.containsKey('customerId'), isFalse);
+    a['status'] = 'checkedIn';
+    expect(() => deleteReservation(s, a['id'] as String), throwsFormatException);
+  });
+
   test('a seated group on Masa 1+2+3 keeps one bill; Masa 2 and 3 point to Masa 1', () {
     final s = state(tables: const [1, 2, 3], pre: [
       {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 2},

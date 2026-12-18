@@ -357,6 +357,12 @@ Json submitStaffAction(PosStore store, Json payload) {
         }
         if (payload['printReceipt'] == true)
           queuePaymentReceipt(s, order, requestId: requestId);
+      case 'discount':
+        if (payload['percent'] is! int || payload['reason'] != null && payload['reason'] is! String) {
+          throw const FormatException('İndirim bilgisi geçersiz');
+        }
+        applyOrderDiscount(order, payload['percent'] as int, '${payload['reason'] ?? ''}',
+            by: by, staffId: staff['id'] as int?);
       case 'pay':
         if (payload['amountCents'] is! int ||
             !['Nakit', 'Kart'].contains(payload['method']) ||

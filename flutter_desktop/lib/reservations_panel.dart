@@ -306,6 +306,20 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
                 label: const Text('İptal Et')),
           ]),
         ],
+        if (r['status'] != 'checkedIn' && orderId == null &&
+            (r['cloudId'] == null || const {'rejected', 'cancelled', 'expired'}.contains(r['status'])) &&
+            r['cloudOutbox'] is! Map) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+                key: const ValueKey('reservation-delete'),
+                style: TextButton.styleFrom(foregroundColor: const Color(0xffA33A22)),
+                onPressed: () => _delete(r),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Sil')),
+          ),
+        ],
         if (r['customerId'] is int) _historyLine(r['customerId'] as int),
         if (r['status'] == 'checkedIn' && orderId == null)
           const Padding(
@@ -517,6 +531,31 @@ extension on _ReservationsPanelState {
           contact: '${result['contact'] ?? ''}',
           staffId: _windowsActor,
           now: DateTime.now().toUtc()));
+    } on Object catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _delete(Json r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${r['ref']} silinsin mi?'),
+        content: Text('${r['name']} · ${_hhmm(r['start'], widget.utcOffsetMinutes)} · ${r['party']} kişi\n\n'
+            'Rezervasyon listeden tamamen kalkar. Müşteri kaydı kalır.'),
+        actions: [
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(
+              key: const ValueKey('reservation-delete-confirm'),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xffA33A22)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sil')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      widget.edit((s) => deleteReservation(s, '${r['id']}'));
     } on Object catch (e) {
       _fail(e);
     }
