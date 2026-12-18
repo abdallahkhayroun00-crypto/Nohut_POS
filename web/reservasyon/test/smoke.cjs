@@ -39,6 +39,7 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   });
   await p.route('**/functions/v1/reservation-push', route => {
     const q = JSON.parse(route.request().postData()); calls.push('push:' + q.action);
+    if (q.action === 'guest') return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: q.phone === '+905320000099' ? 'Kayıtlı Misafir' : null})});
     const items = row ? [row, {reference: '0A1B2C3D', slot: '2026-11-02T15:00:00Z', party: 3, tables: [1], state: 'confirmed', food: []}] : [];
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items})});
   });
@@ -136,6 +137,20 @@ const fail = m => { console.error('FAIL', m); process.exitCode = 1; };
   await ios.click('#notify'); await ios.waitForSelector('dialog[open] .share-hint');
   if (!(await ios.textContent('dialog[open] h3')).includes('Merhaba Örnek')) fail('guide greeting');
   if (shots) { await ios.waitForTimeout(700); await ios.screenshot({path: path.join(shots, 'v4-ios-rehber.png')}); }
+  // Phone first: a returning number fills the name (still editable).
+  await p.goto(base); await p.evaluate(() => { localStorage.clear(); document.querySelector('#name').value = ''; document.querySelector('#phone').value = '';
+    document.querySelectorAll('.step').forEach(x => { x.hidden = x.dataset.step !== '4'; }); });
+  await p.context().clearCookies();
+  await p.fill('#phone', '0532 000 00 99');
+  await p.waitForFunction(() => document.querySelector('#name').value === 'Kayıtlı Misafir');
+  if (!(await p.isVisible('#guest-hint'))) fail('guest hint');
+  await shot('v4-telefon-once');
+  await p.fill('#phone', '0532 000 00 98');
+  await p.waitForTimeout(300);
+  if (await p.inputValue('#name') !== '') fail('another number must clear an autofilled name');
+  await p.fill('#phone', '0532 000 00 99'); await p.waitForFunction(() => document.querySelector('#name').value === 'Kayıtlı Misafir');
+  await p.fill('#name', 'Kayıtlı Misafir Düzeltildi'); await p.fill('#phone', '0532 000 00 98');
+  if (await p.inputValue('#name') !== 'Kayıtlı Misafir Düzeltildi') fail('a typed name is never cleared');
   const real = errors.filter(e => !/favicon|404|409/.test(e));
   if (real.length) fail('console: ' + real.join(' | '));
   console.log(process.exitCode ? 'smoke FAILED' : 'smoke OK', calls.join(','));

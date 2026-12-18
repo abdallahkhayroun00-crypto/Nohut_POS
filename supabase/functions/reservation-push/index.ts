@@ -3,6 +3,7 @@
 // VAPID, no SMS or paid service.
 //  - subscribe: from the reservation page (ticket token, or reference + phone)
 //  - history:   every booking on the same phone (after proving one booking)
+//  - guest:     name of a returning guest from the phone (rate-limited)
 //  - flush:     from the Windows POS (agent token) after each inbox sync; sends
 //               every queued status change and drops dead subscriptions.
 import webpush from "npm:web-push@3.6.7";
@@ -81,6 +82,14 @@ Deno.serve(async (req) => {
       } else return send({}, 400);
       const r = await rpc("nohut_reservation_history_v1", {p});
       return r.ok && r.body?.status === "ok" ? send({items: r.body.items}) : send({error: "lookup"}, 409);
+    }
+    // Returning guest: phone first, the name of its latest booking comes back
+    // (owner's choice). Limited per caller in the database.
+    if (input.action === "guest") {
+      if (typeof input.phone !== "string" || !/^\+[1-9]\d{7,14}$/.test(input.phone)) return send({}, 400);
+      const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "other";
+      const r = await rpc("nohut_reservation_guest_name_v1", {p: {phone: input.phone, source: await sha256(key + ip)}});
+      return r.ok && r.body?.status === "ok" ? send({name: r.body.name ?? null}) : send({error: r.body?.status ?? "invalid"}, 409);
     }
     if (input.action === "flush") {
       if (typeof input.token !== "string" || !/^[0-9a-f]{64}$/.test(input.token)) return send({}, 403);

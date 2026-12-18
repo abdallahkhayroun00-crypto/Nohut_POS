@@ -507,6 +507,28 @@ function init() {
   $('less').onclick = () => setParty(S.party - 1);
   $('more').onclick = () => setParty(S.party + 1);
   $('book').onsubmit = submit;
+  // Phone first: a number that booked on this phone before fills the name
+  // (still editable; the restaurant's customer record takes the new spelling).
+  const asked = new Map();
+  $('phone').addEventListener('input', async () => {
+    const phone = normalizePhone($('phone').value), known = recall();
+    const welcome = full => {
+      if (!$('name').value.trim() || $('name').dataset.auto === '1') { $('name').value = full; $('name').dataset.auto = '1'; }
+      $('guest-hint').textContent = `Tekrar hoş geldiniz ${full.split(/\s+/)[0]} 👋 Adınız dolduruldu; yanlışsa düzeltin.`;
+      $('guest-hint').hidden = false;
+    };
+    $('guest-hint').hidden = true;
+    if ($('name').dataset.auto === '1') { $('name').value = ''; $('name').dataset.auto = ''; }
+    if (!phone) return;
+    if (known?.full && known.phone === phone) return welcome(known.full);
+    try {
+      if (!asked.has(phone)) asked.set(phone, fetch(PUSH_API, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'guest', phone})}).then(r => r.ok ? r.json() : {}).then(b => b.name || null, () => null));
+      const name = await asked.get(phone);
+      if (name && normalizePhone($('phone').value) === phone) welcome(name);
+    } catch { /* first-time guests just type their name */ }
+  });
+  $('name').addEventListener('input', () => { $('name').dataset.auto = ''; });
   $('find').onsubmit = find;
   $('notify').onclick = enableNotify;
   $('edit').onclick = openEdit;

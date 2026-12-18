@@ -218,3 +218,4 @@ dialog::backdrop{background:rgba(18,62,48,.45)}
 .history li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;cursor:pointer}
 .history .h-when{font-weight:700}.history .h-what{grid-row:2;color:var(--muted);font-size:15px}
 .history .state.small{grid-row:1/3;grid-column:2;align-self:center;font-size:14px;padding:4px 10px;margin:0}
+.fine.hint{color:var(--green,#1e5a37);font-weight:600;margin:-4px 0 10px}
