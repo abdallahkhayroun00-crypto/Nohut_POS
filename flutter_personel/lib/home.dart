@@ -55,6 +55,35 @@ class _StaffHomeState extends State<StaffHome> {
     selectedStaff = int.tryParse(c.api.employeeId ?? '');
     // §24.3: Personel opens on Ana Sayfa. Owner mode keeps Masalar.
     if (!widget.ownerMode) tab = _home;
+    c.addListener(_checkPopups);
+  }
+
+  bool _popupOpen = false;
+
+  /// One pop-up at a time, never over another dialog or page.
+  void _checkPopups() {
+    if (!mounted || _popupOpen || c.popups.isEmpty) return;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    final e = c.popups.removeAt(0);
+    _popupOpen = true;
+    showDialog<String>(
+      context: context,
+      builder: (d) => EventPopup(event: e, more: c.popups.length),
+    ).then((action) {
+      _popupOpen = false;
+      if (!mounted) return;
+      if (action == 'open') {
+        final cat = '${e['category']}';
+        if (cat == 'reservation') {
+          Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff)));
+        } else if (cat.startsWith('order')) {
+          setState(() => tab = 3);
+        }
+      }
+      Future<void>.delayed(const Duration(milliseconds: 300), _checkPopups);
+    });
   }
 
   /// Page ids. The staff bottom bar shows Ana Sayfa / Masalar / Sipariş /
@@ -64,6 +93,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   @override
   void dispose() {
+    c.removeListener(_checkPopups);
     name.dispose();
     phone.dispose();
     pickupTime.dispose();
@@ -91,6 +121,23 @@ class _StaffHomeState extends State<StaffHome> {
       content: Text('${product['name']} · sepete eklendi'),
     ));
   }
+
+  /// "−" on a product card: one less of the latest plain line of it.
+  void _removeOne(Json product) {
+    final i = cart.lastIndexWhere((e) => e.productId == product['id']);
+    if (i < 0) return;
+    setState(() {
+      _dirty();
+      if (cart[i].qty > 1) {
+        cart[i].qty--;
+      } else {
+        cart.removeAt(i);
+      }
+    });
+  }
+
+  int _inCart(Json product) =>
+      cart.where((e) => e.productId == product['id']).fold(0, (n, e) => n + e.qty);
 
   void _target(int table, Json? order) {
     setState(() {
@@ -381,6 +428,7 @@ class _StaffHomeState extends State<StaffHome> {
   int? get _actingStaff => c.api.signedIn ? c.api.sessionEmployeeId : selectedStaff;
 
   Future<void> _send() async {
+    if (source == 'Rezervasyon') return _sendReservation();
     if (sending || cart.isEmpty) return;
     if (c.api.loginRequired && !c.api.signedIn) {
       _message('Sipariş için giriş yapın.');
@@ -432,6 +480,28 @@ class _StaffHomeState extends State<StaffHome> {
         await c.refresh();
       }
       _message('Sipariş onayı alınamadı: $e. Aynı isteği yeniden deneyin.');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> _sendReservation() async {
+    if (sending) return;
+    if (c.api.loginRequired && !c.api.signedIn) {
+      _message('Rezervasyon için giriş yapın.');
+      unawaited(_login());
+      return;
+    }
+    setState(() => sending = true);
+    try {
+      final saved = await ReservationsPage.openForm(context, c, () => _actingStaff,
+          lines: [for (final x in cart) x.asOrderLine()]);
+      if (!mounted || !saved) return;
+      setState(() {
+        cart.clear();
+        source = 'Masa';
+        _pendingRequest = null;
+      });
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -642,7 +712,7 @@ class _StaffHomeState extends State<StaffHome> {
         child: Column(children: [
           _heading('Ürünler', source == 'Masa'
               ? 'Masa $tableNumber ${targetOrderId == null ? '· Yeni' : '· Ek sipariş'}'
-              : 'Gel-Al · Yeni sipariş'),
+              : source == 'Rezervasyon' ? 'Rezervasyon · ön sipariş' : 'Gel-Al · Yeni sipariş'),
           // Staff reach Ürünler and Sepet from one Sipariş tab.
           if (!widget.ownerMode && count > 0) ...[
             const SizedBox(height: 8),
@@ -690,7 +760,7 @@ class _StaffHomeState extends State<StaffHome> {
               padding: const EdgeInsets.all(13),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisExtent: 113,
+                mainAxisExtent: cart.isEmpty ? 113 : 124,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10),
               itemCount: items.length,
@@ -716,6 +786,18 @@ class _StaffHomeState extends State<StaffHome> {
                         ],
                       )),
                       const SizedBox(width: 6),
+                      if (_inCart(product) > 0) ...[
+                        IconButton.outlined(
+                          visualDensity: VisualDensity.compact,
+                          key: ValueKey('product-minus-${product['id']}'),
+                          tooltip: 'Bir azalt',
+                          onPressed: () => _removeOne(product),
+                          icon: const Icon(Icons.remove),
+                        ),
+                        SizedBox(width: 26, child: Text('${_inCart(product)}', textAlign: TextAlign.center,
+                            key: ValueKey('product-count-${product['id']}'),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+                      ],
                       IconButton.filled(
                         tooltip: 'Sepete Ekle',
                         onPressed: () => _add(product),
@@ -809,6 +891,7 @@ class _StaffHomeState extends State<StaffHome> {
         segments: const [
           ButtonSegment(value: 'Masa', label: Text('Masa')),
           ButtonSegment(value: 'Gel-Al', label: Text('Gel-Al')),
+          ButtonSegment(value: 'Rezervasyon', label: Text('Rezervasyon')),
         ],
         selected: {source},
         onSelectionChanged: (x) => setState(() {
@@ -875,6 +958,15 @@ class _StaffHomeState extends State<StaffHome> {
           keyboardType: TextInputType.datetime,
           decoration: const InputDecoration(labelText: 'Teslim saati (isteğe bağlı)')),
       ],
+      if (source == 'Rezervasyon')
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
+          Icon(Icons.event_available_outlined, color: nc.heading),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Tarih, saat, kişi ve masa bir sonraki adımda girilir. '
+              'Sepetteki ürünler ön sipariş olur (isteğe bağlı).',
+            key: const ValueKey('cart-reservation-hint'),
+            style: TextStyle(color: nc.heading, fontWeight: FontWeight.w600))),
+        ]))),
       if (addition)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
           Icon(Icons.info_outline, size: 18, color: nc.heading),
@@ -885,7 +977,7 @@ class _StaffHomeState extends State<StaffHome> {
         ])),
       if (addition) _quickRepeat(),
       const SizedBox(height: 14),
-      if (cart.isEmpty) Card(child: NohutEmpty(
+      if (cart.isEmpty && source != 'Rezervasyon') Card(child: NohutEmpty(
         icon: Icons.shopping_basket_outlined, message: 'Sepet henüz boş',
         action: 'Ürün Ekle', onAction: () => setState(() => tab = 1))),
       for (final line in cart) _cartLine(line),
@@ -900,6 +992,7 @@ class _StaffHomeState extends State<StaffHome> {
             Row(children: [
               Expanded(child: Text(
                 source == 'Masa' ? 'Masa $tableNumber${addition ? ' · Ek sipariş' : ''} · $count ürün'
+                    : source == 'Rezervasyon' ? 'Rezervasyon · ${count == 0 ? 'ön sipariş yok' : '$count ürün ön sipariş'}'
                     : 'Gel-Al · $pickupChannel · $count ürün',
                 style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
               Text(money(total), key: const ValueKey('cart-total'), style: TextStyle(
@@ -908,12 +1001,12 @@ class _StaffHomeState extends State<StaffHome> {
             const SizedBox(height: 10),
             FilledButton.icon(
               key: const ValueKey('cart-send'),
-              onPressed: sending || cart.isEmpty || !c.online ? null : _send,
+              onPressed: sending || (cart.isEmpty && source != 'Rezervasyon') || !c.online ? null : _send,
               icon: sending
                   ? const SizedBox(height: 17, width: 17,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.send),
-              label: const Text('Siparişi Laptopa Kaydet')),
+              label: Text(source == 'Rezervasyon' ? 'Rezervasyon Oluştur' : 'Siparişi Laptopa Kaydet')),
             if (MediaQuery.sizeOf(context).height >= 700) ...[const SizedBox(height: 6),
             Text(c.online ? 'Windows POS onaylayınca kaydedilir. Bağlantı kesilirse sepet korunur.'
                 : 'Laptop bağlantısı yok. Sepet korunuyor; bağlanınca gönderebilirsiniz.',
@@ -1355,6 +1448,68 @@ class _StaffHomeState extends State<StaffHome> {
           ))),
         );
       },
+    );
+  }
+}
+
+
+/// Centred card for a new booking, order or review (same as on Windows).
+class EventPopup extends StatelessWidget {
+  const EventPopup({super.key, required this.event, this.more = 0});
+  final Json event;
+  final int more;
+
+  static (IconData, String) kind(String category) => switch (category) {
+        'reservation' => (Icons.event_available_outlined, 'REZERVASYON'),
+        'order.platform' => (Icons.delivery_dining_outlined, 'ONLINE SİPARİŞ'),
+        'order.table' => (Icons.table_restaurant_outlined, 'MASA SİPARİŞİ'),
+        'order.pickup' => (Icons.takeout_dining_outlined, 'GEL-AL SİPARİŞİ'),
+        'review' => (Icons.rate_review_outlined, 'YENİ YORUM'),
+        'print.error' => (Icons.print_disabled_outlined, 'YAZICI'),
+        'payment.error' => (Icons.error_outline, 'ÖDEME'),
+        _ => (Icons.notifications_active_outlined, 'BİLDİRİM'),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = '${event['category']}';
+    final (icon, label) = kind(cat);
+    final urgent = const {'reservation', 'order.platform', 'print.error', 'payment.error'}.contains(cat);
+    final ink = urgent ? const Color(0xff8A5000) : const Color(0xff2E7D4F);
+    final canOpen = cat == 'reservation' || cat.startsWith('order');
+    return AlertDialog(
+      key: const ValueKey('event-popup'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      titlePadding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
+      title: Row(children: [
+        Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+              color: urgent ? const Color(0xffFBEDCE) : const Color(0xffE7F3EA), borderRadius: BorderRadius.circular(14)),
+          child: Icon(icon, color: ink, size: 26),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: ink)),
+          Text('${event['title']}', style: const TextStyle(fontFamily: 'Bree', fontSize: 20)),
+        ])),
+        IconButton(key: const ValueKey('event-popup-minimize'), tooltip: 'Küçült',
+            onPressed: () => Navigator.pop(context, 'later'), icon: const Icon(Icons.remove)),
+      ]),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if ('${event['body'] ?? ''}'.isNotEmpty)
+          Text('${event['body']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        if (more > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text('+$more bildirim daha')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, 'ok'), child: const Text('Tamam')),
+        if (canOpen)
+          FilledButton.icon(
+              key: const ValueKey('event-popup-open'),
+              onPressed: () => Navigator.pop(context, 'open'),
+              icon: Icon(icon),
+              label: Text(cat == 'reservation' ? 'Rezervasyonlar' : 'Siparişler')),
+      ],
     );
   }
 }

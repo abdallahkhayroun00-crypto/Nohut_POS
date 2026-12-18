@@ -32,7 +32,11 @@ class ReservationsPage extends StatelessWidget {
 
   static bool live(Json r) => r['status'] == 'confirmed' || r['status'] == 'awaitingConfirmation';
 
-  Future<void> _send(BuildContext context, String action, Json extra) async {
+  Future<bool> _send(BuildContext context, String action, Json extra) =>
+      sendAction(context, c, staffId, action, extra);
+
+  static Future<bool> sendAction(BuildContext context, PersonelController c, int? Function() staffId,
+      String action, Json extra) async {
     final messenger = ScaffoldMessenger.of(context);
     final error = await c.orderAction({
       'requestId': requestId(),
@@ -42,7 +46,14 @@ class ReservationsPage extends StatelessWidget {
       ...extra,
     });
     messenger.showSnackBar(SnackBar(content: Text(error ?? 'Kaydedildi ✓')));
+    return error == null;
   }
+
+  /// Rezervasyon from the Sipariş tab (third type next to Masa and Gel-Al):
+  /// the cart becomes the optional pre-order.
+  static Future<bool> openForm(BuildContext context, PersonelController c, int? Function() staffId,
+          {List<Json> lines = const []}) =>
+      ReservationsPage(c: c, staffId: staffId)._form(context, null, lines);
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +252,7 @@ class ReservationsPage extends StatelessWidget {
     );
   }
 
-  Future<void> _form(BuildContext context, [Json? r]) async {
+  Future<bool> _form(BuildContext context, [Json? r, List<Json> lines = const []]) async {
     final start = r == null ? null : DateTime.parse('${r['start']}').toUtc().add(const Duration(hours: 3));
     String two(int n) => n.toString().padLeft(2, '0');
     final phone = TextEditingController(text: '${r?['phone'] ?? ''}');
@@ -273,7 +284,7 @@ class ReservationsPage extends StatelessWidget {
             RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date.text.trim()) &&
             RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         return AlertDialog(
-          title: Text(r == null ? 'Yeni Rezervasyon' : 'Düzenle · ${r['ref']}'),
+          title: Text(r == null ? (lines.isEmpty ? 'Yeni Rezervasyon' : 'Yeni Rezervasyon · ön sipariş') : 'Düzenle · ${r['ref']}'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
@@ -344,8 +355,9 @@ class ReservationsPage extends StatelessWidget {
         );
       }),
     );
-    if (ok != true || !context.mounted) return;
-    await _send(context, r == null ? 'reservation.create' : 'reservation.edit', {
+    if (ok != true || !context.mounted) return false;
+    return _send(context, r == null ? 'reservation.create' : 'reservation.edit', {
+      if (r == null && lines.isNotEmpty) 'lines': lines,
       'reservationId': ?r?['id'],
       'name': name.text.trim(),
       'phone': phone.text.trim(),

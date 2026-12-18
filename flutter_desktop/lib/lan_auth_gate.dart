@@ -82,6 +82,10 @@ class LanAuthGate {
     'move' => 'orders.move',
     'pay' || 'payProducts' || 'payMixed' || 'discount' => 'payments.take',
     'close' => 'orders.release',
+    // Staff take bookings by phone/Instagram and seat guests (owner rule):
+    // the same grant as taking an order; cancel / no-show like closing.
+    'reservation.cancel' || 'reservation.noShow' => 'orders.release',
+    final a when a.startsWith('reservation.') => 'orders.create',
     _ => 'orders.edit',
   };
 

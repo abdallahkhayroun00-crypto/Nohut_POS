@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'flutter_desktop/**'
+      - 'flutter_personel/**'
       - 'packages/nohut_core/**'
       - '.github/workflows/flutter-desktop-windows.yml'
   push:
@@ -15,6 +16,7 @@ on:
       - 'pos-demo/split-bill.html'
       - 'pos-demo/vendor/**'
       - 'nohut-menu/**'
+      - 'flutter_personel/**'
       - '.github/workflows/flutter-desktop-windows.yml'
   workflow_dispatch:
   workflow_call:
@@ -116,6 +118,18 @@ jobs:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+      - name: Build the Personel app for restaurant browsers (served at /app/)
+        working-directory: flutter_personel
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter build web -t lib/main.dart --release --no-web-resources-cdn --base-href /app/
+          if ($LASTEXITCODE -ne 0) { throw 'Personel web build failed' }
+          $dest = '../flutter_desktop/build/windows/x64/runner/Release/web/personel'
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Copy-Item -Path 'build/web/*' -Destination $dest -Recurse -Force
+          if (-not (Test-Path -LiteralPath (Join-Path $dest 'index.html'))) { throw 'Personel web index.html missing' }
+          if (-not (Test-Path -LiteralPath (Join-Path $dest 'canvaskit/canvaskit.wasm'))) { throw 'Local CanvasKit missing (must work without internet)' }
       - name: Bundle the Visual C++ runtime
         shell: pwsh
         run: |

@@ -54,16 +54,26 @@ class NohutApi {
   String? get sessionStatus => sessionInfo['session'] is Map ? '${(sessionInfo['session'] as Map)['status']}' : null;
 
   static const _cookie = 'nohut_lan';
+  // In the browser app (served by the Windows POS itself) the browser keeps
+  // the HttpOnly session cookie; a Cookie header cannot be set there.
+  static const browserSession = 'browser';
   Map<String, String> _headers({bool json = false}) => {
     if (token != null) 'Authorization': 'Bearer $token',
     if (json) 'Content-Type': 'application/json',
-    if (session != null) 'Cookie': '$_cookie=$session',
+    if (session != null && !kIsWeb) 'Cookie': '$_cookie=$session',
   };
 
+  /// The restaurant PC that served this browser app (web build only).
+  static Uri? get webOrigin => kIsWeb
+      ? Uri(scheme: Uri.base.scheme, host: Uri.base.host, port: Uri.base.hasPort ? Uri.base.port : null)
+      : null;
+
+  /// Private IPv4 only (no dart:io, so it also works in the browser app).
   static bool isLocalHost(String host) {
-    final ip = InternetAddress.tryParse(host);
-    if (ip == null || ip.type != InternetAddressType.IPv4) return false;
-    final b = ip.rawAddress;
+    final parts = host.split('.');
+    if (parts.length != 4) return false;
+    final b = [for (final p in parts) int.tryParse(p) ?? -1];
+    if (b.any((v) => v < 0 || v > 255) || parts.any((p) => p.isEmpty || p.length > 3)) return false;
     return b[0] == 10 || b[0] == 192 && b[1] == 168 ||
         b[0] == 172 && b[1] >= 16 && b[1] <= 31 ||
         host == '127.0.0.1';
@@ -91,18 +101,19 @@ class NohutApi {
   }
 
   Future<void> restore() async {
-    host = await _storage.read(key: 'lanUrl');
+    host = webOrigin?.toString() ?? await _storage.read(key: 'lanUrl');
     token = await _storage.read(key: 'deviceToken');
     serverId = await _storage.read(key: 'serverId');
     employeeId = await _storage.read(key: 'employeeId');
     session = await _storage.read(key: 'lanSession');
+    if (kIsWeb) session ??= browserSession;
   }
 
   Future<String> _deviceId() async {
     var id = await _storage.read(key: 'authDeviceId');
     if (id == null) {
       final r = Random.secure();
-      id = 'android-${List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join()}';
+      id = '${kIsWeb ? 'web' : 'android'}-${List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join()}';
       await _storage.write(key: 'authDeviceId', value: id);
     }
     return id;
@@ -116,6 +127,11 @@ class NohutApi {
         ? await _client.get(uri, headers: _headers()).timeout(const Duration(seconds: 8))
         : await _client.post(uri, headers: _headers(json: true),
             body: jsonEncode({'client': 'personel', ...?body})).timeout(const Duration(seconds: 12));
+    if (kIsWeb) {
+      // The browser stored (or cleared) the cookie itself.
+      if (response.statusCode < 400 && method == 'POST' && (path == 'login' || path == 'activate')) session = browserSession;
+      if (method == 'POST' && path == 'logout') session = null;
+    }
     final setCookie = response.headers['set-cookie'] ?? '';
     final m = RegExp('$_cookie=([^;]*)').firstMatch(setCookie);
     if (m != null) {
@@ -163,7 +179,7 @@ class NohutApi {
   /// itself with the laptop by that signed-in session: no QR, no pairing code.
   Future<void> login(String username, String pin) async {
     await _auth('POST', 'login', {'username': username.trim(), 'password': pin,
-      'deviceId': await _deviceId(), 'label': 'Android Personel'});
+      'deviceId': await _deviceId(), 'label': kIsWeb ? 'Personel Tarayıcı' : 'Android Personel'});
     await _pairWithSession();
     await refreshSession();
     if (sessionEmployeeId != null) await saveEmployee(sessionEmployeeId!);
@@ -174,7 +190,7 @@ class NohutApi {
   Future<void> activate({required String username, required String code,
       required String pin}) async {
     await _auth('POST', 'activate', {'username': username.trim(), 'code': code.trim(),
-      'password': pin, 'pin': pin, 'deviceId': await _deviceId(), 'label': 'Android Personel'});
+      'password': pin, 'pin': pin, 'deviceId': await _deviceId(), 'label': kIsWeb ? 'Personel Tarayıcı' : 'Android Personel'});
     await _pairWithSession();
     await refreshSession();
     if (sessionEmployeeId != null) await saveEmployee(sessionEmployeeId!);
@@ -218,7 +234,7 @@ class NohutApi {
     final response = await _client.post(
       url.replace(path: '/api/mobile/pair'),
       headers: _headers(json: true),
-      body: jsonEncode({'deviceName': 'Nohut Personel Android'}),
+      body: jsonEncode({'deviceName': kIsWeb ? 'Nohut Personel Tarayıcı' : 'Nohut Personel Android'}),
     ).timeout(const Duration(seconds: 10));
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map || response.statusCode != 200 ||
@@ -237,6 +253,7 @@ class NohutApi {
   /// First-time discovery: asks every laptop on the Wi-Fi (`*`) and takes the
   /// first answer. Null when none answers.
   Future<Uri?> findServer() async {
+    if (kIsWeb) return webOrigin;
     RawDatagramSocket? socket;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -400,7 +417,7 @@ class NohutApi {
 
   /// LAN UDP broadcast: reconnect after DHCP IP changes without QR rescanning.
   Future<bool> discover() async {
-    if (serverId == null) return false;
+    if (serverId == null || kIsWeb) return false;
     RawDatagramSocket? socket;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -591,6 +608,8 @@ class PersonelController extends ChangeNotifier {
   }
 
   final Set<String> seenFeed = {};
+  /// New feed events waiting to be shown as a pop-up in the open app.
+  final List<Json> popups = [];
 
   /// Pulls the unified feed; the first pull only remembers what exists so an
   /// old backlog never floods the phone. Failures never break the refresh.
@@ -601,6 +620,14 @@ class PersonelController extends ChangeNotifier {
         final id = '${e['id']}';
         if (seenFeed.add(id) && notify && e['read'] != true) {
           unawaited(notifications.feedEvent(e));
+          // Owner request 2026-12-18: also a pop-up in the open app (same
+          // card as the Windows POS). Not for an order this person sent.
+          final me = api.sessionEmployeeId;
+          final own = me == null ? null
+              : '${rows(state['employees']).where((x) => x['id'] == me).firstOrNull?['name'] ?? ''}';
+          final mine = (e['category'] == 'order.table' || e['category'] == 'order.pickup') &&
+              own != null && own.isNotEmpty && '${e['body']}'.trim() == own.trim();
+          if (!mine && popups.length < 20) popups.add(e);
         }
       }
     } catch (_) {}
