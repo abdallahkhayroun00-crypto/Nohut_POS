@@ -167,4 +167,23 @@ void main() {
     expect(r['cloudNotified'], ['arrived', 'completed']);
     expect(pendingGuestEvents(s), isEmpty);
   });
+
+  test('staff bookings mirror: minimal fields, no name, website/old/bad rows left out', () {
+    final now = DateTime.utc(2026, 12, 18, 18);
+    final state = {'reservations': [
+      {'id': 'a', 'ref': 'NF-5N4S', 'status': 'confirmed', 'start': '2026-12-18T19:00:00.000Z', 'party': 16,
+       'tables': [2, 3, 4], 'name': 'Selma', 'source': 'Instagram'},
+      {'id': 'b', 'ref': 'NF-K7W3', 'status': 'checkedIn', 'start': '2026-12-18T17:00:00.000Z', 'party': 2,
+       'tables': <int>[], 'name': 'Ali Veli', 'phone': '+905321234567'},
+      {'id': 'c', 'ref': '3FA9C21B', 'cloudId': 'x', 'status': 'confirmed', 'start': '2026-12-19T12:00:00.000Z', 'party': 2},
+      {'id': 'd', 'ref': 'NF-Q2D9', 'status': 'completed', 'start': '2026-12-01T12:00:00.000Z', 'party': 4},
+    ]};
+    final rows = staffReservationMirror(state, now: now);
+    expect(rows, [
+      {'ref': 'NF-5N4S', 'slot': '2026-12-18T19:00:00.000Z', 'party': 16, 'tables': [2, 3, 4], 'state': 'confirmed'},
+      {'ref': 'NF-K7W3', 'slot': '2026-12-18T17:00:00.000Z', 'party': 2, 'tables': <int>[], 'state': 'arrived',
+       'phone': '+905321234567'},
+    ]);
+    expect(rows.any((r) => r.containsKey('name')), false);
+  });
 }

@@ -273,3 +273,39 @@ void markGuestEventSent(Json state, String reservationId, String kind) {
   final sent = (r['cloudNotified'] as List?)?.map((e) => '$e').toList() ?? <String>[];
   if (!sent.contains(kind)) r['cloudNotified'] = [...sent, kind];
 }
+
+/// Restaurant-made bookings (NF-XXXX) mirrored to the cloud so the guest can
+/// find them on /reservasyon (owner 2026-12-18 chose "minimal data"): number,
+/// time, party, tables and status only. The phone is sent once per sync and
+/// stored in the cloud only as a keyed hash; the name never leaves Windows.
+const _guestState = {
+  'requested': 'pending', 'pendingAuthority': 'pending', 'awaitingConfirmation': 'pending',
+  'confirmed': 'confirmed', 'checkedIn': 'arrived', 'completed': 'completed',
+  'cancelled': 'cancelled', 'expired': 'expired', 'noShow': 'absent', 'rejected': 'declined',
+};
+
+List<Json> staffReservationMirror(Json state, {required DateTime now}) {
+  final from = now.toUtc().subtract(const Duration(days: 2));
+  final rows = <Json>[];
+  for (final r in asMaps(state['reservations'])) {
+    final ref = '${r['ref'] ?? ''}';
+    final start = DateTime.tryParse('${r['start']}');
+    final party = r['party'];
+    final st = _guestState['${r['status']}'];
+    if (r['cloudId'] != null || !RegExp(r'^NF-[A-Z2-9]{4}$').hasMatch(ref) ||
+        start == null || start.isBefore(from) || party is! int || party < 1 || party > 200 || st == null) {
+      continue;
+    }
+    final phone = '${r['phone'] ?? ''}';
+    rows.add({
+      'ref': ref,
+      'slot': start.toUtc().toIso8601String(),
+      'party': party,
+      'tables': [for (final t in (r['tables'] as List?) ?? const []) if (t is int) t],
+      'state': st,
+      if (RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)) 'phone': phone,
+    });
+  }
+  rows.sort((a, b) => '${a['ref']}'.compareTo('${b['ref']}'));
+  return rows.length > 400 ? rows.sublist(0, 400) : rows;
+}

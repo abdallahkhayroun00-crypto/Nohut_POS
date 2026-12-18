@@ -28,10 +28,10 @@ Deno.serve(async req=>{
    if(action==="find"){
     const ref=typeof input.ref==="string"&&input.ref?input.ref:"",phone=typeof input.phone==="string"&&input.phone?input.phone:"";
     if((ref==="")===(phone===""))return send({},400);
-    if(ref&&!/^[A-F0-9]{8}$/.test(ref))return send({},400);
+    if(ref&&!/^([A-F0-9]{8}|NF-[A-Z2-9]{4})$/.test(ref))return send({},400);
     if(phone&&!/^\+[1-9]\d{7,14}$/.test(phone))return send({},400);
     const source=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key+(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")?.split(",")[0]||"other")))),v=>v.toString(16).padStart(2,"0")).join("");
-    const r=await fetch(url+"/rest/v1/rpc/nohut_reservation_find_v1",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p:{ref,phone,source}})});
+    const r=await fetch(url+"/rest/v1/rpc/nohut_reservation_find_v2",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({p:{ref,phone,source}})});
     if(!r.ok)return send({error:"invalid"},409);
     const out=await r.json();return send(out,out.error?409:200);
    }

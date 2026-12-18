@@ -257,6 +257,12 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '${r is Map ? r['status'] : 'invalid'}';
   }
 
+  /// Mirror of the restaurant-made bookings (see staffReservationMirror).
+  Future<String> staffReservations(List<Map<String, Object?>> rows) async {
+    final r = await _rpc('nohut_agent_staff_reservations', {'p_payload': {'rows': rows}});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
   Future<void> flushReservationPush() async {
     HttpClientRequest? request;
     try {

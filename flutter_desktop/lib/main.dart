@@ -229,6 +229,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Timer? _projectionTimer;
   Timer? _reservationTimer;
   bool _reservationBusy = false;
+  String? _staffMirrorSent;
+  DateTime _staffMirrorAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _projectionBusy = false;
   bool _incrementalStartupFailed = false;
   FirstSyncController? _firstSync;
@@ -582,6 +584,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           }
         }
         try { await transport.flushReservationPush(); } catch (_) {}
+        // Restaurant-made bookings → guest page (minimal data), when changed
+        // or every 10 min. A failure never blocks the website inbox.
+        try {
+          final mirror = staffReservationMirror(store.read().data, now: DateTime.now().toUtc());
+          final sig = jsonEncode(mirror);
+          if (sig != _staffMirrorSent ||
+              DateTime.now().difference(_staffMirrorAt) > const Duration(minutes: 10)) {
+            if (await transport.staffReservations(mirror) == 'ok') {
+              _staffMirrorSent = sig;
+              _staffMirrorAt = DateTime.now();
+            }
+          }
+        } catch (_) {}
         if (!mounted || rows is! List) return;
         final known = {
           for (final r in asMaps(store.read().data['reservations']))
