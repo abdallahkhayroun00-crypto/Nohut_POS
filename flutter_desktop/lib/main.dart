@@ -3722,6 +3722,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         'Port: ${lan.port}',
                         style: const TextStyle(fontSize: 14),
                       ),
+                      if (lan.running) ...[
+                        const SizedBox(height: 10),
+                        SelectableText(
+                          'Telefon adresi (sabit): ${lan.stableUrl}',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          lan.stableNameActive
+                              ? 'Wi-Fi IP değişse de bu adres aynı kalır. Olmazsa aşağıdaki IP adresini kullanın.'
+                              : 'Sabit ad şu an kapalı; aşağıdaki IP adresini kullanın.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Text(
                         'SQLite: ${store.filePath}',

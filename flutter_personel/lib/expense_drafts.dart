@@ -230,14 +230,8 @@ class ExpenseDraftStore extends ChangeNotifier {
     return view;
   });
 
-  bool _local(Uri uri) {
-    final parts = uri.host.split('.');
-    final b = [for (final p in parts) int.tryParse(p) ?? -1];
-    return uri.scheme == 'http' && uri.userInfo.isEmpty && b.length == 4 &&
-      b.every((v) => v >= 0 && v <= 255) &&
-      (b[0] == 10 || (b[0] == 192 && b[1] == 168) ||
-        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || uri.host == '127.0.0.1');
-  }
+  bool _local(Uri uri) =>
+      uri.scheme == 'http' && uri.userInfo.isEmpty && NohutApi.isLocalHost(uri.host);
 
   Future<void> sync({bool force = false}) async {
     if (syncing || host == null) return;

@@ -71,6 +71,27 @@ void main() {
     expect((await get('/personel/eski')).$2, contains('eski'));
   });
 
+  test('app files are gzipped and revalidated with a 304', () async {
+    final client = HttpClient()..autoUncompress = false;
+    try {
+      var req = await client.getUrl(Uri.parse('http://127.0.0.1:${server.port}/app/main.dart.js'));
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip');
+      var res = await req.close();
+      await res.drain<void>();
+      expect(res.statusCode, 200);
+      expect(res.headers.value(HttpHeaders.contentEncodingHeader), 'gzip');
+      final tag = res.headers.value(HttpHeaders.etagHeader)!;
+      expect(res.headers.value(HttpHeaders.cacheControlHeader), 'no-cache');
+      req = await client.getUrl(Uri.parse('http://127.0.0.1:${server.port}/app/main.dart.js'));
+      req.headers.set(HttpHeaders.ifNoneMatchHeader, tag);
+      res = await req.close();
+      await res.drain<void>();
+      expect(res.statusCode, 304);
+    } finally {
+      client.close(force: true);
+    }
+  });
+
   test('without the app build the old page is served as before', () async {
     Directory('${dir.path}/web').deleteSync(recursive: true);
     final r = await get('/');

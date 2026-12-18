@@ -1,3 +1,4 @@
+import 'local_name.dart';
 import 'operations.dart';
 import 'floor_plan.dart' show positionsFromJson;
 
@@ -92,7 +93,21 @@ class PosLanServer extends ChangeNotifier {
       // the rest is versioned by each build.
       final fresh = const {'index.html', 'flutter_service_worker.js', 'version.json', 'flutter_bootstrap.js', 'manifest.json'}
           .contains(parts.last);
-      request.response.headers.set('Cache-Control', fresh ? 'no-store' : 'public, max-age=3600');
+      if (fresh) {
+        request.response.headers.set('Cache-Control', 'no-store');
+      } else {
+        // Revalidate every time (a new Setup never leaves old code behind);
+        // an unchanged file costs one tiny 304 instead of megabytes.
+        final stat = file.statSync();
+        final tag = '"${stat.modified.millisecondsSinceEpoch.toRadixString(36)}-${stat.size.toRadixString(36)}"';
+        request.response.headers.set('Cache-Control', 'no-cache');
+        request.response.headers.set(HttpHeaders.etagHeader, tag);
+        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) == tag) {
+          request.response.statusCode = HttpStatus.notModified;
+          await request.response.close();
+          return true;
+        }
+      }
       if (request.method == 'HEAD') {
         await request.response.close();
         return true;
@@ -129,6 +144,7 @@ class PosLanServer extends ChangeNotifier {
       googleProvider: googleProvider, ownerEmployeeIds: () => authGate?.auth.ownerEmployeeIds() ?? const []);
   HttpServer? _server;
   RawDatagramSocket? _discovery;
+  LocalNameResponder? _localName;
   String? error;
   int port;
   String? selectedIp;
@@ -141,6 +157,11 @@ class PosLanServer extends ChangeNotifier {
   bool get running => _server != null;
   bool get available => addresses.any((a) => a != '127.0.0.1');
   String get staffUrl => 'http://${selectedIp ?? '127.0.0.1'}:$port/personel';
+
+  /// Same address every day, whatever IP the router gives (needs the phone on
+  /// the same Wi-Fi; iPhone and Android 12+ resolve .local names).
+  String get stableUrl => 'http://${LocalNameResponder.defaultName}:$port';
+  bool get stableNameActive => _localName?.running ?? false;
   String get adminBrowserUrl => 'Windows Yönetici Paneli';
 
   Future<void> discover() async {
@@ -229,6 +250,9 @@ class PosLanServer extends ChangeNotifier {
         await bound.close(force: true);
         return;
       }
+      // gzip for phones that accept it: the web app (≈11 MB) shrinks to ≈4 MB
+      // and JSON replies to a fraction, which matters on busy restaurant Wi-Fi.
+      bound.autoCompress = true;
       _server = bound;
       port = _server!.port;
       // Broadcast discovery works only on the local restaurant network.
@@ -253,6 +277,12 @@ class PosLanServer extends ChangeNotifier {
       } catch (e) {
         debugPrint('Optional Android LAN discovery unavailable: $e');
       }
+      final responder = LocalNameResponder(addresses: () => [
+            if (selectedIp != null && selectedIp != '127.0.0.1') selectedIp!,
+            ...addresses.where((a) => a != selectedIp),
+          ]);
+      await responder.start();
+      _localName = responder;
       _server!.listen(
         (r) => _handle(r).catchError((Object e, StackTrace stack) {
           debugPrint('LAN server error: $e');
@@ -285,6 +315,8 @@ class PosLanServer extends ChangeNotifier {
     _server = null;
     _discovery?.close();
     _discovery = null;
+    _localName?.stop();
+    _localName = null;
     await server?.close(force: true);
     if (!_disposed) notifyListeners();
   }
@@ -414,9 +446,18 @@ class PosLanServer extends ChangeNotifier {
     };
   }
 
-  String? _token(HttpRequest r) => LanAuthGate.tokenFrom(
+  String? _token(HttpRequest r, {String? client}) => LanAuthGate.tokenFrom(
       cookie: r.headers.value(HttpHeaders.cookieHeader),
-      authorization: r.headers.value(HttpHeaders.authorizationHeader));
+      authorization: r.headers.value(HttpHeaders.authorizationHeader),
+      client: client ?? _clientOf(r));
+
+  /// Which browser app a request belongs to (each has its own session cookie).
+  static String _clientOf(HttpRequest r, [Json? body]) {
+    final path = r.uri.path;
+    if (path.startsWith('/api/owner/') || path.startsWith('/api/yonetici/')) return 'yonetici';
+    final c = body?['client'] ?? r.uri.queryParameters['client'];
+    return c == 'yonetici' ? 'yonetici' : 'personel';
+  }
 
   bool _sameOrigin(HttpRequest r) {
     final origin = r.headers.value('origin');
@@ -467,12 +508,13 @@ class PosLanServer extends ChangeNotifier {
     return body;
   }
 
-  void _reply(HttpRequest request, GateReply reply) {
+  void _reply(HttpRequest request, GateReply reply, {String? client}) {
+    final c = client ?? _clientOf(request);
     if (reply.setToken != null) {
       request.response.headers.add(HttpHeaders.setCookieHeader,
-          LanAuthGate.cookieHeader(reply.setToken!));
+          LanAuthGate.cookieHeader(reply.setToken!, client: c));
     } else if (reply.clearToken) {
-      request.response.headers.add(HttpHeaders.setCookieHeader, LanAuthGate.clearCookieHeader);
+      request.response.headers.add(HttpHeaders.setCookieHeader, LanAuthGate.clearCookieFor(c));
     }
     _json(request.response, reply.status, reply.body);
   }
@@ -502,7 +544,7 @@ class PosLanServer extends ChangeNotifier {
       return;
     }
     final client = body['client'] == 'yonetici' ? 'yonetici' : 'personel';
-    final d = gate.guard(token: _token(request), client: client,
+    final d = gate.guard(token: _token(request, client: client), client: client,
         operation: client == 'yonetici' ? 'dashboard.view' : 'tables.view',
         touch: markRead, forceRequired: true);
     if (!d.allowed) {
@@ -521,9 +563,10 @@ class PosLanServer extends ChangeNotifier {
     final body = await _lanJsonBody(request, 8 * 1024);
     if (body == null) return;
     final addr = request.connectionInfo?.remoteAddress.address ?? '';
+    final client = _clientOf(request, body);
     final reply = await gate.handle(request.method, path, body,
-        token: _token(request), ip: addr);
-    _reply(request, reply);
+        token: _token(request, client: client), ip: addr);
+    _reply(request, reply, client: client);
   }
 
   Future<void> _handle(HttpRequest request) async {
@@ -934,6 +977,7 @@ class PosLanServer extends ChangeNotifier {
     _generation++;
     _server?.close(force: true);
     _discovery?.close();
+    _localName?.stop();
     pairing.dispose();
     super.dispose();
   }

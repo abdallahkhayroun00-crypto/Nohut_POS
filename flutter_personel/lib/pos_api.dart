@@ -70,6 +70,8 @@ class NohutApi {
 
   /// Private IPv4 only (no dart:io, so it also works in the browser app).
   static bool isLocalHost(String host) {
+    // Fixed restaurant name answered by the Windows POS on the Wi-Fi.
+    if (host.toLowerCase() == 'nohut.local') return true;
     final parts = host.split('.');
     if (parts.length != 4) return false;
     final b = [for (final p in parts) int.tryParse(p) ?? -1];
