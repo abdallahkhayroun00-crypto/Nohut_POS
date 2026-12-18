@@ -309,3 +309,36 @@ List<Json> staffReservationMirror(Json state, {required DateTime now}) {
   rows.sort((a, b) => '${a['ref']}'.compareTo('${b['ref']}'));
   return rows.length > 400 ? rows.sublist(0, 400) : rows;
 }
+
+
+/// The closed bill of a booking, for the guest's ticket (owner 2026-12-18:
+/// "he can see what he took and download the fiş"). Only after the bill is
+/// closed; lines, discount and totals only, never the name or payments' tender.
+List<Json> reservationBills(Json state, {required DateTime now}) {
+  final orders = {for (final o in asMaps(state['orders'])) if (o['id'] is int) o['id']: o};
+  final from = now.toUtc().subtract(const Duration(days: 30));
+  final out = <Json>[];
+  for (final r in asMaps(state['reservations'])) {
+    final ref = '${r['ref'] ?? ''}';
+    final start = DateTime.tryParse('${r['start']}');
+    final o = orders[r['orderId']];
+    if (o == null || o['closed'] != true || o['cancelled'] == true || start == null || start.isBefore(from) ||
+        !RegExp(r'^(NF-[A-Z2-9]{4}|[A-F0-9]{8})$').hasMatch(ref)) {
+      continue;
+    }
+    out.add({
+      'ref': ref,
+      'closedAt': DateTime.tryParse('${o['closedAt']}')?.toUtc().toIso8601String(),
+      'lines': [
+        for (final l in activeLines(o))
+          {'name': '${l['name'] ?? 'Ürün'}', 'qty': (l['qty'] as num?)?.toInt() ?? 1, 'cents': cents(l['price'])},
+      ],
+      'discountPercent': orderDiscountPercent(o),
+      'discountCents': orderDiscountCents(o),
+      'totalCents': orderTotalCents(o),
+      'paidCents': orderPaidCents(o),
+    });
+  }
+  out.sort((a, b) => '${a['ref']}'.compareTo('${b['ref']}'));
+  return out.length > 200 ? out.sublist(0, 200) : out;
+}

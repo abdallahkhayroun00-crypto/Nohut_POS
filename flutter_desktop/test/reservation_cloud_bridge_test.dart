@@ -186,4 +186,26 @@ void main() {
     ]);
     expect(rows.any((r) => r.containsKey('name')), false);
   });
+
+  test('closed bill of a booking goes to the guest ticket: lines and totals only', () {
+    final now = DateTime.utc(2026, 12, 18, 18);
+    final state = {
+      'orders': [
+        {'id': 7, 'source': 'Masa', 'closed': true, 'closedAt': '2026-12-18T17:30:00.000Z',
+         'batches': [{'id': 1, 'lines': [{'name': 'Beyrut Tabağı', 'qty': 2, 'price': 310.0}]}],
+         'payments': [{'method': 'Kart', 'amount': 620.0}]},
+        {'id': 8, 'source': 'Masa', 'closed': false,
+         'batches': [{'id': 1, 'lines': [{'name': 'Su', 'qty': 1, 'price': 15.0}]}], 'payments': <dynamic>[]},
+      ],
+      'reservations': [
+        {'id': 'a', 'ref': 'NF-5N4S', 'status': 'completed', 'start': '2026-12-18T15:00:00.000Z', 'party': 16, 'orderId': 7, 'name': 'Selma'},
+        {'id': 'b', 'ref': 'NF-K7W3', 'status': 'checkedIn', 'start': '2026-12-18T16:00:00.000Z', 'party': 2, 'orderId': 8},
+      ],
+    };
+    expect(reservationBills(state, now: now), [
+      {'ref': 'NF-5N4S', 'closedAt': '2026-12-18T17:30:00.000Z',
+       'lines': [{'name': 'Beyrut Tabağı', 'qty': 2, 'cents': 31000}],
+       'discountPercent': 0, 'discountCents': 0, 'totalCents': 62000, 'paidCents': 62000},
+    ]);
+  });
 }

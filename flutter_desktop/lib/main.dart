@@ -588,10 +588,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         // or every 10 min. A failure never blocks the website inbox.
         try {
           final mirror = staffReservationMirror(store.read().data, now: DateTime.now().toUtc());
-          final sig = jsonEncode(mirror);
+          final bills = reservationBills(store.read().data, now: DateTime.now().toUtc());
+          final sig = jsonEncode([mirror, bills]);
           if (sig != _staffMirrorSent ||
               DateTime.now().difference(_staffMirrorAt) > const Duration(minutes: 10)) {
-            if (await transport.staffReservations(mirror) == 'ok') {
+            if (await transport.staffReservations(mirror, bills: bills) == 'ok') {
               _staffMirrorSent = sig;
               _staffMirrorAt = DateTime.now();
             }
