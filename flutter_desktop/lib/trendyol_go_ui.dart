@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'order_reporting.dart';
 import 'compact_review_card.dart';
@@ -745,28 +746,25 @@ enum _FeedbackSource { trendyol, google, yemeksepeti }
 class _FeedbackPanelState extends State<FeedbackPanel> {
   _FeedbackSource source = _FeedbackSource.trendyol;
 
+  static const _labels = {
+    _FeedbackSource.trendyol: 'Trendyol Go',
+    _FeedbackSource.google: 'Google Maps',
+    _FeedbackSource.yemeksepeti: 'Yemeksepeti',
+  };
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final (value, label) in const [
-              (_FeedbackSource.trendyol, 'Trendyol Go'),
-              (_FeedbackSource.google, 'Google Maps'),
-              (_FeedbackSource.yemeksepeti, 'Yemeksepeti'),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: source == value,
-                onSelected: (_) => setState(() => source = value),
-              ),
-          ],
+        LedgerTabs(
+          tabs: _labels.values.toList(),
+          selected: _labels[source]!,
+          keyPrefix: 'feedback-source-',
+          onSelect: (label) => setState(() => source =
+            _labels.entries.firstWhere((e) => e.value == label).key),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 18),
         Offstage(
           offstage: source != _FeedbackSource.trendyol,
           child: TgoReviewsPanel(
@@ -775,15 +773,18 @@ class _FeedbackPanelState extends State<FeedbackPanel> {
           ),
         ),
         if (source == _FeedbackSource.google)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.place_outlined),
-              title: const Text('Google İşletme Profili'),
-              subtitle: const Text('Yorumlar, yanıtlar ve işletme performansı'),
-              trailing: const Icon(Icons.arrow_forward),
-              onTap: widget.onOpenGoogle,
+          LedgerSheet(child: LedgerHead(
+            kicker: 'Google Maps',
+            title: 'Google İşletme Profili',
+            subtitle: 'Yorumlar, yanıtlar ve işletme performansı',
+            rule: false,
+            trailing: FilledButton.icon(
+              key: const ValueKey('feedback-open-google'),
+              onPressed: widget.onOpenGoogle,
+              icon: const Icon(Icons.arrow_forward),
+              label: const Text('Profili Aç'),
             ),
-          ),
+          )),
         if (source == _FeedbackSource.yemeksepeti)
           const _ExternalReviewsCard(
             icon: Icons.restaurant_outlined,
@@ -834,36 +835,17 @@ class _ExternalReviewsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: NohutBrand.green),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(description),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => openExternalPage(context, url),
-              icon: const Icon(Icons.open_in_new),
-              label: Text(action),
-            ),
-          ],
-        ),
+    return LedgerSheet(child: LedgerHead(
+      kicker: 'Platform paneli',
+      title: title,
+      subtitle: description,
+      rule: false,
+      trailing: OutlinedButton.icon(
+        onPressed: () => openExternalPage(context, url),
+        icon: const Icon(Icons.open_in_new),
+        label: Text(action),
       ),
-    );
+    ));
   }
 }
 
@@ -987,10 +969,12 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       _ => 'Bekleniyor',
     };
     Widget row(String k, String v) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 190, child: Text(k, style: const TextStyle(color: NohutBrand.muted))),
-        Expanded(child: SelectableText(v)),
+        SizedBox(width: 150, child: Text(k.toUpperCase(),
+          style: Ledger.caps.copyWith(fontSize: 10.5, color: Ledger.muted))),
+        Expanded(child: SelectableText(v, style: const TextStyle(
+          fontFamily: NohutBrand.bodyFont, fontSize: 12.5))),
       ]),
     );
     final supplier = '${st['supplierId'] ?? ''}';
@@ -1002,16 +986,25 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       for (final c in (st['candidates'] as List? ?? const []))
         if (c is Map) TgoStore(id: '${c['id']}', name: '${c['name'] ?? ''}'),
     ];
-    return Card(
+    final healthy = state == 'ok' && !stale;
+    return LedgerSheet(
+      padding: EdgeInsets.zero,
       child: ExpansionTile(
         initiallyExpanded: state != 'ok' || stale,
-        leading: Icon(state == 'ok' && !stale ? Icons.verified_outlined : Icons.warning_amber,
-            color: state == 'ok' && !stale ? NohutBrand.green : theme.colorScheme.error),
-        title: Text('Entegrasyon durumu · ${label(state)}'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 18),
+        leading: Container(width: 9, height: 9,
+          color: healthy ? Ledger.credit : theme.colorScheme.error),
+        minTileHeight: 58,
+        title: Text('Entegrasyon durumu · ${label(state)}',
+          style: const TextStyle(fontFamily: NohutBrand.bodyFont,
+            fontSize: 14, fontWeight: FontWeight.w700, color: NohutBrand.ink)),
         subtitle: Text(lastOk == null ? 'Henüz başarılı eşitleme yok'
-            : 'Son başarılı eşitleme: ${reviewDateText(lastOk.toIso8601String())}'),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            : 'Son başarılı eşitleme: ${reviewDateText(lastOk.toIso8601String())}',
+          style: Ledger.small),
+        childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
         children: [
+          const LedgerRule(color: Ledger.ruleSoft),
+          const SizedBox(height: 8),
           row('Satıcı ID', masked.isEmpty ? '—' : masked),
           row('Doğrulanmış şube', '${st['storeId'] ?? '—'}'
               '${'${st['storeName'] ?? ''}'.isEmpty ? '' : ' · ${st['storeName']}'}'),
@@ -1027,9 +1020,9 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
           if (stale)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('Dikkat: en yeni yorum ${reviewRelativeAge(st['latestReviewAt'])} '
+              child: LedgerNote('Dikkat: en yeni yorum ${reviewRelativeAge(st['latestReviewAt'])} '
                   'tarihli. Yeni yorum yoksa normaldir; şube veya API sorununu da gösterebilir.',
-                  style: TextStyle(color: theme.colorScheme.error)),
+                  color: theme.colorScheme.error),
             ),
           if (state == 'migrated')
             const Padding(
@@ -1064,6 +1057,87 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     );
   }
 
+  Widget _toggle(String label, bool on, VoidCallback onTap, {Key? key,
+      Widget? leading}) => InkWell(
+    key: key,
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 4),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(
+        color: on ? NohutBrand.green : Colors.transparent, width: 2))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(label, style: TextStyle(fontFamily: NohutBrand.bodyFont,
+          fontSize: 14, color: on ? NohutBrand.green : Ledger.muted,
+          fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
+        if (leading != null) ...[const SizedBox(width: 3), leading],
+      ]),
+    ),
+  );
+
+  Widget _summary(ReviewStats stats) {
+    final avg = stats.average10 == null ? null : stats.average10! / 10;
+    return LedgerSheet(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          const Expanded(child: Text('TRENDYOL GO · PUAN ÖZETİ', style: Ledger.caps)),
+          if (widget.reviewSync.running)
+            const SizedBox(width: 14, height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+        ]),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(avg == null ? '—' : avg.toStringAsFixed(1),
+            style: Ledger.figure(54, color: NohutBrand.green)),
+          const SizedBox(width: 14),
+          Expanded(child: Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              LedgerStars(avg, size: 18),
+              const SizedBox(height: 4),
+              Text('${stats.total} yorum · ${stats.unread} okunmamış',
+                style: Ledger.small),
+            ]),
+          )),
+        ]),
+        const SizedBox(height: 16),
+        for (var star = 5; star >= 1; star--)
+          InkWell(
+            key: ValueKey('review-histogram-$star'),
+            onTap: () => setState(() => ratingFilter = ratingFilter == star ? 0 : star),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                SizedBox(width: 14, child: Text('$star', style: Ledger.figure(13,
+                  color: ratingFilter == star ? NohutBrand.green : Ledger.muted))),
+                const Icon(Icons.star, size: 13, color: NohutBrand.gold),
+                const SizedBox(width: 10),
+                Expanded(child: LedgerBar(
+                  stats.total == 0 ? 0 : stats.distribution[star]! / stats.total,
+                  color: ratingFilter == star ? NohutBrand.green : NohutBrand.gold,
+                  height: 7)),
+                SizedBox(width: 34, child: Text('${stats.distribution[star]}',
+                  textAlign: TextAlign.end, style: Ledger.figure(13))),
+              ]),
+            ),
+          ),
+        const SizedBox(height: 18),
+        const Text('YANIT DURUMU', style: Ledger.caps),
+        LedgerLine(label: 'Yanıt bekleyen', amount: '${stats.waiting}',
+          amountColor: stats.waiting > 0 ? Ledger.debit : null),
+        LedgerLine(label: 'Onay bekleyen', amount: '${stats.pendingApproval}',
+          amountColor: stats.pendingApproval > 0 ? Ledger.amber : null),
+        LedgerLine(label: 'Yanıtlanan', amount: '${stats.answered}'),
+        LedgerLine(label: 'Reddedilen yanıt', amount: '${stats.rejected}', rule: false,
+          amountColor: stats.rejected > 0 ? Ledger.debit : null),
+        const SizedBox(height: 12),
+        const LedgerNote('Özet bu bilgisayarda eşitlenmiş yorumlardan hesaplanır; '
+            'platformun resmi genel puanı değildir. Yorumlar arka planda otomatik '
+            'eşitlenir; yanıtlar yalnızca sizin onayınızla gönderilir.'),
+      ],
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = widget.reviewSync.store.read().data;
@@ -1082,88 +1156,28 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       reply: replyFilter, search: search,
     ));
     final shown = visible.take(visibleCount).toList();
-    return Column(
+    final filters = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const Icon(Icons.star_outline, color: NohutBrand.green),
-                const SizedBox(width: 10),
-                Expanded(child: Text('Trendyol Go · Değerlendirmeler',
-                    style: Theme.of(context).textTheme.titleLarge)),
-                if (widget.reviewSync.running)
-                  const SizedBox(width: 18, height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2)),
-              ]),
-              const SizedBox(height: 6),
-              const Text('Yorumlar arka planda otomatik eşitlenir ve bu bilgisayarda saklanır. '
-                  'Yanıtlar yalnızca sizin onayınızla gönderilir.'),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _diagnostics(st),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Wrap(spacing: 28, runSpacing: 18,
-                crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(stats.average10 == null ? '—' : (stats.average10! / 10).toStringAsFixed(1),
-                    style: const TextStyle(color: NohutBrand.green,
-                        fontWeight: FontWeight.w800, fontSize: 35)),
-                const Text('★ ★ ★ ★ ★', style: TextStyle(color: NohutBrand.gold)),
-                Text('${stats.total} yorum · ${stats.unread} okunmamış',
-                    style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
-              ]),
-              SizedBox(width: 240, child: Column(children: [
-                for (var star = 5; star >= 1; star--)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(children: [
-                      SizedBox(width: 35, child: Text('$star ★')),
-                      Expanded(child: LinearProgressIndicator(
-                        value: stats.total == 0 ? 0 : stats.distribution[star]! / stats.total,
-                        minHeight: 7, borderRadius: BorderRadius.circular(8),
-                        color: NohutBrand.gold, backgroundColor: const Color(0xffECEFE9))),
-                      SizedBox(width: 30, child: Text('${stats.distribution[star]}',
-                          textAlign: TextAlign.end)),
-                    ]),
-                  ),
-              ])),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Yanıt bekleyen: ${stats.waiting}'),
-                Text('Onay bekleyen: ${stats.pendingApproval}'),
-                Text('Yanıtlanan: ${stats.answered}'),
-                Text('Reddedilen yanıt: ${stats.rejected}'),
-              ]),
-              const Text('Özet bu bilgisayarda eşitlenmiş yorumlardan hesaplanır;\n'
-                  'platformun resmi genel puanı değildir.',
-                  style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Wrap(spacing: 18, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           for (final star in [0, 5, 4, 3, 2, 1])
-            ChoiceChip(
-              showCheckmark: false,
-              label: Text(star == 0 ? 'Tüm Yorumlar' : '$star ★'),
-              selected: ratingFilter == star,
-              onSelected: (_) => setState(() => ratingFilter = star),
-            ),
-          FilterChip(label: const Text('Okunmamış'), selected: unreadOnly,
-              onSelected: (v) => setState(() => unreadOnly = v)),
-          FilterChip(label: const Text('Yazılı yorum'), selected: withText == true,
-              onSelected: (v) => setState(() => withText = v ? true : null)),
-          FilterChip(label: const Text('Sadece puan'), selected: withText == false,
-              onSelected: (v) => setState(() => withText = v ? false : null)),
+            _toggle(star == 0 ? 'Tüm Yorumlar' : '$star', ratingFilter == star,
+              () => setState(() => ratingFilter = star),
+              key: ValueKey('review-stars-$star'),
+              leading: star == 0 ? null
+                : const Icon(Icons.star, size: 13, color: NohutBrand.gold)),
+          Container(width: 1, height: 18, color: Ledger.rule),
+          _toggle('Okunmamış', unreadOnly, () => setState(() => unreadOnly = !unreadOnly)),
+          _toggle('Yazılı yorum', withText == true,
+            () => setState(() => withText = withText == true ? null : true)),
+          _toggle('Sadece puan', withText == false,
+            () => setState(() => withText = withText == false ? null : false)),
+        ]),
+        const SizedBox(height: 10),
+        Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           DropdownButton<ReplyFilter>(
             value: replyFilter,
+            underline: const SizedBox.shrink(),
             items: const [
               DropdownMenuItem(value: ReplyFilter.any, child: Text('Tüm yanıt durumları')),
               DropdownMenuItem(value: ReplyFilter.waiting, child: Text('Yanıt bekleyen')),
@@ -1175,13 +1189,14 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
           ),
           DropdownButton<bool>(
             value: newestFirst,
+            underline: const SizedBox.shrink(),
             items: const [
-              DropdownMenuItem(value: true, child: Text('Yeni → Eski')),
-              DropdownMenuItem(value: false, child: Text('Eski → Yeni')),
+              DropdownMenuItem(value: true, child: Text('Yeniden eskiye')),
+              DropdownMenuItem(value: false, child: Text('Eskiden yeniye')),
             ],
             onChanged: (v) => setState(() => newestFirst = v ?? true),
           ),
-          SizedBox(width: 220, child: TextField(
+          SizedBox(width: 240, child: TextField(
             decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Yorumlarda ara'),
             onChanged: (v) => setState(() => search = v),
           )),
@@ -1191,18 +1206,52 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
               child: const Text('Tümünü okundu işaretle'),
             ),
         ]),
-        const SizedBox(height: 10),
-        if (shown.isEmpty)
-          Card(child: ListTile(leading: const Icon(Icons.inbox_outlined),
-              title: Text(all.isEmpty ? 'Henüz eşitlenmiş yorum yok.' : 'Bu filtrede değerlendirme yok.'))),
-        for (final review in shown) _reviewTile(review),
-        if (visible.length > shown.length)
-          TextButton(
-            onPressed: () => setState(() => visibleCount += 30),
-            child: Text('Daha fazla göster (${visible.length - shown.length})'),
-          ),
       ],
     );
+    final feed = LedgerSheet(
+      padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          filters,
+          const SizedBox(height: 12),
+          Container(height: 1, color: Ledger.ink),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 30),
+              child: Text(all.isEmpty ? 'Henüz eşitlenmiş yorum yok.' : 'Bu filtrede değerlendirme yok.',
+                textAlign: TextAlign.center,
+                style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
+            ),
+          for (final review in shown) _reviewTile(review),
+          if (visible.length > shown.length)
+            TextButton(
+              onPressed: () => setState(() => visibleCount += 30),
+              child: Text('Daha fazla göster (${visible.length - shown.length})'),
+            ),
+        ],
+      ),
+    );
+    return LayoutBuilder(builder: (context, box) {
+      final side = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _summary(stats),
+          const SizedBox(height: 14),
+          _diagnostics(st),
+        ],
+      );
+      if (box.maxWidth < 960) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          side, const SizedBox(height: 18), feed,
+        ]);
+      }
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: box.maxWidth >= 1200 ? 360 : 320, child: side),
+        const SizedBox(width: 22),
+        Expanded(child: feed),
+      ]);
+    });
   }
 
   Widget _reviewTile(Json review) {
@@ -1215,6 +1264,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final uncertain = draftState == 'unknown' || draftState == 'sending';
     final canReply = reply == null && text.trim().isNotEmpty &&
         (draft == null || draftState == 'failed') && !busy.contains(key);
+    final unread = review['read'] != true;
     final card = CompactReviewCard(
       key: ValueKey('tgo-review-$key'),
       platform: 'Trendyol Go',
@@ -1231,23 +1281,31 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       awaitingVerification: reply == null && (draftState == 'submitted' || uncertain),
       replyBusy: busy.contains(key),
       onReply: canReply ? () => _reply(review) : null,
-    );
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      card,
-      Row(children: [
-        if (review['read'] != true)
+      extraActions: [
+        if (unread)
           TextButton.icon(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact,
+              minimumSize: const Size(48, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 4)),
             onPressed: () => widget.reviewSync.markRead({key}),
-            icon: const Icon(Icons.mark_email_read_outlined, size: 18),
+            icon: const Icon(Icons.mark_email_read_outlined, size: 16),
             label: const Text('Okundu İşaretle'),
           ),
-        if (uncertain)
-          const Expanded(child: Text('Yanıt sonucu belirsiz: otomatik tekrar gönderilmez. '
-              'Partner Paneli’nden kontrol edin.', style: TextStyle(color: NohutBrand.muted, fontSize: 12))),
-        if (draftState == 'failed')
-          Expanded(child: Text('Yanıt reddedildi: ${draft?['error'] ?? ''}',
-              style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12))),
-      ]),
+      ],
+      footnote: uncertain
+          ? const Text('Yanıt sonucu belirsiz: otomatik tekrar gönderilmez. '
+              'Partner Paneli’nden kontrol edin.', style: Ledger.small)
+          : draftState == 'failed'
+          ? Text('Yanıt reddedildi: ${draft?['error'] ?? ''}',
+              style: Ledger.small.copyWith(color: Ledger.debit))
+          : null,
+    );
+    return Stack(clipBehavior: Clip.none, children: [
+      card,
+      // Unread entries carry a green mark in the margin.
+      if (unread)
+        const Positioned(left: -22, top: 18, child: SizedBox(
+          width: 4, height: 30, child: ColoredBox(color: NohutBrand.green))),
     ]);
   }
 }
