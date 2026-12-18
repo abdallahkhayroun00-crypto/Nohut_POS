@@ -219,3 +219,27 @@ dialog::backdrop{background:rgba(18,62,48,.45)}
 .history .h-when{font-weight:700}.history .h-what{grid-row:2;color:var(--muted);font-size:15px}
 .history .state.small{grid-row:1/3;grid-column:2;align-self:center;font-size:14px;padding:4px 10px;margin:0}
 .fine.hint{color:var(--green,#1e5a37);font-weight:600;margin:-4px 0 10px}
+
+/* Computer screens (owner 2026-12-18: the phone column looked empty on a PC):
+   the brand panel stays fixed on the left, the booking steps get the right. */
+@media (min-width:1000px){
+  :root{--left:clamp(400px,40vw,600px)}
+  body{display:grid;grid-template-columns:var(--left) minmax(0,1fr);grid-template-rows:1fr auto;min-height:100vh}
+  .hero{grid-column:1;grid-row:1/3;position:sticky;top:0;height:100vh;box-sizing:border-box;
+    padding:52px 48px 0;display:flex;flex-direction:column}
+  .hero-photo{right:auto;left:0;top:auto;bottom:0;width:100%;height:56%;object-fit:cover;opacity:1;
+    mask-image:linear-gradient(to top,#000 60%,transparent);-webkit-mask-image:linear-gradient(to top,#000 60%,transparent)}
+  .hero-text{margin:0;max-width:none;padding-bottom:0}
+  h1{font-size:clamp(54px,4.6vw,72px);max-width:9ch}
+  .hand{font-size:28px}
+  .tabs{margin:30px 0 0;max-width:380px;width:100%;background:rgba(251,243,223,.1);border-radius:14px;padding:4px}
+  .tab{border-radius:10px;padding:11px 6px}
+  main{grid-column:2;grid-row:1;width:100%;max-width:760px;box-sizing:border-box;padding:40px 48px 140px;margin:0 auto}
+  footer{grid-column:2;grid-row:2;padding-bottom:120px}
+  footer img{width:220px}
+  .stepper{max-width:560px}
+  .times{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+  .bar,.error{left:calc(var(--left) + (100% - var(--left)) / 2);width:min(664px,calc(100% - var(--left) - 64px));
+    transform:translateX(-50%);right:auto;box-sizing:border-box}
+  .bar{border-radius:18px 18px 0 0}
+}
