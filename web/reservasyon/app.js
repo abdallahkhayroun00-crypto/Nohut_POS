@@ -4,6 +4,9 @@
 import {CATS, MENU} from './menu.js';
 
 const API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-inbox';
+const PUSH_API = 'https://bccwdutmrkptupiwbnwf.supabase.co/functions/v1/reservation-push';
+// Public VAPID key (the private half lives only in the Supabase function secrets).
+const VAPID_PUBLIC = 'BPRu6Tdxlkvo_ibNvaEIPZTrykjF-Gp50n3b8SKZuxkj7UERdUChcNhUujhVhl1bkSnKpGtAlzWW5HiMvspMSng';
 const TZ = 'Europe/Istanbul';
 const OPEN_FROM = 11 * 60, LAST_START = 20 * 60 + 30, STEP = 30, HORIZON_DAYS = 28, TABLES = [1, 2, 3, 4, 5];
 // Same floor plan as the Windows POS (flutter_desktop/lib/floor_plan.dart
@@ -289,6 +292,10 @@ function showTicket(r) {
   $('edit').hidden = $('cancel').hidden = !live || !access?.phone;
   $('calendar').hidden = tone === 'no';
   $('calendar').href = ics(r);
+  const on = notifyOn && localStorage.getItem('nohut-notify') === r.reference;
+  $('notify').textContent = on ? 'Bildirimler açık ✓' : 'Durum değişince bana haber ver';
+  $('notify').disabled = on;
+  $('notify').hidden = tone === 'no';
   if (before && before !== r.state && notifyOn) notifyChange(label);
   startPolling();
 }
@@ -308,17 +315,54 @@ async function reload() {
 }
 function startPolling() { clearInterval(poll); poll = setInterval(() => { if (!document.hidden) reload(); }, 30000); }
 
-// Notifications: free browser notifications while the page (or the installed
-// home-screen page) is open; no SMS or paid channel.
+// Notifications: free Web Push (no SMS, no paid channel). They arrive even
+// when the page is closed. iPhone allows them only for a page added to the
+// Home Screen (iOS 16.4+), never inside WhatsApp/Instagram's own browser.
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/.test(navigator.userAgent);
+const keyBytes = b64 => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)), c => c.charCodeAt(0));
+
+function iosGuide() {
+  sheet((b, close) => b.append(
+    el('h3', {textContent: 'iPhone\'da bildirim almak için'}),
+    el('ol', {className: 'guide'},
+      el('li', {textContent: inApp || !navigator.userAgent.includes('Safari') ? 'Bu sayfayı Safari\'de açın (sağ üstteki ⋯ veya pusula simgesi → "Safari\'de Aç").' : 'Safari\'desiniz, devam edin.'}),
+      el('li', {textContent: 'Alttaki Paylaş simgesine (kare ve ok) dokunun → "Ana Ekrana Ekle".'}),
+      el('li', {textContent: 'Ana ekrandaki Nohut Rezervasyon simgesinden açın → "Rezervasyonum" → numaranızı ve telefonunuzu yazın.'}),
+      el('li', {textContent: '"Durum değişince bana haber ver"e dokunup izin verin.'})),
+    current ? el('p', {className: 'fine', textContent: `Rezervasyon numaranız: ${current.reference}`}) : '',
+    el('div', {className: 'row'}, el('button', {type: 'button', className: 'go', textContent: 'Tamam', onclick: close}))));
+}
+
 async function enableNotify() {
-  if (!('Notification' in window)) return showError({message: 'Bu tarayıcı bildirimleri desteklemiyor. Sayfayı açık tuttuğunuzda durum kendiliğinden yenilenir.'});
-  const p = await Notification.requestPermission();
-  notifyOn = p === 'granted';
-  $('notify').textContent = notifyOn ? 'Bildirimler açık ✓' : 'Bildirime izin verilmedi';
-  $('notify').disabled = notifyOn;
+  if (isIOS && !standalone) return iosGuide();
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    return showError({message: inApp ? 'Bu uygulamanın içindeki tarayıcı bildirim desteklemiyor. Sayfayı Chrome veya Safari\'de açın.'
+      : 'Bu tarayıcı bildirimleri desteklemiyor. Sayfayı açık tuttuğunuzda durum kendiliğinden yenilenir.'});
+  }
+  const btn = $('notify');
+  btn.disabled = true;
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    if (await Notification.requestPermission() !== 'granted') { btn.textContent = 'Bildirime izin verilmedi'; btn.disabled = false; return; }
+    const sub = (await reg.pushManager.getSubscription()) ||
+      await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC)});
+    const r = await fetch(PUSH_API, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'subscribe', ...(access.token ? {token: access.token} : {ref: access.ref, phone: access.phone}), subscription: sub.toJSON()})});
+    if (!r.ok) throw new Error('subscribe');
+    notifyOn = true;
+    localStorage.setItem('nohut-notify', current.reference);
+    btn.textContent = 'Bildirimler açık ✓';
+  } catch {
+    btn.disabled = false;
+    showError({message: 'Bildirim açılamadı. Biraz sonra tekrar deneyin.'});
+  }
 }
 function notifyChange(label) {
-  try { new Notification('Nohut Falafel rezervasyonu', {body: `${current.reference}: ${label}`, icon: 'assets/nohut-logo.webp'}); } catch { /* ignore */ }
+  // The push from the restaurant arrives on its own; this only covers an open page.
+  if (navigator.vibrate) navigator.vibrate(120);
+  document.title = `${label} · Nohut Falafel`;
 }
 
 // ---- edit / cancel ---------------------------------------------------------------
@@ -394,7 +438,11 @@ async function find(e) {
   const ref = $('f-ref').value.trim().toUpperCase(), phone = normalizePhone($('f-phone').value);
   if (!/^[A-F0-9]{8}$/.test(ref)) return showError({message: 'Rezervasyon numarası 8 karakterdir (ör. 3FA9C21B).'});
   if (!phone) return showError({message: 'Telefon numarasını 05xx xxx xx xx şeklinde yazın.'});
-  try { access = {ref, phone}; showTicket(await api({action: 'lookup', ref, phone})); }
+  try {
+    access = {ref, phone}; showTicket(await api({action: 'lookup', ref, phone}));
+    // Kept on this device (also for the Home Screen app, which has its own storage).
+    if (!JSON.parse(localStorage.getItem('nohut-reservation') || 'null')?.token) localStorage.setItem('nohut-reservation', JSON.stringify({ref, phone}));
+  }
   catch (err) { access = null; showError(err); }
 }
 
@@ -421,10 +469,12 @@ function init() {
   const saved = JSON.parse(localStorage.getItem('nohut-reservation') || 'null');
   for (const t of document.querySelectorAll('.tab')) t.onclick = () => {
     if (t.dataset.view === 'find' && current) return switchView('ticket');
-    if (t.dataset.view === 'find' && saved?.token) { access = saved; return reload(); }
+    if (t.dataset.view === 'find' && (saved?.token || saved?.ref)) { access = saved; return reload(); }
     switchView(t.dataset.view);
   };
   const hash = location.hash.slice(1);
   if (/^[a-f0-9]{64}$/.test(hash)) { access = saved?.token === hash ? saved : {token: hash}; reload(); }
+  else if (standalone && (saved?.token || saved?.ref)) { access = saved; reload(); }
+  if (localStorage.getItem('nohut-notify') && 'Notification' in window && Notification.permission === 'granted') notifyOn = true;
 }
 init();

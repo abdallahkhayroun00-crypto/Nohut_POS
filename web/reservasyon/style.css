@@ -205,3 +205,6 @@ dialog::backdrop{background:rgba(18,62,48,.45)}
 
 .wide-ghost{width:100%;margin-top:12px;font-size:16px}
 .wide-ghost:disabled{opacity:.45;cursor:default}
+
+.guide{padding-left:20px;margin:6px 0 4px;line-height:1.45}
+.guide li{margin:6px 0}

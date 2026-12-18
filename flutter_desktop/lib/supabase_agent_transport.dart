@@ -249,5 +249,24 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return r.cast<String, dynamic>();
   }
 
+  /// Sends queued guest notifications (Web Push) through the
+  /// `reservation-push` function. Best effort: a failure is retried next tick.
+  Future<void> flushReservationPush() async {
+    HttpClientRequest? request;
+    try {
+      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/reservation-push')).timeout(timeout);
+      request.followRedirects = false;
+      request.headers.set('apikey', credentials.publishableKey);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'action': 'flush', 'token': credentials.token}));
+      final response = await request.close().timeout(timeout);
+      await response.drain<void>();
+    } on TimeoutException {
+      request?.abort();
+    } on IOException {
+      request?.abort();
+    }
+  }
+
   void close() => _client.close(force: true);
 }

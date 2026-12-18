@@ -568,6 +568,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         }
         final pulled = await transport.reservationInbox({'action': 'pull'});
         final rows = pulled['rows'];
+        // Guests' phones: notifications for every answered request.
+        try { await transport.flushReservationPush(); } catch (_) {}
         if (!mounted || rows is! List) return;
         final before = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length;
         final probe = copyJson(store.read().data);
