@@ -410,24 +410,29 @@ class WorkForm {
                   child: Text(start == null ? 'Başlangıç' : 'Başlangıç ${WorkFormat.hm(start!)}'))),
               const SizedBox(width: 8),
               Expanded(child: OutlinedButton(onPressed: () => pickTime(false),
-                  child: Text(end == null ? 'Bitiş' : 'Bitiş ${WorkFormat.hm(end!)}'))),
+                  child: Text(end == null ? (date == today ? 'Bitiş (sonra)' : 'Bitiş') : 'Bitiş ${WorkFormat.hm(end!)}'))),
             ]),
+            if (date == today && end == null)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+                  'Bugün için yalnızca Başlangıç yeterli; çıkarken Bitiş saatini eklersiniz.',
+                  style: TextStyle(fontSize: 12, color: sheet.nohut.muted))),
             const SizedBox(height: 12),
             TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
             if (error != null) Text(error!, style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
             const SizedBox(height: 8),
             FilledButton(onPressed: busy ? null : () async {
-              if (start == null || end == null) return set(() => error = 'Başlangıç ve bitiş saatini seçin.');
+              if (start == null) return set(() => error = 'Başlangıç saatini seçin.');
+              if (end == null && date != today) return set(() => error = 'Geçmiş gün için bitiş saatini de seçin.');
               set(() { busy = true; error = null; });
               final err = await state._write({
                 'action': 'work_save',
                 if (existing != null) ...{'id': existing['id'], 'expectedUpdatedAt': existing['updatedAt']},
-                'date': date, 'start': WorkFormat.hm(start!), 'end': WorkFormat.hm(end!),
+                'date': date, 'start': WorkFormat.hm(start!), 'end': end == null ? null : WorkFormat.hm(end!),
                 'breakMinutes': existing?['breakMinutes'] ?? 0, 'note': note.text.trim(),
               });
               if (err == null) {
                 if (sheet.mounted) Navigator.pop(sheet);
-                state._toast('✓ Mesai kaydedildi.');
+                state._toast(end == null ? '✓ Mesai başladı. Çıkarken Bitiş saatini ekleyin.' : '✓ Mesai kaydedildi.');
               } else {
                 set(() { busy = false; error = err; });
               }

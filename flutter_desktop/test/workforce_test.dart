@@ -52,6 +52,26 @@ void main() {
     expect(w.containsKey('approved'), false);
   });
 
+  test('today a shift can start with only Başlangıç; Bitiş is added later', () {
+    final r = work('work-open-01', {'action': 'work_save', 'date': '2026-11-20', 'start': '10:00', 'end': null});
+    var w = asMaps(store.read().data['shifts']).single;
+    expect(w['end'], isNull);
+    expect(workMinutes(w), 0);
+    // Another open start the same day overlaps the running one.
+    expect(() => work('work-open-02', {'action': 'work_save', 'date': '2026-11-20', 'start': '11:00'}),
+        throwsFormatException);
+    // A past day still needs both times.
+    expect(() => work('work-open-03', {'action': 'work_save', 'date': '2026-11-19', 'start': '10:00'}),
+        throwsFormatException);
+    // A future start is refused.
+    expect(() => work('work-open-04', {'action': 'work_save', 'date': '2026-11-20', 'start': '18:00', 'end': ''}),
+        throwsFormatException);
+    work('work-open-05', {'action': 'work_save', 'id': r['id'], 'expectedUpdatedAt': r['updatedAt'],
+      'date': '2026-11-20', 'start': '10:00', 'end': '14:30'});
+    w = asMaps(store.read().data['shifts']).single;
+    expect(workMinutes(w), 270);
+  });
+
   group('Vardiya', () {
     test('own future plans, overnight, overlap warning, repeat, no approval', () {
       final r = plan('plan-0001', {'date': '2026-11-21', 'start': '18:00', 'end': '02:00', 'breakMinutes': 30});

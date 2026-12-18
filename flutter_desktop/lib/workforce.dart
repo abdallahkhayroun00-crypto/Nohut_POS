@@ -290,20 +290,31 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
     }
     switch (payload['action']) {
       case 'work_save':
-        final date = '${payload['date']}', start = '${payload['start']}', end = '${payload['end']}';
-        if (!isCalendarDay(date) || !_hm.hasMatch(start) || !_hm.hasMatch(end)) {
+        final date = '${payload['date']}', start = '${payload['start']}';
+        final rawEnd = payload['end'];
+        // Owner 2026-12-18: today a shift may be started with only Başlangıç;
+        // Bitiş is added later (the record stays open until then).
+        final open = rawEnd == null || '$rawEnd'.isEmpty;
+        final end = open ? '' : '$rawEnd';
+        if (!isCalendarDay(date) || !_hm.hasMatch(start) || (!open && !_hm.hasMatch(end))) {
           throw const FormatException('Tarih ve saat gerekli');
         }
         final a = instantOf(date, start);
-        final b = instantOf(end.compareTo(start) <= 0 ? addDays(date, 1) : date, end);
+        if (open && date != dayOf(istanbulNow(clock))) {
+          throw const FormatException('Yalnızca bugünkü mesai bitiş saati olmadan başlatılabilir');
+        }
+        if (open && a.isAfter(clock.add(const Duration(minutes: 5)))) {
+          throw const FormatException('Gelecek saat için mesai girilemez');
+        }
+        final b = open ? clock : instantOf(end.compareTo(start) <= 0 ? addDays(date, 1) : date, end);
         final span = b.difference(a).inMinutes;
-        if (span <= 0) throw const FormatException('Mesai süresi geçersiz');
+        if (!open && span <= 0) throw const FormatException('Mesai süresi geçersiz');
         if (b.isAfter(clock.add(const Duration(minutes: 5)))) throw const FormatException('Gelecek saat için mesai girilemez');
         if (a.isBefore(clock.subtract(const Duration(days: 400)))) throw const FormatException('Tarih çok eski');
         final note = _text(payload['note'], 200, 'Not');
         final editing = payload['id'] == null ? null : find();
         // Ignore obsolete client break fields; never rewrite historical deductions.
-        final breakMinutes = _break(editing?['breakMinutes'], span);
+        final breakMinutes = _break(editing?['breakMinutes'], span < 0 ? 0 : span);
         final overlap = shiftsOf(s).any((x) => x['employeeId'] == emp['id'] && x['voided'] != true &&
             x['id'] != editing?['id'] && () {
               final c = DateTime.parse('${x['start']}');
@@ -311,7 +322,7 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
               return a.isBefore(d) && c.isBefore(b);
             }());
         if (overlap) throw const FormatException('Bu saatlerde başka mesai kaydınız var');
-        final values = {'start': _stamp(a), 'end': _stamp(b), 'breakMinutes': breakMinutes, 'note': note};
+        final values = {'start': _stamp(a), 'end': open ? null : _stamp(b), 'breakMinutes': breakMinutes, 'note': note};
         if (editing != null) {
           final before = Map.of(editing);
           editing..addAll(values)..['updatedAt'] = _bump(editing['updatedAt'], clock);
