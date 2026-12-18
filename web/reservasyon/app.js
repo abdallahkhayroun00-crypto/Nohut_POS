@@ -361,10 +361,9 @@ function recall() {
   catch { return null; }
 }
 
-// Android/Chrome can show the real "add to Home Screen" prompt; iPhone cannot
-// (Apple allows it only from Safari's Share menu), so there we show 2 steps.
-let installPrompt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+// Android/Chrome sends notifications straight from the page (no install).
+// iPhone only allows them for a page added to the Home Screen, so there we
+// show the 2 steps (Apple lets only Safari's Share menu add it).
 function iosGuide() {
   const first = recall()?.name;
   const safari = !inApp && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
@@ -383,7 +382,6 @@ function iosGuide() {
 
 async function enableNotify() {
   if (isIOS && !standalone) return iosGuide();
-  if (installPrompt && !standalone) { installPrompt.prompt(); installPrompt = null; }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return showError({message: inApp ? 'Bu uygulamanın içindeki tarayıcı bildirim desteklemiyor. Sayfayı Chrome veya Safari\'de açın.'
       : 'Bu tarayıcı bildirimleri desteklemiyor. Sayfayı açık tuttuğunuzda durum kendiliğinden yenilenir.'});
