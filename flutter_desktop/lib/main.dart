@@ -2367,10 +2367,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           label: const Text('Sipariş Al'),
         ),
       ),
-      // Owner 2026-12-18: Personel Performansı first; no Platformlar block
-      // here (Platform Yönetimi stays its own page).
-      StaffPerformanceChart(state: db, day: businessDay),
-      const SizedBox(height: 16),
       OverviewPanel(
         state: db,
         businessDay: businessDay,
@@ -2378,6 +2374,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onNavigate: _switch,
         onEdit: _edit,
       ),
+      // Owner 2026-12-18: Personel and Platformlar at the end, small, side by side.
+      const SizedBox(height: 12),
+      LayoutBuilder(builder: (context, c) {
+        final staff = StaffPerformanceChart(state: db, day: businessDay, compact: true);
+        final platforms = PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform'));
+        if (c.maxWidth < 900) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [staff, const SizedBox(height: 12), platforms]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: staff),
+          const SizedBox(width: 12),
+          Expanded(child: platforms),
+        ]);
+      }),
     ],
   );
 
