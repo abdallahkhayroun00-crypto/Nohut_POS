@@ -45,6 +45,9 @@ const TEXT: Record<string, string> = {
   reject_edit: "Değişikliğiniz kabul edilemedi; rezervasyonunuz önceki haliyle geçerli",
   accept_cancel: "İptal talebiniz onaylandı",
   reject_cancel: "İptal talebiniz kabul edilmedi; rezervasyonunuz geçerli",
+  reminder: "Rezervasyonunuz yaklaşıyor ⏰ Sizi bekliyoruz",
+  arrived: "Hoş geldiniz! Masanız hazır, afiyet olsun 🧆",
+  completed: "Bizi tercih ettiğiniz için teşekkürler 💚 Yine bekleriz",
 };
 
 Deno.serve(async (req) => {

@@ -568,7 +568,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         }
         final pulled = await transport.reservationInbox({'action': 'pull'});
         final rows = pulled['rows'];
-        // Guests' phones: notifications for every answered request.
+        // Guests' phones: welcome after Misafir Geldi, thanks after the bill,
+        // then every queued notification (answers, reminders).
+        for (final e in pendingGuestEvents(store.read().data)) {
+          final status = await transport.reservationGuestEvent(e.payload);
+          if (!mounted) return;
+          if (status == 'ok' || status == 'missing') {
+            _edit((s) => markGuestEventSent(s, e.reservationId, '${e.payload['kind']}'));
+          }
+        }
         try { await transport.flushReservationPush(); } catch (_) {}
         if (!mounted || rows is! List) return;
         final before = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length;

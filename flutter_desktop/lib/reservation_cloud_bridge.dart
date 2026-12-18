@@ -241,3 +241,35 @@ Json _website(Json state, String id) {
 void _log(Json r, String actor, String action, DateTime now) =>
     (r.putIfAbsent('history', () => <dynamic>[]) as List)
         .add({'at': now.toUtc().toIso8601String(), 'actor': actor, 'action': action});
+
+/// Guest notifications that only the POS knows about (owner 2026-12-18):
+/// `arrived` after Misafir Geldi, `completed` once the linked bill is closed.
+/// Each is sent once; `cloudNotified` remembers what was sent.
+List<({String reservationId, Json payload})> pendingGuestEvents(Json state) {
+  final closed = {
+    for (final o in asMaps(state['orders']))
+      if (o['id'] is int && o['closed'] == true && o['cancelled'] != true) o['id'],
+  };
+  final out = <({String reservationId, Json payload})>[];
+  for (final r in asMaps(state['reservations'])) {
+    if (r['cloudId'] == null) continue;
+    final sent = (r['cloudNotified'] as List?)?.map((e) => '$e').toSet() ?? const <String>{};
+    final arrived = r['status'] == 'checkedIn' || r['status'] == 'completed';
+    if (arrived && !sent.contains('arrived')) {
+      out.add((reservationId: '${r['id']}', payload: {'id': r['cloudId'], 'kind': 'arrived'}));
+    }
+    if (arrived && closed.contains(r['orderId']) && !sent.contains('completed')) {
+      out.add((reservationId: '${r['id']}', payload: {'id': r['cloudId'], 'kind': 'completed'}));
+    }
+  }
+  return out;
+}
+
+/// Records a guest notification as handed to the cloud (also when the
+/// booking no longer exists there, so it is not retried forever).
+void markGuestEventSent(Json state, String reservationId, String kind) {
+  final r = mutableReservation(state, reservationId);
+  if (r == null) return;
+  final sent = (r['cloudNotified'] as List?)?.map((e) => '$e').toList() ?? <String>[];
+  if (!sent.contains(kind)) r['cloudNotified'] = [...sent, kind];
+}

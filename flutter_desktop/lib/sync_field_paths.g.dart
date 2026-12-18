@@ -57,6 +57,7 @@ const knownStateFieldPaths = <String>{
   'reservations[].cloudOutbox.decision',
   'reservations[].cloudOutbox.revision',
   'reservations[].cloudError',
+  'reservations[].cloudNotified',
   'orders[].reservation',
   'orders[].reservation.id',
   'orders[].reservation.ref',

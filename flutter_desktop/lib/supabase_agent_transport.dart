@@ -251,6 +251,12 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
 
   /// Sends queued guest notifications (Web Push) through the
   /// `reservation-push` function. Best effort: a failure is retried next tick.
+  /// Guest notification only the POS knows about (arrived / bill closed).
+  Future<String> reservationGuestEvent(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_guest_event', {'p_payload': payload});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
   Future<void> flushReservationPush() async {
     HttpClientRequest? request;
     try {

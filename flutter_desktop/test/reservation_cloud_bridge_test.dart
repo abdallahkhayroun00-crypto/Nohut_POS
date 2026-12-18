@@ -146,4 +146,25 @@ void main() {
             source: 'Website', staffId: 'e', now: now),
         throwsFormatException);
   });
+
+  test('guest notifications: welcome after Misafir Geldi, thanks after the bill, each once', () {
+    final s = state();
+    mergeCloudReservations(s, [row(state: 'confirmed')], now: now);
+    final r = live(s).single;
+    expect(pendingGuestEvents(s), isEmpty);
+    r['status'] = 'checkedIn';
+    r['orderId'] = 77;
+    (s['orders'] ??= <dynamic>[]) as List;
+    (s['orders'] as List).add({'id': 77, 'closed': false});
+    expect(pendingGuestEvents(s).map((e) => e.payload['kind']), ['arrived']);
+    markGuestEventSent(s, '${r['id']}', 'arrived');
+    expect(pendingGuestEvents(s), isEmpty);
+    ((s['orders'] as List).last as Map)['closed'] = true;
+    final done = pendingGuestEvents(s).single;
+    expect(done.payload, {'id': r['cloudId'], 'kind': 'completed'});
+    markGuestEventSent(s, '${r['id']}', 'completed');
+    markGuestEventSent(s, '${r['id']}', 'completed');
+    expect(r['cloudNotified'], ['arrived', 'completed']);
+    expect(pendingGuestEvents(s), isEmpty);
+  });
 }
