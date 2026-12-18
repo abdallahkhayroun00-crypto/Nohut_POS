@@ -7,6 +7,7 @@ import 'pos_logic.dart';
 import 'customer_accounts.dart' show savedCustomers;
 import 'reservation_checkin.dart';
 import 'reservation_form.dart';
+import 'reservation_cloud_bridge.dart';
 import 'tables_panel.dart' show StatusPill;
 
 /// Windows `Rezervasyonlar` (Masalar & Siparişler → Rezervasyonlar). Uses the
@@ -272,6 +273,7 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
             ]),
           ),
         const SizedBox(height: 14),
+        if (r['cloudId'] != null) ..._website(r),
         if (canSeat) ...[
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: NohutBrand.green),
@@ -293,7 +295,8 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
           ..._whatsApp(r),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            OutlinedButton.icon(onPressed: () => _editReservation(r), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Düzenle')),
+            if (r['cloudId'] == null)
+              OutlinedButton.icon(onPressed: () => _editReservation(r), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Düzenle')),
             if (r['status'] == 'confirmed' && _late(r))
               OutlinedButton.icon(onPressed: () => _noShow(r), icon: const Icon(Icons.person_off_outlined, size: 18), label: const Text('Gelmedi')),
             OutlinedButton.icon(
@@ -335,6 +338,80 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
 }
 
 extension on _ReservationsPanelState {
+  /// Website requests: decide here, the guest's ticket follows.
+  List<Widget> _website(Json r) {
+    final now = DateTime.now().toUtc();
+    final p = r['cloudProposal'];
+    final waiting = r['status'] == 'awaitingConfirmation' && p is! Map;
+    String when(Object? iso) {
+      final t = DateTime.tryParse('$iso');
+      if (t == null) return '—';
+      final l = LocalSlot.fromUtc(t.toUtc(), widget.utcOffsetMinutes).toString();
+      return '${l.substring(8, 10)}.${l.substring(5, 7)} ${l.substring(11)}';
+    }
+    return [
+      if (r['cloudOutbox'] is Map)
+        const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Karar web sitesine gönderiliyor…', style: TextStyle(fontSize: 12.5, color: NohutBrand.muted))),
+      if (r['cloudError'] != null)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('${r['cloudError']}', style: const TextStyle(fontSize: 12.5, color: Color(0xffA33A22)))),
+      if (p is Map) ...[
+        Container(
+          key: const ValueKey('website-proposal'),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: const Color(0xffFFF6E0), borderRadius: BorderRadius.circular(10)),
+          child: Text(
+              p['kind'] == 'cancel'
+                  ? 'Müşteri web sitesinden İPTAL istedi.'
+                  : 'Müşteri değişiklik istedi: ${when(p['slot'])} · ${p['party']} kişi · Masa ${(p['tables'] as List? ?? const []).join(' + ')}',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+              child: FilledButton(
+                  key: const ValueKey('website-proposal-accept'),
+                  onPressed: () => widget.edit((s) => answerWebsiteProposal(s, '${r['id']}', accept: true, staffId: _windowsActor, now: now)),
+                  child: Text(p['kind'] == 'cancel' ? 'İptali Kabul Et' : 'Değişikliği Kabul Et'))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: OutlinedButton(
+                  onPressed: () => widget.edit((s) => answerWebsiteProposal(s, '${r['id']}', accept: false, staffId: _windowsActor, now: now)),
+                  child: const Text('Reddet'))),
+        ]),
+        const SizedBox(height: 10),
+      ],
+      if (waiting) ...[
+        Row(children: [
+          Expanded(
+            child: FilledButton(
+              key: const ValueKey('website-confirm'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: NohutBrand.green),
+              onPressed: () => widget.edit((s) => confirmWebsiteReservation(s, '${r['id']}', staffId: _windowsActor, now: now)),
+              child: const Text('Onayla', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton(
+              key: const ValueKey('website-decline'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), foregroundColor: const Color(0xffA33A22)),
+              onPressed: () => widget.edit((s) => declineWebsiteReservation(s, '${r['id']}', staffId: _windowsActor, now: now)),
+              child: const Text('Reddet'),
+            ),
+          ),
+        ]),
+        const Padding(
+            padding: EdgeInsets.only(top: 6, bottom: 8),
+            child: Text('Web sitesinden gelen talep. Onay veya ret müşterinin bilet sayfasında görünür.',
+                style: TextStyle(fontSize: 12, color: NohutBrand.muted))),
+      ],
+    ];
+  }
+
   List<Widget> _whatsApp(Json r) {
     final url = reservationWhatsAppUrl(r, utcOffsetMinutes: widget.utcOffsetMinutes);
     final contact = '${r['contactState'] ?? ''}';

@@ -1,6 +1,8 @@
+import 'dart:io' show File;
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
 import 'reservation_form.dart';
+import 'reservation_cloud_bridge.dart';
 import 'reservations_panel.dart';
 import 'history_entry.dart';
 import 'order_reporting.dart';
@@ -222,6 +224,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final BackupService backups;
   IncrementalSyncRuntime? _incrementalSync;
   Timer? _projectionTimer;
+  Timer? _reservationTimer;
+  bool _reservationBusy = false;
   bool _projectionBusy = false;
   bool _incrementalStartupFailed = false;
   FirstSyncController? _firstSync;
@@ -539,6 +543,46 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       _projectionBusy = true;
       try { await reporter.push(); } finally { _projectionBusy = false; }
     });
+    // Website reservations: pull new requests, send staff decisions.
+    _reservationTimer?.cancel();
+    _reservationTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (runtime.active) unawaited(_syncWebsiteReservations(vault));
+    });
+    unawaited(_syncWebsiteReservations(vault));
+  }
+
+  Future<void> _syncWebsiteReservations(File vault) async {
+    if (_reservationBusy || !mounted) return;
+    _reservationBusy = true;
+    try {
+      final credentials = await AgentCredentials.load(WindowsVault(vault));
+      if (credentials == null) return;
+      final transport = SupabaseAgentTransport(credentials);
+      try {
+        for (final d in pendingCloudDecisions(store.read().data)) {
+          final answer = await transport.reservationInbox(d.payload);
+          if (!mounted) return;
+          final status = '${answer['status']}';
+          _edit((s) => applyCloudDecisionResult(s, d.reservationId, status, now: DateTime.now().toUtc()));
+          if (status != 'ok') _notify('Web sitesi rezervasyonu: karar gönderilemedi ($status)', error: true);
+        }
+        final pulled = await transport.reservationInbox({'action': 'pull'});
+        final rows = pulled['rows'];
+        if (!mounted || rows is! List) return;
+        final before = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length;
+        final probe = copyJson(store.read().data);
+        if (mergeCloudReservations(probe, rows, now: DateTime.now().toUtc()) == 0) return;
+        _edit((s) => mergeCloudReservations(s, rows, now: DateTime.now().toUtc()));
+        final added = asMaps(store.read().data['reservations']).where((r) => r['cloudId'] != null).length - before;
+        if (added > 0) _notify('Web sitesinden $added yeni rezervasyon talebi · Rezervasyonlar');
+      } finally {
+        transport.close();
+      }
+    } catch (_) {
+      // Offline or not linked: retried on the next tick.
+    } finally {
+      _reservationBusy = false;
+    }
   }
 
   /// Rolls daily dashboard and report filters over at 00:00 Europe/Istanbul,
@@ -644,6 +688,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
+    _reservationTimer?.cancel();
     backups.dispose();
     marketApi.close();
     tgo.dispose();

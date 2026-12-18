@@ -241,5 +241,13 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     if (r is! Map || r['status'] != 'accepted') throw AgentTransportException('${r is Map ? r['status'] : r}');
   }
 
+  /// Website reservation inbox (`pull`, or a staff decision). The answer
+  /// carries `status`: ok, conflict, stale, reference or denied.
+  Future<Map<String, dynamic>> reservationInbox(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_inbox', {'p_payload': payload});
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return r.cast<String, dynamic>();
+  }
+
   void close() => _client.close(force: true);
 }

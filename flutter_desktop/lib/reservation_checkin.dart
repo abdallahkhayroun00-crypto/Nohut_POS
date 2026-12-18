@@ -487,6 +487,7 @@ void markWhatsAppConfirmed(Json state, String reservationId, {required String st
       throw FormatException(e.message);
     }
     r['confirmation'] = {'method': ConfirmationMethod.whatsappReply.name, 'by': staffId, 'at': now.toUtc().toIso8601String()};
+    if (r['cloudId'] != null) r['cloudOutbox'] = {'decision': 'confirmed', 'revision': r['cloudRevision'] ?? 0};
   } else if (status != ReservationStatus.confirmed) {
     throw FormatException('Bu rezervasyon ${reservationStatusText[status] ?? status.name}');
   }
@@ -514,6 +515,11 @@ Json updateStaffReservation(
   final status = ReservationStatus.values.byName('${r['status']}');
   if (status != ReservationStatus.confirmed && status != ReservationStatus.awaitingConfirmation) {
     throw FormatException('${reservationStatusText[status] ?? status.name} rezervasyon düzenlenemez');
+  }
+  // The guest's ticket on the website would still show the old booking.
+  if (r['cloudId'] != null) {
+    throw const FormatException('Web sitesinden gelen rezervasyon burada düzenlenemez. '
+        'Müşteri sitede değiştirebilir; ya da iptal edip yeni rezervasyon açın.');
   }
   final cleanName = normalizeFullName(name);
   final hadPhone = r['phone'] != null;
@@ -571,6 +577,8 @@ void cancelStaffReservation(Json state, String reservationId,
     {required String reason, required String staffId, required DateTime now}) {
   final r = mutableReservation(state, reservationId) ?? (throw const FormatException('Rezervasyon bulunamadı'));
   final order = r['orderId'] is int ? mutableOrder(state, r['orderId'] as int) : null;
+  final wasWaiting = r['status'] == ReservationStatus.awaitingConfirmation.name;
+  if (r['cloudOutbox'] is Map) throw const FormatException('Önceki karar web sitesine gönderiliyor, biraz bekleyin');
   try {
     r['status'] = ReservationStateMachine.next(
       ReservationStatus.values.byName('${r['status']}'),
@@ -587,6 +595,10 @@ void cancelStaffReservation(Json state, String reservationId,
     throw FormatException(reason.trim().isEmpty ? 'İptal nedeni yazın' : e.message);
   }
   r['cancelledAt'] = now.toUtc().toIso8601String();
+  // Website booking: the guest's ticket shows it too (sent by the bridge).
+  if (r['cloudId'] != null) {
+    r['cloudOutbox'] = {'decision': wasWaiting ? 'declined' : 'cancelled', 'revision': r['cloudRevision'] ?? 0};
+  }
   _history(r, staffId, 'cancelledByStaff', reason: reason.trim());
 }
 
