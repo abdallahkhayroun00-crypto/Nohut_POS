@@ -69,9 +69,9 @@ Deno.serve(async (req) => {
     }
     if (input.action === "flush") {
       if (typeof input.token !== "string" || !/^[0-9a-f]{64}$/.test(input.token)) return send({}, 403);
+      await vapidReady(); // before claiming, so a key problem never drops queued messages
       const claim = await rpc("nohut_agent_reservation_push_claim", {p_token: input.token});
       if (!claim.ok) return send({}, 403);
-      await vapidReady();
       const gone: string[] = [];
       let sent = 0;
       for (const m of (claim.body?.messages ?? []) as any[]) {
