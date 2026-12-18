@@ -20,7 +20,7 @@ void main() {
         },
       ))),
     ));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Günlük Malzeme'));
+    await tester.tap(find.byKey(const ValueKey('finance-tab-Günlük Malzeme')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('finance-new-quick-material')));
     await tester.pumpAndSettle();
@@ -83,7 +83,7 @@ void main() {
         ),
       )),
     ));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Günlük Malzeme'));
+    await tester.tap(find.byKey(const ValueKey('finance-tab-Günlük Malzeme')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-new-material')), findsNothing);
     expect(find.text('Malzeme Ekle'), findsNothing);

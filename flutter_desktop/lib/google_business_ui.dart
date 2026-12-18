@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'brand.dart';
 import 'google_business.dart';
+import 'ledger_ui.dart';
 import 'order_reporting.dart';
 import 'review_display.dart';
 import 'compact_review_card.dart';
@@ -182,124 +184,173 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
   static Json _map(Object? value) =>
       value is Map ? value.cast<String, dynamic>() : {};
 
+  static const _sectionNotes = {
+    _Section.reviews: 'Google Maps yorumları, puanlar ve herkese açık yanıtlar',
+    _Section.performance: 'Son 30 gün: Maps ve Arama gösterimleri, arama, web ve yol tarifi tıklamaları',
+    _Section.search: 'İşletmenizi bulduran arama terimleri (geçen ay, ilk 25)',
+    _Section.profile: 'Ad, adres, telefon, web sitesi ve çalışma saatleri',
+    _Section.menu: 'Google’daki menü bölümleri ve ürün sayıları',
+    _Section.media: 'Yüklenen fotoğraflar ve tarihleri',
+    _Section.posts: 'İşletme gönderileri',
+    _Section.notifications: 'Yeni yorum uyarıları (POS açıkken 5 dakikada bir)',
+    _Section.permissions: 'Profile erişimi olan Google hesapları ve rolleri',
+  };
+
+  Widget _connectionSheet() => LedgerSheet(child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      LedgerHead(
+        kicker: 'Google İşletme Profili · Bağlantı',
+        title: google.connected
+            ? 'Google hesabı bağlı'
+            : 'Google hesabı bağlı değil',
+        subtitle: google.connected ? null
+            : 'Bağlanmak için Google Business Profile API proje onayı ve '
+              'işletme hesabı yetkisi gerekir.',
+        size: 22,
+        trailing: LedgerStatus(google.connected ? 'Bağlı' : 'Bağlı değil',
+          google.connected ? Ledger.credit : Ledger.amber),
+      ),
+      if (google.loadError case final message?) ...[
+        const SizedBox(height: 10),
+        LedgerNote(message, color: Ledger.debit),
+      ],
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          if (google.connected)
+            OutlinedButton(
+              onPressed: busy ? null : _disconnect,
+              child: const Text('Bağlantıyı Kaldır'),
+            )
+          else
+            FilledButton(
+              onPressed: busy ? null : _connect,
+              child: const Text('Google Hesabını Bağla'),
+            ),
+          TextButton.icon(
+            onPressed: () =>
+                openExternalPage(context, GoogleBusiness.managerUrl),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: const Text('İşletme Paneli'),
+          ),
+          TextButton.icon(
+            onPressed: () =>
+                openExternalPage(context, GoogleBusiness.mapsUrl),
+            icon: const Icon(Icons.place_outlined, size: 16),
+            label: const Text('Google Maps'),
+          ),
+        ],
+      ),
+    ],
+  ));
+
+  Widget _setupSteps() => LedgerSheet(
+    key: const ValueKey('google-not-connected-hint'),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerHead(kicker: 'Bağlantı adımları',
+          title: '${section.label} · bağlantı bekleniyor', size: 19,
+          subtitle: 'Hesap bağlandıktan sonra ${section.label.toLowerCase()} burada görünür. '
+            'Bağlanana kadar hiçbir veri gösterilmez.'),
+        const SizedBox(height: 6),
+        for (final (i, (title, note)) in const [
+          ('Google Cloud projesi', 'Business Profile API erişimi Google tarafından onaylanmış olmalı.'),
+          ('Masaüstü OAuth bilgileri', 'Client ID ve Client Secret bu bilgisayarda şifreli saklanır.'),
+          ('Hesap ve Konum ID', 'İşletme Paneli’ndeki hesap ve konum numaraları.'),
+          ('Tarayıcıda izin', '“Google Hesabını Bağla” tarayıcıyı açar; izin verdikten sonra veriler gelir.'),
+        ].indexed)
+          LedgerLine(
+            leading: SizedBox(width: 26, child: Text('${i + 1}',
+              style: Ledger.figure(20, color: Ledger.kicker))),
+            label: title, note: note, rule: i < 3),
+      ],
+    ),
+  );
+
+  Widget _contents() => LedgerSheet(child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('BAĞLANINCA BU SAYFADA', style: Ledger.caps),
+      const SizedBox(height: 4),
+      for (final (i, s) in _Section.values.indexed)
+        LedgerLine(label: s.label, note: _sectionNotes[s],
+          strong: s == section, rule: i < _Section.values.length - 1),
+    ],
+  ));
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                google.connected
-                    ? 'Google hesabı bağlı'
-                    : 'Google hesabı bağlı değil',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (!google.connected)
-                const Text(
-                  'Bağlanmak için Google Business Profile API proje onayı ve işletme hesabı yetkisi gerekir.',
-                ),
-              if (google.loadError case final message?) Text(message),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  if (google.connected)
-                    OutlinedButton(
-                      onPressed: busy ? null : _disconnect,
-                      child: const Text('Bağlantıyı Kaldır'),
-                    )
-                  else
-                    FilledButton(
-                      onPressed: busy ? null : _connect,
-                      child: const Text('Google Hesabını Bağla'),
-                    ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        openExternalPage(context, GoogleBusiness.managerUrl),
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: const Text('İşletme Paneli'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        openExternalPage(context, GoogleBusiness.mapsUrl),
-                    icon: const Icon(Icons.place_outlined, size: 16),
-                    label: const Text('Google Maps'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+      _connectionSheet(),
+      const SizedBox(height: 18),
+      LedgerTabs(
+        tabs: [for (final s in _Section.values) s.label],
+        selected: section.label,
+        keyPrefix: 'google-tab-',
+        onSelect: (label) {
+          if (busy) return;
+          final option = _Section.values.firstWhere((s) => s.label == label);
+          if (section == option) return;
+          setState(() {
+            section = option;
+            data = null;
+            error = null;
+          });
+          if (google.connected) unawaited(_load());
+        },
       ),
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final option in _Section.values)
-            ChoiceChip(
-              label: Text(option.label),
-              selected: section == option,
-              onSelected: busy
-                  ? null
-                  : (_) {
-                      if (section == option) return;
-                      setState(() {
-                        section = option;
-                        data = null;
-                        error = null;
-                      });
-                      if (google.connected) unawaited(_load());
-                    },
-            ),
-        ],
-      ),
-      if (busy) const LinearProgressIndicator(),
+      if (busy) const LinearProgressIndicator(minHeight: 2),
       if (error case final message?)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(message),
+          padding: const EdgeInsets.only(top: 14),
+          child: LedgerNote(message, color: Ledger.debit),
         ),
+      const SizedBox(height: 18),
       if (!google.connected)
-        Padding(
-          key: const ValueKey('google-not-connected-hint'),
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Center(
-            child: Text(
-              'Hesap bağlandıktan sonra ${section.label.toLowerCase()} burada görünür. '
-              'Bağlanana kadar hiçbir veri gösterilmez.',
-              textAlign: TextAlign.center,
+        LayoutBuilder(builder: (context, box) => box.maxWidth >= 960
+          ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 5, child: _setupSteps()),
+              const SizedBox(width: 18),
+              Expanded(flex: 4, child: _contents()),
+            ])
+          : Column(children: [_setupSteps(), const SizedBox(height: 18), _contents()])),
+      if (google.connected)
+        LedgerSheet(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LedgerHead(
+              kicker: 'Google İşletme Profili',
+              title: section.label,
+              subtitle: _sectionNotes[section],
+              size: 20,
+              trailing: TextButton.icon(
+                onPressed: busy ? null : _load,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Yenile'),
+              ),
             ),
-          ),
-        ),
-      if (google.connected) ...[
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: busy ? null : _load,
-            icon: const Icon(Icons.refresh, size: 16),
-            label: const Text('Yenile'),
-          ),
-        ),
-        if (data case final current?) ..._content(current),
-      ],
+            const SizedBox(height: 6),
+            if (data case final current?) ..._content(current),
+          ],
+        )),
     ],
   );
 
   List<Widget> _content(Json current) => switch (section) {
     _Section.reviews => _reviews(current),
     _Section.performance => [
-      const ListTile(title: Text('Son 30 tamamlanan gün')),
+      const Padding(padding: EdgeInsets.only(top: 6),
+        child: Text('SON 30 TAMAMLANAN GÜN', style: Ledger.caps)),
       ..._performance(current),
     ],
     _Section.search => [
-      const ListTile(title: Text('Geçen takvim ayı · İlk 25 sonuç')),
+      const Padding(padding: EdgeInsets.only(top: 6),
+        child: Text('GEÇEN TAKVİM AYI · İLK 25 SONUÇ', style: Ledger.caps)),
       ..._items(
         current,
         'searchKeywordsCounts',
@@ -307,18 +358,17 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
           '${row['searchKeyword']}',
           _impressions(_map(row['insightsValue'])),
         ),
+        figure: true,
       ),
     ],
     _Section.profile => [
-      ListTile(
-        title: Text('${current['title'] ?? 'İşletme'}'),
-        subtitle: Text(
-          [
-            _map(current['storefrontAddress'])['locality'],
-            _map(current['phoneNumbers'])['primaryPhone'],
-            current['websiteUri'],
-          ].whereType<String>().join(' · '),
-        ),
+      LedgerLine(
+        label: '${current['title'] ?? 'İşletme'}', strong: true,
+        note: [
+          _map(current['storefrontAddress'])['locality'],
+          _map(current['phoneNumbers'])['primaryPhone'],
+          current['websiteUri'],
+        ].whereType<String>().join(' · '),
       ),
       ..._items(
         _map(current['regularHours']),
@@ -357,21 +407,16 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
           ('${row['summary'] ?? 'Gönderi'}', istanbulStamp(row['createTime'])),
     ),
     _Section.notifications => [
-      ListTile(
-        title: Text(
-          current['pubsubTopic'] == null
-              ? 'Google Pub/Sub konusu ayarlanmadı'
-              : 'Google Pub/Sub konusu bağlı',
-        ),
-        subtitle: Text(
-          (current['notificationTypes'] as List? ?? []).join(', '),
-        ),
+      LedgerLine(
+        label: current['pubsubTopic'] == null
+            ? 'Google Pub/Sub konusu ayarlanmadı'
+            : 'Google Pub/Sub konusu bağlı',
+        note: (current['notificationTypes'] as List? ?? []).join(', '),
       ),
-      const ListTile(
-        title: Text('Yorum uyarıları'),
-        subtitle: Text(
-          'POS açıkken beş dakikada bir yeni yorumlar kontrol edilir.',
-        ),
+      const LedgerLine(
+        label: 'Yorum uyarıları',
+        note: 'POS açıkken beş dakikada bir yeni yorumlar kontrol edilir.',
+        rule: false,
       ),
     ],
     _Section.permissions => _items(
@@ -417,20 +462,33 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
         names[row['dailyMetric']] ?? '${row['dailyMetric']}',
         '${asMaps(_map(row['timeSeries'])['datedValues']).fold(0, (total, day) => total + (int.tryParse('${day['value']}') ?? 0))}',
       ),
+      figure: true,
     );
   }
 
+  /// Rows as ledger lines; [figure] puts the second field on the right as a
+  /// number instead of under the title as a note.
   List<Widget> _items(
     Json current,
     String key,
-    (String, String) Function(Json) fields,
-  ) {
+    (String, String) Function(Json) fields, {
+    bool figure = false,
+  }) {
     final rows = asMaps(current[key]);
+    final mapped = rows.map(fields).toList();
     return [
-      if (rows.isEmpty) const ListTile(title: Text('Gösterilecek kayıt yok.')),
-      for (final (title, subtitle) in rows.map(fields))
-        Card(
-          child: ListTile(title: Text(title), subtitle: Text(subtitle)),
+      if (rows.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Text('Gösterilecek kayıt yok.', textAlign: TextAlign.center,
+            style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
+        ),
+      for (final (i, (title, subtitle)) in mapped.indexed)
+        LedgerLine(
+          label: title,
+          note: figure || subtitle.isEmpty ? null : subtitle,
+          amount: figure ? subtitle : null,
+          rule: i < mapped.length - 1,
         ),
     ];
   }
@@ -450,27 +508,51 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
         return right.compareTo(left);
       });
     const stars = {'ONE': 1, 'TWO': 2, 'THREE': 3, 'FOUR': 4, 'FIVE': 5};
+    final average = num.tryParse('${current['averageRating'] ?? ''}');
+    Widget toggle(String label, bool on, ValueChanged<bool> onChanged) => InkWell(
+      onTap: () => onChanged(!on),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(0, 6, 0, 4),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(
+          color: on ? NohutBrand.green : Colors.transparent, width: 2))),
+        child: Text(label, style: TextStyle(fontFamily: NohutBrand.bodyFont,
+          fontSize: 14, color: on ? NohutBrand.green : Ledger.muted,
+          fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
+      ),
+    );
     return [
-      Wrap(
-        spacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            '${current['averageRating'] ?? '—'} / 5 · ${current['totalReviewCount'] ?? 0} yorum',
+          Text(average == null ? '—' : average.toStringAsFixed(1),
+            style: Ledger.figure(44, color: NohutBrand.green)),
+          const SizedBox(width: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              LedgerStars(average?.toDouble(), size: 16),
+              const SizedBox(height: 3),
+              Text('${current['averageRating'] ?? '—'} / 5 · '
+                '${current['totalReviewCount'] ?? 0} yorum', style: Ledger.small),
+            ]),
           ),
-          FilterChip(
-            label: const Text('Yanıtsız'),
-            selected: onlyUnanswered,
-            onSelected: (value) => setState(() => onlyUnanswered = value),
-          ),
-          FilterChip(
-            label: const Text('Sadece puan'),
-            selected: starsOnly,
-            onSelected: (value) => setState(() => starsOnly = value),
-          ),
+          const Spacer(),
+          Wrap(spacing: 18, children: [
+            toggle('Yanıtsız', onlyUnanswered,
+              (value) => setState(() => onlyUnanswered = value)),
+            toggle('Sadece puan', starsOnly,
+              (value) => setState(() => starsOnly = value)),
+          ]),
         ],
       ),
-      if (rows.isEmpty) const ListTile(title: Text('Gösterilecek yorum yok.')),
+      const SizedBox(height: 12),
+      Container(height: 1, color: Ledger.ink),
+      if (rows.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text('Gösterilecek yorum yok.', textAlign: TextAlign.center,
+            style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
+        ),
       for (final row in rows)
         CompactReviewCard(
           key: ValueKey('google-review-' +
@@ -496,7 +578,7 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
           when token.isNotEmpty)
         Align(
           alignment: Alignment.centerLeft,
-          child: OutlinedButton(
+          child: TextButton(
             onPressed: busy ? null : () => _load(more: true),
             child: const Text('Daha Fazla Yorum'),
           ),
