@@ -8,9 +8,6 @@ import webpush from "npm:web-push@3.6.7";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const pub = Deno.env.get("VAPID_PUBLIC_KEY")!;
-const priv = Deno.env.get("VAPID_PRIVATE_KEY")!;
-webpush.setVapidDetails("https://nohutfalafel.github.io/qr-menu/reservasyon/", pub, priv);
 
 const headers = {
   "Access-Control-Allow-Origin": "https://nohutfalafel.github.io",
@@ -27,6 +24,13 @@ const rpc = async (fn: string, args: unknown) => {
   });
   return {ok: r.ok, body: await r.json().catch(() => ({}))};
 };
+// VAPID keys live in Supabase Vault (read through a service-role-only RPC).
+let vapid: Promise<void> | null = null;
+const vapidReady = () => vapid ??= (async () => {
+  const r = await rpc("nohut_reservation_push_keys", {});
+  if (!r.ok || !r.body?.public || !r.body?.private) { vapid = null; throw new Error("vapid"); }
+  webpush.setVapidDetails("https://nohutfalafel.github.io/qr-menu/reservasyon/", r.body.public, r.body.private);
+})();
 const sha256 = async (s: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))),
     (v) => v.toString(16).padStart(2, "0")).join("");
@@ -67,6 +71,7 @@ Deno.serve(async (req) => {
       if (typeof input.token !== "string" || !/^[0-9a-f]{64}$/.test(input.token)) return send({}, 403);
       const claim = await rpc("nohut_agent_reservation_push_claim", {p_token: input.token});
       if (!claim.ok) return send({}, 403);
+      await vapidReady();
       const gone: string[] = [];
       let sent = 0;
       for (const m of (claim.body?.messages ?? []) as any[]) {

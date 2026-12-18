@@ -84,3 +84,16 @@ revoke all on function public.nohut_reservation_push_subscribe(jsonb), public.no
   public.nohut_reservation_push_gone(jsonb) from public, anon, authenticated;
 grant execute on function public.nohut_reservation_push_subscribe(jsonb), public.nohut_agent_reservation_push_claim(text),
   public.nohut_reservation_push_gone(jsonb) to service_role;
+
+-- VAPID key pair for Web Push, stored in Supabase Vault (values inserted
+-- once by the operator, never in the repo):
+--   select vault.create_secret('<public>', 'nohut_vapid_public');
+--   select vault.create_secret('<private>', 'nohut_vapid_private');
+create function public.nohut_reservation_push_keys() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'public', (select decrypted_secret from vault.decrypted_secrets where name = 'nohut_vapid_public'),
+    'private', (select decrypted_secret from vault.decrypted_secrets where name = 'nohut_vapid_private'));
+$$;
+revoke all on function public.nohut_reservation_push_keys() from public, anon, authenticated;
+grant execute on function public.nohut_reservation_push_keys() to service_role;
