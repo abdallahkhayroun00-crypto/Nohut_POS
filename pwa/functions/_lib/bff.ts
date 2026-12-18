@@ -96,7 +96,17 @@ export function readCookie(request: Request): string | null {
 const PUBLIC_CODES = new Set([
   'password_required', 'weak_pin', 'session_revoked', 'device_revoked', 'client_not_allowed',
   'inactive', 'unknown_user', 'mfa_required', 'invalid_pin', 'locked', 'invalid_code',
+  'device_in_use',
 ]);
+
+/** Same rules as nohut_private.set_pin, so a weak PIN is refused before an
+ *  account is created rather than after the owner approved it. */
+export function weakPin(pin: string): boolean {
+  if (!/^[0-9]{5}$/.test(pin)) return true;
+  if (/^(.)\1{4}$/.test(pin)) return true;
+  if ('0123456789'.includes(pin) || '9876543210'.includes(pin)) return true;
+  return ['12121', '10101', '11211', '12321', '69696', '13579', '24680'].includes(pin);
+}
 
 export class LoginBff {
   constructor(
@@ -135,7 +145,7 @@ export class LoginBff {
   private async rpc(fn: string, args: Record<string, unknown>, access: string): Promise<any> {
     const res = await this.fetcher(`${this.base}/rest/v1/rpc/${fn}`, {
       method: 'POST',
-      headers: { apikey: this.key, Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
+      headers: { apikey: this.key, ...(access ? { Authorization: `Bearer ${access}` } : {}), 'Content-Type': 'application/json' },
       body: JSON.stringify(args),
     });
     const text = await res.text();
@@ -176,6 +186,8 @@ export class LoginBff {
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
         case 'activate': return await this.activate(body, deviceId, client, ip);
+        case 'join': return await this.join(body, deviceId, client, ip);
+        case 'join-status': return await this.joinStatus(request, body, deviceId, client, ip);
         case 'logout': return await this.logout(request, deviceId);
         default: throw new BffError(404, 'not_found');
       }
@@ -324,6 +336,77 @@ export class LoginBff {
     this.throttle.clear(key);
     const w = await this.whoami(t.access_token, deviceId, client);
     return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
+  }
+
+  /** One app for everyone (owner 2026-12-18): username + PIN. A known
+   *  member signs in at once. A new username gets a provider account with
+   *  no access and a link request that the Nohut POS or a signed-in Yönetici
+   *  phone approves; until then the phone gets 202 {pending} and polls
+   *  join-status with the refresh cookie (no password grant per poll). */
+  private async join(body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+    const username = String(body.username ?? '').trim().toLowerCase();
+    const pin = String(body.pin ?? '');
+    if (this.ownerAlias(username)) throw new BffError(401, 'owner_setup_required');
+    if (!USERNAME.test(username)) throw new BffError(400, 'invalid_username');
+    if (weakPin(pin)) throw new BffError(400, 'weak_pin');
+    const password = await this.derive(pin, username);
+    let t: Tokens;
+    try {
+      t = await this.passwordTokens(username, password, ip);
+    } catch (e) {
+      if (!(e instanceof BffError) || e.status !== 401) throw e;
+      const created = await this.anonRpc('nohut_link_create_account', { p_username: username, p_password: password });
+      if (created === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
+      // 'taken': the username exists and this PIN is not its PIN.
+      if (created !== 'created') throw new BffError(401, 'invalid_credentials');
+      t = await this.passwordTokens(username, password, ip);
+    }
+    return this.afterLink(t, pin, body, deviceId, client);
+  }
+
+  private async joinStatus(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+    const refresh = readCookie(request);
+    if (!refresh) throw new BffError(401, 'auth_required');
+    const pin = String(body.pin ?? '');
+    const username = String(body.username ?? '').trim().toLowerCase();
+    if (!USERNAME.test(username) || weakPin(pin)) throw new BffError(400, 'bad_request');
+    let t: Tokens;
+    try { t = await this.auth('token?grant_type=refresh_token', { refresh_token: refresh }); }
+    catch { return json(401, { error: 'auth_required' }, clearCookie()); }
+    const link = await this.rpc('nohut_link_request', { p_client: client, p_label: String(body.label ?? '').slice(0, 60) }, t.access_token);
+    if (link?.status !== 'approved') return this.linkVerdict(link, t);
+    // Approved: one fresh username + PIN sign-in, then the usual device + PIN.
+    const fresh = await this.passwordTokens(username, await this.derive(pin, username), ip);
+    return this.afterLink(fresh, pin, body, deviceId, client);
+  }
+
+  private async afterLink(t: Tokens, pin: string, body: Record<string, unknown>, deviceId: string, client: string) {
+    const label = String(body.label ?? '').slice(0, 60);
+    const link = await this.rpc('nohut_link_request', { p_client: client, p_label: label }, t.access_token);
+    if (link?.status !== 'approved') return this.linkVerdict(link, t);
+    await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: label }, t.access_token)
+      .catch((e: unknown) => {
+        // This phone id already belongs to another person: the app makes a new one.
+        if (e instanceof BffError && e.code === 'device_revoked') throw new BffError(409, 'device_in_use');
+        throw e;
+      });
+    await this.rpc('nohut_set_pin', { p_device_id: deviceId, p_pin: pin }, t.access_token);
+    const w = await this.whoami(t.access_token, deviceId, client);
+    return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
+  }
+
+  private linkVerdict(link: any, t: Tokens): Response {
+    const status = String(link?.status ?? '');
+    if (status === 'pending') return json(202, { pending: true }, setCookie(t.refresh_token));
+    if (status === 'rejected') return json(403, { error: 'link_rejected' }, clearCookie());
+    if (status === 'inactive') return json(403, { error: 'inactive' }, clearCookie());
+    if (status === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
+    throw new BffError(503, 'unavailable');
+  }
+
+  /** Publishable-key-only RPC (no user yet). */
+  private async anonRpc(fn: string, args: Record<string, unknown>): Promise<any> {
+    return this.rpc(fn, args, '');
   }
 
   /** Reopen or idle unlock: PIN before token. The refresh token is rotated

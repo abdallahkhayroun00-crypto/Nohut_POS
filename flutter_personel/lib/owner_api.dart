@@ -152,7 +152,8 @@ class OwnerApi extends NohutApi {
   bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
   /// An authenticated owner session takes precedence over an old LAN pairing.
   @override
-  bool get cloudMode => cloud?.signedIn == true && cloud?.info?.isOwner == true;
+  bool get cloudMode => cloud?.signedIn == true &&
+      (cloud?.info?.isOwner == true || const {'Yönetici', 'Müdür'}.contains(cloud?.info?.role));
   @override
   bool get paired => ownerLanPaired || cloudMode;
   @override

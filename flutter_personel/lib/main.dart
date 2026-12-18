@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'cloud_link.dart' show CloudLink;
 import 'home.dart';
 import 'pair_page.dart';
 import 'browser_storage.dart';
@@ -17,7 +18,11 @@ void main() {
 
 /// Separate Android Flutter engine, not an embedded web page.
 class NohutPersonelApp extends StatefulWidget {
-  const NohutPersonelApp({super.key, this.signIn});
+  const NohutPersonelApp({super.key, this.signIn, this.cloud, this.onSignOut});
+
+  /// Cloud-only Nohut app (app_main.dart): already signed in; no kasa pairing.
+  final CloudLink? cloud;
+  final VoidCallback? onSignOut;
 
   /// Restaurant browser build: the shared three-step sign-in replaces the
   /// pairing page (see web_main.dart).
@@ -42,7 +47,7 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
 
   Future<void> _initialize() async {
     try {
-      await controller.api.enableCloud('personel');
+      await controller.api.enableCloud('personel', link: widget.cloud);
       await controller.start();
     } catch (e) {
       debugPrint('Android initialization failed: $e');
@@ -75,8 +80,16 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
         : controller.api.paired
             ? StaffHome(
                 controller: controller,
-                onUnpair: () => setState(() {}),
+                onUnpair: () {
+                  if (widget.onSignOut != null) {
+                    widget.onSignOut!();
+                    return;
+                  }
+                  setState(() {});
+                },
               )
+            : widget.onSignOut != null
+                ? _SignedOut(onSignOut: widget.onSignOut!)
             : widget.signIn != null
                 ? widget.signIn!((user, pin) async {
                     controller.api.useServer(NohutApi.webOrigin!);
@@ -89,4 +102,15 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
                     onPaired: () => setState(() {}),
                   ),
   );
+}
+
+/// Cloud app: the session ended (PIN locked, revoked); back to sign-in.
+class _SignedOut extends StatelessWidget {
+  const _SignedOut({required this.onSignOut});
+  final VoidCallback onSignOut;
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => onSignOut());
+    return const Scaffold(body: Center(child: CircularProgressIndicator()));
+  }
 }
