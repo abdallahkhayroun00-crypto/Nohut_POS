@@ -6,6 +6,7 @@ import 'reservation_cloud_bridge.dart';
 import 'reservations_panel.dart';
 import 'history_entry.dart';
 import 'order_reporting.dart';
+import 'package:nohut_core/reservation_rules.dart' show ReservationException;
 import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
 import 'discount_dialog.dart';
@@ -882,6 +883,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       );
       return true;
     } on FormatException catch (e) {
+      _notify(e.message, error: true);
+      return false;
+    } on ReservationException catch (e) {
       _notify(e.message, error: true);
       return false;
     } catch (e) {

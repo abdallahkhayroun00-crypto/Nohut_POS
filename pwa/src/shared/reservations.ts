@@ -277,7 +277,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
     : '';
   const field = (label: string, input: HTMLElement) => h('label', { class: 'field' }, h('span', {}, label), input);
   const phone = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: r?.phone ?? '', placeholder: '05xx xxx xx xx' }) as HTMLInputElement;
-  const name = h('input', { class: 'input', value: r?.name ?? '', placeholder: 'Ad Soyad' }) as HTMLInputElement;
+  const name = h('input', { class: 'input', value: r?.name ?? '', placeholder: 'Ad (soyad isteğe bağlı)' }) as HTMLInputElement;
   const date = h('input', { class: 'input', type: 'date', value: local ? istanbulDate(local) : istanbulDate(ctx.now) }) as HTMLInputElement;
   const hour = h('input', { class: 'input', type: 'time', step: 300, value: time }) as HTMLInputElement;
   const party = h('input', { class: 'input', type: 'number', min: 1, max: 200, inputmode: 'numeric', value: r?.party ?? 2 }) as HTMLInputElement;
@@ -328,7 +328,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
       { class: 'stack' },
       field('Telefon *', phone),
       hints,
-      field('Ad Soyad *', name),
+      field('Misafir adı *', name),
       h('div', { class: 'res-two' }, field('Tarih *', date), field('Saat *', hour)),
       field('Kişi sayısı', party),
       h('span', { class: 'muted small' }, 'Masa(lar) · isterseniz boş bırakın, misafir gelince seçilir'),

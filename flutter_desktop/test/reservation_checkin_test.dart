@@ -200,12 +200,19 @@ void staffCreateTests() {
     expect(h.orders.single['id'], order['id']);
   });
 
-  test('invalid name or phone is refused', () {
+  test('invalid name or phone is refused; a single first name is fine for staff', () {
     final s = state()..['reservations'] = <dynamic>[];
     expect(
         () => createStaffReservation(s,
-            localStart: '2027-03-02T19:30', party: 2, tables: const [1], name: 'Tek', phone: '05320000001', staffId: 'e', now: created),
-        throwsA(anything));
+            localStart: '2027-03-02T19:30', party: 2, tables: const [1], name: 'S1', phone: '05320000001', staffId: 'e', now: created),
+        throwsFormatException);
+    expect(
+        () => createStaffReservation(s,
+            localStart: '2027-03-02T19:30', party: 2, tables: const [1], name: 'Selma', phone: '0532', staffId: 'e', now: created),
+        throwsFormatException);
+    final r = createStaffReservation(s,
+        localStart: '2027-03-02T19:30', party: 2, tables: const [1], name: 'Selma', phone: '05320000001', staffId: 'e', now: created);
+    expect(r['name'], 'Selma');
   });
 
   test('16 guests and no table: booked, the table is chosen at check-in', () {
@@ -256,9 +263,16 @@ void staffCreateTests() {
     deleteReservation(s, b['id'] as String);
     expect((s['reservations'] as List).length, 1);
     updateStaffReservation(s, a['id'] as String,
-        localStart: '2027-03-02T19:30', party: 16, tables: const [1, 2, 3, 4, 5], name: 'Selma Yılmaz', phone: '',
-        source: 'Instagram', staffId: 'emp-1', now: created);
-    expect(a['name'], 'Selma Yılmaz');
+        localStart: '2027-03-02T19:30', party: 16, tables: const [1, 2, 3, 4, 5], name: 'Selma', phone: '',
+        source: 'Instagram', contact: '', staffId: 'emp-1', now: created);
+    // Staff may write just a first name; Instagram name stays optional.
+    expect(a['name'], 'Selma');
+    expect(a.containsKey('contact'), isFalse);
+    expect(
+        () => updateStaffReservation(s, a['id'] as String,
+            localStart: '2027-03-02T19:30', party: 16, tables: const [1, 2, 3, 4, 5], name: 'Selma', phone: '123',
+            source: 'Telefon', staffId: 'emp-1', now: created),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('Telefon numarası geçersiz'))));
     expect(a.containsKey('phone'), isFalse);
     expect(a.containsKey('customerId'), isFalse);
     a['status'] = 'checkedIn';

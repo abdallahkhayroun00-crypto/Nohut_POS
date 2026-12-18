@@ -168,7 +168,7 @@ Future<Json?> showReservationForm(
                   TextField(
                     controller: name,
                     decoration: const InputDecoration(
-                      labelText: 'Ad Soyad *',
+                      labelText: 'Misafir adı *',
                       prefixIcon: Icon(Icons.person_outline),
                     ),
                     onChanged: (_) => update(() {}),

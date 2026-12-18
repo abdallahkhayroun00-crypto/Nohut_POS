@@ -352,6 +352,25 @@ String _newRef(Json state) {
 /// booking creates the customer, later bookings and bills join that record.
 const _phoneOptional = {'Instagram', 'Yerinde'};
 
+/// Staff bookings may carry just a first name ("Selma"), owner 2026-12-18;
+/// the website keeps asking for Ad Soyad.
+String _staffName(String raw) {
+  final s = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (s.length < 2 || s.length > 90 ||
+      !RegExp(r"^\p{L}[\p{L}.'’-]*( \p{L}[\p{L}.'’-]*)*$", unicode: true).hasMatch(s)) {
+    throw const FormatException('Misafir adını harflerle yazın (en az 2 harf).');
+  }
+  return s;
+}
+
+String _staffPhone(String raw) {
+  try {
+    return normalizePhone(raw);
+  } on ReservationException {
+    throw const FormatException('Telefon numarası geçersiz. Örnek: 0532 123 45 67');
+  }
+}
+
 /// Instagram (or other) name of a guest without a phone, e.g. `@nohut.fan`.
 String? _contact(String raw) {
   final c = raw.trim();
@@ -375,10 +394,10 @@ Json createStaffReservation(
   required DateTime now,
 }) {
   final settings = reservationSettings(state);
-  final cleanName = normalizeFullName(name);
+  final cleanName = _staffName(name);
   // Instagram DMs and walk-ins often come without a number (owner
   // 2026-12-18): the phone is optional there, the Instagram name is kept.
-  final cleanPhone = phone.trim().isEmpty && _phoneOptional.contains(source) ? null : normalizePhone(phone);
+  final cleanPhone = phone.trim().isEmpty && _phoneOptional.contains(source) ? null : _staffPhone(phone);
   final cleanContact = _contact(contact);
   if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
   if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].contains(source)) {
@@ -553,11 +572,11 @@ Json updateStaffReservation(
     throw const FormatException('Web sitesinden gelen rezervasyon burada düzenlenemez. '
         'Müşteri sitede değiştirebilir; ya da iptal edip yeni rezervasyon açın.');
   }
-  final cleanName = normalizeFullName(name);
+  final cleanName = _staffName(name);
   final hadPhone = r['phone'] != null;
   // Instagram / walk-in: clearing the number removes it from the booking.
   final dropPhone = phone.trim().isEmpty && hadPhone && _phoneOptional.contains(source);
-  final cleanPhone = phone.trim().isEmpty && (!hadPhone || dropPhone) ? null : normalizePhone(phone);
+  final cleanPhone = phone.trim().isEmpty && (!hadPhone || dropPhone) ? null : _staffPhone(phone);
   if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
   if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde', 'Website'].contains(source)) {
     throw const FormatException('Rezervasyon kaynağı geçersiz');

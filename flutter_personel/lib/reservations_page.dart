@@ -303,7 +303,7 @@ class ReservationsPage extends StatelessWidget {
                     name.text = '${x['name']}';
                   }),
                 ),
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad Soyad *'), onChanged: (_) => update(() {})),
+              TextField(controller: name, decoration: const InputDecoration(labelText: 'Misafir adı *'), onChanged: (_) => update(() {})),
               Row(children: [
                 Expanded(
                     child: TextField(
