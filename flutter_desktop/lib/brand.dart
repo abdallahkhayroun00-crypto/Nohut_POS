@@ -45,7 +45,7 @@ abstract final class NohutBrand {
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(color: green),
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
-        foregroundColor: green, textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        foregroundColor: green, textStyle: const TextStyle(fontFamily: bodyFont, fontWeight: FontWeight.w700),
       )),
       dividerTheme: const DividerThemeData(color: Color(0xffE2EAE3), thickness: 1),
       listTileTheme: const ListTileThemeData(iconColor: green, minVerticalPadding: 9),
