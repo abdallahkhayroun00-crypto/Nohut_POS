@@ -468,6 +468,10 @@ class _StaffHomeState extends State<StaffHome> {
                       ? null : Text('${line['note']}'),
                 ),
               const Divider(),
+              if (order['discount'] is Map && order['grossCents'] is int)
+                Text('İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - orderTotal(order))}'
+                    '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
               Text('Toplam: ${money(orderTotal(order))}',
                 style: const TextStyle(fontSize: 22,
                     fontWeight: FontWeight.w800)),
@@ -491,6 +495,20 @@ class _StaffHomeState extends State<StaffHome> {
                     },
                     icon: const Icon(Icons.done),
                     label: const Text('Teslim Edildi'),
+                  ),
+                ),
+              if (order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']) &&
+                  (order['paidCents'] ?? 0) == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('discount-order'),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _discount(order);
+                    },
+                    icon: const Icon(Icons.percent),
+                    label: Text(order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %'),
                   ),
                 ),
               if (order['id'] is int)
@@ -530,6 +548,55 @@ class _StaffHomeState extends State<StaffHome> {
         ),
       )),
     );
+  }
+
+  /// Owner rule 2026-12-18: everyone allowed to take payment may give a %
+  /// discount with a reason, before any payment (server checks payments.take).
+  Future<void> _discount(Json order) async {
+    final current = order['discount'] is Map ? order['discount'] as Map : null;
+    final percent = TextEditingController(text: '${current?['percent'] ?? ''}');
+    final reason = TextEditingController(text: '${current?['reason'] ?? ''}');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dctx) => StatefulBuilder(builder: (dctx, setLocal) {
+        final p = int.tryParse(percent.text.trim());
+        final gross = order['grossCents'] is int ? order['grossCents'] as int : orderTotal(order);
+        final valid = p != null && p >= 1 && p <= 100 && reason.text.trim().length >= 2;
+        return AlertDialog(
+          title: const Text('İndirim %'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final n in const [5, 10, 15, 20, 25, 50, 100])
+                ChoiceChip(label: Text('%$n'), selected: p == n,
+                    onSelected: (_) => setLocal(() => percent.text = '$n')),
+            ]),
+            const SizedBox(height: 10),
+            TextField(key: const ValueKey('discount-percent'), controller: percent, keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Yüzde'), onChanged: (_) => setLocal(() {})),
+            TextField(key: const ValueKey('discount-reason'), controller: reason, maxLength: 120,
+                decoration: const InputDecoration(labelText: 'Sebep (zorunlu)'), onChanged: (_) => setLocal(() {})),
+            if (p != null && p >= 1 && p <= 100)
+              Text('${money(gross)} − ${money((gross * p / 100).round())} = ${money(gross - (gross * p / 100).round())}'),
+          ]),
+          actions: [
+            if (current != null) TextButton(onPressed: () => Navigator.pop(dctx, 0), child: const Text('İndirimi Kaldır')),
+            TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Vazgeç')),
+            FilledButton(onPressed: valid ? () => Navigator.pop(dctx, p) : null, child: const Text('Uygula')),
+          ],
+        );
+      }),
+    );
+    if (result == null) return;
+    final error = await c.orderAction({
+      'requestId': requestId(),
+      'expectedRevision': c.revision,
+      'staffId': _actingStaff,
+      'action': 'discount',
+      'orderId': order['id'],
+      'percent': result,
+      'reason': reason.text.trim(),
+    });
+    _message(error ?? (result == 0 ? 'İndirim kaldırıldı ✓' : 'İndirim %$result uygulandı ✓'));
   }
 
   Widget _tablePage(double width) {

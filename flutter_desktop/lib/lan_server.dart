@@ -316,8 +316,10 @@ class PosLanServer extends ChangeNotifier {
                 'serviceStatus',
                 'customer',
                 'batches',
+                'discount',
               ])
                 key: o[key],
+              'grossCents': orderGrossCents(o),
               'totalCents': orderTotalCents(o),
               'paidCents': orderPaidCents(o),
               'dueCents': orderDueCents(o),

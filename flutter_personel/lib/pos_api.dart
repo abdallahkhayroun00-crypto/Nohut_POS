@@ -385,7 +385,7 @@ class NohutApi {
       : _jsonRequest('/api/mobile/platform', body: payload);
 
   static const _cloudRoutes = {
-    'pay': 'record_payment', 'payMixed': 'record_payment', 'payProducts': 'record_payment',
+    'pay': 'record_payment', 'payMixed': 'record_payment', 'payProducts': 'record_payment', 'discount': 'record_payment',
     'splitEqual': 'split_bill', 'addGuest': 'split_bill', 'allocate': 'split_bill', 'resetGuests': 'split_bill',
     'move': 'move_order', 'close': 'close_order', 'status': 'mark_delivered',
     'editLine': 'edit_order_line', 'delete': 'delete_order',

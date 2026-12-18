@@ -79,6 +79,9 @@ export interface Order {
   deliveredAt?: string;
   /** Set by the Windows POS when the bill belongs to a reservation. */
   reservation?: { id: string; ref: string };
+  /** Before discount; present only when Windows applied an İndirim %. */
+  grossCents?: number;
+  discount?: { percent: number; reason: string; by?: string; at?: string };
 }
 
 export type Platform = 'Trendyol Go' | 'Yemeksepeti' | 'Migros Yemek';
