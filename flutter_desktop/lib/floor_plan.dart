@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'pos_logic.dart';
-import 'reservation_checkin.dart' show reservationBadgeForTable;
+import 'reservation_checkin.dart' show reservationBadgeForTable, reservationGroupHost;
 
 const floorDefaults = <int, Rect>{
   1: Rect.fromLTWH(.456, .130, .143, .135),
@@ -139,12 +139,13 @@ class RestaurantFloorPlan extends StatelessWidget {
                         TableStatusTile(
                           key: ValueKey('table-tile-$n'),
                           number: n,
-                          order: activeTable(state, n),
-                          minutes: activeTable(state, n) == null
-                              ? 0 : _minutes(activeTable(state, n)!),
+                          order: activeTable(state, reservationGroupHost(state, n)?.table ?? n),
+                          minutes: activeTable(state, reservationGroupHost(state, n)?.table ?? n) == null
+                              ? 0 : _minutes(activeTable(state, reservationGroupHost(state, n)?.table ?? n)!),
                           selected: selected == n,
-                          reservation: reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc()),
-                          onTap: () => onTable(n),
+                          reservation: reservationGroupHost(state, n)?.label ??
+                              reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc()),
+                          onTap: () => onTable(reservationGroupHost(state, n)?.table ?? n),
                         ),
                     ],
                   );
@@ -221,7 +222,10 @@ class RestaurantFloorPlan extends StatelessWidget {
 
   Widget _table(BuildContext context, int n, double width, double height) {
     final r = positions[n] ?? floorDefaults[n]!;
-    final order = activeTable(state, n);
+    // A seated group on several tables: every one of them shows (and opens)
+    // the group's single bill on its host table.
+    final group = reservationGroupHost(state, n);
+    final order = activeTable(state, group?.table ?? n);
     final busy = order != null;
     final paid = busy && orderDueCents(order) == 0;
     final tone = TableTone.of(order);
@@ -231,14 +235,14 @@ class RestaurantFloorPlan extends StatelessWidget {
     final roomy = r.height * height >= 85 && r.width * width >= 200;
     final minutes = busy ? _minutes(order) : 0;
     final status = !busy ? 'Boş' : paid ? 'Ödendi · Masa açık' : 'Dolu';
-    final booked = reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc());
+    final booked = group?.label ?? reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc());
     return Positioned(
       left: r.left * width,
       top: r.top * height,
       width: r.width * width,
       height: r.height * height,
       child: GestureDetector(
-        onTap: editing ? null : () => onTable(n),
+        onTap: editing ? null : () => onTable(group?.table ?? n),
         onPanUpdate: editing
             ? (details) => onMove(
                 n,

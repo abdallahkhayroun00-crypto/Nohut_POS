@@ -250,6 +250,7 @@ class ReservationsPage extends StatelessWidget {
         text: start == null ? istanbulDate(DateTime.now()) : '${start.year}-${two(start.month)}-${two(start.day)}');
     final time = TextEditingController(text: start == null ? '' : '${two(start.hour)}:${two(start.minute)}');
     final note = TextEditingController(text: '${r?['note'] ?? ''}');
+    final contact = TextEditingController(text: '${r?['contact'] ?? ''}');
     var party = (r?['party'] as int?) ?? 2;
     final tables = <int>{...((r?['tables'] as List?) ?? const []).cast<int>()};
     var source = '${r?['source'] ?? 'Telefon'}';
@@ -264,8 +265,11 @@ class ReservationsPage extends StatelessWidget {
         final hints = digits.length < 3
             ? const <Json>[]
             : customers.where((x) => '${x['phone']}'.replaceAll(RegExp(r'\D'), '').contains(digits)).take(4).toList();
+        // Instagram DMs and walk-ins may come without a number.
+        final phoneOk = phone.text.replaceAll(RegExp(r'\D'), '').length >= 10 ||
+            (phone.text.trim().isEmpty && (source == 'Instagram' || source == 'Yerinde'));
         final valid = name.text.trim().isNotEmpty &&
-            phone.text.replaceAll(RegExp(r'\D'), '').length >= 10 &&
+            phoneOk &&
             RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date.text.trim()) &&
             RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         return AlertDialog(
@@ -324,6 +328,12 @@ class ReservationsPage extends StatelessWidget {
                   items: [for (final s in ['Telefon', 'WhatsApp', 'Instagram', 'Yerinde']) DropdownMenuItem(value: s, child: Text(s))],
                   onChanged: (v) => update(() => source = v!),
                 ),
+              if (source == 'Instagram')
+                TextField(
+                    controller: contact,
+                    maxLength: 60,
+                    decoration: const InputDecoration(
+                        labelText: 'Instagram adı', hintText: '@kullaniciadi · numara yoksa telefon boş kalabilir')),
               TextField(controller: note, maxLength: 300, decoration: const InputDecoration(labelText: 'Not')),
             ]),
           ),
@@ -344,6 +354,7 @@ class ReservationsPage extends StatelessWidget {
       'party': party,
       'tables': (tables.toList()..sort()),
       'source': source,
+      'contact': source == 'Instagram' ? contact.text.trim() : '',
       'note': note.text.trim(),
     });
   }

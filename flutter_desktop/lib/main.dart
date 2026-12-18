@@ -963,6 +963,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           phone: '${r['phone']}',
           source: '${r['source'] ?? 'Telefon'}',
           note: '${r['note'] ?? ''}',
+          contact: '${r['contact'] ?? ''}',
           cartLines: request.lines,
           staffId: 'emp-${person['id']}',
           now: DateTime.now().toUtc(),

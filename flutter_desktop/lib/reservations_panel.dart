@@ -252,8 +252,8 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
             style: const TextStyle(fontSize: 11.5, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: Color(0xff8A6A2E))),
         const SizedBox(height: 4),
         Text('${r['name']}', style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24)),
-        if ((r['phone'] ?? r['phoneMasked']) != null)
-          Text('${_phone(r['phone']) ?? r['phoneMasked']}${r['contact'] != null ? ' · ${r['contact']}' : ''}',
+        if ((r['phone'] ?? r['phoneMasked'] ?? r['contact']) != null)
+          Text([?(_phone(r['phone']) ?? r['phoneMasked']), ?r['contact']].join(' · '),
               style: const TextStyle(color: NohutBrand.muted)),
         const SizedBox(height: 8),
         Align(alignment: Alignment.centerLeft, child: StatusPill(reservationStatusStyle('${r['status']}'))),
@@ -494,6 +494,7 @@ extension on _ReservationsPanelState {
       initial: {
         'name': r['name'],
         'phone': r['phone'] ?? '',
+        'contact': r['contact'] ?? '',
         'date': '${start.year}-${two(start.month)}-${two(start.day)}',
         'time': '${two(start.hour)}:${two(start.minute)}',
         'party': r['party'],
@@ -513,6 +514,7 @@ extension on _ReservationsPanelState {
           phone: '${result['phone']}',
           source: '${r['source']}' == 'Website' ? 'Website' : '${result['source']}',
           note: '${result['note']}',
+          contact: '${result['contact'] ?? ''}',
           staffId: _windowsActor,
           now: DateTime.now().toUtc()));
     } on Object catch (e) {

@@ -283,6 +283,13 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
   const party = h('input', { class: 'input', type: 'number', min: 1, max: 200, inputmode: 'numeric', value: r?.party ?? 2 }) as HTMLInputElement;
   const source = h('select', { class: 'input' }, ...['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].map((v) => h('option', { value: v, selected: (r?.source ?? 'Telefon') === v }, v))) as HTMLSelectElement;
   const note = h('textarea', { class: 'input', maxlength: 300, placeholder: 'Not (isteğe bağlı)' }, r?.note ?? '') as HTMLTextAreaElement;
+  // Instagram DMs often come without a number: the phone is optional there.
+  const contact = h('input', { class: 'input', maxlength: 60, value: r?.contact ?? '', placeholder: '@kullaniciadi' }) as HTMLInputElement;
+  const instaField = field('Instagram adı', contact);
+  const phoneOptional = () => source.value === 'Instagram' || source.value === 'Yerinde';
+  const paintSource = () => { instaField.hidden = source.value !== 'Instagram'; };
+  source.addEventListener('change', paintSource);
+  paintSource();
   // A few digits (0537) or part of the name: saved customers to pick from.
   const hints = h('div', { class: 'list' });
   const suggest = () => {
@@ -327,6 +334,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
       h('span', { class: 'muted small' }, 'Masa(lar) · isterseniz boş bırakın, misafir gelince seçilir'),
       tables,
       r?.source === 'Website' ? null : field('Kaynak', source),
+      r?.source === 'Website' ? null : instaField,
       note,
       r ? null : h('p', { class: 'muted small' }, 'Ön sipariş Windows kasada eklenebilir. Rezervasyon onaylı kaydedilir ve numaraya bağlanır.'),
     ),
@@ -335,8 +343,9 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
       op: 'orders.create',
       primary: true,
       onclick: () => {
-        if (!name.value.trim() || phone.value.replace(/\D/g, '').length < 10 || !hour.value) {
-          report({ state: 'rejected', message: 'Telefon, ad ve saat gerekli.' });
+        const phoneOk = phone.value.replace(/\D/g, '').length >= 10 || (!phone.value.trim() && phoneOptional());
+        if (!name.value.trim() || !phoneOk || !hour.value) {
+          report({ state: 'rejected', message: phoneOptional() ? 'Ad ve saat gerekli.' : 'Telefon, ad ve saat gerekli.' });
           return;
         }
         void act(ctx, r ? 'reservation.edit' : 'reservation.create', {
@@ -348,6 +357,7 @@ export function reservationForm(ctx: Ctx, r?: Reservation) {
           party: Number(party.value) || 1,
           tables: [...picked].sort((a, b) => a - b),
           source: r?.source === 'Website' ? 'Website' : source.value,
+          contact: source.value === 'Instagram' ? contact.value.trim() : '',
           note: note.value.trim(),
         });
       },

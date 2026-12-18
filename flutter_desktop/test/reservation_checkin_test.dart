@@ -222,6 +222,44 @@ void staffCreateTests() {
     expect(r['tables'], [4]);
     expect(r['seatedTable'], 4);
   });
+
+  test('Instagram booking without a phone keeps the Instagram name; Telefon still needs one', () {
+    final s = state()..['reservations'] = <dynamic>[];
+    final r = createStaffReservation(s,
+        localStart: '2027-03-02T19:30', party: 3, tables: const [1], name: 'İnsta Misafir', phone: '',
+        source: 'Instagram', contact: '@nohut.misafir', staffId: 'emp-1', now: created);
+    expect(r.containsKey('phone'), isFalse);
+    expect(r.containsKey('customerId'), isFalse);
+    expect(r['contact'], '@nohut.misafir');
+    expect(reservationWhatsAppUrl(r), isNull);
+    expect(
+        () => createStaffReservation(s,
+            localStart: '2027-03-02T19:30', party: 2, tables: const [2], name: 'Telefon Misafir', phone: '',
+            staffId: 'emp-1', now: created),
+        throwsA(anything));
+    // A number given later links the booking to the customer record.
+    updateStaffReservation(s, r['id'] as String,
+        localStart: '2027-03-02T19:30', party: 3, tables: const [1], name: 'İnsta Misafir', phone: '05320000044',
+        source: 'Instagram', staffId: 'emp-1', now: created);
+    expect(r['phone'], '+905320000044');
+    expect(r['customerId'], isNotNull);
+    expect(r['contact'], '@nohut.misafir');
+  });
+
+  test('a seated group on Masa 1+2+3 keeps one bill; Masa 2 and 3 point to Masa 1', () {
+    final s = state(tables: const [1, 2, 3], pre: [
+      {'productId': 10, 'name': 'Beyrut Tabağı', 'cents': 30000, 'qty': 2},
+    ]);
+    expect(reservationGroupHost(s, 2), isNull);
+    final order = checkIn(s)!;
+    expect(order['table'], 1);
+    expect(reservationGroupHost(s, 1), isNull);
+    expect(reservationGroupHost(s, 2)?.table, 1);
+    expect(reservationGroupHost(s, 3)?.label, 'Masa 1 grubu · 4 kişi');
+    expect(reservationGroupHost(s, 4), isNull);
+    order['closed'] = true;
+    expect(reservationGroupHost(s, 2), isNull);
+  });
 }
 
 void whatsAppTests() {

@@ -186,6 +186,22 @@ void linkSeatedReservation(Json state, Json order) {
   }
 }
 
+/// A seated reservation that spans several tables keeps ONE bill on the table
+/// it was seated at; the other tables point to it (`Masa 1 grubu · 16 kişi`).
+({int table, String label})? reservationGroupHost(Json state, int table) {
+  for (final r in asMaps(state['reservations'])) {
+    if (r['status'] != ReservationStatus.checkedIn.name) continue;
+    final host = r['seatedTable'];
+    final tables = (r['tables'] as List?)?.cast<int>() ?? const [];
+    if (host is! int || host == table || !tables.contains(table)) continue;
+    final id = r['orderId'];
+    final order = id is int ? mutableOrder(state, id) : null;
+    if (order != null && order['closed'] == true) continue;
+    return (table: host, label: 'Masa $host grubu · ${r['party']} kişi');
+  }
+  return null;
+}
+
 /// Status a reservation should show on the live table plan, never the guest.
 String? reservationBadgeForTable(Json state, int table, DateTime now,
     {Duration lookAhead = const Duration(minutes: 90), int utcOffsetMinutes = 180}) {
@@ -334,6 +350,16 @@ String _newRef(Json state) {
 /// or in person. Same conflict rules as the website, confirmed at once (staff
 /// spoke to the guest). The phone number is the customer key: the first
 /// booking creates the customer, later bookings and bills join that record.
+const _phoneOptional = {'Instagram', 'Yerinde'};
+
+/// Instagram (or other) name of a guest without a phone, e.g. `@nohut.fan`.
+String? _contact(String raw) {
+  final c = raw.trim();
+  if (c.isEmpty) return null;
+  if (c.length > 60) throw const FormatException('Instagram adı en fazla 60 karakter');
+  return c;
+}
+
 Json createStaffReservation(
   Json state, {
   required String localStart,
@@ -343,13 +369,17 @@ Json createStaffReservation(
   required String phone,
   String source = 'Telefon',
   String note = '',
+  String contact = '',
   List<Json> cartLines = const [],
   required String staffId,
   required DateTime now,
 }) {
   final settings = reservationSettings(state);
   final cleanName = normalizeFullName(name);
-  final cleanPhone = normalizePhone(phone);
+  // Instagram DMs and walk-ins often come without a number (owner
+  // 2026-12-18): the phone is optional there, the Instagram name is kept.
+  final cleanPhone = phone.trim().isEmpty && _phoneOptional.contains(source) ? null : normalizePhone(phone);
+  final cleanContact = _contact(contact);
   if (note.length > 300) throw const FormatException('Not en fazla 300 karakter');
   if (!['Telefon', 'WhatsApp', 'Instagram', 'Yerinde'].contains(source)) {
     throw const FormatException('Rezervasyon kaynağı geçersiz');
@@ -362,7 +392,7 @@ Json createStaffReservation(
     throw FormatException(e.tables.isEmpty ? e.message : '${e.message} (Masa ${e.tables.join(', ')})');
   }
   if (cartLines.isNotEmpty) validateProductLines(cartLines);
-  final customerId = savePickupCustomer(state, name: cleanName, phone: cleanPhone);
+  final customerId = cleanPhone == null ? null : savePickupCustomer(state, name: cleanName, phone: cleanPhone);
   final reservations = state.putIfAbsent('reservations', () => <dynamic>[]) as List;
   final r = <String, dynamic>{
     'id': 'R${now.microsecondsSinceEpoch}${Random.secure().nextInt(1000)}',
@@ -374,8 +404,9 @@ Json createStaffReservation(
     'tables': decision.option.tables,
     'arrangement': decision.option.kind.name,
     'name': cleanName,
-    'phone': cleanPhone,
-    'customerId': customerId,
+    if (cleanPhone != null) 'phone': cleanPhone,
+    if (customerId != null) 'customerId': customerId,
+    if (cleanContact != null) 'contact': cleanContact,
     'source': source,
     if (note.trim().isNotEmpty) 'note': note.trim(),
     'confirmation': {'method': ConfirmationMethod.phoneCall.name, 'by': staffId, 'at': now.toUtc().toIso8601String()},
@@ -508,6 +539,7 @@ Json updateStaffReservation(
   required String phone,
   required String source,
   String note = '',
+  String? contact,
   required String staffId,
   required DateTime now,
 }) {
@@ -558,6 +590,14 @@ Json updateStaffReservation(
     r.remove('note');
   } else {
     r['note'] = note.trim();
+  }
+  if (contact != null) {
+    final c = _contact(contact);
+    if (c == null) {
+      r.remove('contact');
+    } else {
+      r['contact'] = c;
+    }
   }
   if (cleanPhone != null) {
     r['phone'] = cleanPhone;
@@ -686,6 +726,7 @@ Json applyStaffReservationAction(Json s, Json payload, Json staff, {required Dat
             phone: '${payload['phone'] ?? ''}',
             source: '${payload['source'] ?? 'Telefon'}',
             note: '${payload['note'] ?? ''}',
+            contact: '${payload['contact'] ?? ''}',
             cartLines: lines is List ? asMaps(lines) : const [],
             staffId: staffId,
             now: now);
@@ -699,6 +740,7 @@ Json applyStaffReservationAction(Json s, Json payload, Json staff, {required Dat
           phone: '${payload['phone'] ?? ''}',
           source: '${payload['source'] ?? 'Telefon'}',
           note: '${payload['note'] ?? ''}',
+          contact: payload['contact'] is String ? payload['contact'] as String : null,
           staffId: staffId,
           now: now);
     default:

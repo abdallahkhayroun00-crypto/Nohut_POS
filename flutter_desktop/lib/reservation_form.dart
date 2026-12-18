@@ -47,6 +47,7 @@ Future<Json?> showReservationForm(
 }) {
   final name = TextEditingController(text: '${initial['name'] ?? ''}');
   final phone = TextEditingController(text: '${initial['phone'] ?? ''}');
+  final contact = TextEditingController(text: '${initial['contact'] ?? ''}');
   final today = DateTime.now()
       .toUtc()
       .add(const Duration(hours: 3))
@@ -75,8 +76,11 @@ Future<Json?> showReservationForm(
             : matchingCustomers(customers, phone.text, name.text);
         bool valid() {
           final d = DateTime.tryParse(date.text.trim());
+          // Instagram / walk-in bookings may come without a number.
+          final phoneOk = customerPhoneKey(phone.text).length >= 10 ||
+              (phone.text.trim().isEmpty && (from == 'Instagram' || from == 'Yerinde'));
           return name.text.trim().isNotEmpty &&
-              customerPhoneKey(phone.text).length >= 10 &&
+              phoneOk &&
               d != null &&
               RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         }
@@ -95,8 +99,8 @@ Future<Json?> showReservationForm(
                     controller: phone,
                     keyboardType: TextInputType.phone,
                     autofocus: initial.isEmpty,
-                    decoration: const InputDecoration(
-                      labelText: 'Telefon *',
+                    decoration: InputDecoration(
+                      labelText: from == 'Instagram' || from == 'Yerinde' ? 'Telefon (isteğe bağlı)' : 'Telefon *',
                       prefixIcon: Icon(Icons.phone_outlined),
                       hintText: '0537 … yazın, kayıtlı müşteri çıkar',
                     ),
@@ -267,6 +271,19 @@ Future<Json?> showReservationForm(
                     ],
                     onChanged: (v) => update(() => from = v!),
                   ),
+                  if (from == 'Instagram') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      key: const ValueKey('reservation-instagram'),
+                      controller: contact,
+                      maxLength: 60,
+                      decoration: const InputDecoration(
+                        labelText: 'Instagram adı',
+                        hintText: '@kullaniciadi · numara yoksa telefon boş kalabilir',
+                        prefixIcon: Icon(Icons.alternate_email),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   TextField(
                     controller: note,
@@ -312,6 +329,7 @@ Future<Json?> showReservationForm(
                         'tables': (tables.toList()..sort()),
                         'source': from,
                         'note': note.text.trim(),
+                        'contact': from == 'Instagram' ? contact.text.trim() : '',
                         'customerId': ?customerId,
                       });
                     },
