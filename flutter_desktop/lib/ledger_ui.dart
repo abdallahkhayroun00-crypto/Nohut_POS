@@ -342,8 +342,9 @@ class LedgerStatus extends StatelessWidget {
     children: [
       Container(width: 7, height: 7, color: color),
       const SizedBox(width: 7),
-      Text(label, style: TextStyle(fontFamily: NohutBrand.bodyFont,
-        fontSize: 12.5, fontWeight: FontWeight.w700, color: color)),
+      Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontFamily: NohutBrand.bodyFont,
+          fontSize: 12.5, fontWeight: FontWeight.w700, color: color))),
     ],
   );
 }

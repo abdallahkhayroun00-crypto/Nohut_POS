@@ -136,7 +136,7 @@ void seedSections(PosStore store, DateTime now) {
     {...review('r4', 2, 5, null, products: ['Falafel Tabağı', 'Ayran']), 'read': true},
     {...review('r5', 3, 4, 'Lezzetli ama paket biraz ezilmişti.',
         products: ['Falafel Dürüm'],
-        answer: {'text': 'Paketlemeyi güçlendiriyoruz, teşekkür ederiz.', 'status': 'WAITING_FOR_APPROVAL'}),
+        answer: {'text': 'Paketlemeyi güçlendiriyoruz, teşekkür ederiz.', 'status': 'WAITING_FOR_APPROVE'}),
       'read': true},
     {...review('r6', 5, 3, 'Ortalama.', products: ['Humus']), 'read': true},
     {...review('r7', 8, 5, 'Bölgedeki en iyi falafel.', products: ['Falafel Dürüm']), 'read': true},

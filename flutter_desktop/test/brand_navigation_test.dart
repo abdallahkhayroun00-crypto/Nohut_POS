@@ -164,11 +164,11 @@ void main() {
       expect(find.text('Şube ID (Store ID)'), findsNothing);
       await t.tap(find.text('Google Maps'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(Card, 'Google İşletme Profili'));
+      await t.tap(find.byKey(const ValueKey('feedback-open-google')));
       await t.pumpAndSettle();
       expect(find.text('Google Hesabını Bağla'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Performans'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'İzinler'), findsOneWidget);
+      expect(find.byKey(const ValueKey('google-tab-Performans')), findsOneWidget);
+      expect(find.byKey(const ValueKey('google-tab-İzinler')), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('navigation-reviews')));
       await t.pumpAndSettle();
       await t.tap(find.text('Google Maps'));

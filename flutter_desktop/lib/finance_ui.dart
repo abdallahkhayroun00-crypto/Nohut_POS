@@ -1553,7 +1553,7 @@ class _FinancePanelState extends State<FinancePanel> {
             LedgerColumn('Ödeme günü', flex: 2),
             LedgerColumn('Tutar', flex: 2, end: true),
             LedgerColumn('Durum', flex: 2),
-            LedgerColumn('', width: 190, end: true),
+            LedgerColumn('', flex: 3, end: true),
           ],
           empty: 'Henüz sabit gider tanımlanmadı.',
           rows: [
@@ -1581,11 +1581,12 @@ class _FinancePanelState extends State<FinancePanel> {
                 LedgerStatus(label, color),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   if (due)
-                    TextButton(
+                    Flexible(child: TextButton(
                       onPressed: () => widget.edit((s) =>
                         markMonthlyFixedPaid(s, f['id'] as int, month, !paid)),
-                      child: Text(paid ? 'Geri Al' : 'Ödendi İşaretle'),
-                    ),
+                      child: Text(paid ? 'Geri Al' : 'Ödendi İşaretle',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    )),
                   IconButton(
                     tooltip: 'Sabit gider düzenle',
                     onPressed: () => _fixedForm(f),
@@ -1954,13 +1955,14 @@ class _FinancePanelState extends State<FinancePanel> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Column(
+            Expanded(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Padding(
                   padding: EdgeInsets.only(left: 6),
                   child: Text('FİNANS DEFTERİ · GÜNLÜK ALIMLAR · HAFTALIK '
-                    'MAAŞLAR · AYLIK GİDERLER', style: Ledger.caps)),
+                    'MAAŞLAR · AYLIK GİDERLER', style: Ledger.caps,
+                    maxLines: 1, overflow: TextOverflow.ellipsis)),
                 const SizedBox(height: 2),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   LedgerStepper(label: financeMonthLabel(month), size: 30,
@@ -1977,8 +1979,8 @@ class _FinancePanelState extends State<FinancePanel> {
                     ),
                 ]),
               ],
-            ),
-            const Spacer(),
+            )),
+            const SizedBox(width: 12),
             FilledButton.icon(
               key: const ValueKey('finance-pdf-export'),
               onPressed: _pdfBusy ? null : _exportPdfReport,
