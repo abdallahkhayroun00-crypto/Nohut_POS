@@ -18,12 +18,14 @@ import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
 import 'sales_page.dart';
+import 'browser_storage.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  useBrowserStorageIfNeeded();
   runApp(const NohutOwnerApp());
 }
 

@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 
 import 'home.dart';
 import 'pair_page.dart';
+import 'browser_storage.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  useBrowserStorageIfNeeded();
   runApp(const NohutPersonelApp());
 }
 
