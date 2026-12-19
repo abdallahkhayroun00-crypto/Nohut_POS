@@ -13,6 +13,7 @@ import 'models.dart';
 import 'pos_api.dart';
 import 'reservations_page.dart';
 import 'style.dart';
+import 'tables_board.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
 
@@ -694,20 +695,16 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   Widget _tablePage(double width) {
-    final busy = [for (var n = 1; n <= 5; n++)
-      if (c.orders.any((o) => o['source'] == 'Masa' && o['table'] == n)) n];
-    final pickups = c.orders.where((o) => o['source'] == 'Gel-Al').length;
+    final now = DateTime.now();
     return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-      _heading('Masa Planı', 'Masayı seçerek sipariş oluşturun'),
+      _heading('Masalar', 'Boş masaya dokunun: yeni sipariş. Dolu masaya dokunun: hesap ve ödeme.'),
       const SizedBox(height: 12),
-      NohutMetricGrid(minTileWidth: 140, children: [
-        NohutMetric(label: 'Dolu masa', value: '${busy.length} / 5', icon: Icons.table_restaurant_outlined),
-        NohutMetric(label: 'Açık Gel-Al', value: '$pickups', icon: Icons.takeout_dining_outlined),
-      ]),
-      const SizedBox(height: 14),
       FloorPlanView(orders: c.orders, plan: c.state['floorPlan'], onTable: _chooseTable),
-      const SizedBox(height: 14),
+      const SizedBox(height: 12),
+      TablesSummary(orders: c.orders, now: now),
+      const SizedBox(height: 10),
       FilledButton.tonalIcon(
+        key: const ValueKey('tables-new-pickup'),
         onPressed: () => setState(() {
           source = 'Gel-Al';
           targetOrderId = null;
@@ -717,6 +714,7 @@ class _StaffHomeState extends State<StaffHome> {
         icon: const Icon(Icons.takeout_dining_outlined),
         label: const Text('Gel-Al Siparişi Oluştur'),
       ),
+      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder),
     ]);
   }
 
@@ -1049,20 +1047,7 @@ class _StaffHomeState extends State<StaffHome> {
       const SizedBox(height: 10),
       if (c.orders.isEmpty && platforms.isEmpty)
         const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Açık sipariş yok.')),
-      for (final order in c.orders)
-        Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
-          leading: Icon(order['source'] == 'Masa'
-              ? Icons.table_restaurant_outlined : Icons.takeout_dining_outlined),
-          title: Text(orderLabel(order),
-            style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text([
-            money(orderTotal(order)),
-            '${orderLines(order).fold<int>(0, (n, l) => n + ((l['qty'] as num?)?.toInt() ?? 0))} ürün',
-            '${order['serviceStatus'] ?? 'Açık'}',
-          ].join(' · ')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showOrder(order),
-        )),
+      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder),
       if (platforms.isNotEmpty) ...[
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),

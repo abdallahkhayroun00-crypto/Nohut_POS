@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/floor_plan_view.dart';
 import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/models.dart';
 import 'package:nohut_personel/pos_api.dart';
@@ -55,8 +56,8 @@ void main() {
     }
     await tester.tap(find.text('Masalar').last);
     await tester.pumpAndSettle();
-    expect(find.text('Masa 1'), findsOneWidget);
-    expect(find.text('Masa 5'), findsOneWidget);
+    expect(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1')), findsOneWidget);
+    expect(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 5')), findsOneWidget);
     await tester.tap(find.text('Ana Sayfa').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sipariş Al'));
@@ -137,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.platform.last['action'], 'ready');
     // Fiş Yazdır on a local order.
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('print-order')));
     await tester.pumpAndSettle();
@@ -145,7 +146,7 @@ void main() {
     expect(api.actions.single['orderId'], 9);
     expect(api.actions.single['expectedRevision'], isNotNull,
         reason: 'the laptop rejects an action without the revision the phone saw');
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deliver-order')));
     await tester.pumpAndSettle();
