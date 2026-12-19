@@ -57,6 +57,10 @@ class FakeCloud {
         http.Response j(Object o, [int s = 200]) => http.Response.bytes(utf8.encode(jsonEncode(o)), s,
             headers: {'content-type': 'application/json; charset=utf-8', if (s != 401) 'set-cookie': '__Host-nohut_rt=rt-$user; Path=/'});
         switch (name) {
+          case 'check':
+            if (user == 'yazim-hatasi') return j({'status': 'new'});
+            if (approved.contains(user)) return j({'status': 'member', 'role': user.contains('yonetici') ? 'Yönetici' : 'Personel'});
+            return j({'status': 'new'});
           case 'join':
           case 'join-status':
             if (body['pin'] == '12345') return j({'error': 'weak_pin'}, 400);
@@ -175,14 +179,9 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-user')), 'test-personel');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('web-pin')), '51974');
-    await t.tap(find.byKey(const ValueKey('web-submit')));
-    await t.pumpAndSettle();
-    expect(find.textContaining('yönetim yetkisi yok'), findsOneWidget);
+    // Refused at the username step now, before any PIN.
+    expect(find.textContaining('Yönetici değil'), findsOneWidget);
 
-    await t.enterText(find.byKey(const ValueKey('web-pin')), '48263');
-    await t.tap(find.text('Değiştir').last);
-    await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('web-user')), 'test-yonetici');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
@@ -193,7 +192,7 @@ void main() {
     expect(roles.role, 'yonetici');
   });
 
-  testWidgets('weak PIN is explained; reopen asks only the PIN', (t) async {
+  testWidgets('a PIN refused by the server is explained; reopen asks only the PIN', (t) async {
     final cloud = FakeCloud();
     await start(t, NohutCloudApp(links: cloud.link, storage: MemRole(), home: homeStub));
     await t.tap(find.byKey(const ValueKey('web-role-personel')));
@@ -204,11 +203,28 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-pin')), '12345');
     await t.tap(find.byKey(const ValueKey('web-submit')));
     await t.pumpAndSettle();
-    expect(find.textContaining('çok kolay'), findsOneWidget);
+    expect(find.textContaining('5 haneli rakam'), findsOneWidget);
 
     await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.theme, home: UnlockPage(username: 'test-personel', role: 'personel',
         unlock: (_) async {}, onOtherUser: () async {})));
     expect(find.text('test-personel'), findsOneWidget);
     expect(find.text('Başka kullanıcıyla gir'), findsOneWidget);
+  });
+
+  testWidgets('username is checked before the PIN step', (t) async {
+    final cloud = FakeCloud();
+    await start(t, NohutCloudApp(links: cloud.link, storage: MemRole(), home: homeStub));
+    await t.tap(find.byKey(const ValueKey('web-role-yonetici')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('web-user')), 'test-personel');
+    await t.tap(find.byKey(const ValueKey('web-next')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Yönetici değil'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('web-user')), 'yazim-hatasi');
+    await t.tap(find.byKey(const ValueKey('web-next')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('web-user-note')), findsOneWidget);
+    expect(find.textContaining('kayıtlı değil'), findsOneWidget);
+    expect(cloud.calls.where((c) => c == 'check').length, 2);
   });
 }

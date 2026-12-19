@@ -63,9 +63,7 @@ export const authErrors: Record<string, string> = {
 export const authMessage = (code: string) => authErrors[code] ?? 'İşlem tamamlanamadı.';
 
 export function validNewOwnerPin(pin: string): boolean {
-  return /^[0-9]{5}$/.test(pin) && !/^(.)\1{4}$/.test(pin) &&
-    !'0123456789'.includes(pin) && !'9876543210'.includes(pin) &&
-    !['12121','10101','11211','12321','69696','13579','24680'].includes(pin);
+  return /^[0-9]{5}$/.test(pin);
 }
 
 export class SessionClient {

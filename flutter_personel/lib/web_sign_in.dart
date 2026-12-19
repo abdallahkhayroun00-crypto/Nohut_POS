@@ -8,8 +8,14 @@ import 'style.dart';
 /// three short cards — who are you? (Personel / Yönetici) → username → PIN.
 typedef WebLogin = Future<void> Function(String username, String pin);
 
+/// Checks the username before the PIN step: an error stops there, a note is
+/// shown on the PIN step (for example "a new account needs approval").
+typedef WebCheckUser = Future<({String? error, String? note})> Function(String username);
+
 class WebSignIn extends StatefulWidget {
-  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false});
+  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser});
+
+  final WebCheckUser? checkUser;
 
   /// Cloud-only Android app: works anywhere, no Wi-Fi / home-screen hints.
   final bool cloud;
@@ -33,7 +39,7 @@ class _WebSignInState extends State<WebSignIn> {
   final pin = TextEditingController();
   final userFocus = FocusNode(), pinFocus = FocusNode();
   bool busy = false;
-  String? error;
+  String? error, note;
 
   @override
   void dispose() {
@@ -56,14 +62,34 @@ class _WebSignInState extends State<WebSignIn> {
     userFocus.requestFocus();
   }
 
-  void _next() {
+  Future<void> _next() async {
+    if (busy) return;
     if (user.text.trim().length < 3) {
       setState(() => error = 'Kullanıcı adınızı yazın.');
       return;
     }
+    String? hint;
+    final check = widget.checkUser;
+    if (check != null) {
+      setState(() {
+        busy = true;
+        error = null;
+      });
+      final r = await check(user.text.trim());
+      if (!mounted) return;
+      setState(() => busy = false);
+      if (r.error != null) {
+        HapticFeedback.heavyImpact();
+        setState(() => error = r.error);
+        userFocus.requestFocus();
+        return;
+      }
+      hint = r.note;
+    }
     setState(() {
       step = 2;
       error = null;
+      note = hint;
     });
     pinFocus.requestFocus();
   }
@@ -182,9 +208,16 @@ class _WebSignInState extends State<WebSignIn> {
                   decoration: const InputDecoration(labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline)),
                 ),
                 const SizedBox(height: 10),
-                FilledButton(key: const ValueKey('web-next'), onPressed: _next, child: const Text('Devam')),
+                FilledButton(key: const ValueKey('web-next'), onPressed: busy ? null : _next, child: const Text('Devam')),
+                if (busy && step == 1) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
               ])),
               card(2, 'PIN', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (note != null)
+                  Padding(
+                    key: const ValueKey('web-user-note'),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(note!, style: TextStyle(color: scheme.tertiary, fontWeight: FontWeight.w600)),
+                  ),
                 TextField(
                   key: const ValueKey('web-pin'),
                   controller: pin,

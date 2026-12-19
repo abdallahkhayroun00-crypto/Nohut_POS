@@ -62,7 +62,7 @@ const authMessages = <String, String>{
   'mfa_not_enrolled': 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
-  'weak_pin': 'Bu PIN çok kolay. 12345, 11111 gibi olmayan 5 haneli bir PIN seçin.',
+  'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
   'link_rejected': 'Giriş isteği reddedildi. İşletme sahibiyle konuşun.',
   'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',
@@ -179,6 +179,25 @@ class CloudSession {
     if (m == null) return;
     final value = Uri.decodeComponent(m.group(1)!);
     await store.write(_cookieKey, value.isEmpty ? null : value);
+  }
+
+  /// Username check before the PIN step: {status: member|owner|inactive|
+  /// pending|new|invalid, role?}. Creates nothing; null when unreachable.
+  Future<Map<String, dynamic>?> check(String username) async {
+    try {
+      final response = await _http
+          .post(
+            base.replace(path: '/api/auth/check'),
+            headers: {'Content-Type': 'application/json', if (!browserCookie) 'Origin': base.origin},
+            body: jsonEncode({'deviceId': await deviceId(), 'client': client, 'username': username.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 429) return const {'status': 'too_many_attempts'};
+      if (response.statusCode != 200) return null;
+      return (jsonDecode(response.body) as Map).cast<String, dynamic>();
+    } on Object {
+      return null;
+    }
   }
 
   /// First login on a phone or re-login: username + PIN. No password exists.

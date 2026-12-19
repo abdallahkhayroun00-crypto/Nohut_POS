@@ -67,8 +67,9 @@ const cookieOf = (r: Response) => (r.headers.get('Set-Cookie') ?? '').split(';')
 
 describe('join: username + PIN with approval', () => {
   it('weak PINs follow the database rules', () => {
-    for (const p of ['11111', '12345', '54321', '13579', '1234', 'abcde']) expect(weakPin(p)).toBe(true);
-    for (const p of ['48263', '51974', '58291']) expect(weakPin(p)).toBe(false);
+    // Owner 2026-12-19: any 5 digits, simple ones included; only the format is checked.
+    for (const p of ['1234', '123456', 'abcde', '']) expect(weakPin(p)).toBe(true);
+    for (const p of ['11111', '12345', '54321', '48263']) expect(weakPin(p)).toBe(false);
   });
 
   it('a new username creates an account without access and waits; approval then signs in', async () => {
@@ -109,10 +110,19 @@ describe('join: username + PIN with approval', () => {
     expect(await wrong.json()).toEqual({ error: 'invalid_credentials' });
   });
 
+  it('calls fetch as a plain function (Cloudflare refuses fetch with another this)', async () => {
+    const f = fake();
+    let self: unknown = 'unset';
+    const strict = function (this: unknown, input: string, init?: RequestInit) { self = this; return f.fetcher(input, init); };
+    const bff = new LoginBff(env, strict, new Throttle());
+    await bff.handle(req('join', { username: 'ali', pin: '48263' }), 'join');
+    expect(self).toBeUndefined();
+  });
+
   it('rejected requests and weak PINs get no session; a phone id of another person asks for a new one', async () => {
     const f = fake();
     const bff = new LoginBff(env, f.fetcher, new Throttle());
-    const weak = await bff.handle(req('join', { username: 'ali', pin: '12345' }), 'join');
+    const weak = await bff.handle(req('join', { username: 'ali', pin: '1234' }), 'join');
     expect(weak.status).toBe(400);
     expect(f.accounts.size).toBe(0);
     await bff.handle(req('join', { username: 'ali', pin: '48263' }), 'join');
@@ -129,5 +139,28 @@ describe('join: username + PIN with approval', () => {
     const clash = await bff.handle(req('join', { username: 'burak1', pin: '48263' }), 'join');
     expect(clash.status).toBe(409);
     expect(await clash.json()).toEqual({ error: 'device_in_use' });
+  });
+});
+
+describe('username check before the PIN step', () => {
+  it('answers member/new from the database, creates nothing and is rate limited', async () => {
+    const seen: string[] = [];
+    const fetcher = async (input: string, init?: RequestInit) => {
+      seen.push(input);
+      const p = JSON.parse(String(init?.body ?? '{}'));
+      const body = p.p_username === 'ayse1' ? { status: 'member', role: 'Personel' } : { status: 'new' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const bff = new LoginBff(env, fetcher, new Throttle());
+    const known = await bff.handle(req('check', { username: 'Ayse1' }), 'check');
+    expect(await known.json()).toEqual({ status: 'member', role: 'Personel' });
+    const unknown = await bff.handle(req('check', { username: 'ayse2' }), 'check');
+    expect(await unknown.json()).toEqual({ status: 'new' });
+    const bad = await bff.handle(req('check', { username: 'a' }), 'check');
+    expect(await bad.json()).toEqual({ status: 'invalid' });
+    expect(seen.every((u) => u.endsWith('/rest/v1/rpc/nohut_link_username_status'))).toBe(true);
+    let last = 200;
+    for (let i = 0; i < 40; i++) last = (await bff.handle(req('check', { username: 'ayse2' }), 'check')).status;
+    expect(last).toBe(429);
   });
 });

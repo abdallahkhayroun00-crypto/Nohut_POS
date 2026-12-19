@@ -123,11 +123,13 @@ begin
     raise exception 'bad actor: %', actor;
   end if;
 
-  -- PIN (5 digits): weak and wrong-length refused, verify, 5 wrong → locked and cleared.
-  foreach weak in array array['12345', '54321', '77777', '13579', '480317', '4803'] loop
+  -- PIN (5 digits): wrong length or non-digits refused (owner 2026-12-19:
+  -- simple PINs such as 12345 are allowed), verify, 5 wrong → locked and cleared.
+  perform nohut_private.set_pin(staff, dev, sess, '12345');
+  foreach weak in array array['480317', '4803', '12a45', ''] loop
     begin
       perform nohut_private.set_pin(staff, dev, sess, weak);
-      raise exception 'weak or wrong-length pin accepted: %', weak;
+      raise exception 'wrong-length pin accepted: %', weak;
     exception when invalid_parameter_value then null;
     end;
   end loop;
