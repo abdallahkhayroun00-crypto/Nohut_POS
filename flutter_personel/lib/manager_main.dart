@@ -23,6 +23,7 @@ import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 import 'style.dart';
+import 'tables_board.dart';
 import 'web_sign_in.dart' show WebLogin;
 import 'work_page.dart' show WorkFormat;
 
@@ -687,11 +688,19 @@ class _OwnerHomeState extends State<OwnerHome> {
         title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
         teamPanel(),
       ];
-      case 'tables':return [
-        FilledButton.icon(onPressed:widget.controller.online?()=>Navigator.of(context).push(MaterialPageRoute<void>(
-          builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:api.ownerName))):null,
-          icon:const Icon(Icons.table_restaurant),label:const Text('Masa Planı · Sipariş İşlemleri')),
-        title('Kayıtlı siparişler'),...orderList('orders'),
+      case 'tables':
+        final live=widget.controller.orders;
+        void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
+          builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
+        return [
+        // Owner 2026-12-19: Masalar & Siparişler like the Windows POS.
+        TablesSummary(orders:live,now:DateTime.now()),
+        const SizedBox(height:12),
+        FilledButton.icon(key:const ValueKey('owner-open-pos'),onPressed:widget.controller.online?openPos:null,
+          icon:const Icon(Icons.table_restaurant),label:const Text('Masa Planı · Sipariş Al · Ödeme')),
+        if(!widget.controller.online)notice('Bağlantı yok. Sipariş işlemleri için internet gerekir.'),
+        OpenOrderLists(orders:live,now:DateTime.now(),onTap:(_){if(widget.controller.online)openPos();}),
+        title('Bugünkü siparişler'),...orderList('orders'),
       ];
       case 'staff':return [
         FilledButton.icon(key:const ValueKey('staff-payroll'),onPressed:openPayroll,
