@@ -1,4 +1,5 @@
 import 'dart:io' show File;
+import 'package:path/path.dart' as paths;
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
 import 'reservation_form.dart';
@@ -280,6 +281,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           c == null || !c.valid) return null;
       return TgoMealAdmin(c);
     },
+    auditFile: () => store.isMirror ? null
+        : File(paths.join(paths.dirname(store.filePath), 'platform-audit.json')),
   );
   late final ReviewSyncService reviewSync;
   final List<Json> _pendingReviewPopups = [];

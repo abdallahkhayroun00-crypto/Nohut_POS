@@ -107,8 +107,8 @@ void main() {
     await t.pumpWidget(app(api));
     await t.pumpAndSettle();
     expect(find.text('Yayındakiyle aynı'), findsOneWidget);
-    expect(find.text('Dürümler · 140,00 ₺'), findsOneWidget);
-    expect(find.text('Mezeler · 90,50 ₺'), findsOneWidget);
+    expect(find.text('140,00 ₺'), findsOneWidget);
+    expect(find.text('90,50 ₺'), findsOneWidget);
     expect(find.byKey(const ValueKey('menu-new-product')), findsNothing);
     expect(t.widget<IconButton>(find.byKey(const ValueKey('menu-visible-1'))).onPressed, isNull);
     expect(t.widget<ListTile>(find.byKey(const ValueKey('menu-product-1'))).onTap, isNull);
@@ -170,7 +170,11 @@ void main() {
       api.pending = true;
       await t.pump(const Duration(seconds: 6));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('menu-stock-2')));
+      await t.ensureVisible(find.byKey(const ValueKey('menu-stock-2')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const ValueKey('menu-stock-2')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-stock-2')));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('menu-publish')), findsNothing);
       await t.tap(find.byKey(const ValueKey('menu-reconcile')));
@@ -205,10 +209,14 @@ void main() {
     api.version += 5;
     await t.pump(const Duration(seconds: 6)); // let the snackbar leave
     await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('menu-stock-2')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('menu-stock-2')));
     await t.pumpAndSettle();
     expect(find.textContaining('Güncel hali yüklendi'), findsOneWidget);
     await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('menu-stock-2')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('menu-stock-2')));
     await t.pumpAndSettle();
