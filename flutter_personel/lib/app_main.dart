@@ -1,0 +1,658 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'cloud_link.dart';
+import 'cloud_session.dart' show authMessage;
+import 'main.dart' show NohutPersonelApp;
+import 'manager_main.dart' show NohutOwnerApp;
+import 'style.dart';
+import 'web_sign_in.dart';
+
+/// One Android app for everyone (owner 2026-12-18): Personel and Yönetici in
+/// the same APK, fully cloud based, no kasa / Wi-Fi pairing.
+///
+/// Kim olarak giriyorsunuz? → kullanıcı adı → PIN. A new username waits a
+/// few seconds until someone taps "Onayla" on the Nohut POS or on a signed-in
+/// Yönetici phone. Afterwards the PIN alone reopens the app.
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const NohutCloudApp());
+}
+
+/// Where the gate is.
+enum CloudGate { loading, signIn, pending, unlock, owner, home, notConfigured }
+
+/// Builds the cloud link for a role ('personel' | 'yonetici'). Tests pass fakes.
+typedef CloudLinkFactory = CloudLink? Function(String role);
+
+class NohutCloudApp extends StatefulWidget {
+  const NohutCloudApp({super.key, this.links, this.storage, this.home});
+  final CloudLinkFactory? links;
+  final RoleStorage? storage;
+
+  /// Replaces the signed-in apps (screenshots / tests).
+  final Widget Function(String role, CloudLink link, VoidCallback signOut)? home;
+
+  @override
+  State<NohutCloudApp> createState() => NohutCloudAppState();
+}
+
+/// Remembers which side was used last (no secrets).
+abstract interface class RoleStorage {
+  Future<String?> read();
+  Future<void> write(String role);
+}
+
+class SecureRoleStorage implements RoleStorage {
+  const SecureRoleStorage();
+  static const _s = FlutterSecureStorage();
+  @override
+  Future<String?> read() async {
+    try {
+      return await _s.read(key: 'app_role');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(String role) async {
+    try {
+      await _s.write(key: 'app_role', value: role);
+    } catch (_) {}
+  }
+}
+
+class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserver {
+  /// The access token lives about an hour; the PIN reopens before that.
+  static const tokenLife = Duration(minutes: 50);
+
+  CloudGate gate = CloudGate.loading;
+  String role = 'personel';
+  bool askRole = true;
+  final _links = <String, CloudLink?>{};
+  String pendingUser = '', _pendingPin = '';
+  String? error;
+  Timer? _poll, _clock;
+  int _polls = 0;
+
+  RoleStorage get _storage => widget.storage ?? const SecureRoleStorage();
+  CloudLink? linkFor(String r) =>
+      _links.putIfAbsent(r, () => (widget.links ?? _defaultLink)(r));
+  static CloudLink? _defaultLink(String r) {
+    final config = CloudConfig.fromEnvironment(r);
+    return config == null ? null : CloudLink(config: config, client: r);
+  }
+
+  CloudLink? get link => linkFor(role);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_start());
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _checkAge());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkAge();
+  }
+
+  void _checkAge() {
+    final l = link;
+    if (gate != CloudGate.home || l == null) return;
+    final at = l.session.accessAt;
+    if (at == null || DateTime.now().difference(at) > tokenLife) {
+      l.session.lock();
+      setState(() => gate = CloudGate.unlock);
+    }
+  }
+
+  Future<void> _start() async {
+    final saved = await _storage.read();
+    role = saved == 'yonetici' ? 'yonetici' : 'personel';
+    final l = link;
+    if (l == null) {
+      if (mounted) setState(() => gate = CloudGate.notConfigured);
+      return;
+    }
+    await l.restore();
+    if (!mounted) return;
+    setState(() => gate = l.info != null ? CloudGate.unlock : CloudGate.signIn);
+  }
+
+  void _pickRole(String next, String username) {
+    WebSignIn.carriedUsername = username;
+    setState(() {
+      role = next;
+      askRole = false;
+      error = null;
+    });
+  }
+
+  /// The yönetim side needs a Yönetici / Müdür (or owner) account.
+  bool _fits(CloudLink l) {
+    final i = l.info;
+    if (i == null) return false;
+    if (role == 'personel') return true;
+    return i.isOwner || const {'Yönetici', 'Müdür'}.contains(i.role);
+  }
+
+  Future<void> _enter(CloudLink l) async {
+    if (!_fits(l)) {
+      await l.logout();
+      throw const FormatException('Bu hesabın yönetim yetkisi yok. Personel olarak giriş yapın.');
+    }
+    await _storage.write(role);
+    if (mounted) setState(() => gate = CloudGate.home);
+  }
+
+  Future<void> signIn(String username, String pin) async {
+    final l = link;
+    if (l == null) throw const FormatException('Bulut bağlantısı yapılandırılmadı.');
+    try {
+      if (await l.join(username, pin)) {
+        await _enter(l);
+        return;
+      }
+    } on FormatException catch (e) {
+      if (e.message == authMessage('owner_setup_required') && role == 'yonetici') {
+        pendingUser = username.trim();
+        if (mounted) setState(() => gate = CloudGate.owner);
+        return;
+      }
+      rethrow;
+    }
+    pendingUser = username.trim();
+    _pendingPin = pin;
+    _polls = 0;
+    if (mounted) setState(() => gate = CloudGate.pending);
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => unawaited(_checkPending()));
+  }
+
+  bool _checking = false;
+  Future<void> _checkPending() async {
+    final l = link;
+    if (_checking || l == null || gate != CloudGate.pending) return;
+    _checking = true;
+    try {
+      // Waiting much longer than a few minutes: stop asking every 4 s.
+      if (++_polls > 225) {
+        cancelPending('Onay gelmedi. Nohut POS açıkken tekrar deneyin.');
+        return;
+      }
+      if (await l.joinStatus(pendingUser, _pendingPin)) {
+        _poll?.cancel();
+        _pendingPin = '';
+        try {
+          await _enter(l);
+        } on FormatException catch (e) {
+          if (mounted) setState(() { gate = CloudGate.signIn; error = e.message; });
+        }
+      }
+    } on FormatException catch (e) {
+      if (e.message != authMessage('unavailable')) cancelPending(e.message);
+    } finally {
+      _checking = false;
+    }
+  }
+
+  void cancelPending([String? message]) {
+    _poll?.cancel();
+    _pendingPin = '';
+    if (mounted) setState(() { gate = CloudGate.signIn; error = message; askRole = false; });
+  }
+
+  Future<void> unlock(String pin) async {
+    final l = link!;
+    await l.unlock(pin);
+    await _enter(l);
+  }
+
+  Future<void> ownerSignIn(String password, String code, String pin) async {
+    final l = link!;
+    await l.ownerLogin(pendingUser, password, code, pin);
+    await _enter(l);
+  }
+
+  Future<void> otherUser() async {
+    final l = link;
+    if (l != null) {
+      try { await l.logout(); } catch (_) {}
+    }
+    if (mounted) setState(() { gate = CloudGate.signIn; askRole = true; error = null; });
+  }
+
+  void signedOut() {
+    final l = link;
+    if (!mounted) return;
+    setState(() {
+      gate = l?.info != null ? CloudGate.unlock : CloudGate.signIn;
+      askRole = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = link;
+    if (gate == CloudGate.home && l != null) {
+      final home = widget.home;
+      if (home != null) return home(role, l, signedOut);
+      return role == 'yonetici'
+          ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
+          : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut);
+    }
+    return MaterialApp(
+      title: 'Nohut',
+      debugShowCheckedModeBanner: false,
+      theme: NohutStyle.theme,
+      darkTheme: NohutStyle.darkTheme,
+      home: switch (gate) {
+        CloudGate.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
+        CloudGate.notConfigured => const _Message(
+            title: 'Bulut bağlantısı yok',
+            text: 'Bu sürüm bulut ayarı olmadan derlenmiş. Güncel Nohut uygulamasını yükleyin.'),
+        CloudGate.pending => PendingApprovalPage(
+            username: pendingUser, role: role, onCancel: () => cancelPending()),
+        CloudGate.unlock => UnlockPage(
+            username: l?.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser),
+        CloudGate.owner => OwnerVerifyPage(username: pendingUser, submit: ownerSignIn, onBack: () => cancelPending()),
+        _ => _SignInWithNote(
+            key: ValueKey('sign-in-$role-$askRole'),
+            note: error,
+            child: WebSignIn(
+              key: ValueKey('web-sign-in-$role-$askRole'),
+              role: role, login: signIn, onRole: _pickRole, askRole: askRole, cloud: true),
+          ),
+      },
+    );
+  }
+}
+
+/// Shows a message from the last step (rejected, timed out) above the cards.
+class _SignInWithNote extends StatelessWidget {
+  const _SignInWithNote({super.key, required this.child, this.note});
+  final Widget child;
+  final String? note;
+  @override
+  Widget build(BuildContext context) {
+    if (note == null) return child;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(children: [
+      Material(
+        color: scheme.errorContainer,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Row(children: [
+              Icon(Icons.info_outline, color: scheme.onErrorContainer),
+              const SizedBox(width: 10),
+              Expanded(child: Text(note!, key: const ValueKey('sign-in-note'),
+                  style: TextStyle(color: scheme.onErrorContainer, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+        ),
+      ),
+      Expanded(child: child),
+    ]);
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.title, required this.text});
+  final String title, text;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const NohutBrandHeader(subtitle: 'Personel ve yönetim'),
+              const SizedBox(height: 24),
+              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(text, textAlign: TextAlign.center),
+            ]),
+          ),
+        ),
+      );
+}
+
+String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : 'Personel';
+
+/// "Onay bekleniyor": the POS (or a Yönetici phone) shows this request now.
+class PendingApprovalPage extends StatelessWidget {
+  const PendingApprovalPage({super.key, required this.username, required this.role, required this.onCancel});
+  final String username, role;
+  final VoidCallback onCancel;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
+              const NohutBrandHeader(subtitle: 'Personel ve yönetim'),
+              const SizedBox(height: 28),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3, color: scheme.primary)),
+                      const SizedBox(width: 12),
+                      const Expanded(child: Text('Onay bekleniyor', key: ValueKey('pending-title'),
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+                    ]),
+                    const SizedBox(height: 14),
+                    Text('$username · ${roleLabel(role)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    Text('Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasadaki kişi ya da işletme sahibi '
+                        'telefonundan “Onayla”ya bastığında bu ekran kendiliğinden açılır.',
+                        style: TextStyle(color: nc.muted, height: 1.4)),
+                    const SizedBox(height: 6),
+                    Text('Bu sadece ilk girişte olur. Sonra PIN yeter.', style: TextStyle(color: nc.muted, height: 1.4)),
+                    const SizedBox(height: 18),
+                    OutlinedButton(key: const ValueKey('pending-cancel'), onPressed: onCancel, child: const Text('Vazgeç')),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reopen with the PIN (this phone is already approved).
+class UnlockPage extends StatefulWidget {
+  const UnlockPage({super.key, required this.username, required this.role, required this.unlock, required this.onOtherUser});
+  final String username, role;
+  final Future<void> Function(String pin) unlock;
+  final Future<void> Function() onOtherUser;
+  @override
+  State<UnlockPage> createState() => _UnlockPageState();
+}
+
+class _UnlockPageState extends State<UnlockPage> {
+  final pin = TextEditingController();
+  bool busy = false;
+  String? error;
+  @override
+  void dispose() {
+    pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    if (busy) return;
+    if (!RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) {
+      setState(() => error = '5 haneli PIN’inizi girin.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      await widget.unlock(pin.text);
+    } on FormatException catch (e) {
+      HapticFeedback.heavyImpact();
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+    } finally {
+      if (mounted) { pin.clear(); setState(() => busy = false); }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
+              const NohutBrandHeader(subtitle: 'Personel ve yönetim'),
+              const SizedBox(height: 28),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text('Tekrar hoş geldiniz', style: TextStyle(color: nc.muted)),
+                    const SizedBox(height: 2),
+                    Text(widget.username, key: const ValueKey('unlock-user'),
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    Text(roleLabel(widget.role), style: TextStyle(color: nc.muted)),
+                    const SizedBox(height: 14),
+                    TextField(
+                      key: const ValueKey('unlock-pin'),
+                      controller: pin,
+                      autofocus: true,
+                      obscureText: true,
+                      maxLength: 5,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onSubmitted: (_) => _go(),
+                      decoration: const InputDecoration(labelText: 'PIN (5 hane)', prefixIcon: Icon(Icons.lock_outline), counterText: ''),
+                    ),
+                    const SizedBox(height: 4),
+                    FilledButton.icon(key: const ValueKey('unlock-submit'), onPressed: busy ? null : _go,
+                        icon: const Icon(Icons.lock_open), label: const Text('Aç')),
+                    if (busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+                    if (error != null)
+                      Padding(padding: const EdgeInsets.only(top: 10),
+                          child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
+                    const SizedBox(height: 6),
+                    TextButton(key: const ValueKey('unlock-other'), onPressed: busy ? null : widget.onOtherUser,
+                        child: const Text('Başka kullanıcıyla gir')),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The business owner's own account on a new phone: existing owner password
+/// and the 6-digit cloud code once, then the PIN (unchanged safeguard).
+class OwnerVerifyPage extends StatefulWidget {
+  const OwnerVerifyPage({super.key, required this.username, required this.submit, required this.onBack});
+  final String username;
+  final Future<void> Function(String password, String code, String pin) submit;
+  final VoidCallback onBack;
+  @override
+  State<OwnerVerifyPage> createState() => _OwnerVerifyPageState();
+}
+
+class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
+  final password = TextEditingController(), code = TextEditingController(), pin = TextEditingController();
+  bool busy = false;
+  String? error;
+  @override
+  void dispose() {
+    password.dispose();
+    code.dispose();
+    pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    if (busy) return;
+    if (password.text.isEmpty || !RegExp(r'^[0-9]{6}$').hasMatch(code.text) || !RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) {
+      setState(() => error = 'Şifre, 6 haneli kod ve 5 haneli PIN gerekli.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      await widget.submit(password.text, code.text, pin.text);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Sunucuya ulaşılamadı.');
+    } finally {
+      if (mounted) { password.clear(); code.clear(); pin.clear(); setState(() => busy = false); }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(leading: BackButton(onPressed: widget.onBack), title: const Text('İşletme sahibi')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+        Text('${widget.username} işletme sahibi hesabı. Yeni telefonda bir kez sahip şifresi ve '
+            'bulut doğrulama kodu istenir; sonra PIN yeter.', style: TextStyle(color: nc.muted, height: 1.4)),
+        const SizedBox(height: 14),
+        TextField(controller: password, obscureText: true, autocorrect: false, enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'Sahip bulut şifresi')),
+        const SizedBox(height: 10),
+        TextField(controller: code, obscureText: true, maxLength: 6, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Doğrulama kodu (6 hane)', counterText: '')),
+        const SizedBox(height: 10),
+        TextField(controller: pin, obscureText: true, maxLength: 5, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'PIN (5 hane)', counterText: '')),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: busy ? null : _go, child: const Text('Cihazı Yetkilendir')),
+        if (busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+        if (error != null)
+          Padding(padding: const EdgeInsets.only(top: 10),
+              child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
+      ]),
+    );
+  }
+}
+
+/// Yönetici phone: first-sign-in requests of other people appear at the
+/// bottom within seconds ("old phone approves"). Only accounts the server
+/// allows (staff.manage) see anything; others never poll again.
+class _WithApprovals extends StatefulWidget {
+  const _WithApprovals({required this.link, required this.child});
+  final CloudLink link;
+  final Widget child;
+  @override
+  State<_WithApprovals> createState() => _WithApprovalsState();
+}
+
+class _WithApprovalsState extends State<_WithApprovals> {
+  List<Json> requests = const [];
+  Timer? _timer;
+  bool _allowed = true, _busy = false;
+  String? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    final i = widget.link.info;
+    _allowed = i != null && (i.isOwner || i.grants.contains('staff.manage'));
+    if (_allowed) {
+      unawaited(_load());
+      _timer = Timer.periodic(const Duration(seconds: 6), (_) => unawaited(_load()));
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (_busy || !widget.link.signedIn) return;
+    try {
+      final next = await widget.link.linkRequests();
+      if (mounted) setState(() => requests = next);
+    } on FormatException catch (e) {
+      if (e.message.contains('yetkiniz yok')) { _timer?.cancel(); _allowed = false; }
+    } catch (_) {}
+  }
+
+  Future<void> _decide(Json r, bool approve) async {
+    setState(() { _busy = true; _note = null; });
+    try {
+      final status = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
+      _note = switch (status) {
+        'approved' => '${r['username']} onaylandı.',
+        'rejected' => '${r['username']} reddedildi.',
+        'forbidden' => 'Yönetici yetkisini yalnızca işletme sahibi verebilir.',
+        _ => 'Kaydedilemedi ($status).',
+      };
+    } catch (_) {
+      _note = 'Bağlantı yok, tekrar deneyin.';
+    } finally {
+      _busy = false;
+      await _load();
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_allowed || (requests.isEmpty && _note == null)) return widget.child;
+    final first = requests.isEmpty ? null : requests.first;
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(children: [
+        Expanded(child: widget.child),
+        Theme(
+          data: NohutStyle.theme,
+          child: Material(
+            elevation: 8,
+            color: NohutStyle.theme.colorScheme.primaryContainer,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                child: first == null
+                    ? Row(children: [
+                        Expanded(child: Text(_note!, style: const TextStyle(fontWeight: FontWeight.w700))),
+                        TextButton(onPressed: () => setState(() => _note = null), child: const Text('Tamam')),
+                      ])
+                    : Row(children: [
+                        const Icon(Icons.phone_android),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            const Text('Yeni cihaz girişi', style: TextStyle(fontSize: 12)),
+                            Text('${first['username']} · ${first['role']}',
+                                key: const ValueKey('phone-approval-user'),
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                            if (requests.length > 1) Text('+${requests.length - 1} istek daha', style: const TextStyle(fontSize: 12)),
+                          ]),
+                        ),
+                        TextButton(key: const ValueKey('phone-approval-reject'),
+                            onPressed: _busy ? null : () => _decide(first, false), child: const Text('Reddet')),
+                        const SizedBox(width: 4),
+                        FilledButton(key: const ValueKey('phone-approval-approve'),
+                            onPressed: _busy ? null : () => _decide(first, true), child: const Text('Onayla')),
+                      ]),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}

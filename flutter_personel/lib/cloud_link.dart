@@ -92,6 +92,7 @@ class CloudLink {
     if (raw == null) return;
     try {
       info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
+      session.deviceUser = info!.username.toLowerCase();
     } catch (_) {
       info = null;
     }
@@ -100,6 +101,41 @@ class CloudLink {
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
 
   Future<void> login(String username, String pin) => _apply(session.login(username, pin));
+
+  /// One-app sign-in. Returns false while the POS / a Yönetici phone has not
+  /// approved this new username yet (poll [joinStatus]).
+  Future<bool> join(String username, String pin) => _joined(() => session.join(username, pin));
+  Future<bool> joinStatus(String username, String pin) => _joined(() => session.joinStatus(username, pin));
+
+  Future<bool> _joined(Future<AuthOutcome> Function() call) async {
+    var out = await call();
+    if (out is AuthRefused && out.code == 'device_in_use') {
+      await session.resetDevice();
+      out = await call();
+    }
+    switch (out) {
+      case AuthOk(:final session):
+        await _remember(session);
+        return true;
+      case AuthPending():
+        return false;
+      case AuthRefused(:final code):
+        throw FormatException(authMessage(code));
+    }
+  }
+
+  /// First-sign-in requests waiting for approval (owner / Yönetici phones).
+  Future<List<Json>> linkRequests() async {
+    final r = await _rpc('nohut_link_requests', {});
+    if (r['status'] == 'forbidden') throw const FormatException('Cihaz onayı için yetkiniz yok.');
+    if (r['status'] != 'ok' || r['requests'] is! List) throw const FormatException('Bulut verisi alınamadı.');
+    return [for (final x in r['requests'] as List) if (x is Map) Map<String, dynamic>.from(x)];
+  }
+
+  Future<String> decideLink(String requestId, {required bool approve, String? role}) async {
+    final r = await _rpc('nohut_decide_link', {'p_request_id': requestId, 'p_approve': approve, 'p_role': role});
+    return '${r['status']}';
+  }
   Future<void> ownerLogin(String username, String password, String code, String pin) =>
       _apply(session.ownerLogin(username, password, code, pin));
   Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin));
@@ -110,6 +146,8 @@ class CloudLink {
     switch (out) {
       case AuthOk(:final session):
         await _remember(session);
+      case AuthPending():
+        throw const FormatException('Giriş onay bekliyor.');
       case AuthRefused(:final code):
         throw FormatException(authMessage(code));
     }

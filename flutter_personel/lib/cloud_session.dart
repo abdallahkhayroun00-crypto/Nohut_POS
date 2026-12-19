@@ -43,6 +43,12 @@ class AuthOk extends AuthOutcome {
   final String accessToken;
 }
 
+/// New username: the account waits for approval on the Nohut POS or a
+/// Yönetici phone (BFF 202). The refresh cookie is kept for polling.
+class AuthPending extends AuthOutcome {
+  const AuthPending();
+}
+
 class AuthRefused extends AuthOutcome {
   const AuthRefused(this.code, this.status);
   final String code;
@@ -55,7 +61,10 @@ const authMessages = <String, String>{
   'mfa_not_enrolled': 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
-  'weak_pin': 'PIN 5 haneli rakam olmalı.',
+  'weak_pin': 'Bu PIN çok kolay. 12345, 11111 gibi olmayan 5 haneli bir PIN seçin.',
+  'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
+  'link_rejected': 'Giriş isteği reddedildi. İşletme sahibiyle konuşun.',
+  'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   'auth_required': 'Oturum bitti. Yeniden giriş yapın.',
@@ -88,13 +97,30 @@ class CloudSession {
 
   static const _cookieKey = 'nohut.rt', _deviceKey = 'nohut.device';
 
+  /// One phone id per username: the database ties a device id to one person,
+  /// so two people (or two test accounts) can use the same phone.
+  String? deviceUser;
+  String get _deviceSlot => deviceUser == null ? _deviceKey : '$_deviceKey.$deviceUser';
+
+  /// Forgets this person's phone id (after "device_in_use"); a new one is made.
+  Future<void> resetDevice() => store.write(_deviceSlot, null);
+
   String get accessToken => _access;
+
+  /// When the current access token was issued (it lives about an hour).
+  DateTime? accessAt;
+
+  /// Drops the in-memory token: the app asks for the PIN again (unlock).
+  void lock() {
+    _access = '';
+    accessAt = null;
+  }
   Future<bool> hasStoredSession() async => (await store.read(_cookieKey)) != null;
   Future<String> deviceId() async {
-    final have = await store.read(_deviceKey);
+    final have = await store.read(_deviceSlot);
     if (have != null && RegExp(r'^[0-9a-f-]{36}$').hasMatch(have)) return have;
     final id = newDeviceId();
-    await store.write(_deviceKey, id);
+    await store.write(_deviceSlot, id);
     return id;
   }
 
@@ -115,6 +141,7 @@ class CloudSession {
           .timeout(const Duration(seconds: 20));
       final data = response.body.isEmpty ? <String, dynamic>{} : (jsonDecode(response.body) as Map).cast<String, dynamic>();
       await _takeCookie(response.headers['set-cookie']);
+      if (response.statusCode == 202 && data['pending'] == true) return const AuthPending();
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
         if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
@@ -126,6 +153,7 @@ class CloudSession {
       final token = data['accessToken'];
       if (token is String) {
         _access = token;
+        accessAt = DateTime.now();
         return AuthOk(CloudSessionInfo.fromJson((data['session'] as Map).cast<String, dynamic>()), token);
       }
       return AuthOk(CloudSessionInfo.fromJson(((data['session'] ?? const {'status': 'ok'}) as Map).cast<String, dynamic>()), _access);
@@ -145,6 +173,19 @@ class CloudSession {
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
+
+  /// One app for everyone: a member signs in, a new name waits for approval.
+  Future<AuthOutcome> join(String username, String pin) {
+    deviceUser = username.trim().toLowerCase();
+    return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': 'Android'});
+  }
+
+  /// Polls a pending join with the refresh cookie; the PIN is needed only to
+  /// finish the sign-in once approved.
+  Future<AuthOutcome> joinStatus(String username, String pin) {
+    deviceUser = username.trim().toLowerCase();
+    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': 'Android'});
+  }
 
   Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
       _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': 'Android'});

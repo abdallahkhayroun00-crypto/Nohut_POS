@@ -9,7 +9,10 @@ import 'style.dart';
 typedef WebLogin = Future<void> Function(String username, String pin);
 
 class WebSignIn extends StatefulWidget {
-  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true});
+  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false});
+
+  /// Cloud-only Android app: works anywhere, no Wi-Fi / home-screen hints.
+  final bool cloud;
 
   /// 'personel' or 'yonetici': the app that is loaded now.
   final String role;
@@ -82,7 +85,11 @@ class _WebSignInState extends State<WebSignIn> {
       HapticFeedback.heavyImpact();
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) setState(() => error = 'Restoran bilgisayarına ulaşılamadı. Aynı Wi-Fi’de olduğunuzu kontrol edin.');
+      if (mounted) {
+        setState(() => error = widget.cloud
+            ? 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'
+            : 'Restoran bilgisayarına ulaşılamadı. Aynı Wi-Fi’de olduğunuzu kontrol edin.');
+      }
     } finally {
       if (mounted) {
         pin.clear();
@@ -156,7 +163,7 @@ class _WebSignInState extends State<WebSignIn> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-              const NohutBrandHeader(subtitle: 'Restoran girişi'),
+              NohutBrandHeader(subtitle: widget.cloud ? 'Personel ve yönetim' : 'Restoran girişi'),
               const SizedBox(height: 18),
               card(0, 'Kim olarak giriyorsunuz?', Row(children: [
                 Expanded(child: roleButton('personel', Icons.badge_outlined, 'Personel', 'Sipariş, masa, mesai')),
@@ -204,10 +211,11 @@ class _WebSignInState extends State<WebSignIn> {
                   child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700)),
                 ),
               const SizedBox(height: 12),
-              const AddToHomeScreenTile(),
-              const SizedBox(height: 8),
+              if (!widget.cloud) ...[const AddToHomeScreenTile(), const SizedBox(height: 8)],
               Text(
-                'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
+                widget.cloud
+                    ? 'İnternet olan her yerden çalışır. İlk girişte Nohut POS’ta veya yönetici telefonunda onay istenir.'
+                    : 'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: nc.muted, fontSize: 12),
               ),

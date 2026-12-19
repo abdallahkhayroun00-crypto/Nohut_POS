@@ -19,6 +19,7 @@ import 'team_performance_page.dart';
 import 'demand_page.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
+import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 import 'style.dart';
 import 'web_sign_in.dart' show WebLogin;
@@ -31,9 +32,12 @@ void main() {
 }
 
 class NohutOwnerApp extends StatefulWidget {
-  const NohutOwnerApp({super.key, this.signIn});
+  const NohutOwnerApp({super.key, this.signIn, this.cloud, this.onSignOut});
   /// Restaurant browser build: shared three-step sign-in (web_main.dart).
   final Widget Function(WebLogin login)? signIn;
+  /// Cloud-only Nohut app (app_main.dart): already signed in; no kasa pairing.
+  final CloudLink? cloud;
+  final VoidCallback? onSignOut;
   @override
   State<NohutOwnerApp> createState() => _NohutOwnerAppState();
 }
@@ -50,7 +54,7 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
   }
   Future<void> _start() async {
     try {
-      await api.enableCloud('yonetici');
+      await api.enableCloud('yonetici', link: widget.cloud);
       await controller.start();
     }
     catch (_) { /* Pairing screen remains available. */ }
@@ -70,7 +74,11 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
   Widget build(BuildContext context)=>MaterialApp(
     title:'Nohut Yönetim',debugShowCheckedModeBanner:false,theme:NohutStyle.theme,darkTheme:NohutStyle.darkTheme,
     home: !ready ? const Scaffold(body:Center(child:CircularProgressIndicator())) :
-      api.paired ? OwnerHome(controller:controller,api:api,onUnpair:()=>setState((){})) :
+      api.paired ? OwnerHome(controller:controller,api:api,onUnpair:(){
+        if(widget.onSignOut!=null){widget.onSignOut!();return;}
+        setState((){});
+      }) :
+      widget.onSignOut!=null ? _SignedOut(onSignOut:widget.onSignOut!) :
       widget.signIn!=null ? widget.signIn!((user,pin) async {
         await api.webLogin(user,pin);
         if(mounted) setState((){});
@@ -81,6 +89,17 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
         await controller.refresh();
       }),
   );
+}
+
+/// Cloud app: the session ended (PIN locked, revoked); back to sign-in.
+class _SignedOut extends StatelessWidget {
+  const _SignedOut({required this.onSignOut});
+  final VoidCallback onSignOut;
+  @override
+  Widget build(BuildContext context){
+    WidgetsBinding.instance.addPostFrameCallback((_)=>onSignOut());
+    return const Scaffold(body:Center(child:CircularProgressIndicator()));
+  }
 }
 
 class _OwnerPair extends StatefulWidget {

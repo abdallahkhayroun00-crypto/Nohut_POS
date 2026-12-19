@@ -1,0 +1,133 @@
+// One-app sign-in (owner 2026-12-18): username + PIN, new people wait for
+// approval on the Nohut POS or a Yönetici phone. Synthetic Supabase only.
+import { describe, expect, it } from 'vitest';
+import { LoginBff, Throttle, pinPassword, weakPin } from '../functions/_lib/bff';
+
+const ORIGIN = 'https://nohut-personel.pages.dev';
+const DEV = '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90';
+const env = { SUPABASE_URL: 'https://synthetic-test.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_synthetic_000000' };
+
+function fake() {
+  const accounts = new Map<string, string>(); // email -> derived password
+  const state = new Map<string, string>(); // email -> pending | approved | rejected
+  const live = new Map<string, string>(); // refresh -> email
+  const access = new Map<string, string>(); // access -> email
+  const calls: { path: string; auth: string }[] = [];
+  let n = 0, pinSet: string | null = null, deviceOwner: string | null = null;
+  const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+  const tokens = (email: string) => {
+    n++;
+    const t = { access_token: `access-token-synthetic-${n}`, refresh_token: `refresh-synthetic-${n}`, expires_in: 3600 };
+    live.set(t.refresh_token, email); access.set(t.access_token, email);
+    return t;
+  };
+  const fetcher = async (url: string, init?: RequestInit) => {
+    const path = url.replace(env.SUPABASE_URL, '');
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ path, auth: headers.Authorization ?? '' });
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    const who = access.get(String(headers.Authorization ?? '').replace('Bearer ', '')) ?? '';
+    if (path === '/auth/v1/token?grant_type=password') {
+      return accounts.get(body.email) === body.password ? ok(tokens(body.email)) : ok({ error: 'invalid_grant' }, 400);
+    }
+    if (path === '/auth/v1/token?grant_type=refresh_token') {
+      const email = live.get(body.refresh_token);
+      if (!email) return ok({}, 400);
+      live.delete(body.refresh_token);
+      return ok(tokens(email));
+    }
+    if (path === '/rest/v1/rpc/nohut_link_create_account') {
+      const email = `${body.p_username}@users.nohut.invalid`;
+      if (accounts.has(email)) return ok('taken');
+      accounts.set(email, body.p_password);
+      return ok('created');
+    }
+    if (path === '/rest/v1/rpc/nohut_link_request') {
+      if (!who) return ok({ message: 'not_authenticated' }, 403);
+      if (!state.has(who)) state.set(who, 'pending');
+      return ok({ status: state.get(who) });
+    }
+    if (path === '/rest/v1/rpc/nohut_register_device') {
+      if (deviceOwner && deviceOwner !== who) return ok({ message: 'device_revoked' }, 403);
+      deviceOwner = who; return new Response(null, { status: 204 });
+    }
+    if (path === '/rest/v1/rpc/nohut_set_pin') { pinSet = body.p_pin; return new Response(null, { status: 204 }); }
+    if (path === '/rest/v1/rpc/nohut_whoami') return ok({ status: 'ok', username: who.split('@')[0], role: 'Personel', has_pin: pinSet != null, grants: [] });
+    return ok({}, 404);
+  };
+  return { fetcher, calls, state, accounts, pin: () => pinSet };
+}
+
+function req(action: string, body: Record<string, unknown>, cookie?: string, client = 'personel') {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Origin: ORIGIN, 'CF-Connecting-IP': '203.0.113.9' };
+  if (cookie) headers.Cookie = cookie;
+  return new Request(`${ORIGIN}/api/auth/${action}`, { method: 'POST', headers, body: JSON.stringify({ deviceId: DEV, client, ...body }) });
+}
+const cookieOf = (r: Response) => (r.headers.get('Set-Cookie') ?? '').split(';')[0] ?? '';
+
+describe('join: username + PIN with approval', () => {
+  it('weak PINs follow the database rules', () => {
+    for (const p of ['11111', '12345', '54321', '13579', '1234', 'abcde']) expect(weakPin(p)).toBe(true);
+    for (const p of ['48263', '51974', '58291']) expect(weakPin(p)).toBe(false);
+  });
+
+  it('a new username creates an account without access and waits; approval then signs in', async () => {
+    const f = fake();
+    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    const first = await bff.handle(req('join', { username: 'Selma', pin: '48263', label: 'Android' }), 'join');
+    expect(first.status).toBe(202);
+    expect(await first.json()).toEqual({ pending: true });
+    expect(f.accounts.get('selma@users.nohut.invalid')).toBe(await pinPassword('48263', 'selma'));
+    // The anonymous account call carries only the publishable key.
+    expect(f.calls.find((c) => c.path.endsWith('nohut_link_create_account'))!.auth).toBe('');
+    // Nothing is registered or given a PIN while pending.
+    expect(f.calls.some((c) => c.path.endsWith('nohut_register_device'))).toBe(false);
+    let cookie = cookieOf(first);
+    const waiting = await bff.handle(req('join-status', { username: 'selma', pin: '48263' }, cookie), 'join-status');
+    expect(waiting.status).toBe(202);
+    cookie = cookieOf(waiting);
+    const grants = f.calls.filter((c) => c.path === '/auth/v1/token?grant_type=password').length;
+    f.state.set('selma@users.nohut.invalid', 'approved');
+    const done = await bff.handle(req('join-status', { username: 'selma', pin: '48263' }, cookie), 'join-status');
+    expect(done.status).toBe(200);
+    const body = await done.json();
+    expect(body.session.username).toBe('selma');
+    expect(f.pin()).toBe('48263');
+    // Polling used refresh tokens; only the approved step signed in with the PIN.
+    expect(f.calls.filter((c) => c.path === '/auth/v1/token?grant_type=password').length).toBe(grants + 1);
+  });
+
+  it('a known member signs in at once; a wrong PIN for a taken name is refused', async () => {
+    const f = fake();
+    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    f.accounts.set('test-personel@users.nohut.invalid', await pinPassword('48263', 'test-personel'));
+    f.state.set('test-personel@users.nohut.invalid', 'approved');
+    const ok = await bff.handle(req('join', { username: 'test-personel', pin: '48263' }), 'join');
+    expect(ok.status).toBe(200);
+    const wrong = await bff.handle(req('join', { username: 'test-personel', pin: '51974' }), 'join');
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({ error: 'invalid_credentials' });
+  });
+
+  it('rejected requests and weak PINs get no session; a phone id of another person asks for a new one', async () => {
+    const f = fake();
+    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    const weak = await bff.handle(req('join', { username: 'ali', pin: '12345' }), 'join');
+    expect(weak.status).toBe(400);
+    expect(f.accounts.size).toBe(0);
+    await bff.handle(req('join', { username: 'ali', pin: '48263' }), 'join');
+    f.state.set('ali@users.nohut.invalid', 'rejected');
+    const no = await bff.handle(req('join', { username: 'ali', pin: '48263' }), 'join');
+    expect(no.status).toBe(403);
+    expect(await no.json()).toEqual({ error: 'link_rejected' });
+
+    f.accounts.set('ayse1@users.nohut.invalid', await pinPassword('48263', 'ayse1'));
+    f.accounts.set('burak1@users.nohut.invalid', await pinPassword('48263', 'burak1'));
+    f.state.set('ayse1@users.nohut.invalid', 'approved');
+    f.state.set('burak1@users.nohut.invalid', 'approved');
+    expect((await bff.handle(req('join', { username: 'ayse1', pin: '48263' }), 'join')).status).toBe(200);
+    const clash = await bff.handle(req('join', { username: 'burak1', pin: '48263' }), 'join');
+    expect(clash.status).toBe(409);
+    expect(await clash.json()).toEqual({ error: 'device_in_use' });
+  });
+});
