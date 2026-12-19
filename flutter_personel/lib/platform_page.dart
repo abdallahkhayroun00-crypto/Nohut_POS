@@ -102,7 +102,7 @@ mixin _Loader<T extends StatefulWidget> on State<T> {
   }
 
   String? blocked(PlatformCard c, DateTime now) =>
-      offline ? 'Windows bağlantısı yok.' : c.toggleBlockedReason(now, granted: snap.canToggle);
+      offline ? 'Bağlantı yok.' : c.toggleBlockedReason(now, granted: snap.canToggle);
 
   Future<void> toggle(PlatformCard card) async {
     final target = card.toggleTarget;

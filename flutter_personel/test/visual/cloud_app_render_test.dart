@@ -150,6 +150,9 @@ void main() {
     await snap(t, 'app-2-kullanici');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
+    expect(find.textContaining('Kullanıcı bulunamadı'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('web-new-account')));
+    await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('web-pin')), '48263');
     await t.pumpAndSettle();
     await snap(t, 'app-3-pin');
@@ -200,6 +203,9 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-user')), 'ali');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
+    expect(find.textContaining('Kullanıcı bulunamadı'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('web-new-account')));
+    await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('web-pin')), '12345');
     await t.tap(find.byKey(const ValueKey('web-submit')));
     await t.pumpAndSettle();
@@ -223,8 +229,12 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-user')), 'yazim-hatasi');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('web-user-note')), findsOneWidget);
-    expect(find.textContaining('kayıtlı değil'), findsOneWidget);
+    expect(find.textContaining('Kullanıcı bulunamadı'), findsOneWidget);
+    expect(find.byKey(const ValueKey('web-pin')), findsNothing, reason: 'a wrong username must not reach the PIN step');
     expect(cloud.calls.where((c) => c == 'check').length, 2);
+    await t.tap(find.byKey(const ValueKey('web-new-account')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('web-user-note')), findsOneWidget);
+    expect(find.byKey(const ValueKey('web-pin')), findsOneWidget);
   });
 }

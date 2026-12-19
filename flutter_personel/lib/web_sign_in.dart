@@ -9,8 +9,9 @@ import 'style.dart';
 typedef WebLogin = Future<void> Function(String username, String pin);
 
 /// Checks the username before the PIN step: an error stops there, a note is
-/// shown on the PIN step (for example "a new account needs approval").
-typedef WebCheckUser = Future<({String? error, String? note})> Function(String username);
+/// shown on the PIN step. `unknown` means the name is not registered: the
+/// sign-in stops with an error and offers an explicit "Yeni hesap iste".
+typedef WebCheckUser = Future<({String? error, String? note, bool unknown})> Function(String username);
 
 class WebSignIn extends StatefulWidget {
   const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser});
@@ -38,7 +39,7 @@ class _WebSignInState extends State<WebSignIn> {
   final user = TextEditingController(text: WebSignIn.carriedUsername);
   final pin = TextEditingController();
   final userFocus = FocusNode(), pinFocus = FocusNode();
-  bool busy = false;
+  bool busy = false, unknown = false;
   String? error, note;
 
   @override
@@ -77,7 +78,10 @@ class _WebSignInState extends State<WebSignIn> {
       });
       final r = await check(user.text.trim());
       if (!mounted) return;
-      setState(() => busy = false);
+      setState(() {
+        busy = false;
+        unknown = r.unknown;
+      });
       if (r.error != null) {
         HapticFeedback.heavyImpact();
         setState(() => error = r.error);
@@ -90,6 +94,19 @@ class _WebSignInState extends State<WebSignIn> {
       step = 2;
       error = null;
       note = hint;
+    });
+    pinFocus.requestFocus();
+  }
+
+  /// Explicit new account: the typed name is not registered, so the PIN set
+  /// now waits for approval on Nohut POS or a Yönetici phone.
+  void _requestNew() {
+    setState(() {
+      unknown = false;
+      step = 2;
+      error = null;
+      note = 'Yeni hesap: “${user.text.trim()}” için 5 haneli bir PIN belirleyin. '
+          'Giriş, Nohut POS’ta veya yönetici telefonunda onaylanınca açılır.';
     });
     pinFocus.requestFocus();
   }
@@ -204,12 +221,23 @@ class _WebSignInState extends State<WebSignIn> {
                   autocorrect: false,
                   enableSuggestions: false,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) { if (unknown) setState(() => unknown = false); },
                   onSubmitted: (_) => _next(),
                   decoration: const InputDecoration(labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline)),
                 ),
                 const SizedBox(height: 10),
                 FilledButton(key: const ValueKey('web-next'), onPressed: busy ? null : _next, child: const Text('Devam')),
                 if (busy && step == 1) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+                if (unknown && !busy)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: TextButton.icon(
+                      key: const ValueKey('web-new-account'),
+                      onPressed: _requestNew,
+                      icon: const Icon(Icons.person_add_alt_1_outlined),
+                      label: const Text('Yeni hesap iste'),
+                    ),
+                  ),
               ])),
               card(2, 'PIN', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (note != null)
