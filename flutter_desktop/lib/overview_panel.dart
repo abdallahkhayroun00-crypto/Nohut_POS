@@ -1000,11 +1000,16 @@ class _TotalTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(color: NohutBrand.green, borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        // A large Dün change must not push the narrow 1280 tile over its
+        // edge (CI 2026-12-19): the label ellipsizes, the delta scales down.
         Row(children: [
-          const Text('BUGÜN TOPLAM',
-              style: TextStyle(fontSize: 12, letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Color(0xffE2C47E))),
-          const Spacer(),
-          if (change != null) _Delta('Dün', change, onDark: true),
+          const Expanded(child: Text('BUGÜN TOPLAM', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Color(0xffE2C47E)))),
+          if (change != null) ...[
+            const SizedBox(width: 8),
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
+                child: _Delta('Dün', change, onDark: true))),
+          ],
         ]),
         const SizedBox(height: 10),
         FittedBox(

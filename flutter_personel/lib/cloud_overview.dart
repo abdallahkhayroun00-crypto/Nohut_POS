@@ -633,12 +633,20 @@ class _TotalTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Color(0xffE2C47E)),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Color(0xffE2C47E)),
+                ),
               ),
-              const Spacer(),
-              if (change != null) _Delta('Dün', change, onDark: true),
+              if (change != null) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _Delta('Dün', change, onDark: true)),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
