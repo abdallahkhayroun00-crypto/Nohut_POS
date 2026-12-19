@@ -318,7 +318,8 @@ class RestaurantFloorPlan extends StatelessWidget {
                           ),
                           SizedBox(height: roomy ? 5 : 0),
                           Text(
-                            formatTry(orderDueCents(order)),
+                            // A paid, still-open table shows what it paid, not 0,00.
+                            formatTry(paid ? orderPaidCents(order) : orderDueCents(order)),
                             style: TextStyle(
                               fontSize: small ? 13 : 17,
                               fontWeight: FontWeight.w900,

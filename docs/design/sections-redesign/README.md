@@ -51,3 +51,36 @@ The owner asked on 2026-12-19 for each section's logic to be read before its des
   - the repeated KATEGORİ column is gone and rows are denser;
   - quick filters with counts: Tümü, Stokta, Tükendi, QR’de gizli, Taslakta.
 - The cloud app's Menü Yönetimi gets the same treatment: accent, category groups, and Stokta/Tükendi/Gizli filters.
+
+## 3. Açık Hesaplar
+
+**Logic found**
+- `pickupOpenAccounts` groups unpaid or partly paid Gel-Al orders. The key is a customer id, a phone number, or the single order.
+- Balances come only from payment records.
+- Actions per account:
+  - Hesap Fişi / Tümünün Fişi (one non-fiscal slip);
+  - Tüm Siparişleri Birlikte Öde (only for id/phone accounts with more than one order).
+- Actions per order: Sipariş Detayı, Tarihi Düzenle (needs a reason; payments are unchanged), Ödeme Al, Müşteriye Bağla.
+
+**What changed (display only, same callbacks)**
+- Summary tiles: Kalan Toplam, ödenmemiş sipariş, kısmi ödenen, en eski hesap.
+- Search with sorting: en yüksek tutar or en eski.
+- Each account card shows initials, a "Kısmi ödeme" badge, phone · orders · oldest date, and KALAN on the right. The account actions sit in a bar.
+- Each order row shows Toplam / Ödenen / Kalan columns and compact actions.
+- The empty state explains when accounts appear.
+
+## 4. Rezervasyonlar
+
+**Logic found:** a day view (`reservationsForDay`, Istanbul business day), four counters, a list with a detail pane. Status changes go through `ReservationStateMachine`.
+
+**What changed**
+- An empty day no longer shows a blank box. It explains how bookings arrive, offers Yeni Rezervasyon, and lists up to six coming days with bookings in the next 30 days. One tap jumps to that day.
+
+## 5. Masalar & Siparişler
+
+**Logic found:** a table that is paid but still open (`orderDueCents == 0`, not closed) stays on the plan and in Açık Masalar until it is released.
+
+**What changed:** such tables showed "0,00 ₺". The plan tile and the open-order card now show the paid amount, and the status still says Ödendi.
+
+## Checked, no change needed now
+Genel Bakış, Online Siparişler, Finans, Raporlar, Geri Bildirimler, Google İşletme Profili, Market Fiyat Takibi, Ayarlar. Finans, Raporlar, Geri Bildirimler and Google were redesigned and accepted in PR #138. Rendered with data by `test/visual/all_sections_data_render_test.dart`.
