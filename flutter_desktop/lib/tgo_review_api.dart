@@ -52,9 +52,21 @@ class TgoApiFailure {
 
 class TgoStore {
   const TgoStore({required this.id, required this.name, this.supplierId,
-      this.workingStatus = ''});
+      this.workingStatus = '', this.workingHours = const []});
   final String id, name, workingStatus;
   final String? supplierId;
+
+  /// `{dayOfWeek, openingTime, closingTime}` rows exactly as read back.
+  final List<Map<String, String>> workingHours;
+}
+
+/// One read of the platform menu: the decoded payload or why it failed.
+class TgoMenuResult {
+  const TgoMenuResult.ok(this.payload) : failure = null;
+  const TgoMenuResult.failed(TgoApiFailure this.failure) : payload = null;
+  final Object? payload;
+  final TgoApiFailure? failure;
+  bool get ok => failure == null;
 }
 
 class TgoStoresResult {
@@ -153,12 +165,37 @@ class TgoReviewApi {
           name: '${r['name'] ?? ''}'.trim(),
           supplierId: r['supplierId'] == null ? null : '${r['supplierId']}',
           workingStatus: '${r['workingStatus'] ?? ''}',
+          workingHours: [
+            for (final h in (r['workingHours'] is List ? r['workingHours'] as List : const []).whereType<Map>())
+              {'dayOfWeek': '${h['dayOfWeek'] ?? ''}', 'openingTime': '${h['openingTime'] ?? ''}',
+                'closingTime': '${h['closingTime'] ?? ''}'},
+          ],
         ));
       }
       final pages = payload is Map ? payload['totalPages'] : null;
       if (pages is! num || page + 1 >= pages) break;
     }
     return TgoStoresResult.ok(out);
+  }
+
+  /// The store's platform menu (sections + products). Read-only.
+  Future<TgoMenuResult> menu(String storeId) async {
+    if (!_numeric.hasMatch(supplierId) || !_numeric.hasMatch(storeId)) {
+      return const TgoMenuResult.failed(
+          TgoApiFailure(TgoApiOutcome.unauthorized, 0, 'invalid store'));
+    }
+    final res = await _call(Uri.https(host,
+        '/integrator/product/meal/suppliers/$supplierId/stores/$storeId/products'));
+    if (res == null) {
+      return const TgoMenuResult.failed(TgoApiFailure(TgoApiOutcome.network, -1, 'network'));
+    }
+    final failure = classifyTgoResponse(res.status, res.body);
+    if (failure != null) return TgoMenuResult.failed(failure);
+    try {
+      return TgoMenuResult.ok(jsonDecode(res.body));
+    } on FormatException {
+      return const TgoMenuResult.failed(TgoApiFailure(TgoApiOutcome.error, 200, 'unexpected body'));
+    }
   }
 
   Future<TgoReviewPage> reviews(

@@ -20,7 +20,19 @@ PlatformRequest windows(List<Json> asked, {bool verified = true, String? refuse}
         verifiedStoreId: verified ? '316490' : null, verifiedStoreName: verified ? 'Nohut Falafel' : null,
         lastVerifiedAt: verified ? DateTime.now().toUtc() : null, canToggleStore: verified,
         note: verified ? null : 'Mağaza durumu bulut üzerinden doğrulanacak. Platform bağlantısı hazırlanıyor.',
-        workingHours: const [PlatformHours('MONDAY', '11:00', '23:00')]).toJson(),
+        workingHours: const [PlatformHours('MONDAY', '11:00', '23:00'), PlatformHours('SATURDAY', '11:00', '02:00')],
+        canToggleCatalog: verified,
+        audit: const [PlatformAuditEntry(at: '2026-12-19T08:40:00Z', actor: 'Windows POS', action: 'product_status',
+            oldStatus: 'ACTIVE', newStatus: 'PASSIVE', outcome: 'confirmed', subject: 'Sentetik Tabak')],
+        menu: verified ? PlatformCatalog(const [
+          PlatformMenuSection(id: '71', name: 'Dürümler', active: true, products: [
+            PlatformMenuProduct(id: '501', name: 'Sentetik Dürüm', active: true, priceCents: 14500),
+            PlatformMenuProduct(id: '502', name: 'Sentetik Tabak', active: false, priceCents: 21000),
+          ]),
+          PlatformMenuSection(id: '72', name: 'İçecekler', active: true, products: [
+            PlatformMenuProduct(id: '521', name: 'Sentetik Ayran', active: true, priceCents: 4000),
+          ]),
+        ], readAt: DateTime.utc(2026, 12, 19, 9)) : null).toJson(),
     const PlatformCard(provider: 'yemeksepeti', connection: PlatformConnection.notConnected,
         note: 'Yemeksepeti için doğrulanmış resmî entegrasyon yok.').toJson(),
   ]};
@@ -54,6 +66,7 @@ void main() {
     ('phone', const Size(412, 915), Brightness.light),
     ('phone-dark', const Size(412, 915), Brightness.dark),
     ('compact', const Size(320, 640), Brightness.light),
+    ('tablet', const Size(1180, 900), Brightness.light),
   ]) {
     testWidgets('Platform Yönetimi page ($label)', (t) async {
       final asked = <Json>[];
