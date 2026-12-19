@@ -10,7 +10,9 @@
 ///   day + delivered online orders (platform order total, commission not
 ///   deducted).
 /// * **İadeler** = refunds/reversals of in-store payments booked on the day.
-/// * **Net Satış** = Brüt Satış − İadeler.
+/// * **Net Satış** = Brüt Satış − İadeler, where a refund for products that
+///   were cancelled (Ürün İptal / Sipariş İptal) is not deducted again: the
+///   cancel already lowered the order total (audit 2026-12-19).
 /// * **Tahsilatlar** are in-store payments received on the day by method; a
 ///   collection is not a sale (an open table has sales but no collection yet).
 ///   Platform payouts are never invented: online money is not a collection.
@@ -172,6 +174,7 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
     byMethod[p.method] = (byMethod[p.method] ?? 0) + p.amount;
   }
   final refunds = -_sum(payments.where((p) => p.kind == 'İade'), (p) => p.amount);
+  final salesRefunds = refundsNotCoveredByCancels(state, period.includesStamp);
   final collected = _sum(byMethod.values, (v) => v);
 
   // Open accounts: today's in-store orders that still owe money.
@@ -186,7 +189,7 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
   final otherCents = _sum(other, (r) => (r['amountCents'] as int?) ?? 0);
 
   final gross = localSales + onlineGross;
-  final net = gross - refunds;
+  final net = gross - salesRefunds;
   final orderCount = valid.length + onlineOrders;
   final top = products.entries.toList()
     ..sort((a, b) => (b.value['qty'] as int).compareTo(a.value['qty'] as int));
@@ -203,7 +206,7 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
   // Estimated result only when every online amount has a known deduction.
   final onlineNet = unpricedPlatform ? null : _sum(estimates, (e) => e.estimatedNetCents ?? 0);
   final estimate = onlineNet == null ? null :
-      localSales - refunds + onlineNet - materialCents - otherCents;
+      localSales - salesRefunds + onlineNet - materialCents - otherCents;
 
   Json? comparison;
   if (withComparison && !preliminary) {
@@ -225,8 +228,9 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
         : open.isNotEmpty ? 'Açık hesaplar var' : 'Gün henüz başlamadı',
     'sales': {
       'grossCents': gross, 'localCents': localSales, 'onlineGrossCents': onlineGross,
-      'refundsCents': refunds, 'netCents': net,
-      'definition': 'Net Satış = Brüt Satış − İadeler. Online tutarlar platform '
+      'refundsCents': salesRefunds, 'netCents': net,
+      'definition': 'Net Satış = Brüt Satış − İadeler (iptal edilen ürünün iadesi '
+          'satıştan ikinci kez düşülmez). Online tutarlar platform '
           'sipariş toplamıdır; komisyon düşülmemiştir.',
     },
     'comparison': comparison,
@@ -261,6 +265,35 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
 }
 
 /// Removes amounts the viewer may not see (kept: counts, hours, product name).
+/// In-store refunds booked in the period that are not already reflected by a
+/// cancelled product or order. A cancel lowers the order total, so the
+/// refund of that money must not lower sales a second time. Refunds of an
+/// order use up its cancelled value in time order; only the rest counts.
+int refundsNotCoveredByCancels(Json state, bool Function(String stamp) inPeriod) {
+  var total = 0;
+  for (final o in asMaps(state['orders'])) {
+    if (!const {'Masa', 'Gel-Al'}.contains(o['source'])) continue;
+    final rows = <(String, int)>[
+      for (final p in asMaps(o['payments'])) ...[
+        if (p['reversed'] == true) ('${p['reversedAt'] ?? ''}', cents(p['amount'])),
+        for (final r in asMaps(p['refunds'])) ('${r['createdAt'] ?? ''}', cents(r['amount'])),
+      ],
+    ];
+    if (rows.isEmpty) continue;
+    rows.sort((a, b) => a.$1.compareTo(b.$1));
+    final percent = orderDiscountPercent(o);
+    final voided = asMaps(o['voids']).fold<int>(0, (n, v) =>
+        n + cents(v['price']) * ((v['qty'] as num?)?.toInt() ?? 0));
+    var covered = voided - (percent == 0 ? 0 : (voided * percent / 100).round());
+    for (final (stamp, amount) in rows) {
+      final use = amount < covered ? amount : covered;
+      covered -= use;
+      if (inPeriod(stamp)) total += amount - use;
+    }
+  }
+  return total;
+}
+
 Json redactDailyReport(Json report, {required bool money, required bool expenses}) {
   final r = copyJson(report);
   if (!money) {
