@@ -795,7 +795,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           tile(Icons.print_outlined,'Yazıcı & Fiş','Her bilgisayarın kendi ayarı'),
           tile(Icons.key_outlined,'Entegrasyonlar ve API anahtarları','Maskeli, hiçbir zaman telefona gönderilmez'),
           tile(Icons.manage_accounts_outlined,'Kullanıcılar, yetkiler ve cihazlar','Kullanıcılar & Güvenlik'),
-          tile(Icons.backup_outlined,'Yedekleme ve Bulut & Senkronizasyon','Yalnızca Windows POS'),
+          tile(Icons.backup_outlined,'Yedekleme ve bulut eşitlemesi','Yalnızca Windows POS'),
         ])),
         title('Personel kayıtları · Windows'),
         for(final p in entries('employees'))line((p['name']??'').toString(),(p['role']??'').toString()),

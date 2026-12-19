@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -30,8 +31,11 @@ class CloudConfig {
     const personel = String.fromEnvironment('NOHUT_CLOUD_BASE_PERSONEL', defaultValue: 'https://nohut-personel.pages.dev');
     const yonetici = String.fromEnvironment('NOHUT_CLOUD_BASE_YONETICI', defaultValue: 'https://nohut-yonetici.pages.dev');
     if (url.isEmpty || key.isEmpty) return null;
+    // The one web app is served by both Pages projects; each has its own
+    // login server on the same origin, so both roles use this page's origin.
+    final web = kIsWeb && Uri.base.scheme == 'https' ? Uri.parse(Uri.base.origin) : null;
     return CloudConfig(
-      base: Uri.parse(client == 'yonetici' ? yonetici : personel),
+      base: web ?? Uri.parse(client == 'yonetici' ? yonetici : personel),
       supabase: Uri.parse(url),
       publishableKey: key,
     );

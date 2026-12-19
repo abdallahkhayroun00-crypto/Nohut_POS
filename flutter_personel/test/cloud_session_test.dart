@@ -43,6 +43,25 @@ void main() {
     expect(seen.single.headers['Origin'], 'https://nohut-personel.pages.dev');
   });
 
+  test('in a browser the cookie stays with the browser: only a session marker is kept', () async {
+    final c = make({
+      'join': (202, {'pending': true}, {}),
+      'join-status': (200, {'session': session, 'accessToken': 'access-web-1', 'expiresIn': 3600}, {}),
+      'unlock': (403, {'error': 'auth_required'}, {}),
+    })..browserCookie = true;
+    expect(await c.join('Deniz', '58291'), isA<AuthPending>());
+    expect(await c.hasStoredSession(), true);
+    expect(await c.joinStatus('Deniz', '58291'), isA<AuthOk>());
+    expect(store.m['nohut.rt'], '1');
+    for (final r in seen) {
+      expect(r.headers.containsKey('Cookie'), false);
+      expect(r.headers.containsKey('Origin'), false);
+      expect(jsonDecode(r.body)['label'], 'Web');
+    }
+    await c.unlock('58291');
+    expect(await c.hasStoredSession(), false);
+  });
+
   test('activate sends the normalised 6-character code and no hyphen', () async {
     final c = make({'activate': (200, {'session': session, 'accessToken': 'a', 'expiresIn': 3600}, {})});
     await c.activate('ayse', 'k7m-2p9 ', '58291');
