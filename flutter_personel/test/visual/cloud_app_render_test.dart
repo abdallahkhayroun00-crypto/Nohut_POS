@@ -193,7 +193,7 @@ void main() {
     expect(roles.role, 'yonetici');
   });
 
-  testWidgets('weak PIN is explained; reopen asks only the PIN', (t) async {
+  testWidgets('a PIN refused by the server is explained; reopen asks only the PIN', (t) async {
     final cloud = FakeCloud();
     await start(t, NohutCloudApp(links: cloud.link, storage: MemRole(), home: homeStub));
     await t.tap(find.byKey(const ValueKey('web-role-personel')));
@@ -204,7 +204,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-pin')), '12345');
     await t.tap(find.byKey(const ValueKey('web-submit')));
     await t.pumpAndSettle();
-    expect(find.textContaining('çok kolay'), findsOneWidget);
+    expect(find.textContaining('5 haneli rakam'), findsOneWidget);
 
     await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.theme, home: UnlockPage(username: 'test-personel', role: 'personel',
         unlock: (_) async {}, onOtherUser: () async {})));

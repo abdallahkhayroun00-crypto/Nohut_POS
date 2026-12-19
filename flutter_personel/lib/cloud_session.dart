@@ -62,7 +62,7 @@ const authMessages = <String, String>{
   'mfa_not_enrolled': 'Önce Windows üzerinden bulut doğrulamasını kurun.',
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
-  'weak_pin': 'Bu PIN çok kolay. 12345, 11111 gibi olmayan 5 haneli bir PIN seçin.',
+  'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
   'link_rejected': 'Giriş isteği reddedildi. İşletme sahibiyle konuşun.',
   'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',

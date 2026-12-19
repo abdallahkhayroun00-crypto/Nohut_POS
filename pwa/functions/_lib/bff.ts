@@ -99,21 +99,23 @@ const PUBLIC_CODES = new Set([
   'device_in_use',
 ]);
 
-/** Same rules as nohut_private.set_pin, so a weak PIN is refused before an
- *  account is created rather than after the owner approved it. */
+/** Same rule as nohut_private.set_pin: any 5 digits (owner 2026-12-19:
+ *  simple PINs such as 12345 are allowed; wrong-PIN lockout still applies). */
 export function weakPin(pin: string): boolean {
-  if (!/^[0-9]{5}$/.test(pin)) return true;
-  if (/^(.)\1{4}$/.test(pin)) return true;
-  if ('0123456789'.includes(pin) || '9876543210'.includes(pin)) return true;
-  return ['12121', '10101', '11211', '12321', '69696', '13579', '24680'].includes(pin);
+  return !/^[0-9]{5}$/.test(pin);
 }
 
 export class LoginBff {
+  // Cloudflare Workers refuse `fetch` called as a method of another object
+  // ("Illegal invocation"), which made every Supabase call fail with 502.
+  private fetcher: Fetcher;
   constructor(
     private env: BffEnv,
-    private fetcher: Fetcher = fetch,
+    fetcher: Fetcher = fetch,
     private throttle = new Throttle(),
-  ) {}
+  ) {
+    this.fetcher = (input, init) => fetcher(input, init);
+  }
 
   private get base(): string {
     const url = (this.env.SUPABASE_URL ?? '').trim();
