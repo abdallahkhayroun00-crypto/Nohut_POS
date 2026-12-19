@@ -148,7 +148,10 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
       continue;
     }
     final snap = o['platformSnapshot'];
-    final amount = snap is Map && snap['orderTotal'] != null ? cents(snap['orderTotal']) : orderTotalCents(o);
+    // A partial restaurant cancel lowers the platform order (audit 2026-12-19).
+    final amount = snap is Map && snap['orderTotal'] != null
+        ? (cents(snap['orderTotal']) - cents(o['platformCancelledAmount'])).clamp(0, 1 << 52).toInt()
+        : orderTotalCents(o);
     if (amount >= 0) atHour(o['createdAt'], amount);
   }
   for (final o in tgoOrders(state)) {
