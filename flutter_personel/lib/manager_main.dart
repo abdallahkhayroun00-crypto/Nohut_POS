@@ -750,15 +750,65 @@ class _OwnerHomeState extends State<OwnerHome> {
             p['price'] is num?money(asCents(p['price'])):'—'),
         ],
       ];
-      case 'open-accounts':return [
-        for(final o in entries('openAccounts'))line(orderName(o),'Kalan ödeme',amount(o['dueCents'])),
-        if(entries('openAccounts').isEmpty)notice('Açık hesap kaydı yok veya henüz eşitlenmedi.'),
-        notice('Ödeme ve müşteri hesabı birleştirme Windows üzerinden yapılır.'),
+      // Owner 2026-12-19: Açık Hesaplar and Kasa & Ödemeler like the POS.
+      case 'open-accounts':
+        final open=entries('openAccounts');
+        final due=open.fold<int>(0,(n,o)=>n+boardDue(o));
+        return [
+        NohutMetric(key:const ValueKey('accounts-due'),label:'Ödenmemiş',value:money(due),icon:Icons.pending_actions_outlined,
+          caption:'${open.length} açık hesap',emphasis:true),
+        const SizedBox(height:10),
+        NohutMetricGrid(minTileWidth:150,children:[
+          NohutMetric(label:'Açık masa',value:'${open.where((o)=>o['source']=='Masa').length}',icon:Icons.table_restaurant_outlined,
+            caption:money(open.where((o)=>o['source']=='Masa').fold<int>(0,(n,o)=>n+boardDue(o)))),
+          NohutMetric(label:'Açık Gel-Al',value:'${open.where((o)=>o['source']!='Masa').length}',icon:Icons.shopping_bag_outlined,
+            caption:money(open.where((o)=>o['source']!='Masa').fold<int>(0,(n,o)=>n+boardDue(o)))),
+        ]),
+        if(data!=null)OpenOrderLists(orders:open,now:DateTime.now(),
+          onTap:(_){if(widget.controller.online)go('tables');}),
+        if(data==null)notice('Açık hesaplar yükleniyor…'),
+        notice('Ödeme almak için Masalar & Siparişler › Masa Planı · Sipariş Al · Ödeme. Veresiye müşteri hesapları Nohut POS’tadır.'),
       ];
-      case 'payments':return [
-        line('Nakit net','Seçilen gün',amount(data?['cashCents'])),
-        line('Kart net','Seçilen gün',amount(data?['cardCents'])),
-        notice('Tahsilat, iade, kasa hareketleri, fiş ve banka terminali Windows üzerinden yapılır.'),
+      case 'payments':
+        final cash=data?['cashCents'] is int?data!['cashCents'] as int:null;
+        final card=data?['cardCents'] is int?data!['cardCents'] as int:null;
+        final open=entries('openAccounts');
+        final due=open.fold<int>(0,(n,o)=>n+boardDue(o));
+        final sum=(cash??0)+(card??0);
+        return [
+        NohutMetric(key:const ValueKey('kasa-total'),label:'Toplam tahsilat',emphasis:true,icon:Icons.account_balance_wallet_outlined,
+          value:cash==null&&card==null?'—':money(sum),caption:'${day==ReportPeriod.day(ReportPeriod.today())?'Bugün':dayLabel(day)} · iade düşülmüş'),
+        const SizedBox(height:10),
+        NohutMetricGrid(minTileWidth:150,children:[
+          NohutMetric(label:'Nakit',value:amount(cash),icon:Icons.payments_outlined,
+            caption:sum==0?null:'%${((cash??0)*100/sum).round()}'),
+          NohutMetric(label:'Kart',value:amount(card),icon:Icons.credit_card,
+            caption:sum==0?null:'%${((card??0)*100/sum).round()}'),
+        ]),
+        const SizedBox(height:10),
+        NohutMetric(label:'Tahsil edilecek',value:money(due),icon:Icons.pending_actions_outlined,caption:'${open.length} açık hesap'),
+        if(sum>0)...[
+          const SizedBox(height:12),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Tahsilat Dağılımı',style:TextStyle(fontWeight:FontWeight.w800,fontSize:15.5)),
+            const SizedBox(height:10),
+            ClipRRect(borderRadius:BorderRadius.circular(6),child:SizedBox(height:12,child:Row(children:[
+              if((cash??0)>0)Expanded(flex:cash!,child:Container(color:NohutStyle.green)),
+              if((card??0)>0)Expanded(flex:card!,child:Container(color:NohutStyle.gold)),
+            ]))),
+            const SizedBox(height:8),
+            Wrap(spacing:14,children:[
+              for(final (c,l) in [(NohutStyle.green,'Nakit'),(NohutStyle.gold,'Kart')])
+                Row(mainAxisSize:MainAxisSize.min,children:[
+                  Container(width:9,height:9,decoration:BoxDecoration(color:c,shape:BoxShape.circle)),
+                  const SizedBox(width:5),Text(l,style:const TextStyle(fontSize:12.5)),
+                ]),
+            ]),
+          ]))),
+        ],
+        if(open.isNotEmpty)OpenOrderLists(orders:open,now:DateTime.now(),
+          onTap:(_){if(widget.controller.online)go('tables');}),
+        notice('Kasa açılış / kapanış, iade ve banka terminali Nohut POS’ta yapılır.'),
       ];
       case 'reports':return [
         FilledButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(

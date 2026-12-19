@@ -156,7 +156,7 @@ class OpenOrderRow extends StatelessWidget {
                 Padding(padding: const EdgeInsets.only(top: 3),
                     child: Text(items, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: nc.muted))),
               Text([
-                '${boardItemCount(o)} ürün',
+                if (boardItemCount(o) > 0) '${boardItemCount(o)} ürün',
                 if (staff.isNotEmpty) staff,
               ].join(' · '), style: TextStyle(fontSize: 12, color: nc.muted)),
             ])),

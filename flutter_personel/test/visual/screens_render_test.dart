@@ -195,6 +195,25 @@ void main() {
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
+    for (final section in ['payments', 'open-accounts']) {
+      testWidgets('owner $section $m', (t) async {
+        final api = FakeOwnerApi();
+        await renderScreen(t, 'owner-$section-$m', MaterialApp(debugShowCheckedModeBanner: false,
+            theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+            home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
+            brightness: mode, before: (t) async {
+              await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Daha Fazla')));
+              await t.pumpAndSettle();
+              await t.ensureVisible(find.byKey(ValueKey('owner-nav-$section')));
+              await t.pumpAndSettle();
+              await t.tap(find.byKey(ValueKey('owner-nav-$section')));
+              await t.pumpAndSettle();
+            });
+        expect(t.takeException(), isNull);
+        expect(find.byKey(ValueKey(section == 'payments' ? 'kasa-total' : 'accounts-due')), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
     testWidgets('owner dashboard $m', (t) async {
       final api = FakeOwnerApi();
       await renderScreen(t, 'owner-dashboard-$m', MaterialApp(debugShowCheckedModeBanner: false,
