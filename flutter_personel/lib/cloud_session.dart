@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 abstract interface class SessionStore {
@@ -97,6 +98,12 @@ class CloudSession {
 
   static const _cookieKey = 'nohut.rt', _deviceKey = 'nohut.device';
 
+  /// In a browser the refresh token stays in the BFF's HttpOnly cookie, which
+  /// the browser keeps and sends itself (same origin). Only a marker that a
+  /// session exists is stored here; the token never reaches Dart code.
+  bool browserCookie = kIsWeb;
+  String get _label => browserCookie ? 'Web' : 'Android';
+
   /// One phone id per username: the database ties a device id to one person,
   /// so two people (or two test accounts) can use the same phone.
   String? deviceUser;
@@ -132,15 +139,19 @@ class CloudSession {
             base.replace(path: '/api/auth/$action'),
             headers: {
               'Content-Type': 'application/json',
-              'Origin': base.origin,
-              if (cookie != null) 'Cookie': '__Host-nohut_rt=${Uri.encodeComponent(cookie)}',
+              if (!browserCookie) 'Origin': base.origin,
+              if (cookie != null && !browserCookie) 'Cookie': '__Host-nohut_rt=${Uri.encodeComponent(cookie)}',
               if (bearer && _access.isNotEmpty) 'Authorization': 'Bearer $_access',
             },
             body: jsonEncode({'deviceId': await deviceId(), 'client': client, ...body}),
           )
           .timeout(const Duration(seconds: 20));
       final data = response.body.isEmpty ? <String, dynamic>{} : (jsonDecode(response.body) as Map).cast<String, dynamic>();
-      await _takeCookie(response.headers['set-cookie']);
+      if (browserCookie) {
+        if (response.statusCode == 200 || response.statusCode == 202) await store.write(_cookieKey, '1');
+      } else {
+        await _takeCookie(response.headers['set-cookie']);
+      }
       if (response.statusCode == 202 && data['pending'] == true) return const AuthPending();
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
@@ -172,29 +183,29 @@ class CloudSession {
 
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
-      _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
+      _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': _label});
 
   /// One app for everyone: a member signs in, a new name waits for approval.
   Future<AuthOutcome> join(String username, String pin) {
     deviceUser = username.trim().toLowerCase();
-    return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': 'Android'});
+    return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
   }
 
   /// Polls a pending join with the refresh cookie; the PIN is needed only to
   /// finish the sign-in once approved.
   Future<AuthOutcome> joinStatus(String username, String pin) {
     deviceUser = username.trim().toLowerCase();
-    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': 'Android'});
+    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
   }
 
   Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
-      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': 'Android'});
+      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': _label});
 
   Future<AuthOutcome> activate(String username, String code, String pin) => _call('activate', {
         'username': username.trim(),
         'code': code.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase(),
         'pin': pin.trim(),
-        'label': 'Android',
+        'label': _label,
       });
 
   Future<AuthOutcome> unlock(String pin) => _call('unlock', {'pin': pin.trim()});

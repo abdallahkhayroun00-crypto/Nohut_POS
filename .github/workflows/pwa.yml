@@ -1,5 +1,10 @@
 name: Nohut PWAs (Personel + Yönetici)
 
+# Since 2026-12-19 both addresses serve ONE web app: the Flutter cloud app
+# (flutter_personel/lib/app_main.dart, same as the Nohut APK: username + PIN,
+# first sign-in approved on the POS). Each Pages project keeps its own login
+# server (functions/), so the app always talks to its own origin.
+
 # Two installable web apps from pwa/ (spec V5.1 §8.2, §20.1). Pull requests
 # are type-checked, tested and built. Changes merged to main are deployed to
 # two separate Cloudflare Pages projects (free plan, permanent HTTPS
@@ -9,12 +14,16 @@ on:
   pull_request:
     paths:
       - 'pwa/**'
+      - 'flutter_personel/**'
+      - 'packages/**'
       - 'docs/contracts/**'
       - '.github/workflows/pwa.yml'
   push:
     branches: [main]
     paths:
       - 'pwa/**'
+      - 'flutter_personel/**'
+      - 'packages/**'
       - 'docs/contracts/**'
       - '.github/workflows/pwa.yml'
   workflow_dispatch:
@@ -60,6 +69,36 @@ jobs:
           fi
           if grep -rIl -E 'Şimdi Yedekle|Şimdi Senkronize Et|Yedekleme & Geri Yükleme|Bulut & Senkronizasyon' dist; then
             echo "::error::A Windows-only technical section reached a mobile/web bundle (spec §22.3)."
+            exit 1
+          fi
+      - name: Install Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build the one cloud web app (Personel + Yönetici)
+        working-directory: flutter_personel
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build web -t lib/app_main.dart --release --no-web-resources-cdn \
+            --dart-define=NOHUT_SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Serve the cloud web app on both addresses
+        run: |
+          set -euo pipefail
+          for app in personel yonetici; do
+            node scripts/cloud_web_shell.mjs ../flutter_personel/build/web "dist/$app"
+          done
+          if grep -rIl -E 'service_role|sb_secret_' dist; then
+            echo "::error::A privileged Supabase key reached the web app bundle."
+            exit 1
+          fi
+          if grep -rIl -E 'Şimdi Yedekle|Şimdi Senkronize Et|Yedekleme & Geri Yükleme|Bulut & Senkronizasyon' dist; then
+            echo "::error::A Windows-only technical section reached the web app bundle (spec §22.3)."
             exit 1
           fi
       - name: Build labelled synthetic preview (not deployed)
