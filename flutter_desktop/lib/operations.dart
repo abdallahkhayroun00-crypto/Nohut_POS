@@ -116,8 +116,9 @@ void allocateProduct(Json o, int guestId, String key, int amount) {
     (l) => l.key == key,
     orElse: () => throw const FormatException('Ürün bulunamadı'),
   );
-  final g = (o['guestChecks'] as List).cast<Map>().firstWhere(
+  final g = (o['guestChecks'] as List? ?? const []).cast<Map>().firstWhere(
     (g) => g['id'] == guestId,
+    orElse: () => throw const FormatException('Kişi bulunamadı'),
   );
   final allocations = g['allocations'] as List;
   final previous = asMaps(allocations)
@@ -176,8 +177,11 @@ void splitEqually(Json o, int count) {
 void changeGuest(Json o, int id, String name, {bool remove = false}) {
   requireLocal(o);
   requireOpen(o);
-  final guests = o['guestChecks'] as List;
-  final guest = guests.cast<Map>().firstWhere((g) => g['id'] == id);
+  final guests = o['guestChecks'] as List? ?? const [];
+  final guest = guests.cast<Map>().firstWhere(
+    (g) => g['id'] == id,
+    orElse: () => throw const FormatException('Kişi bulunamadı'),
+  );
   if (remove) {
     if (asMaps(guest['allocations']).isNotEmpty ||
         asMaps(o['payments']).any(
@@ -243,7 +247,11 @@ String billText(Json o) {
 
 void assignExistingPayment(Json o, int index, int guestId, int amount) {
   requireLocal(o);
-  final p = ((o['payments'] as List)[index] as Map).cast<String, dynamic>();
+  final all = o['payments'] as List? ?? const [];
+  if (index < 0 || index >= all.length) {
+    throw const FormatException('Ödeme bulunamadı');
+  }
+  final p = (all[index] as Map).cast<String, dynamic>();
   if (p['guestCheckId'] != null || p['reversed'] == true) {
     throw const FormatException(
       'Bu ödeme doğrudan bir kişiye ait / iade edilmiş',
@@ -317,8 +325,14 @@ void cancelProduct(
   final parts = key.split(':');
   final b = (o['batches'] as List).cast<Map>().firstWhere(
     (b) => '${b['id']}' == parts[0],
+    orElse: () => throw const FormatException('Ürün bulunamadı'),
   );
-  final l = (b['lines'][int.parse(parts[1])] as Map).cast<String, dynamic>();
+  final lines = b['lines'] as List;
+  final index = parts.length == 2 ? int.tryParse(parts[1]) : null;
+  if (index == null || index < 0 || index >= lines.length) {
+    throw const FormatException('Ürün bulunamadı');
+  }
+  final l = (lines[index] as Map).cast<String, dynamic>();
   final before = l['qty'] as int;
   if (reason.trim().isEmpty ||
       qty < 1 ||
@@ -328,8 +342,13 @@ void cancelProduct(
     throw const FormatException('İptal adedi / nedeni geçersiz');
   }
   final remaining = cents(l['price']) * (before - qty);
-  if (allocatedTo(o, key) > remaining ||
-      orderTotalCents(o) - cents(l['price']) * qty < orderPaidCents(o)) {
+  // The bill after the cancel keeps its İndirim %, so compare the paid amount
+  // with the discounted total that will remain, not with the gross price.
+  final grossAfter = orderGrossCents(o) - cents(l['price']) * qty;
+  final percent = orderDiscountPercent(o);
+  final totalAfter =
+      grossAfter - (percent == 0 ? 0 : (grossAfter * percent / 100).round());
+  if (allocatedTo(o, key) > remaining || totalAfter < orderPaidCents(o)) {
     throw const FormatException(
       'Önce kişi payını azaltın ve fazla tahsilatı iade edin',
     );
@@ -373,7 +392,8 @@ void cancelProduct(
 }
 
 void cancelLocalOrder(Json state, int id, String reason) {
-  final o = mutableOrder(state, id)!;
+  final o =
+      mutableOrder(state, id) ?? (throw const FormatException('Sipariş yok'));
   requireLocal(o);
   requireOpen(o);
   if (orderPaidCents(o) > 0) {
