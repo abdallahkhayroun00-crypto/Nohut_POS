@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
+import 'platform_statement.dart' show statementSources;
+import 'platform_statement_ui.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 
@@ -31,12 +33,16 @@ class OnlineOrders extends StatefulWidget {
     required this.orders,
     required this.onReprint,
     required this.initialSource,
+    this.statementState,
+    this.onEditStatement,
   });
 
   final TrendyolGoReadonly integration;
   final String businessDay, initialSource;
   final List<Json> orders;
   final ValueChanged<Json> onReprint;
+  final Json? statementState;
+  final bool Function(void Function(Json state))? onEditStatement;
 
   @override
   State<OnlineOrders> createState() => _OnlineOrdersState();
@@ -306,10 +312,10 @@ class _OnlineOrdersState extends State<OnlineOrders> {
 
     final search = TextField(
       key: ValueKey(history),
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         isDense: true,
-        hintText: 'Sipariş no veya kod ara',
-        prefixIcon: Icon(Icons.search, size: 20),
+        hintText: statementSources.contains(source) ? 'Sipariş no veya ürün ara' : 'Sipariş no veya kod ara',
+        prefixIcon: const Icon(Icons.search, size: 20),
       ),
       onChanged: (value) =>
           setState(() => query = value.trim().toLowerCase()),
@@ -456,6 +462,17 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             ]),
           ),
         const SizedBox(height: 14),
+        // Partner-panel reports (CSV) imported on Windows: the only order
+        // history these platforms have here, since they send no live orders.
+        if (statementSources.contains(source) && widget.statementState != null) ...[
+          ImportedStatementArchive(source: source,
+            state: widget.statementState!,
+            businessDay: widget.businessDay, history: history,
+            selectedDay: selectedDay, query: query, status: status,
+            onEdit: widget.onEditStatement),
+          const SizedBox(height: 14),
+        ],
+        if (!statementSources.contains(source) || orders.isNotEmpty || widget.statementState == null) ...[
         if (history)
           _HistoryList(orders: orders, onOpen: _openOrder)
         else ...[
@@ -524,6 +541,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             ),
           ],
         ],
+        ],
       ],
     );
   }
@@ -551,6 +569,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
     _ => 3,
   };
 }
+
 
 
 const _laneMeta = [
