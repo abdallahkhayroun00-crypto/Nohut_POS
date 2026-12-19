@@ -141,3 +141,26 @@ describe('join: username + PIN with approval', () => {
     expect(await clash.json()).toEqual({ error: 'device_in_use' });
   });
 });
+
+describe('username check before the PIN step', () => {
+  it('answers member/new from the database, creates nothing and is rate limited', async () => {
+    const seen: string[] = [];
+    const fetcher = async (input: string, init?: RequestInit) => {
+      seen.push(input);
+      const p = JSON.parse(String(init?.body ?? '{}'));
+      const body = p.p_username === 'ayse1' ? { status: 'member', role: 'Personel' } : { status: 'new' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const bff = new LoginBff(env, fetcher, new Throttle());
+    const known = await bff.handle(req('check', { username: 'Ayse1' }), 'check');
+    expect(await known.json()).toEqual({ status: 'member', role: 'Personel' });
+    const unknown = await bff.handle(req('check', { username: 'ayse2' }), 'check');
+    expect(await unknown.json()).toEqual({ status: 'new' });
+    const bad = await bff.handle(req('check', { username: 'a' }), 'check');
+    expect(await bad.json()).toEqual({ status: 'invalid' });
+    expect(seen.every((u) => u.endsWith('/rest/v1/rpc/nohut_link_username_status'))).toBe(true);
+    let last = 200;
+    for (let i = 0; i < 40; i++) last = (await bff.handle(req('check', { username: 'ayse2' }), 'check')).status;
+    expect(last).toBe(429);
+  });
+});

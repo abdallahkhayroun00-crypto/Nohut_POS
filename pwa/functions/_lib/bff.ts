@@ -47,6 +47,10 @@ export class Throttle {
   clear(key: string): void { this.hits.delete(key); }
 }
 
+/** Username checks before the PIN step (owner 2026-12-19): 30 per IP per
+ *  15 minutes, so names cannot be listed quickly. */
+const checkThrottle = new Throttle(30, 15 * 60_000);
+
 interface Tokens { access_token: string; refresh_token: string; expires_in?: number }
 
 class BffError extends Error {
@@ -188,6 +192,7 @@ export class LoginBff {
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
         case 'activate': return await this.activate(body, deviceId, client, ip);
+        case 'check': return await this.check(body, client, ip);
         case 'join': return await this.join(body, deviceId, client, ip);
         case 'join-status': return await this.joinStatus(request, body, deviceId, client, ip);
         case 'logout': return await this.logout(request, deviceId);
@@ -404,6 +409,22 @@ export class LoginBff {
     if (status === 'inactive') return json(403, { error: 'inactive' }, clearCookie());
     if (status === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
     throw new BffError(503, 'unavailable');
+  }
+
+  /** Is this username a member (and of which role), waiting, or new? No
+   *  session, no account is created. The owner name gets 'owner'. */
+  private async check(body: Record<string, unknown>, client: string, ip: string) {
+    const username = String(body.username ?? '').trim().toLowerCase();
+    if (!USERNAME.test(username)) return json(200, { status: 'invalid' });
+    const key = `check|${ip}`;
+    if (checkThrottle.blocked(key)) throw new BffError(429, 'too_many_attempts');
+    checkThrottle.fail(key);
+    if (this.ownerAlias(username)) return json(200, { status: 'owner' });
+    const r = await this.anonRpc('nohut_link_username_status', { p_username: username });
+    const status = ['member', 'owner', 'inactive', 'pending', 'new', 'invalid'].includes(r?.status) ? r.status : 'new';
+    const role = status === 'member' && typeof r?.role === 'string' ? r.role : undefined;
+    void client;
+    return json(200, role ? { status, role } : { status });
   }
 
   /** Publishable-key-only RPC (no user yet). */

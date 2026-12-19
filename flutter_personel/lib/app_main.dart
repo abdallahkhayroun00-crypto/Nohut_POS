@@ -159,6 +159,36 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     if (mounted) setState(() => gate = CloudGate.home);
   }
 
+  /// Owner 2026-12-19: say whether the username is right before the PIN.
+  Future<({String? error, String? note})> checkUser(String username) async {
+    final r = await link?.session.check(username);
+    final status = r?['status'];
+    final yonetim = role == 'yonetici';
+    switch (status) {
+      case 'invalid':
+        return (error: 'Kullanıcı adı 3–32 karakter olmalı: harf, rakam, nokta, alt çizgi veya tire.', note: null);
+      case 'inactive':
+        return (error: 'Bu hesap kapalı. Yöneticinize başvurun.', note: null);
+      case 'too_many_attempts':
+        return (error: 'Çok fazla deneme. Birkaç dakika sonra tekrar deneyin.', note: null);
+      case 'owner':
+        return yonetim ? (error: null, note: null)
+            : (error: 'Bu hesap işletme sahibine ait. “Yönetici” seçerek girin.', note: null);
+      case 'member':
+        final r2 = '${r?['role'] ?? ''}';
+        if (yonetim && !const {'Yönetici', 'Müdür'}.contains(r2)) {
+          return (error: 'Bu kullanıcı Yönetici değil. “Personel” seçerek girin.', note: null);
+        }
+        return (error: null, note: null);
+      case 'pending':
+        return (error: null, note: 'Bu kullanıcı için Nohut POS onayı bekleniyor.');
+      case 'new':
+        return (error: null, note: 'Bu kullanıcı adı kayıtlı değil. Doğru yazdığınızdan emin olun; devam ederseniz yeni hesap için Nohut POS’tan onay istenir.');
+      default:
+        return (error: null, note: null); // unreachable server: the sign-in itself reports it
+    }
+  }
+
   Future<void> signIn(String username, String pin) async {
     final l = link;
     if (l == null) throw const FormatException('Bulut bağlantısı yapılandırılmadı.');
@@ -275,7 +305,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
             note: error,
             child: WebSignIn(
               key: ValueKey('web-sign-in-$role-$askRole'),
-              role: role, login: signIn, onRole: _pickRole, askRole: askRole, cloud: true),
+              role: role, login: signIn, onRole: _pickRole, askRole: askRole, cloud: true, checkUser: checkUser),
           ),
       },
     );

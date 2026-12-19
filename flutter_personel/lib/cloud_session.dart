@@ -181,6 +181,25 @@ class CloudSession {
     await store.write(_cookieKey, value.isEmpty ? null : value);
   }
 
+  /// Username check before the PIN step: {status: member|owner|inactive|
+  /// pending|new|invalid, role?}. Creates nothing; null when unreachable.
+  Future<Map<String, dynamic>?> check(String username) async {
+    try {
+      final response = await _http
+          .post(
+            base.replace(path: '/api/auth/check'),
+            headers: {'Content-Type': 'application/json', if (!browserCookie) 'Origin': base.origin},
+            body: jsonEncode({'deviceId': await deviceId(), 'client': client, 'username': username.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 429) return const {'status': 'too_many_attempts'};
+      if (response.statusCode != 200) return null;
+      return (jsonDecode(response.body) as Map).cast<String, dynamic>();
+    } on Object {
+      return null;
+    }
+  }
+
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': _label});
