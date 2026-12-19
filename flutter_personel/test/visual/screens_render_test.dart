@@ -202,12 +202,15 @@ void main() {
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode);
       expect(t.takeException(), isNull);
-      // §24.3: payroll panel and today's team on Ana Sayfa.
-      expect(find.byKey(const ValueKey('dash-payroll')), findsOneWidget);
-      expect(find.text('1 gecikti'), findsOneWidget);
-      // Platformlar quick card sits above payroll (same cards as the page).
-      expect(find.byKey(const ValueKey('platform-quick')), findsOneWidget);
+      // Owner 2026-12-19: Genel Bakış laid out like the Windows POS.
+      expect(find.byKey(const ValueKey('overview-channel-Toplam')), findsOneWidget);
+      expect(find.byKey(const ValueKey('overview-channel-Masa')), findsOneWidget);
+      expect(find.text('ŞU AN'), findsOneWidget);
+      // Platformlar quick card (same cards as the page), then payroll.
+      await t.scrollUntilVisible(find.byKey(const ValueKey('platform-quick')), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Bilinmiyor'), findsOneWidget);
+      await t.scrollUntilVisible(find.byKey(const ValueKey('dash-payroll')), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('1 gecikti'), findsOneWidget);
       await t.scrollUntilVisible(find.textContaining('Planlı 2 kişi'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('Planlı 2 kişi'), findsOneWidget);
       await t.pumpWidget(const SizedBox()); // stop the 30 s refresh timer

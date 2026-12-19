@@ -55,7 +55,7 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
     } on FormatException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) setState(() => error = 'Windows bağlantısı yok. Maaş bilgileri yalnızca Windows açıkken gösterilir.');
+      if (mounted) setState(() => error = 'Maaş bilgileri alınamadı. Bağlantınızı kontrol edip tekrar deneyin.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
