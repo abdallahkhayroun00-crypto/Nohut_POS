@@ -10,7 +10,6 @@ import 'package:nohut_falafel_desktop/brand.dart';
 import 'package:nohut_falafel_desktop/main.dart';
 import 'package:nohut_falafel_desktop/platform_statement.dart';
 import 'package:nohut_falafel_desktop/platform_statement_ui.dart';
-import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/pos_store.dart';
 
 import 'pos_flow_render_test.dart' show shot;
