@@ -131,6 +131,8 @@ void main() {
     api.next['trendyolGoOrders'][0]['status'] = 'Picking';
     await c.refreshAfterWrite();
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('#TG-1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('#TG-1'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tgo-accept')), findsNothing);

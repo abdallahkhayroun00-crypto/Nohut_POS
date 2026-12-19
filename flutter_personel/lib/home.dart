@@ -14,6 +14,7 @@ import 'pos_api.dart';
 import 'reservations_page.dart';
 import 'style.dart';
 import 'tables_board.dart';
+import 'online_board.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
 
@@ -1049,18 +1050,10 @@ class _StaffHomeState extends State<StaffHome> {
         const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Açık sipariş yok.')),
       if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder),
       if (platforms.isNotEmpty) ...[
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('Trendyol Go',
-            style: TextStyle(fontWeight: FontWeight.w800))),
-        for (final order in platforms)
-          Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
-            title: Text('#${order['orderNumber']}'),
-            subtitle: Text('${_tgoStatus(order)} · ${money((order['totalCents'] as num?)?.toInt() ?? 0)}'),
-            leading: const Icon(Icons.delivery_dining_outlined),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _showPlatformOrder(order),
-          )),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+          child: Text('Online Siparişler', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.nohut.heading))),
+        OnlineBoard(orders: platforms, now: DateTime.now(), onTap: _showPlatformOrder),
       ],
     ]);
   }

@@ -24,6 +24,7 @@ import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 import 'style.dart';
 import 'tables_board.dart';
+import 'online_board.dart';
 import 'web_sign_in.dart' show WebLogin;
 import 'work_page.dart' show WorkFormat;
 
@@ -721,7 +722,11 @@ class _OwnerHomeState extends State<OwnerHome> {
         notice('Saatlik ücretler ve ekip programı şimdilik yerel Yönetici sayfasında; kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir.'),
       ];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
-      case 'online':return [...orderList('online'),notice('Platform API ayarları ve desteklenen sipariş durumları Windows üzerinden yönetilir.')];
+      // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
+      case 'online':return [
+        OnlineBoard(orders:entries('online'),now:DateTime.now()),
+        notice('Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
+      ];
       case 'reviews':return [
         title('Google yorumları'),...googleContent(),
         title('Trendyol Go · Son Windows önbelleği'),
