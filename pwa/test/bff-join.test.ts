@@ -67,7 +67,8 @@ function fake() {
       return ok({ status: 'confirmed' });
     }
     if (path === '/rest/v1/rpc/nohut_link_request') {
-      if (!who) return ok({ message: 'not_authenticated' }, 403);
+      // Live rule: only @users.nohut.invalid accounts have a link username.
+      if (!who || !who.endsWith('@users.nohut.invalid')) return ok({ message: 'not_authenticated' }, 403);
       if (!state.has(who)) state.set(who, 'pending');
       return ok({ status: state.get(who) });
     }
