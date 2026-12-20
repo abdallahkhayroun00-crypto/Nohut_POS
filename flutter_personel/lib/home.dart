@@ -484,8 +484,8 @@ class _StaffHomeState extends State<StaffHome> {
       if (source == 'Gel-Al') 'serviceMode': serviceMode,
       if (source == 'Gel-Al')
         'customer': {
-          'name': name.text.trim(),
-          'phone': phone.text.trim(),
+          if (!_cloud) 'name': name.text.trim(),
+          if (!_cloud) 'phone': phone.text.trim(),
           'time': pickupTime.text.trim(),
         },
       'lines': cart.map((x) => x.asOrderLine()).toList(),
@@ -978,12 +978,20 @@ class _StaffHomeState extends State<StaffHome> {
           }),
         ),
         const SizedBox(height: 9),
-        TextField(controller: name,
-          decoration: const InputDecoration(labelText: 'Müşteri adı')),
-        const SizedBox(height: 8),
-        TextField(controller: phone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Telefon')),
+        // Customer contact never crosses the cloud queue (privacy rule):
+        // from the cloud app only the pickup time is sent; name/phone are
+        // added on the Nohut POS when needed.
+        if (!_cloud) ...[
+          TextField(controller: name,
+            decoration: const InputDecoration(labelText: 'Müşteri adı')),
+          const SizedBox(height: 8),
+          TextField(controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Telefon')),
+        ] else
+          Text('Müşteri adı ve telefonu gizlilik için yalnız Nohut POS’ta girilir.',
+            key: const ValueKey('cloud-contact-hint'),
+            style: TextStyle(color: nc.muted, fontSize: 13)),
         const SizedBox(height: 8),
         TextField(controller: pickupTime,
           keyboardType: TextInputType.datetime,

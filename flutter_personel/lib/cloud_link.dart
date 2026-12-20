@@ -221,17 +221,11 @@ class CloudLink {
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
     if (action == 'create_order' || action == 'add_order_items') {
+      // Contact data stays on the POS (server rejects it); only the time goes.
       if (body['customer'] is Map) {
-        final customer = body['customer'] as Map;
-        if ('${customer['name'] ?? ''}'.isNotEmpty || '${customer['phone'] ?? ''}'.isNotEmpty) {
-          throw const FormatException('Müşteri iletişim bilgileri yalnız kasada tutulur.');
-        }
-        body['customer'] = {if (customer['time'] is String) 'time': customer['time']};
+        final time = (body['customer'] as Map)['time'];
+        body['customer'] = {if (time is String && time.isNotEmpty) 'time': time};
       }
-      if (body['serviceMode'] == 'Yerinde') {
-        throw const FormatException('Yerinde seçeneği bulutta henüz desteklenmiyor.');
-      }
-      body.remove('serviceMode'); // Windows defaults to Paket.
     }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {
@@ -241,18 +235,22 @@ class CloudLink {
   }
 
   /// Keep the original UUID while waiting. A network error is not rejection.
+  Duration pollEvery = const Duration(seconds: 2);
   Future<Json> confirmOrder(String id) async {
-    for (var attempt = 0; attempt < 4; attempt++) {
+    // Windows polls the queue every 5 s; wait up to ~20 s before telling the
+    // user it is still pending (the cart and the request id are kept).
+    for (var attempt = 0; attempt < 10; attempt++) {
       CloudCommandResult? result;
       try { result = await _commands.status(id); } catch (_) {}
       if (result?.state == CloudCommandState.confirmed) {
         return {...?result!.result, 'pending': false};
       }
       if (result?.state == CloudCommandState.rejected) {
-        throw const CloudCommandException('order_rejected');
+        final why = result!.result?['message'];
+        throw FormatException(why is String && why.isNotEmpty ? why : 'Nohut POS siparişi kabul etmedi. Sepeti kontrol edin.');
       }
       if (result?.state == CloudCommandState.reconciliationRequired) break;
-      if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 2));
+      if (attempt < 9) await Future<void>.delayed(pollEvery);
     }
     throw const CloudCommandException('order_pending');
   }

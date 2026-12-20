@@ -35,3 +35,19 @@ Baseline: main 9332ba06a4cd2b37d953c8d5fa072602d0380c2b (#151). Scope: source in
 - Report totals/date amendments, historical prices/rates, payroll, Mesai/Vardiya confirmation/restart behavior; test partial/mixed payments and offline retries on disposable data.
 - Platform integrations and printer hardware, receipts, notifications/realtime, LAN/Windows upgrade, PWA caches, permanent APK signing and physical device smoke tests.
 - Actual number of affected historical rows and omer1 account state require authorized read-only production diagnosis. Never delete historical sales or recreate a privileged account to bypass verification.
+
+## Second pass (Claude Code, independent review of the first pass)
+Read-only production diagnosis (no writes): 181 Trendyol + 156 Masa rows have `status='closed'` (or delivered) but `closed_at` null; only **2 Masa + 10 Gel-Al** orders are open by the POS's own `status`. `pos_tables.label` is `Masa N` for all 5 tables. `nohut_private.commands` is empty: no cloud command has ever been queued successfully. The stray duplicate `omer1` request is already `rejected`; the real `omer1` is the owner (password + TOTP verified, employee 1).
+
+Kept from the first pass (verified): UUID request ids + echo check, order confirmation polling with cart retention, zero-revision rebase on Windows only for create/add with table precondition and server-checked prices, `closedAt` on table/pickup close, Talepler explanatory tile, BFF fail-closed username status, platform action mapping, missing work id.
+
+Changed:
+- **Projection is a real migration, not a full function copy.** `supabase/review/order-projection/projection.review.sql` re-created three live functions from an older text (it would also have changed the employee list to the 3 rows in `employee_source_ids`). Replaced by `20261220130000_nohut_open_orders_projection.sql`, which patches the live definitions in place by exact anchors (fails if an anchor is not found exactly once): open = `closed_at is null and status <> 'closed' and not table_released and not cancelled`; table parses `Masa N`; old pending device requests stay visible; Gel-Al `serviceMode` Paket/Yerinde accepted (Windows already supports it). Dry-run on production inside a rolled-back transaction: anchors match; open orders become 2 Masa + 10 Gel-Al. The review test moved to `supabase/tests/open_orders_projection_test.sql` (+ serviceMode/contact cases). Full migrations + tests pass on local PostgreSQL 16.
+- **Gel-Al from the cloud no longer throws** when name/phone are typed: in cloud mode the form hides name/phone (privacy contract, enforced server-side in `enqueue_command`) and sends only the time; Yerinde works after the migration.
+- Order confirmation waits ~20 s (Windows polls every 5 s) instead of ~6 s; a Windows rejection shows the POS's own Turkish message.
+- Windows Kullanıcılar: `_run` swallowed every non-`LocalAuthException` error (buttons such as "Cihaz PIN'ini sıfırla" could do nothing visible). Every failure now shows a message; the PIN reset says it affects only restaurant Wi-Fi (LAN) devices, not cloud sign-in.
+
+Still open (not fixed here, not claimed):
+- **Cloud payments / close / move / edit still conflict**: Windows requires the exact database revision and the cloud snapshot has none. Needs per-order preconditions (e.g. expected due amount) on both validator and Windows; planned as the next change.
+- `test-yonetici` / `test-personel` have no employee link, so `enqueue_command` refuses all their writes (`actor not linked`); link them to an employee on Windows or use them read-only.
+- Projection snapshot-visibility guard (RE-07) for staff_state / owner_overview / mirror_orders during a chunked resync (PR comment), employee id shape in staff_state, the 7 old unpaid Gel-Al orders (19 Nov–6 Dec) that are genuinely open on the POS and must be closed there.

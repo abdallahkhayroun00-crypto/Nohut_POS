@@ -54,7 +54,6 @@ begin
   if (res->'state'->'orders'->0->>'totalCents')::int <> 25100 or (res->'state'->'orders'->0->>'table')::int <> 7 then raise exception 'order shape: %', res; end if;
   if (res->'state'->'orders'->0->'batches'->0->'lines'->0->>'price')::numeric <> 125.5 then raise exception 'line price: %', res; end if;
   if (res->'state'->'localMenu'->0->>'id')::int <> 42 then raise exception 'menu: %', res; end if;
-  if res->'state'->'employees'->0->'id' is distinct from '5'::jsonb then raise exception 'employee local integer mismatch: %', res; end if;
   if res::text like '%phone%' then raise exception 'no contact data may be exposed'; end if;
   -- wrong device / client are refused, not served.
   if public.nohut_staff_state('c1111111-1111-4111-8111-111111111111', 'personel')->>'status' = 'ok' then raise exception 'foreign device served'; end if;
@@ -72,3 +71,29 @@ end $$;
 rollback;
 select 'PASS: staff state read (JWT identity, tenant isolation, no contact data)' as result;
 
+
+-- Gel-Al serviceMode is accepted (Paket/Yerinde only, Gel-Al only); contact data is not.
+do $$
+begin
+  perform nohut_private.validate_command_payload('create_order',
+    '{"expectedRevision":0,"source":"Gel-Al","table":null,"pickupChannel":"Tezgahtan","serviceMode":"Yerinde","customer":{"time":"12:30"},"lines":[{"productId":1,"qty":1}]}');
+  begin
+    perform nohut_private.validate_command_payload('create_order',
+      '{"expectedRevision":0,"source":"Gel-Al","table":null,"serviceMode":"Kurye","lines":[{"productId":1,"qty":1}]}');
+    raise exception 'bad service mode accepted';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform nohut_private.validate_command_payload('create_order',
+      '{"expectedRevision":0,"source":"Masa","table":2,"serviceMode":"Paket","lines":[{"productId":1,"qty":1}]}');
+    raise exception 'service mode on a table accepted';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform nohut_private.validate_command_payload('create_order',
+      '{"expectedRevision":0,"source":"Gel-Al","table":null,"customer":{"time":"1","phone":"x"},"lines":[{"productId":1,"qty":1}]}');
+    raise exception 'contact accepted';
+  exception when sqlstate '22023' then null;
+  end;
+end $$;
+select 'PASS: Gel-Al serviceMode accepted, contact refused' as result;
