@@ -25,6 +25,15 @@ const server = createServer((req, res) => {
   const base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({headless: true});
   const results = [];
+  const waitForSemanticText = async (page, text) => {
+    const until = Date.now() + 30000;
+    while (Date.now() < until) {
+      if (await page.locator('flt-semantics').evaluateAll((els, needle) =>
+        els.some(e => (e.textContent + ' ' + e.getAttribute('aria-label')).includes(needle)), text)) return;
+      await page.waitForTimeout(200);
+    }
+    throw Error('Missing Flutter semantics: ' + text);
+  };
   try {
     for (const width of [320, 390, 768, 1280, 1920]) {
       for (const theme of ['light', 'dark']) {
@@ -40,11 +49,11 @@ const server = createServer((req, res) => {
             await page.locator('flutter-view').waitFor({timeout: 30000});
             await page.locator('flt-semantics').first().waitFor({state:'attached', timeout:30000});
             const expected = screen === 'staff' ? 'Hoş geldiniz' : 'Rezervasyonlar';
-            await page.waitForFunction(t => [...document.querySelectorAll('flt-semantics')].some(e => (e.textContent + ' ' + e.getAttribute('aria-label')).includes(t)), expected, {timeout: 30000});
+            await waitForSemanticText(page, expected);
             await page.screenshot({path: resolve(out, name + '.png')});
             if (screen === 'reservation') {
               await page.getByRole('button', {name: /Yeni Rezervasyon/}).click({timeout: 10000});
-              await page.waitForFunction(() => [...document.querySelectorAll('flt-semantics')].some(e => (e.textContent + ' ' + e.getAttribute('aria-label')).includes('Kaydet')));
+              await waitForSemanticText(page, 'Kaydet');
               await page.screenshot({path: resolve(out, name + '-form.png')});
             }
             assert.deepEqual(errors, []);

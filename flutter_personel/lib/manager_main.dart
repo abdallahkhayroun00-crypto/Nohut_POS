@@ -352,28 +352,33 @@ class _OwnerHomeState extends State<OwnerHome> {
       Future<void>.delayed(const Duration(milliseconds:300),_checkPopups);
     });
   }
-  Future<void> refresh() async {
-    if(loading)return;
+  int _overviewGeneration=0;
+  bool _overviewCurrent(int generation, String selected) =>
+      mounted && generation==_overviewGeneration && day==selected;
+  Future<void> refresh({bool replace=false}) async {
+    if(!mounted || (loading && !replace))return;
+    final generation=++_overviewGeneration;
     final selected=day;
     setState((){loading=true;error=null;});
     try {
       final cached=await api.cachedOverview(selected);
-      if(!mounted)return;
-      if(day==selected)setState((){data=cached??data;offline=true;});
+      if(!_overviewCurrent(generation,selected))return;
+      setState((){data=cached??data;offline=true;});
       final fresh=await api.overview(selected);
-      if(mounted && day==selected)setState((){data=fresh;offline=false;});
+      if(!_overviewCurrent(generation,selected))return;
+      setState((){data=fresh;offline=false;});
       unawaited(loadPayroll());
-      unawaited(loadComparisons(selected));
+      unawaited(loadComparisons(selected,generation));
     } catch(_){
-      if(mounted)setState((){offline=true;error='Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin; varsa son kopya gösterilir.';});
-    } finally {if(mounted)setState(()=>loading=false);}
+      if(_overviewCurrent(generation,selected))setState((){offline=true;error='Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin; varsa son kopya gösterilir.';});
+    } finally {if(_overviewCurrent(generation,selected))setState(()=>loading=false);}
   }
   /// Dün and geçen hafta aynı gün for the POS-style deltas on Genel Bakış.
-  Future<void> loadComparisons(String selected) async {
+  Future<void> loadComparisons(String selected,int generation) async {
     String shift(int days)=>ReportPeriod.day(ReportPeriod.parse(selected).subtract(Duration(days:days)));
     try {
       final r=await Future.wait([api.overview(shift(1)),api.overview(shift(7))]);
-      if(mounted&&day==selected)setState((){dataYesterday=r[0];dataLastWeek=r[1];});
+      if(_overviewCurrent(generation,selected))setState((){dataYesterday=r[0];dataLastWeek=r[1];});
     } catch(_){/* deltas show "—" */}
   }
   /// Owner 2026-12-19: an easy Çıkış Yap (drawer, account menu, Ayarlar).
@@ -485,8 +490,11 @@ class _OwnerHomeState extends State<OwnerHome> {
     final d=await showDatePicker(context:context,initialDate:ReportPeriod.parse(day),
       firstDate:DateTime(2000),lastDate:ReportPeriod.today());
     if(d==null||!mounted)return;
-    setState((){day=ReportPeriod.day(d);data=null;});
-    await refresh();
+    final selected=ReportPeriod.day(d);
+    if(selected==day)return;
+    setState((){day=selected;data=null;dataYesterday=null;dataLastWeek=null;});
+    // A timer refresh may have started while the date picker was open.
+    await refresh(replace:true);
   }
   Future<void> loadGoogle([String? token]) async {
     if(googleBusy)return;

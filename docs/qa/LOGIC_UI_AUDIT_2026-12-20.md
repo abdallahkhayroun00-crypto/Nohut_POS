@@ -8,7 +8,10 @@ Base: PR #152 at 5848ef9ac835a1f30aadc749090395901dd4d154 (includes Claude's sub
 | P1 | flutter_personel/lib/reservations_page.dart | One missing/malformed start date threw during build and hid all valid reservations. Skip unparseable dates with an explicit Turkish error count, preserve valid rows, sort actual timestamps rather than strings. A confirmed reservation with null tables now displays the choose-table flow rather than throwing. |
 | P2 | flutter_personel/lib/reservations_page.dart | Enter 2026-02-30: regex accepted the impossible date. Validate by ISO round-trip and display inline date error; valid leap day is accepted. Server validation remains authoritative. |
 
+| P1 | flutter_personel/lib/manager_main.dart | Switch dashboard date after comparisons loaded; previous day's comparisons remained visible beside the new day's totals, and a timer refresh during the date picker could prevent loading the chosen day. Reset date-scoped comparisons, guard all overview results by generation, allow replacement on date selection. |
+
 ## Added regression coverage
+* owner_date_comparisons_audit_test.dart: one date selection/widget test with delayed comparison responses.
 * controller_refresh_race_test.dart: three controlled async interleaving/dispose cases.
 * reservation_logic_ux_audit_test.dart: one calendar test plus 10 actual Flutter widget cases (5 widths x 2 themes), valid and malformed rows, modal, invalid calendar date, valid leap date.
 * tool/logic_ui_audit_preview.dart: separate test-only Flutter web entrypoint using synthetic state, no production credentials.

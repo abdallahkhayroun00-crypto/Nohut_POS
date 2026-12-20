@@ -28,7 +28,7 @@ jobs:
         env:
           NOHUT_RENDER_DIR: ${{ runner.temp }}/nohut-logic-ui/widgets
         run: |
-          flutter test --reporter expanded test/controller_refresh_race_test.dart test/reservation_logic_ux_audit_test.dart
+          flutter test --reporter expanded test/controller_refresh_race_test.dart test/reservation_logic_ux_audit_test.dart test/owner_date_comparisons_audit_test.dart
       - name: Build synthetic web entrypoint
         if: always()
         working-directory: flutter_personel
