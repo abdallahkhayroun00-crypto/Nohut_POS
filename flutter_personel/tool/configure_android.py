@@ -43,6 +43,11 @@ raw = raw.replace("<application", permissions + "    <application", 1)
 raw = raw.replace('android:label="nohut_personel"',
                   'android:label="Nohut Personel"')
 raw = raw.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+# Never restore the encrypted sign-in store from an Android backup: its key
+# stays in the old install's keystore, so a restored copy cannot be read and
+# every sign-in failed with "Sunucuya ulaşılamadı" (owner 2026-12-20).
+if 'android:allowBackup' not in raw:
+    raw = raw.replace("<application", '<application android:allowBackup="false" android:fullBackupContent="false"', 1)
 # Cleartext is LAN-only. Dart validates that all QR hosts are private IPv4.
 manifest.write_text(raw)
 

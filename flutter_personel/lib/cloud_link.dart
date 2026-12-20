@@ -46,11 +46,36 @@ class SecureSessionStore implements SessionStore {
   final String client;
   final FlutterSecureStorage _s;
   String _k(String key) => 'cloud.$client.$key';
+  /// Android can restore this store from a backup or after reinstalling with
+  /// another signing key; its encryption key is then gone and every read
+  /// throws. Before, that surfaced as "Sunucuya ulaşılamadı" on every sign-in
+  /// (owner 2026-12-20). An unreadable store is wiped: the phone signs in
+  /// again with username + PIN, like a new install.
   @override
-  Future<String?> read(String key) => _s.read(key: _k(key));
+  Future<String?> read(String key) async {
+    try {
+      return await _s.read(key: _k(key));
+    } catch (_) {
+      await _wipe();
+      return null;
+    }
+  }
+
   @override
-  Future<void> write(String key, String? value) =>
-      value == null ? _s.delete(key: _k(key)) : _s.write(key: _k(key), value: value);
+  Future<void> write(String key, String? value) async {
+    try {
+      value == null ? await _s.delete(key: _k(key)) : await _s.write(key: _k(key), value: value);
+    } catch (_) {
+      await _wipe();
+      if (value != null) await _s.write(key: _k(key), value: value);
+    }
+  }
+
+  Future<void> _wipe() async {
+    try {
+      await _s.deleteAll();
+    } catch (_) {}
+  }
 }
 
 String _uuid() => newCloudRequestId();
