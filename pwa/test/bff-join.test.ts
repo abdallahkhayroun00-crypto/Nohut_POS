@@ -176,7 +176,7 @@ describe('username check before the PIN step', () => {
     const fetcher = async (input: string, init?: RequestInit) => {
       seen.push(input);
       const p = JSON.parse(String(init?.body ?? '{}'));
-      const body = p.p_username === 'ayse1' ? { status: 'member', role: 'Personel' } : { status: 'new' };
+      const body = p.p_username === 'ayse1' ? { status: 'member', role: 'Personel' } : p.p_username === 'broken1' ? {} : { status: 'new' };
       return new Response(JSON.stringify(body), { status: 200 });
     };
     const bff = new LoginBff(env, fetcher, new Throttle());
@@ -184,6 +184,8 @@ describe('username check before the PIN step', () => {
     expect(await known.json()).toEqual({ status: 'member', role: 'Personel' });
     const unknown = await bff.handle(req('check', { username: 'ayse2' }), 'check');
     expect(await unknown.json()).toEqual({ status: 'new' });
+    const malformed = await bff.handle(req('check', { username: 'broken1' }), 'check');
+    expect(malformed.status).toBe(503);
     const bad = await bff.handle(req('check', { username: 'a' }), 'check');
     expect(await bad.json()).toEqual({ status: 'invalid' });
     expect(seen.every((u) => u.endsWith('/rest/v1/rpc/nohut_link_username_status'))).toBe(true);
@@ -192,3 +194,4 @@ describe('username check before the PIN step', () => {
     expect(last).toBe(429);
   });
 });
+

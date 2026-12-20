@@ -7,7 +7,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -54,14 +53,7 @@ class SecureSessionStore implements SessionStore {
       value == null ? _s.delete(key: _k(key)) : _s.write(key: _k(key), value: value);
 }
 
-String _uuid() {
-  final r = Random.secure();
-  final b = List.generate(16, (_) => r.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-}
+String _uuid() => newCloudRequestId();
 
 class CloudLink {
   CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http})
@@ -228,6 +220,19 @@ class CloudLink {
   Future<Json> enqueue(String action, Json payload) async {
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
+    if (action == 'create_order' || action == 'add_order_items') {
+      if (body['customer'] is Map) {
+        final customer = body['customer'] as Map;
+        if ('${customer['name'] ?? ''}'.isNotEmpty || '${customer['phone'] ?? ''}'.isNotEmpty) {
+          throw const FormatException('Müşteri iletişim bilgileri yalnız kasada tutulur.');
+        }
+        body['customer'] = {if (customer['time'] is String) 'time': customer['time']};
+      }
+      if (body['serviceMode'] == 'Yerinde') {
+        throw const FormatException('Yerinde seçeneği bulutta henüz desteklenmiyor.');
+      }
+      body.remove('serviceMode'); // Windows defaults to Paket.
+    }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {
       throw const FormatException('İşlem reddedildi. Ekranı yenileyip tekrar deneyin.');
@@ -235,5 +240,23 @@ class CloudLink {
     return {'ok': true, 'pending': true, 'orderNumber': 'Bekliyor', 'requestId': requestId};
   }
 
+  /// Keep the original UUID while waiting. A network error is not rejection.
+  Future<Json> confirmOrder(String id) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      CloudCommandResult? result;
+      try { result = await _commands.status(id); } catch (_) {}
+      if (result?.state == CloudCommandState.confirmed) {
+        return {...?result!.result, 'pending': false};
+      }
+      if (result?.state == CloudCommandState.rejected) {
+        throw const CloudCommandException('order_rejected');
+      }
+      if (result?.state == CloudCommandState.reconciliationRequired) break;
+      if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    throw const CloudCommandException('order_pending');
+  }
+
   void close() { _http.close(); }
 }
+

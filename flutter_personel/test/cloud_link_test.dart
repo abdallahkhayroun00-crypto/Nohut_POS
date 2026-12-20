@@ -37,8 +37,11 @@ void main() {
             {'id': 'n1', 'category': 'payroll.due', 'title': 'Maaş günü', 'body': '3 kişi', 'createdAt': '2026-11-29T10:00:00Z', 'read': false},
             {'id': 'n2', 'category': 'report.daily', 'title': 'Gün sonu', 'read': true},
             {'category': 'x', 'title': 'no id'}]})), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        case 'nohut_command_status':
+          return http.Response(jsonEncode({'request_id': (jsonDecode(r.body) as Map)['p_request_id'],
+            'state': 'confirmed', 'result': {'orderNumber': '123', 'ok': true}}), 200);
         case 'nohut_enqueue_command':
-          return http.Response(jsonEncode({'status': 'accepted'}), 200);
+          return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
       }
       return http.Response('{}', 404);
     });
@@ -60,12 +63,17 @@ void main() {
     expect(feed.map((e) => e['id']), ['n1', 'n2'], reason: 'items without an id are dropped');
     expect(feed.first['title'], 'Maaş günü');
     expect(feed.last['read'], true);
-    final r = await api.submitOrder({'requestId': '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90', 'staffId': 5, 'lines': []});
+    final request = requestId();
+    final r = await api.submitOrder({'requestId': request, 'staffId': 5, 'lines': []});
     expect(r['pending'], true, reason: 'queued for Windows, not executed');
     final enq = seen.lastWhere((x) => x.url.pathSegments.last == 'nohut_enqueue_command');
     final body = jsonDecode(enq.body) as Map;
     expect(body['p_action'], 'create_order');
     expect((body['p_payload'] as Map).containsKey('staffId'), false, reason: 'identity comes from the session');
     expect(enq.headers['Authorization'], 'Bearer jwt');
+    expect(body['p_request_id'], request);
+    expect((await link.confirmOrder(request))['orderNumber'], '123');
+    expect((jsonDecode(seen.last.body) as Map)['p_request_id'], request);
   });
 }
+

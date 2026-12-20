@@ -47,6 +47,7 @@ class _StaffHomeState extends State<StaffHome> {
   final phone = TextEditingController();
   final pickupTime = TextEditingController();
   Json? _pendingRequest;
+  bool _pendingCloudOrder = false;
   bool sending = false;
 
   PersonelController get c => widget.controller;
@@ -104,7 +105,7 @@ class _StaffHomeState extends State<StaffHome> {
     super.dispose();
   }
 
-  void _dirty() => _pendingRequest = null;
+  void _dirty() { if (!_pendingCloudOrder) _pendingRequest = null; }
   int get count => cart.fold(0, (s, e) => s + e.qty);
   int get total => cart.fold(0, (s, e) => s + e.totalCents);
 
@@ -454,8 +455,8 @@ class _StaffHomeState extends State<StaffHome> {
   int? get _actingStaff => c.api.signedIn ? c.api.sessionEmployeeId : selectedStaff;
 
   Future<void> _send() async {
-    if (source == 'Rezervasyon') return _sendReservation();
-    if (sending || cart.isEmpty) return;
+    if (!_pendingCloudOrder && source == 'Rezervasyon') return _sendReservation();
+    if (sending || (!_pendingCloudOrder && cart.isEmpty)) return;
     if (c.api.loginRequired && !c.api.signedIn) {
       _message('Sipariş için giriş yapın.');
       unawaited(_login());
@@ -476,6 +477,7 @@ class _StaffHomeState extends State<StaffHome> {
       'staffId': _actingStaff,
       'source': source,
       'table': source == 'Masa' ? tableNumber : null,
+      if (_cloud && source == 'Masa') 'expectedTableOrderId': targetOrderId,
       if (targetOrderId != null && source == 'Masa')
         'orderId': targetOrderId,
       'pickupChannel': pickupChannel,
@@ -488,7 +490,7 @@ class _StaffHomeState extends State<StaffHome> {
         },
       'lines': cart.map((x) => x.asOrderLine()).toList(),
     };
-    setState(() => sending = true);
+    setState(() { sending = true; if (_cloud) _pendingCloudOrder = true; });
     try {
       final number = await c.sendOrder(_pendingRequest!);
       if (!mounted) return;
@@ -496,16 +498,22 @@ class _StaffHomeState extends State<StaffHome> {
         cart.clear();
         targetOrderId = null;
         _pendingRequest = null;
+        _pendingCloudOrder = false;
         tab = 3;
       });
       _message('Sipariş #$number laptopa kaydedildi ✓');
     } catch (e) {
       if (!mounted) return;
+      if (_cloud && !('$e'.contains('order_pending'))) {
+        setState(() { _pendingCloudOrder = false; _pendingRequest = null; });
+      }
       if ('$e'.contains('Başka cihaz')) {
         _pendingRequest = null;
         await c.refresh();
       }
-      _message('Sipariş onayı alınamadı: $e. Aynı isteği yeniden deneyin.');
+      _message(_pendingCloudOrder
+          ? 'Kasa onayı bekleniyor. Aynı isteği kontrol edin; yeni sipariş göndermeyin.'
+          : 'Sipariş onayı alınamadı: $e. Sepeti kontrol edin.');
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -1440,7 +1448,15 @@ class _StaffHomeState extends State<StaffHome> {
                 ),
               // Keyed so each tab starts at its own top instead of inheriting
               // the previous tab's scroll offset.
-              Expanded(child: KeyedSubtree(key: ValueKey('page-$tab'), child: screen)),
+              Expanded(child: _pendingCloudOrder
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+                    mainAxisSize: MainAxisSize.min, children: [
+                      const Text('Sipariş kasa onayı bekliyor. Sepet korunuyor.'),
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: sending || !c.online ? null : _send,
+                        child: Text(sending ? 'Onay kontrol ediliyor…' : 'Aynı isteği kontrol et')),
+                    ])))
+                : KeyedSubtree(key: ValueKey('page-$tab'), child: screen)),
             ])),
           ]),
           // Large system text: labels scale at most 1.15× so they never wrap.
@@ -1525,3 +1541,4 @@ class EventPopup extends StatelessWidget {
     );
   }
 }
+

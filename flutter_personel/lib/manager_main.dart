@@ -850,18 +850,19 @@ class _OwnerHomeState extends State<OwnerHome> {
         Widget tile(IconData icon,String title,String subtitle,{Widget? trailing})=>ListTile(
           leading:Icon(icon,color:nc.muted),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
           subtitle:Text(subtitle),trailing:trailing);
+        final canApprove = api.cloud?.info?.isOwner == true || (api.cloud?.info?.grants.contains('staff.manage') ?? false);
         return [
         // Q2 Ayarlar: only settings that really live on this phone, grouped;
         // what Windows owns is listed as such, never as a dead switch.
         // Owner 2026-12-20: every waiting request in one place.
-        if(api.cloudMode && api.cloud!=null && (api.cloud!.info?.isOwner==true || (api.cloud!.info?.grants.contains('staff.manage')??false)))...[
+        if(api.cloudMode && api.cloud!=null)...[
           title('Talepler'),
           Card(child:ListTile(key:const ValueKey('settings-requests'),
             leading:Icon(Icons.how_to_reg_outlined,color:nc.heading),
             title:const Text('Talepler',style:TextStyle(fontWeight:FontWeight.w700)),
-            subtitle:const Text('Yeni cihaz girişleri · onayla veya reddet · haftalık mesai gönderimleri'),
+            subtitle:Text(canApprove ? 'Yeni cihaz girişleri · onayla veya reddet · haftalık mesai gönderimleri' : 'Onay için staff.manage yetkisi gerekli. Yetkili hesapla giriş yapın.'),
             trailing:const Icon(Icons.chevron_right),
-            onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
+            onTap:!canApprove ? null : ()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
               link:api.cloud!,
               payroll:(w)=>api.request({'operation':'ownerPayroll',if(w!=null)'weekStart':w})))))),
         ],
@@ -977,3 +978,4 @@ class _OwnerHomeState extends State<OwnerHome> {
     );
   }
 }
+

@@ -1,0 +1,30 @@
+# Cloud regression audit — first remediation pass
+Baseline: main 9332ba06a4cd2b37d953c8d5fa072602d0380c2b (#151). Scope: source inspection of shipped Flutter cloud app, TypeScript BFF, Windows remote execution, selected migrations and CI. Repository tree inventoried (1,357 entries); not a complete source/security review. No production access, deployment, deletes or account mutations.
+
+| Severity | Finding and evidence | Proposed remediation |
+| --- | --- | --- |
+| P0 | flutter_personel/lib/pos_api.dart requestId() generated android_timestamp_random while CloudCommandChannel requires UUID, and PostgreSQL takes uuid. | Generate canonical random v4 IDs; validate exact format; verify echoed IDs. |
+| P0 | cloud_link.dart staffBootstrap returns revision 0, but staff_commands.dart rejects a mismatching Windows revision. | Only rebase zero-revision create/add with explicit table expectation and server-checked prices, inside Windows execution; no rebase for payments, destructive operations or other actions. |
+| P0 | Cloud enqueue was interpreted as execution by PersonelController.sendOrder/_write and home.dart clears the cart. | Poll authoritative command status for order writes; preserve cart and request UUID while pending and block edits; label non-order pending writes accurately. Persistent pending journal across restart remains to do. |
+| P1 | Windows serializer writes label 'Masa 1', while staff_state and owner_overview parse only digits; closed_at can be null on historical rows marked status='closed'. | Read-only review candidate under supabase/review/order-projection, excludes closed/released rows from open projections and parses both label forms. Paid open tables are not automatically hidden. No data rewrite. |
+| P1 | Old pending link requests are omitted after one day but still count toward the limit of 30; same-client retry doesn't refresh their age. | Review candidate exposes pending requests to existing authorized approval RPC, unchanged authorization. |
+| P1 | Talepler is hidden when cached grants do not include staff.manage. | Show disabled explanatory tile without granting permission; owner/member authentication and approval continue to be enforced server-side. Existing omer1 owner must use owner verification, not create a duplicate. |
+| P1 | On Gel-Al, Flutter sends serviceMode and contact name/phone but command validator accepts only customer.time. | Preserve privacy contract, fail explicitly for unsupported Yerinde/contact fields; accept default Paket without extra field. |
+| P1 | Platform UI supplies action, cloud adapter overrides it with missing operation. | Preserve action when operation absent. |
+| P1 | Missing work request ID mapped to one cached UUID ('work:'). | Reject missing identity early. |
+| P2 | Unexpected username-status response treated as 'new' by BFF. | Fail closed as unavailable. |
+| P2 | Overlapping request-list polls and unmounted dialog callbacks. | Serialize list loads and guard mounted. |
+
+## Verification plan
+- Flutter tests: generated UUIDs, identity mismatch, same request on status, Windows empty-table conflict/replay, API mocks.
+- PostgreSQL disposable CI: candidate projection with prefixed labels, closed legacy row, existing tenant isolation and old pending request visibility. Candidate is NOT in migrations and must be promoted after full review and an isolated test.
+- PWA BFF malformed username status test.
+- CI must pass on this branch before installing any artifacts. Local Flutter/Dart/PostgreSQL unavailable; npm offline dependency cache incomplete.
+- No merge or deployment. Publishing the PWA could affect production; do not do it before owner review.
+
+## Remaining open work (not verified defects)
+- Full review of every module, all prior migrations and live schema/RLS; validate role/employee linking, owner recovery and rejection/re-registration edge cases.
+- Payment/close/action concurrency: zero revision still fail-closed; need action-specific preconditions or an authoritative version contract (not an unsafe global revision override).
+- Report totals/date amendments, historical prices/rates, payroll, Mesai/Vardiya confirmation/restart behavior; test partial/mixed payments and offline retries on disposable data.
+- Platform integrations and printer hardware, receipts, notifications/realtime, LAN/Windows upgrade, PWA caches, permanent APK signing and physical device smoke tests.
+- Actual number of affected historical rows and omer1 account state require authorized read-only production diagnosis. Never delete historical sales or recreate a privileged account to bypass verification.

@@ -146,6 +146,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
         return (422, {'error': 'invalid_request', 'message': 'Geçersiz işlem.'});
       }
       final id = '${b['requestId'] ?? ''}';
+      if (id.isEmpty) return (422, {'error': 'invalid_request', 'message': 'İstek kimliği eksik.'});
       await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
       return (200, {'ok': true, 'queued': true,
         'message': 'Nohut POS’a iletildi. Birkaç saniye içinde listede görünür.'});
@@ -153,3 +154,4 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       return (404, {'message': 'Bu bölüm bulutta henüz yok.'});
   }
 }
+

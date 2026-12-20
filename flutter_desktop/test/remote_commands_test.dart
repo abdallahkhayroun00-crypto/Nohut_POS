@@ -355,6 +355,18 @@ void main() {
     expect(run(e).outcome, CommandOutcome.confirmed);
   });
 
+  test('cloud zero revision can create a checked empty table exactly once', () {
+    final p = newOrder()
+      ..['expectedRevision'] = 0
+      ..['expectedTableOrderId'] = null;
+    final e = envelope('create_order', p, id: 'cmd_cloud_zero_001');
+    expect(run(e).outcome, CommandOutcome.confirmed);
+    expect(run(e).outcome, CommandOutcome.confirmed);
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+    expect(run(envelope('create_order', p, id: 'cmd_cloud_zero_002')).outcome, CommandOutcome.rejected);
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+  });
+
   test('stale expected revision is a conflict, not a silent overwrite', () {
     final p = newOrder()..['expectedRevision'] = store.read().revision - 1;
     final r = run(envelope('create_order', p));
@@ -410,3 +422,4 @@ class _FakeTransport implements CommandTransport {
     completed.add(result);
   }
 }
+

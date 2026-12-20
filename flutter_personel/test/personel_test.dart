@@ -7,6 +7,9 @@ import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
 
 void main() {
+  test('ordinary order request uses a cloud-compatible UUID', () {
+    expect(requestId(), matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+  });
   test('QR pairing only accepts a private restaurant LAN address', () {
     final valid = NohutApi.normalizeQr('http://192.168.1.105:8787/personel');
     expect(valid?.host, '192.168.1.105');
@@ -174,3 +177,4 @@ class _RecordingApi extends NohutApi {
   @override
   Future<Map<String, dynamic>> bootstrap() async => {'revision': 1, 'state': next, 'serverId': 's'};
 }
+

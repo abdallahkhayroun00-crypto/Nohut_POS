@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'cloud_link.dart';
+import 'cloud_command_channel.dart';
 import 'cloud_work.dart' show cloudWork;
 import 'expense_drafts.dart';
 
@@ -406,7 +407,7 @@ class NohutApi {
 
   /// Trendyol Go Kabul Et / Hazır, performed by the laptop (online.act).
   Future<Json> submitPlatform(Json payload) => cloudMode
-      ? cloud!.enqueue('platform_action', {...payload, 'action': payload['operation']}..remove('operation')..remove('platform')..remove('orderNumber'))
+      ? cloud!.enqueue('platform_action', {...payload, 'action': payload['operation'] ?? payload['action']}..remove('operation')..remove('platform')..remove('orderNumber'))
       : _jsonRequest('/api/mobile/platform', body: payload);
 
   static const _cloudRoutes = {
@@ -646,7 +647,10 @@ class PersonelController extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      final result = await api.submitOrder(order);
+      var result = await api.submitOrder(order);
+      if (api.cloudMode && result['pending'] == true) {
+        result = await api.cloud!.confirmOrder('${result['requestId']}');
+      }
       await refreshAfterWrite();
       return '${result['orderNumber'] ?? result['orderId'] ?? '—'}';
     } finally {
@@ -666,8 +670,9 @@ class PersonelController extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      await send();
+      final result = await send();
       await refreshAfterWrite();
+      if (result['pending'] == true) return 'İşlem kasaya iletildi; henüz onaylanmadı. Tekrar göndermeden kontrol edin.';
       return null;
     } on FormatException catch (e) {
       return e.message;
@@ -710,6 +715,6 @@ class PersonelController extends ChangeNotifier {
 }
 
 String requestId() {
-  final random = Random.secure();
-  return 'android_${DateTime.now().microsecondsSinceEpoch}_${random.nextInt(999999999)}';
+  return newCloudRequestId();
 }
+

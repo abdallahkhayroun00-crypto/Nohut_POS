@@ -41,6 +41,9 @@ jobs:
           psql_ci < supabase/ci/supabase_auth_stub.sql
           for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
           for f in supabase/tests/*.sql; do psql_ci < "$f"; done
+          # Candidate read-only projection is tested only in disposable CI.
+          psql_ci < supabase/review/order-projection/projection.review.sql
+          psql_ci < supabase/review/order-projection/projection.review.test.sql
           # Regression tests run against the actual migrated schema in disposable CI.
           psql_ci < supabase/review/sync-utc-recovery/order-tombstone-utc.review.test.sql
           psql_ci < supabase/review/manual-work-duration/remove-16h-cap.test.sql
@@ -108,3 +111,4 @@ jobs:
           run_pg -U cloud_migrator -d nohut_cloud_plain < supabase/review/staff-first-link/renew-rpc.review.test.sql
           bash supabase/review/staff-first-link/concurrency.review.sh "$PG_CONTAINER" nohut_cloud_plain cloud_migrator
           echo 'PASS: private cloud functions as plain migration owner' >> "$GITHUB_STEP_SUMMARY"
+
