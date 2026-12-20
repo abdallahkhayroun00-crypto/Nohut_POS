@@ -37,7 +37,7 @@ const server = createServer((req, res) => {
   try {
     for (const width of [320, 390, 768, 1280, 1920]) {
       for (const theme of ['light', 'dark']) {
-        for (const screen of ['staff', 'reservation']) {
+        for (const screen of ['staff', 'reservation', 'owner']) {
           const context = await browser.newContext({ viewport: {width, height: 900}, colorScheme: theme, serviceWorkers: 'block' });
           const page = await context.newPage();
           const errors = [];
@@ -48,7 +48,7 @@ const server = createServer((req, res) => {
             await page.goto(base + '/?screen=' + screen + '&theme=' + theme);
             await page.locator('flutter-view').waitFor({timeout: 30000});
             await page.locator('flt-semantics').first().waitFor({state:'attached', timeout:30000});
-            const expected = screen === 'staff' ? 'Hoş geldiniz' : 'Rezervasyonlar';
+            const expected = screen === 'staff' ? 'Hoş geldiniz' : screen === 'owner' ? 'Ana Sayfa' : 'Rezervasyonlar';
             await waitForSemanticText(page, expected);
             await page.screenshot({path: resolve(out, name + '.png')});
             if (screen === 'reservation') {
