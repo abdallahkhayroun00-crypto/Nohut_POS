@@ -371,7 +371,7 @@ export class LoginBff {
       const d = await this.deviceRequest(username, password, body, deviceId, client);
       if (d) return d;
       const t = await this.passwordTokens(username, password, ip, email);
-      return this.afterLink(t, pin, body, deviceId, client);
+      return this.afterLink(t, pin, body, deviceId, client, email !== undefined);
     }
     if (this.ownerAlias(username)) throw new BffError(401, 'owner_setup_required');
     let t: Tokens;
@@ -445,7 +445,7 @@ export class LoginBff {
       const known = await this.anonRpc('nohut_link_username_status', { p_username: username });
       const email = String(known?.status ?? '') === 'owner' ? this.ownerEmail() : undefined;
       const t = await this.passwordTokens(username, password, ip, email);
-      return this.afterLink(t, pin, body, deviceId, client);
+      return this.afterLink(t, pin, body, deviceId, client, email !== undefined);
     }
     const refresh = readCookie(request);
     if (!refresh) throw new BffError(401, 'auth_required');
@@ -459,10 +459,16 @@ export class LoginBff {
     return this.afterLink(fresh, pin, body, deviceId, client);
   }
 
-  private async afterLink(t: Tokens, pin: string, body: Record<string, unknown>, deviceId: string, client: string) {
+  private async afterLink(t: Tokens, pin: string, body: Record<string, unknown>, deviceId: string, client: string,
+      owner = false) {
     const label = String(body.label ?? '').slice(0, 60);
-    const link = await this.rpc('nohut_link_request', { p_client: client, p_label: label }, t.access_token);
-    if (link?.status !== 'approved') return this.linkVerdict(link, t);
+    // The owner signs in with the provider e-mail (not @users.nohut.invalid),
+    // so nohut_link_request refuses them (not_authenticated, 403) although the
+    // owner is already a member; the POS code has just approved this device.
+    if (!owner) {
+      const link = await this.rpc('nohut_link_request', { p_client: client, p_label: label }, t.access_token);
+      if (link?.status !== 'approved') return this.linkVerdict(link, t);
+    }
     await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: label }, t.access_token)
       .catch((e: unknown) => {
         // This phone id already belongs to another person: the app makes a new one.
