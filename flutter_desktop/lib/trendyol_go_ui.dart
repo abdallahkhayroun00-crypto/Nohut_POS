@@ -597,7 +597,9 @@ class TgoOrderCard extends StatelessWidget {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        'Sipariş fişi · ${printState ?? 'Yazdırılmadı'}',
+                        'Sipariş fişi · ${printState ?? 'Yazdırılmadı'}'
+                        '${printState == 'Kontrol gerekli' && order['kitchenPrintError'] is String ? '\n${order['kitchenPrintError']}' : ''}',
+                        key: const ValueKey('tgo-print-state'),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),

@@ -162,7 +162,7 @@ Fields:
 - **Status and timing:** `status`, `createdAt`, `modifiedAt`, `preparationMinutes`, `pickupEtaState`, `deliveryType`, `deliveryEta`, `pickup`, `testPackage`.
 - **Money:** `totalCents`, `paymentType`.
 - **Lines:** `lines[{name, qty, unitPriceCents, options[], removed[], extras[]}]`.
-- **Other:** `customerNote`, `cancelReason`, `kitchenPrintState`, `kitchenQueuedAt`, `dailyNumber`, `numberDay`. `kitchenManualAt` is a Windows-local print intent timestamp; it is not in the cloud field allowlist, and is consumed before spool I/O.
+- **Other:** `customerNote`, `cancelReason`, `kitchenPrintState`, `kitchenQueuedAt`, `dailyNumber`, `numberDay`. `kitchenManualAt` is a Windows-local print intent timestamp; it is not in the cloud field allowlist, and is consumed before spool I/O. `kitchenPrintError` is the Windows-local printer reason shown beside "Kontrol gerekli"; not in the cloud allowlist.
 - **PII stored durably today:** `customerName`, `customerEmail`, `customerPhone`, `deliveryAddress`, `appName`. These are classified `TRANSIENT_API` by V5 §19.4 and are **not** removed in Phase 0. The proposal is in `platform-data-policy.md`.
 - **Protection today:** the LAN staff projection (`lan_server.dart` `_staffState`) already strips them.
 

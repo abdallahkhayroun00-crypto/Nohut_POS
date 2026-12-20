@@ -900,6 +900,8 @@ class TrendyolGoReadonly extends ChangeNotifier {
             },
             if (prior?['kitchenQueuedAt'] is String)
               'kitchenQueuedAt': prior!['kitchenQueuedAt'],
+            if (prior?['kitchenPrintError'] is String)
+              'kitchenPrintError': prior!['kitchenPrintError'],
             if (prior?['kitchenManualAt'] is String && prior?['kitchenPrintState'] == 'Bekliyor')
               'kitchenManualAt': prior!['kitchenManualAt'],
           };

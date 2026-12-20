@@ -87,10 +87,14 @@ class ReceiptPrinter {
         order.remove('kitchenManualAt');
         if (!store.replace(next, snap.revision).ok) return;
         var outcome = 'Kuyruğa gönderildi';
+        String? reason;
         try {
           await transport(tgoKitchenTicket(order), printer);
-        } catch (_) {
+        } catch (e) {
+          // Keep the printer's reason: "Kontrol gerekli" alone told the
+          // owner nothing about why the Trendyol fiş did not come out.
           outcome = 'Kontrol gerekli';
+          reason = '$e'.replaceFirst('FormatException: ', '');
         }
         if (_disposed) return;
         final key = tgoOrderKey(order);
@@ -99,6 +103,11 @@ class ReceiptPrinter {
             if (tgoOrderKey(target) == key &&
                 target['kitchenPrintState'] == 'Gönderiliyor') {
               target['kitchenPrintState'] = outcome;
+              if (reason == null) {
+                target.remove('kitchenPrintError');
+              } else {
+                target['kitchenPrintError'] = reason.length > 300 ? reason.substring(0, 300) : reason;
+              }
             }
           }
         });
