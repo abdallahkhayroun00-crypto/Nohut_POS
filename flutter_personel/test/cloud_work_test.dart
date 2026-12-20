@@ -142,15 +142,25 @@ void main() {
     expect(st2, 200, reason: '$b2');
     expect(enqueued.last['p_action'], 'plan_save');
 
-    final (st3, b3) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop9999', 'action': 'week_submit', 'weekStart': '2026-12-14'});
-    expect(st3, 422);
-    expect('${b3['message']}', contains('Nohut POS'));
+    // Owner 2026-12-20: delete, copy and send also go through the cloud.
+    for (final (action, extra) in <(String, Map<String, Object>)>[
+      ('work_void', {'id': 's1', 'expectedUpdatedAt': '2026-12-15T19:00:00Z', 'reason': 'yanlış'}),
+      ('plan_cancel', {'id': 'p1', 'expectedUpdatedAt': '2026-12-13T10:00:00Z'}),
+      ('plan_copy_week', {'fromWeekStart': '2026-12-07', 'toWeekStart': '2026-12-14'}),
+      ('week_submit', {'weekStart': '2026-12-14'}),
+    ]) {
+      final (code, _) = await api.work('POST', 'write', body: {'requestId': 'req-$action-0000000000', 'action': action, ...extra});
+      expect(code, 200, reason: action);
+      expect(enqueued.last['p_action'], action);
+      final sentPayload = enqueued.last['p_payload'] is String ? jsonDecode(enqueued.last['p_payload'] as String) : enqueued.last['p_payload'];
+      expect(sentPayload, {'action': action, ...extra});
+    }
   });
 
   test('the cloud mapping keeps voided and open records honest', () {
     final lan = cloudWeekToLan({'week': {'weekStart': '2026-12-14', 'work': [], 'plans': [], 'status': {}}});
     expect(((lan['week'] as Map)['status'] as Map)['status'], 'Çalışma yok');
-    expect(cloudWorkCommand({'action': 'work_void'}), isNull);
+    expect(cloudWorkCommand({'action': 'delete_everything'}), isNull);
   });
 
   testWidgets('Ayarlar › Talepler lists a new device and approves it with the chosen role', (tester) async {

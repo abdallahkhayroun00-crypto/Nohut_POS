@@ -111,6 +111,26 @@ void main() {
       expect(p['breakMinutes'], 0);
       expect(asMaps(store.read().data['shifts']), isEmpty);
     });
+
+    test('cloud void, cancel, copy and week submit (owner 2026-12-20)', () {
+      expect(run(cmd('work_save', work())).outcome, CommandOutcome.confirmed);
+      final row = asMaps(store.read().data['shifts']).single;
+      expect(run(cmd('week_submit', {'action': 'week_submit', 'weekStart': '2026-11-23'}, id: 'cmd_week_0001')).outcome,
+          CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['timesheetWeeks']).single['employeeId'], 2);
+      expect(run(cmd('work_void', {'action': 'work_void', 'id': row['id'], 'expectedUpdatedAt': row['updatedAt'],
+          'reason': 'yanlış gün'}, id: 'cmd_void_0001')).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shifts']).single['voided'], true);
+      expect(run(cmd('plan_save', plan(), id: 'cmd_plan_0002')).outcome, CommandOutcome.confirmed);
+      final p = asMaps(store.read().data['shiftPlans']).single;
+      expect(run(cmd('plan_copy_week', {'action': 'plan_copy_week', 'fromWeekStart': '2026-11-23',
+          'toWeekStart': '2026-11-30'}, id: 'cmd_copy_0001')).outcome, CommandOutcome.confirmed);
+      expect(run(cmd('plan_cancel', {'action': 'plan_cancel', 'id': p['id'], 'expectedUpdatedAt': p['updatedAt']},
+          id: 'cmd_cancel_0001')).outcome, CommandOutcome.confirmed);
+      // A smuggled field is refused before anything runs.
+      expect(run(cmd('week_submit', {'action': 'week_submit', 'weekStart': '2026-11-23', 'employeeId': 3},
+          id: 'cmd_week_0002')).outcome, CommandOutcome.rejected);
+    });
   });
 
   group('owner payroll payment from Yönetici over the cloud', () {

@@ -4,20 +4,13 @@
 /// In the cloud app there is no Windows address, so those calls reached the
 /// website and got its HTML page ("JSON Parse error: Unrecognized token '<'").
 /// Here the same replies are built from the cloud reads
-/// (`nohut_workforce_own_week`, `nohut_personal_performance_view`) and the
-/// two writes the cloud queue accepts (`work_save`, `plan_save`) go to the
-/// Nohut POS as commands. The Nohut POS still checks and saves every record.
+/// (`nohut_workforce_own_week`, `nohut_personal_performance_view`) and every
+/// write goes to the Nohut POS as a queued command. The Nohut POS still checks and saves every record.
 library;
 
 import 'cloud_link.dart';
 
 typedef Json = Map<String, dynamic>;
-
-/// Writes that only the restaurant Wi-Fi (Windows) accepts for now.
-const cloudWorkLanOnly = {'work_void', 'plan_cancel', 'plan_copy_week', 'week_submit'};
-
-const _lanOnlyMessage =
-    'Bu işlem şimdilik Nohut POS’tan veya restoran Wi-Fi’sinden yapılır. Ekleme ve düzenleme buradan çalışır.';
 
 /// Istanbul is UTC+3 all year.
 DateTime _ist(DateTime t) => t.toUtc().add(const Duration(hours: 3));
@@ -87,22 +80,36 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
 }
 
 /// Only the fields the cloud queue (and the Nohut POS route) accept.
+/// Owner 2026-12-20 ("full from cloud"): every Mesai/Vardiya write.
 Json? cloudWorkCommand(Json body) {
   final action = '${body['action'] ?? ''}';
-  if (action != 'work_save' && action != 'plan_save') return null;
-  final plan = action == 'plan_save';
   String s(Object? v) => v == null ? '' : '$v';
-  return {
-    'action': action,
-    'date': s(body['date']),
-    'start': s(body['start']),
-    'end': s(body['end']),
-    if ('${body['note'] ?? ''}'.isNotEmpty) 'note': '${body['note']}',
-    if (body['id'] != null) ...{'id': '${body['id']}', 'expectedUpdatedAt': s(body['expectedUpdatedAt'])},
-    if (plan) 'dayOff': body['dayOff'] == true,
-    if (plan && body['repeatWeeks'] is int) 'repeatWeeks': body['repeatWeeks'],
-    if (plan && body['confirmOverlap'] == true) 'confirmOverlap': true,
-  };
+  Json version() => {'id': '${body['id']}', 'expectedUpdatedAt': s(body['expectedUpdatedAt'])};
+  switch (action) {
+    case 'work_save':
+    case 'plan_save':
+      final plan = action == 'plan_save';
+      return {
+        'action': action,
+        'date': s(body['date']),
+        'start': s(body['start']),
+        'end': s(body['end']),
+        if ('${body['note'] ?? ''}'.isNotEmpty) 'note': '${body['note']}',
+        if (body['id'] != null) ...version(),
+        if (plan) 'dayOff': body['dayOff'] == true,
+        if (plan && body['repeatWeeks'] is int) 'repeatWeeks': body['repeatWeeks'],
+        if (plan && body['confirmOverlap'] == true) 'confirmOverlap': true,
+      };
+    case 'work_void':
+      return {'action': action, ...version(), 'reason': s(body['reason'])};
+    case 'plan_cancel':
+      return {'action': action, ...version()};
+    case 'plan_copy_week':
+      return {'action': action, 'fromWeekStart': s(body['fromWeekStart']), 'toWeekStart': s(body['toWeekStart'])};
+    case 'week_submit':
+      return {'action': action, 'weekStart': s(body['weekStart']), if (body['noWork'] == true) 'noWork': true};
+  }
+  return null;
 }
 
 /// `/api/work/*` answered from the cloud. Same (status, body) contract.
@@ -136,7 +143,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       final b = body ?? const {};
       final command = cloudWorkCommand(b);
       if (command == null) {
-        return (422, {'error': 'lan_only', 'message': cloudWorkLanOnly.contains(b['action']) ? _lanOnlyMessage : 'Geçersiz işlem.'});
+        return (422, {'error': 'invalid_request', 'message': 'Geçersiz işlem.'});
       }
       final id = '${b['requestId'] ?? ''}';
       await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
