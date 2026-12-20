@@ -1,6 +1,6 @@
-import 'requests_page.dart' show linkDecisionText;
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +9,8 @@ import 'cloud_link.dart';
 import 'cloud_session.dart' show authMessage;
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
+import 'pos_api.dart' show StaffNotifications;
+import 'requests_page.dart' show linkDecisionText;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -610,10 +612,25 @@ class _WithApprovalsState extends State<_WithApprovals> {
     super.dispose();
   }
 
+  // Owner 2026-12-20: a new device request is also a phone notification.
+  final _seen = <String>{};
+  StaffNotifications? _phone;
+  Future<void> _notify(List<Json> next) async {
+    final fresh = [for (final r in next) if (_seen.add('${r['requestId']}')) r];
+    if (fresh.isEmpty || kIsWeb) return;
+    final phone = _phone ??= StaffNotifications();
+    if (!phone.initialized) await phone.init();
+    for (final r in fresh) {
+      await phone.feedEvent({'id': 'link-${r['requestId']}', 'title': 'Yeni cihaz girişi',
+        'body': '${r['username']} · ${r['role']} onay bekliyor. Onayla veya Reddet.'});
+    }
+  }
+
   Future<void> _load() async {
     if (_busy || !widget.link.signedIn) return;
     try {
       final next = await widget.link.linkRequests();
+      unawaited(_notify(next));
       if (mounted) setState(() => requests = next);
     } on FormatException catch (e) {
       if (e.message.contains('yetkiniz yok')) { _timer?.cancel(); _allowed = false; }
