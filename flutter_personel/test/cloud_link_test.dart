@@ -114,4 +114,43 @@ void main() {
     expect(payload['serviceMode'], 'Yerinde');
     expect((await link.confirmOrder(id))['orderNumber'], '7');
   });
+
+  test('Yönetici new device: POS approval, then the POS code finishes the sign-in', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final bodies = <Map>[];
+    var approved = false;
+    final mock = MockClient((r) async {
+      final name = r.url.pathSegments.last;
+      final body = jsonDecode(r.body) as Map;
+      bodies.add({'action': name, ...body});
+      switch (name) {
+        case 'join':
+          return http.Response(jsonEncode({'pending': true, 'device': true}), 202);
+        case 'join-status':
+          expect(body['device'], true, reason: 'device flow keeps no session; it polls with the PIN');
+          if (!approved) return http.Response(jsonEncode({'pending': true, 'device': true}), 202);
+          if (body['code'] == null) return http.Response(jsonEncode({'pending': true, 'device': true, 'codeRequired': true}), 202);
+          if (body['code'] != '204913') return http.Response(jsonEncode({'error': 'wrong_code'}), 403);
+          return http.Response(jsonEncode({'accessToken': 'jwt', 'session': {
+            'status': 'ok', 'username': 'omer1', 'role': 'Yönetici', 'is_owner': true,
+            'has_pin': true, 'grants': [], 'employee_id': 1, 'permission_version': 1}}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final link = CloudLink(
+      config: CloudConfig(base: Uri.parse('https://nohut-yonetici.pages.dev'),
+          supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
+      client: 'yonetici', store: _Mem(), http: mock);
+    expect(await link.join('omer1', '48263'), false);
+    expect(link.deviceApproval, true);
+    expect(link.codeRequired, false);
+    expect(await link.joinStatus('omer1', '48263'), false);
+    approved = true;
+    expect(await link.joinStatus('omer1', '48263'), false);
+    expect(link.codeRequired, true);
+    await expectLater(link.joinStatus('omer1', '48263', code: '111111'), throwsA(isA<FormatException>()));
+    expect(await link.joinStatus('omer1', '48263', code: '204913'), true);
+    expect(link.info?.isOwner, true);
+    expect(bodies.where((b) => b['action'] == 'join-status').last['code'], '204913');
+  });
 }

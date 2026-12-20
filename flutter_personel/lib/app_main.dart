@@ -10,7 +10,7 @@ import 'cloud_session.dart' show authMessage;
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
 import 'pos_api.dart' show StaffNotifications;
-import 'requests_page.dart' show linkDecisionText;
+import 'requests_page.dart' show linkDecisionText, posOnlyRequest;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -235,11 +235,34 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
         } on FormatException catch (e) {
           if (mounted) setState(() { gate = CloudGate.signIn; error = e.message; });
         }
+      } else if (l.codeRequired) {
+        // Approved on the POS: wait for the person to type the code.
+        _poll?.cancel();
+        if (mounted) setState(() {});
       }
     } on FormatException catch (e) {
       if (e.message != authMessage('unavailable')) cancelPending(e.message);
     } finally {
       _checking = false;
+    }
+  }
+
+  /// The 6-digit code the Nohut POS showed after "Onayla". Returns an error
+  /// text to show on the page, or null once signed in.
+  Future<String?> submitCode(String code) async {
+    final l = link;
+    if (l == null) return authMessage('unavailable');
+    try {
+      if (await l.joinStatus(pendingUser, _pendingPin, code: code)) {
+        _pendingPin = '';
+        await _enter(l);
+        return null;
+      }
+      return l.codeRequired ? null : 'Onay bekleniyor.';
+    } on FormatException catch (e) {
+      if (e.message == authMessage('wrong_code') || e.message == authMessage('unavailable')) return e.message;
+      cancelPending(e.message);
+      return null;
     }
   }
 
@@ -299,7 +322,8 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
             title: 'Bulut bağlantısı yok',
             text: 'Bu sürüm bulut ayarı olmadan derlenmiş. Güncel Nohut uygulamasını yükleyin.'),
         CloudGate.pending => PendingApprovalPage(
-            username: pendingUser, role: role, onCancel: () => cancelPending()),
+            username: pendingUser, role: role, onCancel: () => cancelPending(),
+            device: l?.deviceApproval ?? false, codeRequired: l?.codeRequired ?? false, onCode: submitCode),
         CloudGate.unlock => UnlockPage(
             username: l?.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser),
         CloudGate.owner => OwnerVerifyPage(username: pendingUser, submit: ownerSignIn, onBack: () => cancelPending()),
@@ -368,14 +392,46 @@ class _Message extends StatelessWidget {
 String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : 'Personel';
 
 /// "Onay bekleniyor": the POS (or a Yönetici phone) shows this request now.
-class PendingApprovalPage extends StatelessWidget {
-  const PendingApprovalPage({super.key, required this.username, required this.role, required this.onCancel});
+class PendingApprovalPage extends StatefulWidget {
+  const PendingApprovalPage({super.key, required this.username, required this.role, required this.onCancel,
+      this.device = false, this.codeRequired = false, this.onCode});
   final String username, role;
   final VoidCallback onCancel;
+  /// Yönetici / owner on a new device: only the Nohut POS approves, then the
+  /// code it shows is typed here (owner 2026-12-20).
+  final bool device, codeRequired;
+  final Future<String?> Function(String code)? onCode;
+  @override
+  State<PendingApprovalPage> createState() => _PendingApprovalPageState();
+}
+
+class _PendingApprovalPageState extends State<PendingApprovalPage> {
+  final code = TextEditingController();
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final value = code.text.trim();
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(value)) {
+      setState(() => error = 'Kod 6 haneli olmalı.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    final message = await widget.onCode?.call(value);
+    if (mounted) setState(() { busy = false; error = message; });
+  }
+
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
+    final codeStep = widget.codeRequired && widget.onCode != null;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -389,21 +445,47 @@ class PendingApprovalPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Row(children: [
-                      SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3, color: scheme.primary)),
+                      if (codeStep)
+                        Icon(Icons.verified_user_outlined, color: scheme.primary)
+                      else
+                        SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3, color: scheme.primary)),
                       const SizedBox(width: 12),
-                      const Expanded(child: Text('Onay bekleniyor', key: ValueKey('pending-title'),
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+                      Expanded(child: Text(codeStep ? 'Onaylandı · kodu girin' : 'Onay bekleniyor', key: const ValueKey('pending-title'),
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
                     ]),
                     const SizedBox(height: 14),
-                    Text('$username · ${roleLabel(role)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text('${widget.username} · ${roleLabel(widget.role)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 10),
-                    Text('Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasadaki kişi ya da işletme sahibi '
-                        'telefonundan “Onayla”ya bastığında bu ekran kendiliğinden açılır.',
-                        style: TextStyle(color: nc.muted, height: 1.4)),
-                    const SizedBox(height: 6),
-                    Text('Bu sadece ilk girişte olur. Sonra PIN yeter.', style: TextStyle(color: nc.muted, height: 1.4)),
+                    if (codeStep) ...[
+                      Text('Nohut POS ekranında 6 haneli bir kod göründü. O kodu buraya yazın.',
+                          style: TextStyle(color: nc.muted, height: 1.4)),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const ValueKey('device-code'),
+                        controller: code,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 26, letterSpacing: 8, fontWeight: FontWeight.w800),
+                        decoration: InputDecoration(counterText: '', hintText: '••••••', errorText: error),
+                        onSubmitted: (_) => busy ? null : _submit(),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(key: const ValueKey('device-code-submit'), onPressed: busy ? null : _submit,
+                          child: Text(busy ? 'Kontrol ediliyor…' : 'Girişi tamamla')),
+                    ] else ...[
+                      Text(widget.device
+                          ? 'Yeni cihaz: Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasada “Onayla”ya basın; '
+                            'sonra POS’ta görünen 6 haneli kodu burada isteyeceğiz.'
+                          : 'Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasadaki kişi ya da işletme sahibi '
+                            'telefonundan “Onayla”ya bastığında bu ekran kendiliğinden açılır.',
+                          style: TextStyle(color: nc.muted, height: 1.4)),
+                      const SizedBox(height: 6),
+                      Text('Bu sadece ilk girişte olur. Sonra PIN yeter.', style: TextStyle(color: nc.muted, height: 1.4)),
+                    ],
                     const SizedBox(height: 18),
-                    OutlinedButton(key: const ValueKey('pending-cancel'), onPressed: onCancel, child: const Text('Vazgeç')),
+                    OutlinedButton(key: const ValueKey('pending-cancel'), onPressed: widget.onCancel, child: const Text('Vazgeç')),
                   ]),
                 ),
               ),
@@ -629,7 +711,8 @@ class _WithApprovalsState extends State<_WithApprovals> {
   Future<void> _load() async {
     if (_busy || !widget.link.signedIn) return;
     try {
-      final next = await widget.link.linkRequests();
+      // Yönetici requests are decided on the Nohut POS only (owner 2026-12-20).
+      final next = [for (final r in await widget.link.linkRequests()) if (!posOnlyRequest(r)) r];
       unawaited(_notify(next));
       if (mounted) setState(() => requests = next);
     } on FormatException catch (e) {
