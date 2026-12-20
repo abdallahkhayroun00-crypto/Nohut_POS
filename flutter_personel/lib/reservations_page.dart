@@ -30,6 +30,14 @@ class ReservationsPage extends StatelessWidget {
     return t == null ? '—' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
+  /// DateTime.parse normalizes impossible dates (e.g. 30 February).
+  /// Round-trip the ISO day so the UI never submits a different day.
+  static bool validDay(String value) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return false;
+    final parsed = DateTime.tryParse('${value}T00:00:00Z');
+    return parsed != null && parsed.toIso8601String().substring(0, 10) == value;
+  }
+
   static bool live(Json r) => r['status'] == 'confirmed' || r['status'] == 'awaitingConfirmation';
 
   Future<bool> _send(BuildContext context, String action, Json extra) =>
@@ -60,7 +68,10 @@ class ReservationsPage extends StatelessWidget {
     return AnimatedBuilder(
       animation: c,
       builder: (context, _) {
-        final all = rows(c.state['reservations'])..sort((a, b) => '${a['start']}'.compareTo('${b['start']}'));
+        final raw = rows(c.state['reservations']);
+        final all = raw.where((r) => DateTime.tryParse('${r['start']}') != null).toList()
+          ..sort((a, b) => DateTime.parse('${a['start']}').compareTo(DateTime.parse('${b['start']}')));
+        final invalidCount = raw.length - all.length;
         final today = istanbulDate(DateTime.now());
         final days = <String, List<Json>>{};
         for (final r in all) {
@@ -76,9 +87,15 @@ class ReservationsPage extends StatelessWidget {
             icon: const Icon(Icons.add),
             label: const Text('Yeni Rezervasyon'),
           ),
-          body: days.isEmpty
+          body: days.isEmpty && invalidCount == 0
               ? const Center(child: Text('Yakında rezervasyon yok.'))
               : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+                  if (invalidCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text('$invalidCount rezervasyonun tarihi geçersiz. Kasadan kontrol edin.',
+                          style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    ),
                   for (final e in days.entries) ...[
                     NohutSection(e.key == today ? 'Bugün' : _dayLabel(e.key)),
                     Card(
@@ -154,7 +171,7 @@ class ReservationsPage extends StatelessWidget {
                   if (!context.mounted) return;
                   _send(context, 'reservation.checkIn', {'reservationId': r['id'], 'table': ?table});
                 },
-                child: Text((r['tables'] as List).isEmpty
+                child: Text(((r['tables'] as List?) ?? const []).isEmpty
                     ? 'Misafir Geldi · masa seç'
                     : 'Misafir Geldi · Masa ${(r['tables'] as List).first} açılır'),
               ),
@@ -281,7 +298,7 @@ class ReservationsPage extends StatelessWidget {
             (phone.text.trim().isEmpty && (source == 'Instagram' || source == 'Yerinde'));
         final valid = name.text.trim().isNotEmpty &&
             phoneOk &&
-            RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date.text.trim()) &&
+            validDay(date.text.trim()) &&
             RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time.text.trim());
         return AlertDialog(
           title: Text(r == null ? (lines.isEmpty ? 'Yeni Rezervasyon' : 'Yeni Rezervasyon · ön sipariş') : 'Düzenle · ${r['ref']}'),
@@ -308,7 +325,8 @@ class ReservationsPage extends StatelessWidget {
                 Expanded(
                     child: TextField(
                         controller: date,
-                        decoration: const InputDecoration(labelText: 'Tarih (YYYY-AA-GG)'),
+                        decoration: InputDecoration(labelText: 'Tarih (YYYY-AA-GG)',
+                            errorText: validDay(date.text.trim()) ? null : 'Geçersiz tarih'),
                         onChanged: (_) => update(() {}))),
                 const SizedBox(width: 8),
                 Expanded(
@@ -395,3 +413,4 @@ String tablesLabel(Map r) {
   final t = (r['tables'] as List?) ?? const [];
   return t.isEmpty ? 'Masa atanmadı' : 'Masa ${t.join(' + ')}';
 }
+
