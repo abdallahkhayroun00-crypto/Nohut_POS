@@ -496,6 +496,7 @@ void closePickup(Json o) {
     throw const FormatException('Önce ödeme ve teslim tamamlanmalı');
   }
   o['closed'] = true;
+  o['closedAt'] = utcNow();
 }
 
 Json cashBook(Json s) =>
@@ -910,3 +911,4 @@ String _quantityLabel(CheckLine item, int share) {
             .replaceFirst(RegExp(r'0+$'), '')
             .replaceAll('.', ',');
 }
+

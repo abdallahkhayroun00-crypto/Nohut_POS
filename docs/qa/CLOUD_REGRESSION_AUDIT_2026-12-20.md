@@ -15,6 +15,13 @@ Baseline: main 9332ba06a4cd2b37d953c8d5fa072602d0380c2b (#151). Scope: source in
 | P2 | Unexpected username-status response treated as 'new' by BFF. | Fail closed as unavailable. |
 | P2 | Overlapping request-list polls and unmounted dialog callbacks. | Serialize list loads and guard mounted. |
 
+## Follow-through from Windows and identity source inspection
+- P1 source cause: main.dart _closeTable calls pos_logic.dart closeLocalTable, which set closed and tableReleased but never closedAt. New closes now record the real UTC closure time; closePickup had the same omission. No invented dates for historical records.
+- P1 remote Windows mirror previously selected legacy closed orders outside its requested business-day window; review SQL fixes the read predicate, preserving historical orders inside the requested window.
+- P1 staff_state emitted employee UUID strings but Flutter expects local integer IDs. Review SQL joins the existing employee_source_ids mapping instead; it must never guess based on display name.
+- P0 unresolved identity mapping: mobile nohut_decide_link (20261219110000...) invokes link_decide with NULL pos_employee_id. Windows' executor refuses every command from an actor without an active employee ID. Phone approval alone can therefore create a valid member unable to perform operations. Approve with an explicit employee on Windows for now, and design/test an authorized non-destructive employee-linking workflow for existing accounts. Do not approve a duplicate owner or infer employee identity from name.
+- Security follow-up: member registration uses a five-digit PIN and public username status RPC; audit rate limits, device/session revocation, cross-client permissions, and owner MFA on staging. Do not treat existing tests as proof of universal RLS safety.
+
 ## Verification plan
 - Flutter tests: generated UUIDs, identity mismatch, same request on status, Windows empty-table conflict/replay, API mocks.
 - PostgreSQL disposable CI: candidate projection with prefixed labels, closed legacy row, existing tenant isolation and old pending request visibility. Candidate is NOT in migrations and must be promoted after full review and an isolated test.

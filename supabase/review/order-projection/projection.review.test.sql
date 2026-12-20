@@ -24,6 +24,10 @@ begin
   select staff, c.operation_id, staff from nohut_private.operation_catalogue c where c.operation_id in ('tables.view', 'menu.view');
   perform set_config('request.jwt.claims', jsonb_build_object('sub', staff, 'aal', 'aal1', 'session_id', sess)::text, true);
   perform nohut_private.enroll_device(staff, dev, sess, 'personel', 'Tel');
+  insert into nohut_private.employees(restaurant_id,employee_id,display_name,active,entity_version,source_revision,updated_at)
+  values (r1, 'b7777777-7777-4777-8777-777777777777', 'Synthetic employee', true, 1, 1, now());
+  insert into nohut_private.employee_source_ids(restaurant_id,local_id,employee_id)
+  values (r1, 5, 'b7777777-7777-4777-8777-777777777777');
   insert into nohut_private.pos_tables(restaurant_id, table_id, label, entity_version, source_revision, updated_at) values (r1, tbl, 'Masa 7', 1, 1, now());
   insert into nohut_private.products(restaurant_id, product_id, entity_version, source_revision, updated_at, local_id) values (r1, prd, 1, 1, now(), 42);
   insert into nohut_private.product_versions(restaurant_id, product_id, product_version_id, label_tr, price_kurus, content_sha256, entity_version, source_revision, updated_at, category_key)
@@ -50,6 +54,7 @@ begin
   if (res->'state'->'orders'->0->>'totalCents')::int <> 25100 or (res->'state'->'orders'->0->>'table')::int <> 7 then raise exception 'order shape: %', res; end if;
   if (res->'state'->'orders'->0->'batches'->0->'lines'->0->>'price')::numeric <> 125.5 then raise exception 'line price: %', res; end if;
   if (res->'state'->'localMenu'->0->>'id')::int <> 42 then raise exception 'menu: %', res; end if;
+  if res->'state'->'employees'->0->'id' is distinct from '5'::jsonb then raise exception 'employee local integer mismatch: %', res; end if;
   if res::text like '%phone%' then raise exception 'no contact data may be exposed'; end if;
   -- wrong device / client are refused, not served.
   if public.nohut_staff_state('c1111111-1111-4111-8111-111111111111', 'personel')->>'status' = 'ok' then raise exception 'foreign device served'; end if;
