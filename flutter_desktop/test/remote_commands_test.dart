@@ -221,6 +221,40 @@ void main() {
     expect(orderTotalCents(orders.single), 28000);
   });
 
+  test('cloud payment at revision 0 runs only while the order is as the phone saw it', () {
+    expect(run(envelope('create_order', newOrder(), id: 'cmd_pre_order')).outcome, CommandOutcome.confirmed);
+    final order = asMaps(store.read().data['orders']).single;
+    final id = order['id'] as int;
+    Map<String, dynamic> pay(Map<String, dynamic>? seen, {int amount = 10000}) => {
+      'action': 'pay', 'orderId': id, 'method': 'Kart', 'amountCents': amount, 'confirmed': true,
+      'printReceipt': false, 'expectedRevision': 0, if (seen != null) 'expectedOrder': seen};
+    final seen = {'totalCents': 28000, 'paidCents': 0, 'dueCents': 28000, 'table': 1};
+
+    // No precondition: still a conflict (old behaviour, never a blind write).
+    expect(run(envelope('record_payment', pay(null), id: 'cmd_pre_none')).code, 'conflict');
+    // Wrong table or stale amounts: conflict, nothing paid.
+    expect(run(envelope('record_payment', pay({...seen, 'table': 2}), id: 'cmd_pre_tbl')).code, 'conflict');
+    expect(run(envelope('record_payment', pay({...seen, 'totalCents': 14000, 'dueCents': 14000}), id: 'cmd_pre_old')).code, 'conflict');
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 0);
+
+    // Matching snapshot: paid once.
+    final ok = run(envelope('record_payment', pay(seen), id: 'cmd_pre_ok'));
+    printOnFailure('${ok.code} ${ok.result}');
+    expect(ok.outcome, CommandOutcome.confirmed);
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 10000);
+
+    // A second phone with the same (now stale) snapshot cannot pay again.
+    expect(run(envelope('record_payment', pay(seen), id: 'cmd_pre_twice')).code, 'conflict');
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 10000);
+
+    // Deleting is never rebased.
+    final del = run(envelope('delete_order', {'action': 'delete', 'orderId': id, 'confirmed': true, 'reason': 'x',
+        'expectedRevision': 0, 'expectedOrder': {'totalCents': 28000, 'paidCents': 10000, 'dueCents': 18000}},
+        id: 'cmd_pre_del', grants: const ['orders.edit']));
+    expect(del.outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+  });
+
   test('the acting employee comes from the envelope, not the payload', () {
     final p = newOrder()..['staffId'] = 999;
     final r = run(envelope('create_order', p, employeeId: 2));

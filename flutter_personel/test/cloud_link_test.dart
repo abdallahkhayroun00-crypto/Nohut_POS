@@ -115,6 +115,55 @@ void main() {
     expect((await link.confirmOrder(id))['orderNumber'], '7');
   });
 
+  test('cloud payment carries the order as seen; a POS refusal is shown, not success', () async {
+    final enqueued = <Map>[];
+    var status = 'conflict';
+    final mock = MockClient((r) async {
+      final name = r.url.pathSegments.last;
+      final body = r.body.isEmpty ? {} : jsonDecode(r.body) as Map;
+      switch (name) {
+        case 'login':
+          return http.Response(jsonEncode({'accessToken': 'jwt', 'session': {
+            'status': 'ok', 'username': 'deniz', 'role': 'Personel', 'is_owner': false,
+            'has_pin': true, 'grants': ['tables.view', 'payments.take'], 'employee_id': 5, 'permission_version': 3}}), 200);
+        case 'nohut_staff_state':
+          return http.Response(jsonEncode({'status': 'ok', 'state': {
+            'employees': [{'id': 5, 'name': 'Deniz', 'active': true}],
+            'orders': [{'id': 41, 'source': 'Masa', 'table': 2, 'totalCents': 28000, 'paidCents': 0, 'dueCents': 28000}]}}), 200);
+        case 'nohut_enqueue_command':
+          enqueued.add(body);
+          return http.Response(jsonEncode({'status': 'accepted', 'request_id': body['p_request_id']}), 200);
+        case 'nohut_command_status':
+          return http.Response.bytes(utf8.encode(jsonEncode({'request_id': body['p_request_id'], 'state': status,
+            'result': status == 'confirmed' ? {'ok': true} : {'message': 'Veriler değişti; yenileyip tekrar deneyin'}})), 200,
+            headers: {'content-type': 'application/json; charset=utf-8'});
+      }
+      return http.Response('{}', 404);
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = CloudLink(
+      config: CloudConfig(base: Uri.parse('https://nohut-personel.pages.dev'),
+          supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
+      client: 'personel', store: _Mem(), http: mock)..pollEvery = Duration.zero;
+    final api = NohutApi(client: mock);
+    await api.enableCloud('personel', link: link);
+    await link.login('deniz', '47302');
+    final c = PersonelController(api, StaffNotifications());
+    await c.refreshAfterWrite();
+    final pay = {'requestId': requestId(), 'expectedRevision': 0, 'staffId': 5, 'action': 'pay', 'orderId': 41,
+      'method': 'Kart', 'amountCents': 28000, 'confirmed': true, 'printReceipt': false};
+    expect(await c.orderAction(pay), 'Veriler değişti; yenileyip tekrar deneyin');
+    final sent = enqueued.single['p_payload'] as Map;
+    expect(enqueued.single['p_action'], 'record_payment');
+    expect(sent['expectedOrder'], {'totalCents': 28000, 'paidCents': 0, 'dueCents': 28000, 'table': 2});
+    status = 'confirmed';
+    expect(await c.orderAction({...pay, 'requestId': requestId()}), isNull);
+    // Delete never carries a precondition (the POS never rebases it).
+    await link.enqueue('delete_order', {'requestId': requestId(), 'expectedRevision': 0, 'action': 'delete',
+      'orderId': 41, 'confirmed': true, 'reason': 'x'});
+    expect((enqueued.last['p_payload'] as Map).containsKey('expectedOrder'), false);
+  });
+
   test('Yönetici new device: POS approval, then the POS code finishes the sign-in', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final bodies = <Map>[];

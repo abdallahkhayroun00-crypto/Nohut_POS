@@ -285,6 +285,31 @@ Map<String, dynamic> _cloudOrderRevision(PosStore store, Map<String, dynamic> bo
   return {...body, 'expectedRevision': store.read().revision};
 }
 
+/// Cloud actions on an EXISTING order (payment, split, move, close, edit,
+/// print). The phone cannot know the Windows database revision, so it sends
+/// the order as its cloud snapshot showed it: total, paid and due amounts
+/// (and the table for Masa). Windows runs the action against the current
+/// revision only when that order is still exactly in that state; any other
+/// change in between (another payment, new items, a move) stays a conflict.
+/// Deleting an order is never rebased.
+const _orderPreconditionRoutes = {'record_payment', 'split_bill', 'move_order', 'close_order',
+  'mark_delivered', 'edit_order_line', 'print_payment_receipt'};
+
+Map<String, dynamic> _cloudActionRevision(PosStore store, String type, Map<String, dynamic> body) {
+  final expected = body.remove('expectedOrder');
+  if (body['expectedRevision'] != 0 || !_orderPreconditionRoutes.contains(type)) return body;
+  if (expected is! Map || body['orderId'] is! int) return body;
+  final total = expected['totalCents'], paid = expected['paidCents'], due = expected['dueCents'];
+  if (total is! int || paid is! int || due is! int) return body;
+  final current = store.read();
+  final order = mutableOrder(current.data, body['orderId'] as int);
+  if (order == null) return body;
+  final now = Map<String, dynamic>.from(order);
+  if (orderTotalCents(now) != total || orderPaidCents(now) != paid || orderDueCents(now) != due) return body;
+  if (order['source'] == 'Masa' && expected.containsKey('table') && expected['table'] != order['table']) return body;
+  return {...body, 'expectedRevision': current.revision};
+}
+
 /// Pure decision + execution for one envelope. Never throws for bad input:
 /// every problem becomes a `rejected`/`expired`/`conflict` result. Commands
 /// with external side effects need [executeRemoteCommandAsync].
@@ -320,7 +345,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
           'requestId': body['requestId'], 'action': c.type,
           'data': {...body}..remove('requestId')..remove('staffId'),
           'actor': '${c.employee['name'] ?? 'Yönetici'} (Yönetici, bulut)'}),
-      _ => submitStaffAction(store, body),
+      _ => submitStaffAction(store, _cloudActionRevision(store, c.type, body)),
     }, guard: executionGuard);
     return RemoteCommandResult(CommandOutcome.confirmed, 'ok', Map<String, dynamic>.from(result));
   } on WorkforceConflict catch (e) {
