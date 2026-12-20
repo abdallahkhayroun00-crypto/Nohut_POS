@@ -8,9 +8,15 @@ library;
 import 'package:flutter/material.dart';
 
 class DeviceLinkRequest {
-  DeviceLinkRequest({required this.id, required this.username, required this.role, required this.label, this.requestedAt});
+  DeviceLinkRequest({required this.id, required this.username, required this.role, required this.label,
+      this.requestedAt, this.kind = 'account'});
   final String id, username, role, label;
   final DateTime? requestedAt;
+  /// 'account': a new person. 'device': a Yönetici / the owner on a new
+  /// phone. 'pin_reset': the same, choosing a new PIN (owner 2026-12-20).
+  /// For device kinds the POS shows a one-time code after Onayla.
+  final String kind;
+  bool get isDevice => kind == 'device' || kind == 'pin_reset';
 
   static DeviceLinkRequest? fromJson(Map<String, dynamic> j) {
     final id = j['requestId'], user = j['username'];
@@ -21,6 +27,7 @@ class DeviceLinkRequest {
       role: j['role'] == 'Yönetici' ? 'Yönetici' : 'Personel',
       label: '${j['label'] ?? ''}',
       requestedAt: DateTime.tryParse('${j['requestedAt']}')?.toLocal(),
+      kind: const {'device', 'pin_reset'}.contains(j['kind']) ? '${j['kind']}' : 'account',
     );
   }
 }
@@ -79,11 +86,17 @@ class _DeviceApprovalDialogState extends State<DeviceApprovalDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(r.username, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text('${r.role} olarak giriş istiyor'
+          Text('${r.isDevice ? (r.kind == 'pin_reset' ? 'Yönetici · yeni cihaz ve yeni PIN' : 'Yönetici · yeni cihaz') : '${r.role} olarak giriş istiyor'}'
               '${r.label.isEmpty ? '' : ' · ${r.label}'}'
               '${when.isEmpty ? '' : ' · $when'}',
               style: TextStyle(color: muted)),
           const SizedBox(height: 18),
+          if (r.isDevice)
+            Text('Onaylarsanız bu ekranda 6 haneli bir kod çıkar. Kişi o kodu telefonuna yazınca giriş tamamlanır. '
+                'Tanımıyorsanız Reddet’e basın.',
+                key: const ValueKey('device-approval-code-note'),
+                style: TextStyle(color: muted, fontSize: 12.5))
+          else ...[
           DropdownButtonFormField<String>(
             key: const ValueKey('device-approval-role'),
             initialValue: role,
@@ -106,6 +119,7 @@ class _DeviceApprovalDialogState extends State<DeviceApprovalDialog> {
           Text('Tanımıyorsanız Reddet’e basın. Onaylanan kişi bu yetkiyle her yerden '
               'kullanıcı adı ve PIN ile girer.',
               style: TextStyle(color: muted, fontSize: 12.5)),
+          ],
         ]),
       ),
       actions: [
@@ -121,11 +135,38 @@ class _DeviceApprovalDialogState extends State<DeviceApprovalDialog> {
         ),
         FilledButton.icon(
           key: const ValueKey('device-approval-approve'),
-          onPressed: () => Navigator.pop(context, DeviceLinkDecision.approve(role, employee)),
+          onPressed: () => Navigator.pop(context, r.isDevice
+              ? const DeviceLinkDecision.approve(null, null)
+              : DeviceLinkDecision.approve(role, employee)),
           icon: const Icon(Icons.check),
           label: const Text('Onayla'),
         ),
       ],
+    );
+  }
+}
+
+/// After "Onayla" on a Yönetici device request: the one-time code the person
+/// types on the phone (valid 10 minutes, 5 tries). Shown once, never stored.
+class DeviceCodeDialog extends StatelessWidget {
+  const DeviceCodeDialog({super.key, required this.username, required this.code});
+  final String username, code;
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return AlertDialog(
+      key: const ValueKey('device-code-dialog'),
+      title: Text('$username onaylandı'),
+      content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Telefona bu kodu yazın:'),
+        const SizedBox(height: 14),
+        SelectableText('${code.substring(0, 3)} ${code.substring(3)}',
+            key: const ValueKey('device-code-value'),
+            style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 6)),
+        const SizedBox(height: 10),
+        Text('10 dakika geçerli · 5 deneme hakkı', style: TextStyle(color: muted)),
+      ])),
+      actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Tamam'))],
     );
   }
 }
