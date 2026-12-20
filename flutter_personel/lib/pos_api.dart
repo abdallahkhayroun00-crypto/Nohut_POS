@@ -681,7 +681,14 @@ class PersonelController extends ChangeNotifier {
     ++_refreshGeneration;
     notifyListeners();
     try {
-      final result = await send();
+      var result = await send();
+      if (api.cloudMode && result['pending'] == true && result['requestId'] is String) {
+        // Wait for Nohut POS like an order does; a POS refusal (for example
+        // "Veriler değişti") comes back as its message, never as success.
+        try {
+          result = await api.cloud!.confirmOrder(result['requestId'] as String);
+        } on CloudCommandException catch (_) {}
+      }
       await refreshAfterWrite();
       if (result['pending'] == true) return 'İşlem kasaya iletildi; henüz onaylanmadı. Tekrar göndermeden kontrol edin.';
       return null;

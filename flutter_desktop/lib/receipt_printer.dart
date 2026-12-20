@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 
@@ -177,7 +178,42 @@ class ReceiptPrinter {
   }
 }
 
+/// Prints [text]. When the Windows driver reports (before printing anything)
+/// that it prints shorter pages than the fiş, the fiş is split into parts that
+/// fit and sent again once. Nothing has come out of the printer at that point.
 Future<void> windowsPrint(String text, String printer, {Map? settings}) async {
+  try {
+    await _windowsPrintOnce(text, printer, settings: settings);
+  } on FormatException catch (e) {
+    final limit = driverPartLimitMm(e.message);
+    if (limit == null) rethrow;
+    if (limit < ReceiptSplit.minMm) {
+      throw FormatException(
+        'Yazıcı sürücüsü en fazla $limit mm uzunlukta sayfa basıyor. '
+        'Ayarlar › Yazıcı › Yazdırma yöntemi: ESC/POS seçin.',
+      );
+    }
+    final current = (settings?['receiptMaxPartMm'] as num?)?.toDouble() ?? ReceiptSplit.defaultMaxPartMm;
+    final retry = {...?settings, 'receiptSplitLong': true,
+      'receiptMaxPartMm': math.min(current, limit.toDouble()).floorToDouble()};
+    try {
+      await _windowsPrintOnce(text, printer, settings: retry);
+    } on FormatException catch (again) {
+      if (driverPartLimitMm(again.message) == null) rethrow;
+      throw const FormatException('Fiş yazıcı sürücüsünün sayfa boyuna sığmadı. '
+          'Ayarlar › Yazıcı › Uzun fişi böl: parça uzunluğunu düşürün ya da ESC/POS seçin.');
+    }
+  }
+}
+
+/// The page length the driver accepts, from the preflight marker, or null.
+@visibleForTesting
+int? driverPartLimitMm(String message) {
+  final m = RegExp(r'NOHUT_MAX_PART_MM=(-?\d+)').firstMatch(message);
+  return m == null ? null : int.tryParse(m.group(1)!);
+}
+
+Future<void> _windowsPrintOnce(String text, String printer, {Map? settings}) async {
   if (nohutTestBuild) throw const TestBuildBlocked('yazdırma');
   if (!Platform.isWindows) {
     throw const FormatException('Windows yazıcısı gerekir');

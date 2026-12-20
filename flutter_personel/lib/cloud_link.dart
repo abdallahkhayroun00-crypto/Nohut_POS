@@ -191,6 +191,16 @@ class CloudLink {
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
+    _orderSeen
+      ..clear()
+      ..addAll({
+        for (final raw in s['orders'] as List)
+          if (raw is Map && raw['id'] is int && raw['totalCents'] is int && raw['paidCents'] is int && raw['dueCents'] is int)
+            raw['id'] as int: {
+              'totalCents': raw['totalCents'], 'paidCents': raw['paidCents'], 'dueCents': raw['dueCents'],
+              if (raw['source'] == 'Masa' && raw['table'] is int) 'table': raw['table'],
+            },
+      });
     return {'revision': 0, 'state': s, 'serverId': 'cloud'};
   }
 
@@ -222,6 +232,12 @@ class CloudLink {
           client: client, permissionVersion: i.permissionVersion ?? 0);
     });
 
+  /// Each open order as the last cloud snapshot showed it. Sent with an
+  /// action on that order so the POS runs it only if nothing changed since.
+  final _orderSeen = <int, Json>{};
+  static const _orderActions = {'record_payment', 'split_bill', 'move_order', 'close_order',
+    'mark_delivered', 'edit_order_line', 'print_payment_receipt'};
+
   final _requestIds = <String, String>{};
   /// One stable UUID per screen-level request id, so a retry after a lost
   /// reply is the same cloud command and Windows records it once.
@@ -237,6 +253,10 @@ class CloudLink {
         final time = (body['customer'] as Map)['time'];
         body['customer'] = {if (time is String && time.isNotEmpty) 'time': time};
       }
+    }
+    if (_orderActions.contains(action) && body['orderId'] is int) {
+      final seen = _orderSeen[body['orderId']];
+      if (seen != null) body['expectedOrder'] = {...seen};
     }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {
