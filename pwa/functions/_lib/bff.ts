@@ -241,7 +241,12 @@ export class LoginBff {
     const password = String(body.password ?? '');
     const code = String(body.code ?? '');
     const pin = String(body.pin ?? '');
-    if (client !== 'yonetici' || !this.ownerAlias(String(body.username ?? '')) ||
+    // The owner's own username (e.g. omer1) also opens this form; the
+    // account is still checked against NOHUT_OWNER_USER_ID below.
+    const named = String(body.username ?? '').trim().toLowerCase();
+    const ownerName = this.ownerAlias(named) || (USERNAME.test(named) &&
+      String((await this.anonRpc('nohut_link_username_status', { p_username: named }).catch(() => null))?.status) === 'owner');
+    if (client !== 'yonetici' || !ownerName ||
         !password || password.length > 512 || !/^[0-9]{6}$/.test(code) || !/^[0-9]{5}$/.test(pin))
       throw new BffError(401, 'invalid_credentials');
     const throttleKey = 'owner-login|' + alias;
@@ -362,6 +367,14 @@ export class LoginBff {
       t = await this.passwordTokens(username, password, ip);
     } catch (e) {
       if (!(e instanceof BffError) || e.status !== 401) throw e;
+      // Owner 2026-12-20: an existing account whose PIN did not match must
+      // never get a second account with the same name (omer1 is the owner's
+      // account; a duplicate could not be approved and the phone waited).
+      const known = await this.anonRpc('nohut_link_username_status', { p_username: username });
+      const status = String(known?.status ?? '');
+      if (status === 'owner') throw new BffError(401, 'owner_setup_required');
+      if (status === 'member' || status === 'inactive') throw new BffError(401, 'invalid_credentials');
+      if (status !== 'new' && status !== 'pending') throw new BffError(503, 'unavailable');
       const created = await this.anonRpc('nohut_link_create_account', { p_username: username, p_password: password });
       if (created === 'too_many_attempts') throw new BffError(429, 'too_many_attempts');
       // 'taken': the username exists and this PIN is not its PIN.

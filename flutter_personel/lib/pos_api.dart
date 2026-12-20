@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'cloud_link.dart';
+import 'cloud_work.dart' show cloudWork;
 import 'expense_drafts.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -315,6 +316,8 @@ class NohutApi {
   Future<(int, Json)> work(String method, String path,
       {Map<String, String>? query, Json? body}) async {
     if (!paired) throw const FormatException('Önce cihazı eşleştirin.');
+    // Cloud app: there is no Windows address here (owner 2026-12-20).
+    if (cloudMode) return cloudWork(cloud!, method, path, query: query, body: body);
     final uri = Uri.parse(host!).replace(path: '/api/work/$path',
         queryParameters: {'client': 'personel', ...?query});
     final response = method == 'GET'
@@ -335,6 +338,9 @@ class NohutApi {
   /// and binds every edit to the draft it was based on; no keys on the phone.
   Future<(int, Json)> menu(String method, String path, {Json? body}) async {
     if (!paired) throw const FormatException('Önce cihazı eşleştirin.');
+    if (cloudMode) {
+      throw const FormatException('QR Menü Yönetimi bulutta Yönetici bölümünden veya restoran Wi-Fi’sinden yapılır.');
+    }
     final uri = Uri.parse(host!).replace(path: '/api/menu/$path',
         queryParameters: method == 'GET' ? {'client': 'personel'} : null);
     final response = method == 'GET'

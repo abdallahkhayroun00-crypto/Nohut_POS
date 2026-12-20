@@ -612,16 +612,27 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         builder: (_) => DeviceApprovalDialog(request: request, employees: employees),
       );
       if (choice == null) return; // Sonra: asked again after a restart.
-      final status = await transport.decideLink(request.id,
-          approve: choice.approve, role: choice.role, employeeId: choice.employeeId);
+      String status;
+      try {
+        status = await transport.decideLink(request.id,
+            approve: choice.approve, role: choice.role, employeeId: choice.employeeId);
+      } catch (_) {
+        // Owner 2026-12-20: Onayla failed silently and the phone kept
+        // waiting. Say so and ask again on the next tick.
+        status = 'failed';
+      }
       if (!mounted) return;
       _notify(switch (status) {
         'approved' => '${request.username} onaylandı. Telefonda giriş birkaç saniye içinde açılır.',
         'rejected' => '${request.username} reddedildi.',
         'employee_already_linked' => 'Bu çalışan başka bir hesaba bağlı. Çalışan seçmeden onaylayın.',
+        'username_taken' => '${request.username} adı zaten bir hesapta. Bu isteği reddedin; o kişi kendi PIN’iyle girer.',
+        'failed' => 'Cihaz onayı kaydedilemedi. Birkaç saniye sonra tekrar sorulacak.',
         _ => 'Cihaz onayı kaydedilemedi ($status).',
       }, error: status != 'approved' && status != 'rejected');
-      if (status == 'employee_already_linked') _linkSeen.remove(request.id);
+      if (status == 'employee_already_linked' || status == 'failed' || status == 'username_taken') {
+        _linkSeen.remove(request.id);
+      }
     } finally {
       _linkDialogOpen = false;
     }

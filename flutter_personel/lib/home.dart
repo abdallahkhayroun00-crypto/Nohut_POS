@@ -1144,7 +1144,8 @@ class _StaffHomeState extends State<StaffHome> {
           ],
           // With the explicit grant the signed-in person submits to Windows
           // (own entries only); otherwise the existing paired outbox stays.
-          if (canSubmitExpenses(c.api))
+          // Hızlı Gider is written by Windows over the restaurant Wi-Fi only.
+          if (canSubmitExpenses(c.api) && !_cloud)
             ListTile(key: const ValueKey('open-staff-expense'),
               leading: const Icon(Icons.account_balance_wallet_outlined), title: const Text('Hızlı Gider'),
               subtitle: const Text('Alışveriş gideri ekle · kendi kayıtlarım'),
@@ -1164,7 +1165,18 @@ class _StaffHomeState extends State<StaffHome> {
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
       ],
-      if (!widget.ownerMode) ...[
+      // Cloud app (owner 2026-12-20): these three pages read the Windows POS
+      // over the restaurant Wi-Fi; in the cloud they only showed an error.
+      if (!widget.ownerMode && _cloud) ...[
+        const NohutSection('Müşteri'),
+        Card(child: ListTile(
+          key: const ValueKey('more-cloud-lan-note'),
+          leading: const Icon(Icons.wifi_outlined),
+          title: const Text('Geri Bildirimler, Google ve QR Menü'),
+          subtitle: const Text('Yönetici bölümünde veya restoran Wi-Fi’sinde açılır.'),
+        )),
+      ],
+      if (!widget.ownerMode && !_cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: Column(children: [
           ListTile(

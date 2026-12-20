@@ -109,6 +109,10 @@ class _WorkPageState extends State<WorkPage> {
         ids.done(body);
         HapticFeedback.lightImpact();
         await _load();
+        // Cloud: the Nohut POS saves it within seconds; show it then.
+        if (b['queued'] == true) {
+          Future.delayed(const Duration(seconds: 8), () { if (mounted) _load(); });
+        }
         return null;
       }
       if (st == 409 && b['error'] == 'overlap' && mounted) {

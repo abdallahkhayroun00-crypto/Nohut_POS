@@ -1,3 +1,4 @@
+import 'requests_page.dart' show linkDecisionText;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -623,12 +624,7 @@ class _WithApprovalsState extends State<_WithApprovals> {
     setState(() { _busy = true; _note = null; });
     try {
       final status = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
-      _note = switch (status) {
-        'approved' => '${r['username']} onaylandı.',
-        'rejected' => '${r['username']} reddedildi.',
-        'forbidden' => 'Yönetici yetkisini yalnızca işletme sahibi veya bir Yönetici verebilir.',
-        _ => 'Kaydedilemedi ($status).',
-      };
+      _note = linkDecisionText(status, '${r['username']}');
     } catch (_) {
       _note = 'Bağlantı yok, tekrar deneyin.';
     } finally {
