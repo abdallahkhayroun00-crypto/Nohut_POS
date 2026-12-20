@@ -34,7 +34,7 @@ import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'shifts.dart';
-import 'workforce.dart' show applyWorkCommand, applyPlanCommand, WorkforceConflict, OverlapWarning;
+import 'workforce.dart' show applyWorkCommand, applyPlanCommand, submitWeek, WorkforceConflict, OverlapWarning;
 import 'staff_commands.dart';
 import 'trendyol_go_readonly.dart';
 
@@ -97,6 +97,11 @@ const _routes = <String, _Route>{
   // Manual workforce operations; cloud admission is a separate review gate.
   'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}),
   'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}),
+  // Owner 2026-12-20 ("full from cloud"): the rest of Mesai/Vardiya.
+  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}),
+  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}),
+  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}),
+  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
@@ -212,9 +217,13 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   final employee = asMaps(state['employees']).where((e) => e['id'] == employeeId && e['active'] == true).firstOrNull;
   if (employeeId is! int || employee == null) return reject('actor_inactive', 'Personel hesabı aktif değil');
 
+  if (route.kind == 'weekSubmit' && payload.keys.any((k) => !const {'action', 'weekStart', 'noWork'}.contains(k))) {
+    return reject('invalid_request', 'Haftalık gönderim içeriği geçersiz');
+  }
   if (route.kind == 'manualWork' || route.kind == 'manualPlan') {
     final allowedKeys = {'action', 'date', 'start', 'end', 'note', 'id', 'expectedUpdatedAt',
-      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap']};
+      if (route.kind == 'manualWork') 'reason',
+      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap', 'fromWeekStart', 'toWeekStart']};
     if (payload.keys.any((k) => !allowedKeys.contains(k)) ||
         (payload['id'] != null && (payload['id'] is! String || payload['expectedUpdatedAt'] is! String))) {
       return reject('invalid_request', 'Manuel kayıt içeriği geçersiz');
@@ -289,6 +298,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
           actorName: '${c.employee['name']}', now: now),
       'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
           actorName: '${c.employee['name']}', manager: false, now: now),
+      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: now),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeGeneric' => FinanceSyncServer.managerWrite(store, {
