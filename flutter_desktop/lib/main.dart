@@ -613,15 +613,24 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       );
       if (choice == null) return; // Sonra: asked again after a restart.
       String status;
+      String? code;
       try {
-        status = await transport.decideLink(request.id,
+        final answer = await transport.decideLinkDetail(request.id,
             approve: choice.approve, role: choice.role, employeeId: choice.employeeId);
+        status = '${answer['status']}';
+        final c = answer['code'];
+        if (c is String && RegExp(r'^[0-9]{6}$').hasMatch(c)) code = c;
       } catch (_) {
         // Owner 2026-12-20: Onayla failed silently and the phone kept
         // waiting. Say so and ask again on the next tick.
         status = 'failed';
       }
       if (!mounted) return;
+      if (status == 'approved' && code != null) {
+        await showDialog<void>(context: context, barrierDismissible: false,
+            builder: (_) => DeviceCodeDialog(username: request.username, code: code!));
+        return;
+      }
       _notify(switch (status) {
         'approved' => '${request.username} onaylandı. Telefonda giriş birkaç saniye içinde açılır.',
         'rejected' => '${request.username} reddedildi.',

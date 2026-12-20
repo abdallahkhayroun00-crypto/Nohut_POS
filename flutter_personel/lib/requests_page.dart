@@ -18,7 +18,13 @@ import 'style.dart';
 typedef Json = Map<String, dynamic>;
 
 /// Turkish text for a decide result (shared by the page and the banner).
+/// Owner 2026-12-20: Yönetici access and a Yönetici's new device are
+/// approved only on the Nohut POS (which then shows a one-time code).
+bool posOnlyRequest(Map<String, dynamic> r) =>
+    '${r['kind'] ?? 'account'}' != 'account' || r['role'] == 'Yönetici';
+
 String linkDecisionText(String status, String username) => switch (status) {
+      'pos_only' => 'Yönetici girişini yalnız Nohut POS onaylar.',
       'approved' => '$username onaylandı. Telefonda giriş birkaç saniye içinde açılır.',
       'rejected' => '$username reddedildi.',
       'forbidden' => 'Yönetici yetkisini yalnızca işletme sahibi veya bir Yönetici verebilir.',
@@ -164,13 +170,20 @@ class _RequestsPageState extends State<RequestsPage> {
             const NohutPill('Bekliyor', tone: NohutTone.warning),
           ]),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey('request-role-$id'),
-            initialValue: const ['Personel', 'Müdür', 'Yönetici'].contains(role) ? role : 'Personel',
-            decoration: const InputDecoration(labelText: 'Yetki', isDense: true),
-            items: [for (final x in const ['Personel', 'Müdür', 'Yönetici']) DropdownMenuItem(value: x, child: Text(x))],
-            onChanged: working ? null : (v) => setState(() => roles[id] = v ?? role),
-          ),
+          if (posOnlyRequest(r))
+            Text(r['kind'] == 'pin_reset' || r['kind'] == 'device'
+                ? 'Yeni Yönetici cihazı: yalnız Nohut POS onaylar ve giriş kodunu gösterir.'
+                : 'Yönetici yetkisini yalnız Nohut POS verir. Buradan yalnız reddedebilirsiniz.',
+                key: ValueKey('request-pos-only-$id'),
+                style: TextStyle(color: nc.muted, fontSize: 13))
+          else
+            DropdownButtonFormField<String>(
+              key: ValueKey('request-role-$id'),
+              initialValue: const ['Personel', 'Müdür'].contains(role) ? role : 'Personel',
+              decoration: const InputDecoration(labelText: 'Yetki', isDense: true),
+              items: [for (final x in const ['Personel', 'Müdür']) DropdownMenuItem(value: x, child: Text(x))],
+              onChanged: working ? null : (v) => setState(() => roles[id] = v ?? role),
+            ),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: OutlinedButton(
@@ -178,7 +191,7 @@ class _RequestsPageState extends State<RequestsPage> {
               onPressed: working ? null : () => _decide(r, false),
               child: const Text('Reddet'))),
             const SizedBox(width: 10),
-            Expanded(child: FilledButton.icon(
+            if (!posOnlyRequest(r)) Expanded(child: FilledButton.icon(
               key: ValueKey('request-approve-$id'),
               onPressed: working ? null : () => _decide(r, true),
               icon: working

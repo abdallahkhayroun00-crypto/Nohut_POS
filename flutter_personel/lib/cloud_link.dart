@@ -100,8 +100,17 @@ class CloudLink {
 
   /// One-app sign-in. Returns false while the POS / a Yönetici phone has not
   /// approved this new username yet (poll [joinStatus]).
-  Future<bool> join(String username, String pin) => _joined(() => session.join(username, pin));
-  Future<bool> joinStatus(String username, String pin) => _joined(() => session.joinStatus(username, pin));
+  Future<bool> join(String username, String pin) {
+    deviceApproval = false;
+    codeRequired = false;
+    return _joined(() => session.join(username, pin));
+  }
+  Future<bool> joinStatus(String username, String pin, {String? code}) =>
+      _joined(() => session.joinStatus(username, pin, device: deviceApproval, code: code));
+
+  /// Last pending answer: a Yönetici / owner new-device approval (no session
+  /// yet), and whether the POS approved and its code is needed now.
+  bool deviceApproval = false, codeRequired = false;
 
   Future<bool> _joined(Future<AuthOutcome> Function() call) async {
     var out = await call();
@@ -113,7 +122,9 @@ class CloudLink {
       case AuthOk(:final session):
         await _remember(session);
         return true;
-      case AuthPending():
+      case AuthPending(:final device, codeRequired: final needCode):
+        deviceApproval = deviceApproval || device;
+        codeRequired = needCode;
         return false;
       case AuthRefused(:final code):
         throw FormatException(authMessage(code));

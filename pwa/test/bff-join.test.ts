@@ -15,6 +15,7 @@ function fake() {
   const calls: { path: string; auth: string }[] = [];
   const owners = new Set<string>(); // owner usernames (provider e-mail elsewhere)
   let n = 0, pinSet: string | null = null, deviceOwner: string | null = null;
+  const device = { state: 'none', password: '', ownerEmail: 'synthetic-owner@example.invalid', requests: [] as any[] };
   const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
   const tokens = (email: string) => {
     n++;
@@ -50,6 +51,21 @@ function fake() {
       if (st === 'approved') return ok({ status: 'member', role: 'Personel' });
       return ok({ status: st === 'pending' ? 'pending' : 'new' });
     }
+    if (path === '/rest/v1/rpc/nohut_device_request') {
+      device.requests.push(body);
+      if (device.state === 'none') device.state = 'pending';
+      device.password = body.p_password;
+      return ok({ status: device.state === 'approved' ? 'code_required' : device.state === 'confirmed' ? 'trusted' : device.state });
+    }
+    if (path === '/rest/v1/rpc/nohut_device_request_status') {
+      if (body.p_password !== device.password) return ok({ status: 'not_found' });
+      if (device.state !== 'approved') return ok({ status: device.state });
+      if (!body.p_code) return ok({ status: 'code_required' });
+      if (body.p_code !== '204913') return ok({ status: 'wrong_code' });
+      device.state = 'confirmed';
+      accounts.set(device.ownerEmail, body.p_password); // pin_reset: the PIN becomes the sign-in
+      return ok({ status: 'confirmed' });
+    }
     if (path === '/rest/v1/rpc/nohut_link_request') {
       if (!who) return ok({ message: 'not_authenticated' }, 403);
       if (!state.has(who)) state.set(who, 'pending');
@@ -63,7 +79,7 @@ function fake() {
     if (path === '/rest/v1/rpc/nohut_whoami') return ok({ status: 'ok', username: who.split('@')[0], role: 'Personel', has_pin: pinSet != null, grants: [] });
     return ok({}, 404);
   };
-  return { fetcher, calls, state, accounts, owners, pin: () => pinSet };
+  return { fetcher, calls, state, accounts, owners, device, pin: () => pinSet };
 }
 
 function req(action: string, body: Record<string, unknown>, cookie?: string, client = 'personel') {
@@ -118,14 +134,47 @@ describe('join: username + PIN with approval', () => {
     expect(await wrong.json()).toEqual({ error: 'invalid_credentials' });
   });
 
-  it('the owner name never gets a second account: it goes to the owner form (omer1, 2026-12-20)', async () => {
+  it('owner on a new device: POS Onayla, then the POS code; no password form (2026-12-20)', async () => {
     const f = fake();
     f.owners.add('omer1');
-    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    f.state.set('synthetic-owner@example.invalid', 'approved'); // the owner is a member
+    const ownerEnv = { ...env, NOHUT_OWNER_EMAIL: 'synthetic-owner@example.invalid' };
+    const bff = new LoginBff(ownerEnv, f.fetcher, new Throttle());
     const r = await bff.handle(req('join', { username: 'omer1', pin: '48263' }, undefined, 'yonetici'), 'join');
-    expect(r.status).toBe(401);
-    expect(await r.json()).toEqual({ error: 'owner_setup_required' });
+    expect(r.status).toBe(202);
+    expect(await r.json()).toEqual({ pending: true, device: true });
+    expect(r.headers.get('Set-Cookie')).toBeNull(); // no session before the POS
     expect(f.calls.some((c) => c.path.endsWith('nohut_link_create_account'))).toBe(false);
+    expect(f.calls.some((c) => c.path.endsWith('nohut_register_device'))).toBe(false);
+    expect(f.device.requests[0].p_password).toBe(await pinPassword('48263', 'omer1'));
+    const poll = (code?: string) => bff.handle(req('join-status',
+      { username: 'omer1', pin: '48263', device: true, ...(code ? { code } : {}) }, undefined, 'yonetici'), 'join-status');
+    expect((await poll()).status).toBe(202);
+    f.device.state = 'approved'; // Onayla on the Nohut POS
+    const ask = await poll();
+    expect(await ask.json()).toEqual({ pending: true, device: true, codeRequired: true });
+    const wrong = await poll('111111');
+    expect(wrong.status).toBe(403);
+    expect(await wrong.json()).toEqual({ error: 'wrong_code' });
+    const done = await poll('204913');
+    expect(done.status).toBe(200);
+    expect((await done.json()).session.username).toBe('synthetic-owner');
+    expect(f.pin()).toBe('48263');
+    // The owner signs in with the configured provider e-mail, never a client value.
+    const grant = f.calls.filter((c) => c.path === '/auth/v1/token?grant_type=password');
+    expect(grant.length).toBe(1);
+  });
+
+  it('another phone (wrong PIN) cannot read or confirm the request', async () => {
+    const f = fake();
+    f.owners.add('omer1');
+    const bff = new LoginBff({ ...env, NOHUT_OWNER_EMAIL: 'synthetic-owner@example.invalid' }, f.fetcher, new Throttle());
+    await bff.handle(req('join', { username: 'omer1', pin: '48263' }, undefined, 'yonetici'), 'join');
+    f.device.state = 'approved';
+    const other = await bff.handle(req('join-status', { username: 'omer1', pin: '11111', device: true, code: '204913' }, undefined, 'yonetici'), 'join-status');
+    expect(other.status).toBe(403);
+    expect(await other.json()).toEqual({ error: 'code_expired' });
+    expect(f.device.state).toBe('approved');
   });
 
   it('a member whose PIN does not match gets "wrong PIN", not a new account', async () => {

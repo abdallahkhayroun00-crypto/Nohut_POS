@@ -47,7 +47,12 @@ class AuthOk extends AuthOutcome {
 /// New username: the account waits for approval on the Nohut POS or a
 /// Yönetici phone (BFF 202). The refresh cookie is kept for polling.
 class AuthPending extends AuthOutcome {
-  const AuthPending();
+  const AuthPending({this.device = false, this.codeRequired = false});
+  /// Yönetici / owner new device (owner 2026-12-20): no session yet; the
+  /// phone polls with the PIN and, after "Onayla" on the POS, types the code.
+  final bool device;
+  /// The POS approved; the 6-digit code it shows is needed now.
+  final bool codeRequired;
 }
 
 class AuthRefused extends AuthOutcome {
@@ -64,7 +69,10 @@ const authMessages = <String, String>{
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
-  'link_rejected': 'Giriş isteği reddedildi. Aynı kullanıcı adı ve PIN ile 2 dakika sonra yeniden onay isteyebilirsiniz; işletme sahibi mevcut hesabıyla giriş yapmalıdır.',
+  'link_rejected': 'Giriş isteği reddedildi. Aynı kullanıcı adı ve PIN ile 2 dakika sonra yeniden onay isteyebilirsiniz.',
+  'wrong_code': 'Kod hatalı. Nohut POS ekranındaki 6 haneli kodu girin.',
+  'code_expired': 'Kodun süresi doldu veya çok fazla deneme yapıldı. Yeniden giriş yapıp tekrar onay isteyin.',
+  'device_approval_required': 'Bu yeni cihaz için Nohut POS onayı gerekli. Yeniden giriş yapın.',
   'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
@@ -152,7 +160,9 @@ class CloudSession {
       } else {
         await _takeCookie(response.headers['set-cookie']);
       }
-      if (response.statusCode == 202 && data['pending'] == true) return const AuthPending();
+      if (response.statusCode == 202 && data['pending'] == true) {
+        return AuthPending(device: data['device'] == true, codeRequired: data['codeRequired'] == true);
+      }
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
         if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
@@ -212,9 +222,10 @@ class CloudSession {
 
   /// Polls a pending join with the refresh cookie; the PIN is needed only to
   /// finish the sign-in once approved.
-  Future<AuthOutcome> joinStatus(String username, String pin) {
+  Future<AuthOutcome> joinStatus(String username, String pin, {bool device = false, String? code}) {
     deviceUser = username.trim().toLowerCase();
-    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
+    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': _label,
+      if (device) 'device': true, if (code != null && code.isNotEmpty) 'code': code.trim()});
   }
 
   Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
