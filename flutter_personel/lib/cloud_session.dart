@@ -82,6 +82,20 @@ const authMessages = <String, String>{
   'not_configured': 'Bulut bağlantısı yapılandırılmadı.',
   'unavailable': 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
 };
+/// Why the last cloud call did not get an answer (shown under "Sunucuya
+/// ulaşılamadı" so a phone screenshot tells network, TLS, storage and a
+/// non-JSON page apart). No token, PIN or body of a request is kept.
+String? lastCloudFailure;
+
+String _failure(Object e, [int? status, String? body]) {
+  final kind = e.runtimeType.toString();
+  var text = e is FormatException && status != null
+      ? 'HTTP $status: ${(body ?? '').replaceAll(RegExp(r'\s+'), ' ').trim()}'
+      : '$kind: $e';
+  if (text.length > 160) text = '${text.substring(0, 160)}…';
+  return text;
+}
+
 String authMessage(String code) => authMessages[code] ?? 'İşlem tamamlanamadı.';
 
 class CloudSession {
@@ -140,6 +154,8 @@ class CloudSession {
   }
 
   Future<AuthOutcome> _call(String action, Map<String, Object?> body, {bool bearer = false}) async {
+    int? status;
+    String? raw;
     try {
       final cookie = await store.read(_cookieKey);
       final response = await _http
@@ -154,6 +170,8 @@ class CloudSession {
             body: jsonEncode({'deviceId': await deviceId(), 'client': client, ...body}),
           )
           .timeout(const Duration(seconds: 20));
+      status = response.statusCode;
+      raw = response.body;
       final data = response.body.isEmpty ? <String, dynamic>{} : (jsonDecode(response.body) as Map).cast<String, dynamic>();
       if (browserCookie) {
         if (response.statusCode == 200 || response.statusCode == 202) await store.write(_cookieKey, '1');
@@ -178,7 +196,8 @@ class CloudSession {
         return AuthOk(CloudSessionInfo.fromJson((data['session'] as Map).cast<String, dynamic>()), token);
       }
       return AuthOk(CloudSessionInfo.fromJson(((data['session'] ?? const {'status': 'ok'}) as Map).cast<String, dynamic>()), _access);
-    } on Object {
+    } on Object catch (e) {
+      lastCloudFailure = _failure(e, status, raw);
       return const AuthRefused('unavailable', 0);
     }
   }
@@ -203,9 +222,13 @@ class CloudSession {
           )
           .timeout(const Duration(seconds: 15));
       if (response.statusCode == 429) return const {'status': 'too_many_attempts'};
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        lastCloudFailure = 'HTTP ${response.statusCode} (check)';
+        return null;
+      }
       return (jsonDecode(response.body) as Map).cast<String, dynamic>();
-    } on Object {
+    } on Object catch (e) {
+      lastCloudFailure = _failure(e);
       return null;
     }
   }

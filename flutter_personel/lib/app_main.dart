@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'cloud_link.dart';
-import 'cloud_session.dart' show authMessage;
+import 'cloud_session.dart' show authMessage, lastCloudFailure;
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
 import 'pos_api.dart' show StaffNotifications;
@@ -358,8 +358,13 @@ class _SignInWithNote extends StatelessWidget {
             child: Row(children: [
               Icon(Icons.info_outline, color: scheme.onErrorContainer),
               const SizedBox(width: 10),
-              Expanded(child: Text(note!, key: const ValueKey('sign-in-note'),
-                  style: TextStyle(color: scheme.onErrorContainer, fontWeight: FontWeight.w700))),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(note!, key: const ValueKey('sign-in-note'),
+                    style: TextStyle(color: scheme.onErrorContainer, fontWeight: FontWeight.w700)),
+                if (note == authMessage('unavailable') && lastCloudFailure != null)
+                  Text('Ayrıntı: $lastCloudFailure', key: const ValueKey('sign-in-note-detail'),
+                      style: TextStyle(color: scheme.onErrorContainer, fontSize: 12)),
+              ])),
             ]),
           ),
         ),
