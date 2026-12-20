@@ -13,6 +13,7 @@ function fake() {
   const live = new Map<string, string>(); // refresh -> email
   const access = new Map<string, string>(); // access -> email
   const calls: { path: string; auth: string }[] = [];
+  const owners = new Set<string>(); // owner usernames (provider e-mail elsewhere)
   let n = 0, pinSet: string | null = null, deviceOwner: string | null = null;
   const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
   const tokens = (email: string) => {
@@ -42,6 +43,13 @@ function fake() {
       accounts.set(email, body.p_password);
       return ok('created');
     }
+    if (path === '/rest/v1/rpc/nohut_link_username_status') {
+      const email = `${body.p_username}@users.nohut.invalid`;
+      if (owners.has(body.p_username)) return ok({ status: 'owner' });
+      const st = state.get(email);
+      if (st === 'approved') return ok({ status: 'member', role: 'Personel' });
+      return ok({ status: st === 'pending' ? 'pending' : 'new' });
+    }
     if (path === '/rest/v1/rpc/nohut_link_request') {
       if (!who) return ok({ message: 'not_authenticated' }, 403);
       if (!state.has(who)) state.set(who, 'pending');
@@ -55,7 +63,7 @@ function fake() {
     if (path === '/rest/v1/rpc/nohut_whoami') return ok({ status: 'ok', username: who.split('@')[0], role: 'Personel', has_pin: pinSet != null, grants: [] });
     return ok({}, 404);
   };
-  return { fetcher, calls, state, accounts, pin: () => pinSet };
+  return { fetcher, calls, state, accounts, owners, pin: () => pinSet };
 }
 
 function req(action: string, body: Record<string, unknown>, cookie?: string, client = 'personel') {
@@ -108,6 +116,26 @@ describe('join: username + PIN with approval', () => {
     const wrong = await bff.handle(req('join', { username: 'test-personel', pin: '51974' }), 'join');
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual({ error: 'invalid_credentials' });
+  });
+
+  it('the owner name never gets a second account: it goes to the owner form (omer1, 2026-12-20)', async () => {
+    const f = fake();
+    f.owners.add('omer1');
+    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    const r = await bff.handle(req('join', { username: 'omer1', pin: '48263' }, undefined, 'yonetici'), 'join');
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ error: 'owner_setup_required' });
+    expect(f.calls.some((c) => c.path.endsWith('nohut_link_create_account'))).toBe(false);
+  });
+
+  it('a member whose PIN does not match gets "wrong PIN", not a new account', async () => {
+    const f = fake();
+    f.state.set('veli@users.nohut.invalid', 'approved'); // member made elsewhere, other provider password
+    const bff = new LoginBff(env, f.fetcher, new Throttle());
+    const r = await bff.handle(req('join', { username: 'veli', pin: '48263' }), 'join');
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ error: 'invalid_credentials' });
+    expect(f.accounts.size).toBe(0);
   });
 
   it('calls fetch as a plain function (Cloudflare refuses fetch with another this)', async () => {

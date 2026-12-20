@@ -1,3 +1,4 @@
+import 'requests_page.dart' show RequestsPage;
 import 'cloud_notifications.dart';
 import 'cloud_overview.dart';
 import 'dart:async';
@@ -852,6 +853,18 @@ class _OwnerHomeState extends State<OwnerHome> {
         return [
         // Q2 Ayarlar: only settings that really live on this phone, grouped;
         // what Windows owns is listed as such, never as a dead switch.
+        // Owner 2026-12-20: every waiting request in one place.
+        if(api.cloudMode && api.cloud!=null && (api.cloud!.info?.isOwner==true || (api.cloud!.info?.grants.contains('staff.manage')??false)))...[
+          title('Talepler'),
+          Card(child:ListTile(key:const ValueKey('settings-requests'),
+            leading:Icon(Icons.how_to_reg_outlined,color:nc.heading),
+            title:const Text('Talepler',style:TextStyle(fontWeight:FontWeight.w700)),
+            subtitle:const Text('Yeni cihaz girişleri · onayla veya reddet · haftalık mesai gönderimleri'),
+            trailing:const Icon(Icons.chevron_right),
+            onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
+              link:api.cloud!,
+              payroll:(w)=>api.request({'operation':'ownerPayroll',if(w!=null)'weekStart':w})))))),
+        ],
         title('Hesap'),
         Card(child:Column(children:[
           tile(Icons.verified_user_outlined,whoName,
