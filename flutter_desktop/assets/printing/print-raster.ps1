@@ -42,6 +42,27 @@ public static class NohutRawSpool {
   foreach($raw in @($job.rawPaths)){[NohutRawSpool]::Send($name,[System.IO.File]::ReadAllBytes([string]$raw))}
   exit 0
 }
+# Preflight (no paper used): ask the driver how long a page it really prints.
+# Some receipt drivers keep a shorter printable area than the page we ask for,
+# so a long fiş failed with "exceeds driver printable area". Report the limit
+# before anything prints; the POS then splits the fiş into shorter parts.
+$tallest=0.0
+foreach($imagePath in @($job.imagePaths)){$probe=[System.Drawing.Image]::FromFile([string]$imagePath);try{$tallest=[Math]::Max($tallest,$probe.Height/8.0)}finally{$probe.Dispose()}}
+if($tallest -gt 0){
+ $pre=New-Object System.Drawing.Printing.PrintDocument
+ try{
+  $pre.PrinterSettings.PrinterName=$name
+  $pre.PrintController=New-Object System.Drawing.Printing.PreviewPrintController
+  $pre.DefaultPageSettings.Landscape=$false
+  $pre.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0)
+  $pre.DefaultPageSettings.PaperSize=New-Object System.Drawing.Printing.PaperSize('Nohut Receipt',[int][Math]::Round([double]$job.paperWidthMm/0.254),[int][Math]::Ceiling($tallest/0.254))
+  $script:nohutBottom=$null
+  $pre.add_PrintPage({param($sender,$e);$a=$e.PageSettings.PrintableArea;$script:nohutBottom=[Math]::Min(($a.Top+$a.Height),$e.PageBounds.Height)*0.254;$e.HasMorePages=$false})
+  $pre.Print()
+ }finally{$pre.Dispose()}
+ $limit=$script:nohutBottom+[double]$job.marginMm
+ if($script:nohutBottom -ne $null -and $tallest -gt $limit+0.2){throw ('NOHUT_MAX_PART_MM='+[int][Math]::Floor($limit-2))}
+}
 foreach($imagePath in @($job.imagePaths)){
 $doc=New-Object System.Drawing.Printing.PrintDocument
 $image=$null
