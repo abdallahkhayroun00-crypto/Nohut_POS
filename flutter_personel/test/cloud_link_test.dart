@@ -37,8 +37,11 @@ void main() {
             {'id': 'n1', 'category': 'payroll.due', 'title': 'Maaş günü', 'body': '3 kişi', 'createdAt': '2026-11-29T10:00:00Z', 'read': false},
             {'id': 'n2', 'category': 'report.daily', 'title': 'Gün sonu', 'read': true},
             {'category': 'x', 'title': 'no id'}]})), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        case 'nohut_command_status':
+          return http.Response(jsonEncode({'request_id': (jsonDecode(r.body) as Map)['p_request_id'],
+            'state': 'confirmed', 'result': {'orderNumber': '123', 'ok': true}}), 200);
         case 'nohut_enqueue_command':
-          return http.Response(jsonEncode({'status': 'accepted'}), 200);
+          return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
       }
       return http.Response('{}', 404);
     });
@@ -60,12 +63,55 @@ void main() {
     expect(feed.map((e) => e['id']), ['n1', 'n2'], reason: 'items without an id are dropped');
     expect(feed.first['title'], 'Maaş günü');
     expect(feed.last['read'], true);
-    final r = await api.submitOrder({'requestId': '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90', 'staffId': 5, 'lines': []});
+    final request = requestId();
+    final r = await api.submitOrder({'requestId': request, 'staffId': 5, 'lines': []});
     expect(r['pending'], true, reason: 'queued for Windows, not executed');
     final enq = seen.lastWhere((x) => x.url.pathSegments.last == 'nohut_enqueue_command');
     final body = jsonDecode(enq.body) as Map;
     expect(body['p_action'], 'create_order');
     expect((body['p_payload'] as Map).containsKey('staffId'), false, reason: 'identity comes from the session');
     expect(enq.headers['Authorization'], 'Bearer jwt');
+    expect(body['p_request_id'], request);
+    expect((await link.confirmOrder(request))['orderNumber'], '123');
+    expect((jsonDecode(seen.last.body) as Map)['p_request_id'], request);
+  });
+
+  test('pending order keeps the same request id; retry is a duplicate, contact never sent', () async {
+    final states = ['pending', 'pending', 'confirmed'];
+    final enqueued = <Map>[];
+    final mock = MockClient((r) async {
+      final name = r.url.pathSegments.last;
+      final body = r.body.isEmpty ? {} : jsonDecode(r.body) as Map;
+      switch (name) {
+        case 'login':
+          return http.Response(jsonEncode({'accessToken': 'jwt', 'session': {
+            'status': 'ok', 'username': 'deniz', 'role': 'Personel', 'is_owner': false,
+            'has_pin': true, 'grants': ['orders.create'], 'employee_id': 5, 'permission_version': 3}}), 200);
+        case 'nohut_enqueue_command':
+          enqueued.add(body);
+          return http.Response(jsonEncode({'status': enqueued.length == 1 ? 'accepted' : 'duplicate', 'request_id': body['p_request_id']}), 200);
+        case 'nohut_command_status':
+          final s = states.isEmpty ? 'confirmed' : states.removeAt(0);
+          return http.Response(jsonEncode({'request_id': body['p_request_id'], 'state': s,
+            if (s == 'confirmed') 'result': {'orderNumber': '7'}}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = CloudLink(
+      config: CloudConfig(base: Uri.parse('https://nohut-personel.pages.dev'),
+          supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
+      client: 'personel', store: _Mem(), http: mock)..pollEvery = Duration.zero;
+    await link.login('deniz', '24680');
+    final id = requestId();
+    final order = {'requestId': id, 'staffId': 5, 'source': 'Gel-Al', 'serviceMode': 'Yerinde',
+      'customer': {'name': 'Ayşe', 'phone': '555', 'time': '12:30'}, 'lines': [{'productId': 1, 'qty': 1}]};
+    await link.enqueue('create_order', order);
+    await link.enqueue('create_order', order); // user pressed again
+    expect(enqueued.map((b) => b['p_request_id']).toSet(), {id}, reason: 'one command, never a second order');
+    final payload = enqueued.first['p_payload'] as Map;
+    expect(payload['customer'], {'time': '12:30'});
+    expect(payload['serviceMode'], 'Yerinde');
+    expect((await link.confirmOrder(id))['orderNumber'], '7');
   });
 }

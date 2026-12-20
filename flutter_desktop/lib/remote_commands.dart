@@ -273,6 +273,18 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   return _Checked(type, route, body, employee);
 }
 
+/// Cloud snapshots currently have revision 0 (not a Windows database revision).
+/// Rebase only new/add order commands with explicit table target and server-
+/// checked product prices; never rebase payment or destructive commands.
+Map<String, dynamic> _cloudOrderRevision(PosStore store, Map<String, dynamic> body) {
+  if (body['expectedRevision'] != 0) return body;
+  final lines = body['lines'];
+  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map || l['expectedPriceCents'] is! int || l['customItem'] == true)) return body;
+  if (body['source'] == 'Masa' && (!body.containsKey('expectedTableOrderId') || body['expectedTableOrderId'] != body['orderId'])) return body;
+  if (body['source'] != 'Masa' && body['source'] != 'Gel-Al') return body;
+  return {...body, 'expectedRevision': store.read().revision};
+}
+
 /// Pure decision + execution for one envelope. Never throws for bad input:
 /// every problem becomes a `rejected`/`expired`/`conflict` result. Commands
 /// with external side effects need [executeRemoteCommandAsync].
@@ -291,7 +303,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
     final expired = _expiry(envelope, c.route, now);
     if (expired != null) return expired;
     final result = store.withRemoteCommand('${envelope['request_id']}', fingerprint, () => switch (c.route.kind) {
-      'order' => submitStaffOrder(store, body),
+      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body)),
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
@@ -530,3 +542,4 @@ class RemoteCommandWorker {
     return done;
   }
 }
+

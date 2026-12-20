@@ -108,6 +108,7 @@ void main() {
     recordPayment(order, 14000, 'Kart');
     expect(orderDueCents(order), 0);
     closeLocalTable(order);
+    expect(DateTime.parse(order['closedAt'] as String).isUtc, true);
     expect(activeTable(db, 1), null);
     expect(
       () => recordPayment(order, 100, 'Nakit', receivedCents: 100),
@@ -154,3 +155,4 @@ void main() {
     }
   });
 }
+

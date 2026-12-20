@@ -589,6 +589,7 @@ void closeLocalTable(Json order) {
   }
   order['closed'] = true;
   order['tableReleased'] = true;
+  order['closedAt'] = DateTime.now().toUtc().toIso8601String();
   (order['events'] as List).add('${nowTime()} · Kasa (PC) · Masa kapatıldı');
 }
 
@@ -600,3 +601,4 @@ String formatTry(int amount) {
   );
   return '${amount < 0 ? '-' : ''}$whole,${(absolute % 100).toString().padLeft(2, '0')} ₺';
 }
+

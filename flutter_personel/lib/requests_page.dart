@@ -50,6 +50,7 @@ class _RequestsPageState extends State<RequestsPage> {
   final busy = <String>{};
   final roles = <String, String>{};
   Timer? _timer;
+  bool _loadingRequests = false;
 
   @override
   void initState() {
@@ -67,6 +68,8 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   Future<void> _load({bool quiet = false}) async {
+    if (!mounted || _loadingRequests) return;
+    _loadingRequests = true;
     if (!quiet) setState(() => loading = true);
     try {
       final next = await widget.link.linkRequests();
@@ -93,6 +96,7 @@ class _RequestsPageState extends State<RequestsPage> {
         if (mounted) setState(() => weekError = 'Mesai bilgisi alınamadı.');
       }
     }
+    _loadingRequests = false;
     if (mounted && !quiet) setState(() => loading = false);
   }
 
@@ -107,7 +111,7 @@ class _RequestsPageState extends State<RequestsPage> {
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Reddet')),
         ],
       ));
-      if (go != true) return;
+      if (go != true || !mounted) return;
     }
     setState(() { busy.add(id); note = null; });
     try {
@@ -258,3 +262,4 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 }
+

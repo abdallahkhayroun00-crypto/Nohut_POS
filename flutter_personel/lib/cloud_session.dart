@@ -64,7 +64,7 @@ const authMessages = <String, String>{
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
-  'link_rejected': 'Giriş isteği reddedildi. İşletme sahibiyle konuşun.',
+  'link_rejected': 'Giriş isteği reddedildi. Aynı kullanıcı adı ve PIN ile 2 dakika sonra yeniden onay isteyebilirsiniz; işletme sahibi mevcut hesabıyla giriş yapmalıdır.',
   'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
@@ -237,3 +237,4 @@ class CloudSession {
     await store.write(_cookieKey, null);
   }
 }
+

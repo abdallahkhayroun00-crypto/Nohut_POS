@@ -71,7 +71,7 @@ CloudLink link() => CloudLink(
         return _j({'status': 'ok', 'performance': {'range': 'day', 'orders': 7, 'salesCents': 98000}});
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
-        return _j({'status': 'accepted'});
+        return _j({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']});
       case 'nohut_link_requests':
         return _j({'status': 'ok', 'requests': pending});
       case 'nohut_decide_link':
@@ -181,3 +181,4 @@ void main() {
     expect(find.textContaining('Bekleyen cihaz isteği yok'), findsOneWidget);
   });
 }
+

@@ -434,7 +434,8 @@ export class LoginBff {
     checkThrottle.fail(key);
     if (this.ownerAlias(username)) return json(200, { status: 'owner' });
     const r = await this.anonRpc('nohut_link_username_status', { p_username: username });
-    const status = ['member', 'owner', 'inactive', 'pending', 'new', 'invalid'].includes(r?.status) ? r.status : 'new';
+    if (!['member', 'owner', 'inactive', 'pending', 'new', 'invalid'].includes(r?.status)) throw new BffError(503, 'unavailable');
+    const status = r.status;
     const role = status === 'member' && typeof r?.role === 'string' ? r.role : undefined;
     void client;
     return json(200, role ? { status, role } : { status });
@@ -531,3 +532,4 @@ export class LoginBff {
     return json(200, { ok: true }, clearCookie());
   }
 }
+

@@ -37,7 +37,7 @@ CloudLink link(bool owner) => CloudLink(
             'echo': jsonDecode(r.body)}), 200);
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
-        return http.Response(jsonEncode({'status': 'accepted'}), 200);
+        return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
       case 'nohut_platform_cards_view':
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
@@ -152,3 +152,4 @@ void main() {
         throwsA(isA<FormatException>()));
   });
 }
+
