@@ -125,6 +125,17 @@ void main() {
     );
   });
 
+  test('a failed Trendyol fiş keeps the printer reason next to Kontrol gerekli', () async {
+    printer.dispose();
+    printer = ReceiptPrinter(store, transport: (_, _) async {
+      throw const FormatException('Yazıcı hatası: Receipt exceeds driver printable area.');
+    });
+    await run({'printerName': 'XP-237B'}, [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
+    final order = tgoOrders(store.read().data).single;
+    expect(order['kitchenPrintState'], 'Kontrol gerekli');
+    expect(order['kitchenPrintError'], 'Yazıcı hatası: Receipt exceeds driver printable area.');
+  });
+
   test('Kabul Et queues the ticket and it prints without any auto switch; payment-only policy still holds it', () async {
     await run({'printerName': 'XP-237B', 'autoPrint': false},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);

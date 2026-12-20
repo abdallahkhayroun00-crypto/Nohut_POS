@@ -933,6 +933,7 @@ const knownStateFieldPaths = <String>{
   'trendyolGoOrders[].deliveryEta',
   'trendyolGoOrders[].deliveryType',
   'trendyolGoOrders[].kitchenManualAt',
+  'trendyolGoOrders[].kitchenPrintError',
   'trendyolGoOrders[].kitchenPrintState',
   'trendyolGoOrders[].kitchenQueuedAt',
   'trendyolGoOrders[].lines',
