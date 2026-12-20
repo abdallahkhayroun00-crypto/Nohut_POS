@@ -43,10 +43,14 @@ begin
   insert into nohut_private.order_items(restaurant_id, order_id, batch_id, item_id, product_id, product_version_id, sale_label, original_qty, qty, unit_price_kurus, entity_version, source_revision, updated_at, local_line_key, source_product_local_id)
   values (r1, ord, bat, itm, prd, pv, 'Falafel', 2, 2, 12550, 1, 1, now(), 'k1', 42);
 
-  insert into nohut_private.cloud_link_requests(restaurant_id,user_id,username,client,requested_at)
-  values (r1, 'b5555555-5555-4555-8555-555555555555', 'old_pending', 'personel', now() - interval '2 days'),
-         (r2, 'b6666666-6666-4666-8666-666666666666', 'foreign_pending', 'personel', now());
-  if jsonb_array_length(nohut_private.link_pending(r1)) <> 1 then raise exception 'stale request hidden or tenant crossed'; end if;
+  -- cloud_link_requests has forced RLS (rows only come from its RPCs); the
+  -- plain migration-owner job cannot seed it directly, so check it as superuser.
+  if (select rolsuper from pg_roles where rolname = current_user) then
+    insert into nohut_private.cloud_link_requests(restaurant_id,user_id,username,client,requested_at)
+    values (r1, 'b5555555-5555-4555-8555-555555555555', 'old_pending', 'personel', now() - interval '2 days'),
+           (r2, 'b6666666-6666-4666-8666-666666666666', 'foreign_pending', 'personel', now());
+    if jsonb_array_length(nohut_private.link_pending(r1)) <> 1 then raise exception 'stale request hidden or tenant crossed'; end if;
+  end if;
   set local role authenticated;
   res := public.nohut_staff_state(dev, 'personel');
   if res->>'status' <> 'ok' then raise exception 'staff state: %', res; end if;
