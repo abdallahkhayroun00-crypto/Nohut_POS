@@ -36,6 +36,7 @@ void main() {
           .having((e) => e.code, 'code', 'invalid_credentials')));
       final r = await auth.login(username: 'test', password: 'real-pass-123',
           deviceId: 'test-build-device-0002', client: 'yonetici');
+      expect(r.context.isOwner, isTrue, reason: 'a real account named test is a normal account');
       expect(isTestFixtureLogin('test', '00000'), isFalse);
       expect(PosStore.resolvePath(null), isNot(contains(testBuildDataFolder)));
     });
@@ -51,6 +52,8 @@ void main() {
     await auth.createUser(username: 'garson', password: 'staff-pass-1', role: 'Personel');
     final g = await auth.login(username: 'garson', password: 'staff-pass-1',
         deviceId: 'test-build-device-0003', client: 'personel');
+    expect(g.context.ok, isTrue);
+    expect(g.context.isOwner, isFalse);
     await expectLater(auth.login(username: 'garson', password: '00000',
         deviceId: 'test-build-device-0004', client: 'personel'), throwsA(isA<LocalAuthException>()));
   });
