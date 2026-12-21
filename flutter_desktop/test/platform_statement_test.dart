@@ -245,7 +245,7 @@ void main() {
       expect(without.grossCents, 9900, reason: 'old callers unchanged');
     });
 
-    test('imported facts stay local and registered', () {
+    test('imported facts are registered; only commercial facts reach the cloud', () {
       final s = emptyPosState();
       final now = DateTime.utc(2026, 12, 7);
       final p = PlatformStatement.parse(
@@ -254,7 +254,13 @@ void main() {
           source: ys, now: now);
       p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
       expect(unregisteredFieldPaths(s), isEmpty);
-      expect(projectForCloud(s).containsKey('manualDailyPlatformSales'), isFalse);
+      // Owner 2026-12-21: the day reaches Supabase, without products,
+      // payment type, notes or edit history.
+      final cloud = jsonEncode(projectForCloud(s)['manualDailyPlatformSales']);
+      expect(cloud, contains('test-item'));
+      for (final local in ['Synthetic Wrap', 'Online', 'reportDetails', 'history', 'note']) {
+        expect(cloud, isNot(contains(local)));
+      }
     });
   });
 

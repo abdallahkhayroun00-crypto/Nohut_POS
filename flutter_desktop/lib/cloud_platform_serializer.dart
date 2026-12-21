@@ -217,6 +217,62 @@ Map<String, Object?> serializeTgoAudit(Object? source, String stamp) {
   return {'source_updated_at': utc(stamp), 'audit_entries': entries};
 }
 
+/// Owner 2026-12-21: Yemeksepeti / Migros Yemek partner-panel day reports
+/// (CSV import) as one full set. Trendyol Go declarations stay local: its
+/// orders already come from the API. Only commercial facts: order id,
+/// Istanbul time, gross, platform net, delivered/cancelled.
+const platformReportsSourceKey = 'reports:core';
+const _reportPlatforms = {'Yemeksepeti': 'yemeksepeti', 'Migros Yemek': 'migros'};
+
+Map<String, Object?> serializePlatformReports(Object? source, String stamp) {
+  if (source != null && source is! List) {
+    throw const FormatException('Invalid platform report set');
+  }
+  int? nullableInt(Object? v) => v == null ? null : _int(v);
+  final days = <Map<String, Object?>>[];
+  for (final row in (source as List?) ?? const []) {
+    if (row is! Map) throw const FormatException('Invalid platform report day');
+    final platform = _reportPlatforms[row['source']];
+    if (platform == null) continue;
+    final day = _text(row['day'], required: true);
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) {
+      throw const FormatException('Invalid platform report day');
+    }
+    final orders = <Map<String, Object?>>[];
+    final imported = row['importedOrders'];
+    if (imported != null && imported is! List) {
+      throw const FormatException('Invalid platform report orders');
+    }
+    for (final o in (imported as List?) ?? const []) {
+      if (o is! Map) throw const FormatException('Invalid platform report order');
+      final time = _text(o['time'], required: true);
+      final status = _text(o['status'], required: true);
+      if (!RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(time) ||
+          !const {'delivered', 'cancelled'}.contains(status)) {
+        throw const FormatException('Invalid platform report order');
+      }
+      orders.add({
+        'id': _text(o['id'], required: true),
+        'opened_at': '${day}T$time:00+03:00',
+        'gross_kurus': _int(o['grossCents']),
+        'net_kurus': nullableInt(o['netCents']),
+        'status': status,
+      });
+    }
+    days.add({
+      'platform': platform,
+      'day': day,
+      'gross_kurus': _int(row['grossCents']),
+      'order_count': nullableInt(row['orderCount']),
+      'reported_net_kurus': nullableInt(row['reportedNetCents']),
+      'voided': row['voided'] == true,
+      'updated_at': _stamp(row['updatedAt']),
+      'orders': orders,
+    });
+  }
+  return {'source_updated_at': _stamp(stamp), 'days': days};
+}
+
 class TypedPlatformTransport implements SyncTransport {
   const TypedPlatformTransport(this.identities, this.delegate);
   final CloudIdentityMap identities;
@@ -228,13 +284,21 @@ class TypedPlatformTransport implements SyncTransport {
   );
   SyncEvent _event(SyncTransaction tx, SyncEvent event) {
     final audit = event.entityType == 'tgoOperationAudit';
-    if (!audit && event.entityType != 'trendyolGoOrders') return event;
-    if (event.op != 'upsert' || event.createdAt == null)
+    final reports = event.entityType == 'manualDailyPlatformSales';
+    if (!audit && !reports && event.entityType != 'trendyolGoOrders') return event;
+    if (event.createdAt == null || (event.op != 'upsert' && !reports))
       throw const FormatException('Platform history cannot be erased');
-    final source = jsonDecode(event.payloadJson);
+    final source = event.op == 'upsert' ? jsonDecode(event.payloadJson) : null;
     final Map<String, Object?> payload;
     final String entityId;
-    if (audit) {
+    if (reports) {
+      if (event.entityId != 'core') {
+        throw const FormatException('Platform report source identity mismatch');
+      }
+      // A removed key is an empty set: the cloud drops what it held.
+      payload = serializePlatformReports(source, event.createdAt!);
+      entityId = platformReportsSourceKey;
+    } else if (audit) {
       if (event.entityId != 'core') {
         throw const FormatException('Platform audit source identity mismatch');
       }

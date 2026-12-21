@@ -201,8 +201,10 @@ const syncEntityRegistry = <String, SyncEntity>{
 
   // Finance and market prices.
   'manualDailyPlatformSales': SyncEntity(
-    classes: {DataClass.financial}, cloudTarget: null,
-    policy: 'Local daily gross declarations and audit history; cloud projection pending',
+    classes: {DataClass.financial},
+    cloudTarget: 'platform_day_reports, orders (report:yemeksepeti|migros)',
+    policy: 'Yemeksepeti / Migros Yemek current day declarations and imported '
+        'order facts (id, time, gross, net, status); history stays local',
   ),
   'finance': SyncEntity(
     classes: {DataClass.financial, DataClass.personalPii},
