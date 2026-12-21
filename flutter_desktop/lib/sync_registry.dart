@@ -353,4 +353,9 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'storeBrand': 'finance sync request body',
   'updatedAt': 'finance sync request body',
   'voided': 'finance sync request body',
+  'start': 'shifts row (Mesai import / manager correction)',
+  'end': 'shifts row (Mesai import / manager correction)',
+  'breakMinutes': 'shifts row (Mesai import / manager correction)',
+  'corrections': 'shifts row audit list',
+  'employeeId': 'shifts row',
 };

@@ -1,3 +1,4 @@
+import 'work_import.dart';
 import 'order_reporting.dart';
 import 'receipt_preview.dart';
 
@@ -917,9 +918,11 @@ class OrderOperations extends StatelessWidget {
 }
 
 class StaffPanel extends StatelessWidget {
-  const StaffPanel({super.key, required this.state, required this.edit});
+  const StaffPanel({super.key, required this.state, required this.edit, this.read});
   final Json state;
   final EditState edit;
+  /// Current state (dialogs stay open across edits).
+  final Json Function()? read;
 
   Future<void> change(BuildContext context, [Json? person]) async {
     // Keep new-employee entry small; full personal information is editable
@@ -1036,6 +1039,21 @@ class StaffPanel extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             children: [
+              OutlinedButton.icon(
+                key: ValueKey('work-import-${person['id']}'),
+                onPressed: () => showDialog<void>(context: context,
+                  builder: (_) => WorkImportDialog(state: state, employee: person, edit: edit)),
+                icon: const Icon(Icons.content_paste_go_outlined, size: 16),
+                label: const Text('Mesai Aktar'),
+              ),
+              OutlinedButton.icon(
+                key: ValueKey('work-records-${person['id']}'),
+                onPressed: () => showDialog<void>(context: context,
+                  builder: (_) => WorkRecordsDialog(read: read ?? () => state,
+                    employee: person, edit: edit)),
+                icon: const Icon(Icons.schedule_outlined, size: 16),
+                label: const Text('Mesai Kayıtları'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => change(context, person),
                 icon: const Icon(Icons.edit_outlined, size: 16),

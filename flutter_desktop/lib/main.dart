@@ -2636,6 +2636,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         ),
       ),
       OverviewPanel(
+        read: () => store.read().data,
         state: db,
         businessDay: businessDay,
         onlineWarning: _onlineDataWarning,
@@ -3812,7 +3813,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
-  Widget _staff(Json db) => StaffPanel(state: db, edit: _edit);
+  Widget _staff(Json db) => StaffPanel(state: db, edit: _edit, read: () => store.read().data);
 
   Widget _reports(Json db) => SalesReports(
     key: ValueKey('daily-reports-$businessDay'),
