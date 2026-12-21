@@ -94,6 +94,7 @@ import 'platform_management_ui.dart';
 import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
+import 'cloud_notifications_report.dart';
 import 'cloud_projection_reporter.dart';
 import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
@@ -233,6 +234,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   IncrementalSyncRuntime? _incrementalSync;
   Timer? _projectionTimer;
   CloudProjectionReporter? _reporter;
+  final _phoneNotices = CloudNotificationReporter();
   Timer? _reservationTimer;
   Timer? _cloudPhoneTimer;
   bool _cloudPhoneBusy = false, _linkDialogOpen = false;
@@ -561,6 +563,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (!google.connected) return null;
         final profile = await google.profile();
         final reviews = await google.reviews();
+        recordGoogleReviewNotifications(store, asMaps(reviews['reviews']), DateTime.now());
         return {
           'profile': {for (final k in ['title', 'websiteUri', 'phoneNumbers', 'regularHours', 'openInfo']) k: profile[k]},
           'averageRating': reviews['averageRating'], 'totalReviewCount': reviews['totalReviewCount'],
@@ -609,6 +612,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               await google.reply(id, comment);
               _reporter?.refreshGoogleSoon();
             } : null).runOnce();
+        // After the commands: an order just sent from a phone alerts the others.
+        try {
+          recordOperationalNotifications(store);
+          final snap = store.read();
+          await _phoneNotices.push(snapshot: (data: snap.data, revision: snap.revision), now: DateTime.now(),
+              report: transport.reportNotifications, flush: transport.flushAppPush);
+        } catch (e) {
+          debugPrint('Phone notifications: $e');
+        }
         if (!_linkDialogOpen) {
           final pending = [
             for (final raw in await transport.linkRequests())
