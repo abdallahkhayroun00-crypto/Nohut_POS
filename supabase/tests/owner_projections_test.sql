@@ -93,6 +93,19 @@ begin
   res := public.nohut_owner_projection_view(d_other, 'yonetici', 1, 'market_prices');
   if res->>'status' <> 'empty' then raise exception 'cross-restaurant leak: %', res; end if;
 
+  -- 5b. Trendyol GO reviews (Geri Bildirimler) projection
+  reset role;
+  set local role anon;
+  perform public.nohut_agent_report_owner_projection(agent_token, 'platform_reviews',
+    '{"total":1,"average10":9,"reviews":[{"platform":"trendyol_go","reviewId":"t-1","average":9,"comment":"Lezzetli"}]}'::jsonb);
+  reset role;
+  set local role authenticated;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u_owner, 'session_id', s_owner, 'aal', 'aal2')::text, true);
+  res := public.nohut_owner_projection_view(d_owner, 'yonetici', 1, 'platform_reviews');
+  if res->>'status' <> 'ok' or res->'payload'->'reviews'->0->>'reviewId' <> 't-1' then
+    raise exception 'owner platform reviews read failed: %', res;
+  end if;
+
   -- 6. google_review_reply through the command queue
   perform set_config('request.jwt.claims', jsonb_build_object('sub', u_owner, 'session_id', s_owner, 'aal', 'aal2')::text, true);
   caught := false;

@@ -299,7 +299,10 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   String section='dashboard';
   String day=ReportPeriod.day(ReportPeriod.today());
-  Json? data,google,payroll,dataYesterday,dataLastWeek,market;
+  Json? data,google,payroll,dataYesterday,dataLastWeek,market,platformReviews;
+  bool reviewsBusy=false;
+  String? reviewsError;
+  int reviewStarFilter=0;
   bool marketBusy=false;
   String? marketError;
   /// Replies queued from this phone that Nohut POS has not published yet.
@@ -542,6 +545,17 @@ class _OwnerHomeState extends State<OwnerHome> {
       }
     } catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Yanıt doğrulanamadı.')));}
   }
+  Future<void> loadPlatformReviews() async {
+    if(reviewsBusy)return;
+    if(!api.cloudMode){setState(()=>platformReviews={'reviews':entries('reviews')});return;}
+    setState((){reviewsBusy=true;reviewsError=null;});
+    try {
+      final fresh=await api.request({'operation':'ownerPlatformReviews'});
+      if(mounted)setState(()=>platformReviews=fresh);
+    } catch(e){
+      if(mounted)setState(()=>reviewsError=e is FormatException?e.message:'Yorumlar alınamadı.');
+    } finally{if(mounted)setState(()=>reviewsBusy=false);}
+  }
   Future<void> loadMarket() async {
     if(marketBusy)return;
     if(!api.cloudMode){setState(()=>market={'items':entries('market')});return;}
@@ -580,6 +594,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   void go(String id){
     setState(()=>section=id);
     if(id=='google'||id=='reviews')unawaited(loadGoogle());
+    if(id=='reviews')unawaited(loadPlatformReviews());
     if(id=='market-prices')unawaited(loadMarket());
     if(id=='staff'&&payroll==null)unawaited(loadPayroll());
   }
@@ -757,6 +772,68 @@ class _OwnerHomeState extends State<OwnerHome> {
       notice('Yanıtlar Nohut POS’taki Google bağlantısıyla yayınlanır; Google şifresi telefona hiç gelmez.'),
     ];
   }
+  List<Widget> platformReviewsContent(){
+    final nc=context.nohut;
+    final pr=platformReviews;
+    final all=rows(pr?['reviews']);
+    num? score(Object? v)=>v is num?v:null;
+    // average is out of 10 on Trendyol; stars = round(average / 2).
+    int starsOf(Json r){final a=score(r['average']);return a==null?0:(a/2).round().clamp(0,5);}
+    final shown=reviewStarFilter==0?all:all.where((r)=>starsOf(r)==reviewStarFilter).toList();
+    final avg=score(pr?['average10']);
+    String replyLabel(Object? s)=>switch('$s'){
+      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi',_=>'Yanıt bekliyor'};
+    Color replyColor(Object? s)=>switch('$s'){
+      'answered'=>nc.success,'rejected'=>nc.danger,'pendingApproval'=>nc.warning,_=>nc.muted};
+    Widget starRow(int n)=>Row(mainAxisSize:MainAxisSize.min,children:[
+      for(var i=1;i<=5;i++)Icon(i<=n?Icons.star_rounded:Icons.star_outline_rounded,size:16,color:NohutStyle.gold)]);
+    return [
+      if(pr?['updatedAt']!=null)Text('Son güncelleme: '+shortTime(pr!['updatedAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
+      if(reviewsBusy)const LinearProgressIndicator(),
+      if(reviewsError!=null)notice(reviewsError!),
+      if(pr?['empty']==true)notice('Trendyol yorumları henüz gelmedi. Nohut POS açıkken birkaç dakika içinde burada görünür.'),
+      if(all.isNotEmpty)Card(key:const ValueKey('tgo-review-summary'),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+        Container(width:56,height:56,alignment:Alignment.center,
+          decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(14)),
+          child:Text(avg==null?'—':avg.toStringAsFixed(1),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
+        const SizedBox(width:14),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Trendyol Go · 10 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
+          const SizedBox(height:4),
+          Text('${pr?['total']??all.length} yorum · ${pr?['waiting']??0} yanıt bekliyor · ${pr?['unread']??0} okunmamış',
+            style:TextStyle(color:nc.muted)),
+        ])),
+      ]))),
+      if(all.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final s in [0,5,4,3,2,1])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(
+          key:ValueKey('tgo-stars-$s'),
+          avatar:s==0?null:const Icon(Icons.star_rounded,size:16,color:NohutStyle.gold),
+          label:Text(s==0?'Tümü':'$s · ${(pr?['distribution'] as Map?)?['$s']??0}'),
+          selected:reviewStarFilter==s,onSelected:(_)=>setState(()=>reviewStarFilter=s))),
+      ])),
+      for(final r in shown.take(60))Card(key:ValueKey('tgo-review-${r['reviewId']}'),child:Padding(
+        padding:const EdgeInsets.fromLTRB(16,12,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            starRow(starsOf(r)),const SizedBox(width:8),
+            Text(shortTime(r['createdAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
+            const Spacer(),
+            Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
+          ]),
+          if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
+            child:Text([if(r['flavor']!=null)'Lezzet ${r['flavor']}',if(r['service']!=null)'Servis ${r['service']}',
+              if(r['delivery']!=null)'Teslimat ${r['delivery']}'].join(' · '),style:TextStyle(color:nc.muted,fontSize:12.5))),
+          if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6),child:Text('${r['comment']}')),
+          if(r['products'] is List&&(r['products'] as List).isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),
+            child:Text((r['products'] as List).join(', '),style:TextStyle(color:nc.muted,fontSize:12.5))),
+          if('${r['replyText']??''}'.isNotEmpty)Container(
+            margin:const EdgeInsets.only(top:8),padding:const EdgeInsets.all(10),
+            decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(10)),
+            child:Text('Yanıtınız: ${r['replyText']}',style:const TextStyle(fontSize:13.5))),
+        ]))),
+      if(all.isEmpty&&!reviewsBusy&&pr?['empty']!=true)notice('Trendyol yorumu yok.'),
+      if(all.isNotEmpty)notice('Trendyol yorumlarına yanıt Nohut POS › Geri Bildirimler’den yayınlanır.'),
+    ];
+  }
   List<Widget> marketContent(){
     final nc=context.nohut;
     final items=api.cloudMode?rows(market?['items']):entries('market');
@@ -872,9 +949,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       ];
       case 'reviews':return [
         title('Google yorumları'),...googleContent(),
-        title('Trendyol Go · Son Windows önbelleği'),
-        for(final r in entries('reviews'))line((r['rating']??r['score']??'').toString(),(r['comment']??'').toString()),
-        notice('Trendyol yorum yanıtı ve Yemeksepeti partner işlemleri henüz Windows üzerinden yapılır.'),
+        title('Trendyol Go yorumları'),...platformReviewsContent(),
       ];
       case 'google':return googleContent();
       case 'qr-menu':return [
