@@ -243,8 +243,18 @@ class _WeekHeader extends StatelessWidget {
   final String weekStart;
   final bool loading;
   final VoidCallback onPrev, onNext;
+  // Owner 2026-12-21: swipe the week bar left/right to move between weeks
+  // (the page body keeps its own swipe for the Mesai/Vardiya/Maaş tabs).
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => GestureDetector(
+    key: const ValueKey('work-week-swipe'),
+    behavior: HitTestBehavior.opaque,
+    onHorizontalDragEnd: loading ? null : (d) {
+      final v = d.primaryVelocity ?? 0;
+      if (v > 200) onPrev();
+      if (v < -200) onNext();
+    },
+    child: Material(
     color: context.nohut.card,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -255,7 +265,7 @@ class _WeekHeader extends StatelessWidget {
         IconButton(tooltip: 'Sonraki hafta', onPressed: loading ? null : onNext, icon: const Icon(Icons.chevron_right)),
       ]),
     ),
-  );
+  ));
 }
 
 class _Stat extends StatelessWidget {

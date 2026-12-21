@@ -67,6 +67,7 @@ import 'backup_container.dart';
 import 'backup_service.dart';
 import 'backup_ui.dart';
 import 'platform_workflows.dart';
+import 'work_import.dart' show windowsOwnerEmployeeIds;
 import 'review_sync_service.dart';
 import 'trendyol_admin.dart' show TgoMealAdmin;
 import 'tgo_review_api.dart';
@@ -388,6 +389,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     onlineAlarm.setAudioEnabled(settings['onlineOrderSound'] != false);
     inpos = InposPayments(store, widget.inposGateway ?? UnavailableInpos());
     localAuth = LocalAuth(store.authDatabase)..loadSettings();
+    windowsOwnerEmployeeIds = localAuth.ownerEmployeeIds;
     if (nohutTestBuild && _authoritative) unawaited(seedTestAccount(localAuth));
     lan = PosLanServer(
       store,

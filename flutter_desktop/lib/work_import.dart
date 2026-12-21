@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
 import 'brand.dart';
+import 'finance_sync_server.dart' show FinanceSyncServer;
 import 'platform_statement.dart' show statementCsvRows;
 import 'platform_statement_ui.dart' show decodeReportBytes;
 import 'pos_logic.dart';
@@ -14,6 +15,15 @@ import 'workforce.dart';
 /// the hours become manual Mesai rows, each with an audit entry naming the
 /// manager import. Only hours are read: totals, wages and payments in the
 /// message are ignored. Existing records are never overwritten.
+
+/// Owner-linked employee ids from the Windows accounts (set at startup).
+/// Cloud audit entries must name a real employee: the Windows POS opens as
+/// the owner, so the owner's profile is the manager behind every import,
+/// correction and void (Supabase refused byId null, 2026-12-21).
+List<int> Function() windowsOwnerEmployeeIds = () => const [];
+
+int windowsManagerId(Json state) =>
+    FinanceSyncServer.owner(state, ownerIds: windowsOwnerEmployeeIds())['id'] as int;
 
 const _weekdays = {
   'pazartesi': 0, 'pzt': 0, 'sali': 1, 'carsamba': 2, 'crs': 2,
@@ -173,9 +183,10 @@ List<WorkImportRow> planWorkImport(Json state, int employeeId,
 /// duplicates, future and identical lines are left untouched. Returns how
 /// many records changed.
 int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
-    {required String by, DateTime? now}) {
+    {required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final stamp = clock.toIso8601String();
+  final actor = byId ?? windowsManagerId(state);
   final emp = asMaps(state['employees']).firstWhere((e) => e['id'] == employeeId,
       orElse: () => throw const FormatException('Personel bulunamadı'));
   final shifts = (state['shifts'] ??= <dynamic>[]) as List;
@@ -197,11 +208,9 @@ int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
         'employeeId': employeeId, 'employeeName': emp['name'],
         ...after, 'note': 'Yönetici aktarımı', 'source': 'manual',
         'createdAt': stamp, 'updatedAt': stamp,
-        'corrections': [
-          {'at': stamp, 'byId': null, 'by': by,
-            'before': {'start': null, 'end': null, 'breakMinutes': null},
-            'after': after, 'reason': reason},
-        ],
+        // A new record is not a change of hours: like a staff entry it
+        // starts with no corrections; the note names the import.
+        'corrections': <dynamic>[],
       });
       changed++;
     } else if (r.action == WorkImportAction.close) {
@@ -210,12 +219,12 @@ int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
       if (s['end'] != null || s['voided'] == true) {
         throw const FormatException('Kayıtlar değişti. Mesajı yeniden okuyun.');
       }
-      final before = {'start': s['start'], 'end': null, 'breakMinutes': s['breakMinutes']};
+      final before = {'start': s['start'], 'end': null, if (s['breakMinutes'] is int) 'breakMinutes': s['breakMinutes']};
       s['end'] = r.end.toIso8601String();
       if (s.containsKey('updatedAt')) s['updatedAt'] = bumpVersion(s['updatedAt'], clock);
-      ((s['corrections'] ??= <dynamic>[]) as List).add({'at': stamp, 'byId': null,
+      ((s['corrections'] ??= <dynamic>[]) as List).add({'at': stamp, 'byId': actor,
         'by': by, 'before': before,
-        'after': {'start': s['start'], 'end': s['end'], 'breakMinutes': s['breakMinutes']},
+        'after': {'start': s['start'], 'end': s['end'], if (s['breakMinutes'] is int) 'breakMinutes': s['breakMinutes']},
         'reason': reason});
       changed++;
     }
@@ -437,10 +446,11 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
 void managerCorrectWork(Json state, {required String shiftId,
     required String expectedUpdatedAt, required String date,
     required String start, required String end, required String reason,
-    required String by, DateTime? now}) {
+    required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final why = reason.trim();
   if (why.isEmpty || why.length > 200) throw const FormatException('Düzeltme nedeni gerekli');
+  final actor = byId ?? windowsManagerId(state);
   final hm = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
   if (!isCalendarDay(date) || !hm.hasMatch(start) || !hm.hasMatch(end)) {
     throw const FormatException('Tarih ve saat gerekli (SS:DD)');
@@ -467,34 +477,36 @@ void managerCorrectWork(Json state, {required String shiftId,
   if (brk is int && b.difference(a).inMinutes <= brk) {
     throw const FormatException('Çalışma süresi moladan uzun olmalı');
   }
-  final before = {'start': r['start'], 'end': r['end'], 'breakMinutes': brk};
+  final before = {'start': r['start'], 'end': r['end'], if (brk is int) 'breakMinutes': brk};
   r['start'] = a.toIso8601String();
   r['end'] = b.toIso8601String();
   r['updatedAt'] = bumpVersion(r['updatedAt'], clock);
   ((r['corrections'] ??= <dynamic>[]) as List).add({'at': clock.toIso8601String(),
-    'byId': null, 'by': by, 'before': before,
-    'after': {'start': r['start'], 'end': r['end'], 'breakMinutes': brk},
+    'byId': actor, 'by': by, 'before': before,
+    'after': {'start': r['start'], 'end': r['end'], if (brk is int) 'breakMinutes': brk},
     'reason': 'Yönetici düzeltmesi: $why'});
 }
 
 void managerVoidWork(Json state, {required String shiftId,
     required String expectedUpdatedAt, required String reason,
-    required String by, DateTime? now}) {
+    required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final why = reason.trim();
   if (why.isEmpty || why.length > 200) throw const FormatException('İptal nedeni gerekli');
+  final actor = byId ?? windowsManagerId(state);
   final r = ((state['shifts'] ?? const []) as List).cast<Map>()
       .where((x) => x['id'] == shiftId).firstOrNull;
   if (r == null || r['voided'] == true) throw const FormatException('Mesai kaydı bulunamadı');
   if ('${r['updatedAt']}' != expectedUpdatedAt) {
     throw const FormatException('Kayıt değişti. Yeniden açın.');
   }
-  final before = {'start': r['start'], 'end': r['end'], 'breakMinutes': r['breakMinutes']};
+  final before = {'start': r['start'], 'end': r['end'], if (r['breakMinutes'] is int) 'breakMinutes': r['breakMinutes']};
   r..['voided'] = true..['voidedAt'] = clock.toIso8601String()
     ..['voidReason'] = why..['updatedAt'] = bumpVersion(r['updatedAt'], clock);
   ((r['corrections'] ??= <dynamic>[]) as List).add({'at': clock.toIso8601String(),
-    'byId': null, 'by': by, 'before': before, 'after': before,
-    'reason': 'Yönetici iptali: $why'});
+    'byId': actor, 'by': by, 'before': before, 'after': before,
+    // The cloud requires the last entry of a void to be 'İptal: <reason>'.
+    'reason': 'İptal: $why'});
 }
 
 /// The employee's Mesai records (last 120 days), newest first, with

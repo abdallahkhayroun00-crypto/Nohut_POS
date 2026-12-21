@@ -10,18 +10,21 @@ import 'package:nohut_falafel_desktop/workforce.dart';
 Json state() => {
   ...emptyPosState(),
   'employees': [
+    {'id': 1, 'name': 'Demo Sahip', 'role': 'Yönetici', 'active': true},
     {'id': 7, 'name': 'Demo Personel', 'role': 'Personel', 'active': true},
   ],
   'shifts': <dynamic>[],
 };
 
-final now = DateTime.utc(2026, 12, 21, 13); // Mon 21 Dec 16:00 Istanbul
+final now = DateTime.utc(2026, 12, 21, 13);
+// Mon 21 Dec 16:00 Istanbul
 
 int total(List<WorkImportRow> rows, String week) => rows
     .where((r) => weekStartOf(r.date) == week)
     .fold(0, (a, r) => a + r.minutes);
 
 void main() {
+  setUp(() => windowsOwnerEmployeeIds = () => const [1]);
   test('reads headings, day lines, brackets, notes and chat prefixes', () {
     const msg = '[21/12/2026 16:18:44] ~Demo: 9. hafta\n'
         'Pazartesi: 12:20–20:36\nCuma -\nCumartesi: 11:10–18:05\nPazar: 12:07–17:05\n'
@@ -64,11 +67,16 @@ void main() {
     final rows = asMaps(s['shifts']);
     final closed = rows.firstWhere((r) => r['id'] == 'b');
     expect(closed['end'], instantOf('2026-12-18', '22:07').toIso8601String());
-    expect(asMaps(closed['corrections']).single['reason'], contains('Yönetici'));
+    final close = asMaps(closed['corrections']).single;
+    expect(close['reason'], contains('Yönetici'));
+    // Supabase needs a real employee behind every audit entry (owner).
+    expect(close['byId'], 1);
+    expect((close['before'] as Map).containsKey('breakMinutes'), isFalse);
     final added = rows.firstWhere((r) => '${r['id']}'.startsWith('mw_imp_'));
     expect(added['source'], 'manual');
     expect(workMinutes(added), 6 * 60 + 15);
-    expect(asMaps(added['corrections']).single['by'], 'Yönetici (Windows POS)');
+    expect(added['note'], 'Yönetici aktarımı');
+    expect(added['corrections'], isEmpty);
     // Running the same message again changes nothing.
     final again = planWorkImport(s, 7, p, '2026-12-14', now: now);
     expect(again.where((r) => r.action == WorkImportAction.add ||
@@ -113,7 +121,10 @@ void main() {
         reason: 'Çift kayıt', by: 'Yönetici', now: now);
     final v = asMaps(s['shifts']).single;
     expect(v['voided'], isTrue);
-    expect(asMaps(v['corrections']).length, 2);
+    final audits = asMaps(v['corrections']);
+    expect(audits.length, 2);
+    expect(audits.every((a) => a['byId'] == 1), isTrue);
+    expect(audits.last['reason'], 'İptal: Çift kayıt');
   });
 
   test('same times on the neighbouring day are flagged, not added twice', () {
@@ -139,7 +150,7 @@ void main() {
     final s = state();
     var edits = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: WorkImportDialog(
-      state: s, employee: asMaps(s['employees']).single, now: now,
+      state: s, employee: asMaps(s['employees']).last, now: now,
       edit: (change) { change(s); edits++; return true; }))));
     await tester.enterText(find.byKey(const ValueKey('work-import-text')),
         '10. hafta (14–20 Aralık)\nSalı 16:22 - 20:41\nPazar 10:50 - 17:05');
@@ -163,13 +174,22 @@ void main() {
       'start': instantOf('2026-12-15', '11:05').toIso8601String(),
       'end': instantOf('2026-12-15', '16:02').toIso8601String(), 'source': 'manual'});
     Json? opened;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: WeekRoster(
-      state: s, businessDay: '2026-12-17', onOpen: (e) => opened = e))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WeekRoster(
+      state: s, businessDay: '2026-12-17', onOpen: (e) => opened = e)))));
     expect(find.text('V 11:00–16:00'), findsOneWidget);
     expect(find.text('M 11:05–16:02'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const ValueKey('roster-total-7'))).data, '4s 57dk');
     await tester.tap(find.byKey(const ValueKey('roster-person-7')));
     expect(opened?['id'], 7);
+    expect(find.byKey(const ValueKey('roster-bar-w1')), findsOneWidget);
+    // Swipe right → previous week (no records there).
+    await tester.fling(find.byKey(const ValueKey('overview-week-roster')), const Offset(400, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('roster-range'))).data, '07.12 – 13.12');
+    expect(find.text('Bu hafta Vardiya veya Mesai kaydı yok.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('roster-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('M 11:05–16:02'), findsOneWidget);
   });
 
   testWidgets('team CSV adds every employee in one go; unknown names listed', (tester) async {
