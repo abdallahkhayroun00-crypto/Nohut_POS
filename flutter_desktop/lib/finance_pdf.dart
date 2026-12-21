@@ -791,7 +791,7 @@ Future<Uint8List> generateManagementPdf(Json state, ReportPeriod period) async {
     final estimates = deliveryNetEstimates(state, (stamp) {
       final d = DateTime.tryParse(stamp);
       return d != null && istanbulDay(d).startsWith(month) && period.includesStamp(stamp);
-    });
+    }, withDailyDeclarations: true);
     for (final p in financePlatformFigures(state, month)) {
       final a = estimates.firstWhere((e) => e.source == p.source);
       final row = online[p.source]!;

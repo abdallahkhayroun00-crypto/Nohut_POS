@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'platform_net.dart';
 import 'platform_statement.dart';
 import 'pos_logic.dart';
 
@@ -189,7 +190,9 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
     try {
       final text = await (widget.pickFile ?? _readFile)();
       if (text == null) return;
-      final parsed = PlatformStatement.parse(text, source: widget.source);
+      final parsed = PlatformStatement.parse(text, source: widget.source,
+          ownCourierDeduction: (day) =>
+              deliveryDeductionPercent(widget.state, widget.source, day: day));
       if (!mounted) return;
       setState(() { preview = parsed; snapshot = parsed.snapshot(widget.state); });
     } catch (e) {
@@ -253,6 +256,12 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
                 ? 'Raporda net sütunu yok: net, Finans\'taki kesinti oranıyla tahmin edilir.'
                 : 'Platform neti: ${formatTry(p.netCents!)}',
               style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (p.ownCourierOrders > 0) Text(
+              key: const ValueKey('statement-own-courier'),
+              p.ownCourierWithoutRate > 0
+                ? '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı). Finans\'ta Yemeksepeti kesinti oranı olmadığı için ${p.ownCourierWithoutRate} siparişte rapordaki net kullanıldı; kurye maliyeti düşülmedi.'
+                : '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı): rapordaki net yalnız Yemeksepeti kesintisini içerdiği için Finans oranı (%${p.ownCourierRates.map((r) => r.toStringAsFixed(r == r.roundToDouble() ? 0 : 1)).join(', %')}) uygulandı.',
+              style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
             if (unchanged > 0) Text(nothingNew
                 ? 'Bu rapor zaten aynen aktarılmış. Değişecek bir şey yok.'
                 : '$unchanged gün zaten aynen aktarılmış; atlanacak.',
