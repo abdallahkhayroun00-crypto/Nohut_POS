@@ -1,5 +1,6 @@
 // The APK signs in through the Supabase Edge Function nohut-auth, which must
 // run exactly the same LoginBff as the Cloudflare PWA.
+// @ts-expect-error Node types are not part of this browser/Workers tsconfig.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
