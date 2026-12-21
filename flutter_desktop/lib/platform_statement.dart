@@ -15,13 +15,24 @@ const statementSources = ['Yemeksepeti', 'Migros Yemek'];
 /// report has it, the platform's own net. Never creates POS orders, ledger
 /// entries, prints, bank settlements or cloud records.
 class PlatformStatement {
-  PlatformStatement._(this.source, this.days, this.hasNet);
+  PlatformStatement._(this.source, this.days, this.hasNet,
+      {this.ownCourierOrders = 0, this.ownCourierRates = const {}});
   final String source;
   final Map<String, List<Json>> days;
 
   /// The report carried the platform's own net (e.g. Tahmini Kazanç).
   /// Without it, net stays the configured-rate estimate.
   final bool hasNet;
+
+  /// Yemeksepeti "Restoran Teslimatlı" orders (our own courier). The report's
+  /// Tahmini Kazanç only deducts the platform's side (about 15 %), not our
+  /// courier, so their net uses the Finans Yemeksepeti rate of that day.
+  final int ownCourierOrders;
+  final Set<double> ownCourierRates;
+
+  /// Own-courier orders kept at the report's net because Finans has no
+  /// Yemeksepeti rate for their day.
+  int ownCourierWithoutRate = 0;
 
   Iterable<Json> get rows => days.values.expand((day) => day);
   Iterable<Json> get delivered => rows.where((r) => r['status'] == 'delivered');
@@ -33,7 +44,8 @@ class PlatformStatement {
   List<String> get sortedDays => days.keys.toList()..sort();
 
   static PlatformStatement parse(String csv,
-      {required String source, DateTime? now}) {
+      {required String source, DateTime? now,
+      double? Function(String day)? ownCourierDeduction}) {
     if (!statementSources.contains(source)) {
       throw const FormatException('Bu platform için dosya aktarımı yok.');
     }
@@ -74,6 +86,9 @@ class PlatformStatement {
           'Partner panelinden sipariş raporunu CSV olarak indirin.');
     }
     final hasNet = netCol >= 0;
+    final deliveryCol = compact ? -1 : col(const ['teslimatturu', 'teslimattipi', 'deliverytype']);
+    var ownCourier = 0, ownCourierMissing = 0;
+    final ownRates = <double>{};
     final days = <String, List<Json>>{};
     final ids = <String>{};
     final today = istanbulDay(now ?? DateTime.now());
@@ -101,7 +116,17 @@ class PlatformStatement {
       if (when.$1.compareTo(today) > 0) {
         throw FormatException('Satır $line: ileri tarihli sipariş.');
       }
-      final status = compact ? cell(statusCol) : _status(cell(statusCol));
+      var status = compact ? cell(statusCol) : _status(cell(statusCol));
+      // Yemeksepeti "Restoran Teslimatlı" orders stay "Alındı" in the panel
+      // even after the restaurant delivered them. On a closed (past) day they
+      // are completed sales; today's may still be open, so they are refused.
+      if (!compact && status.isEmpty && _fold(cell(statusCol)) == 'alindi') {
+        if (when.$1.compareTo(today) >= 0) {
+          throw FormatException('Satır $line: bugünün "Alındı" siparişi henüz '
+              'kapanmadı. Bugünü yarın aktarın.');
+        }
+        status = 'delivered';
+      }
       if (status != 'delivered' && status != 'cancelled') {
         throw FormatException(
             'Satır $line: "${cell(statusCol)}" tamamlanmış bir durum değil. '
@@ -119,6 +144,16 @@ class PlatformStatement {
         }
         if (net > gross) {
           throw FormatException('Satır $line: net tutar brütten büyük olamaz.');
+        }
+        if (source == 'Yemeksepeti' && _fold(cell(deliveryCol)) == 'restoranteslimatli') {
+          ownCourier++;
+          final rate = ownCourierDeduction?.call(when.$1);
+          if (rate != null && rate >= 0 && rate <= 100) {
+            ownRates.add(rate);
+            net = gross - (gross * rate / 100).round();
+          } else {
+            ownCourierMissing++;
+          }
         }
       }
       if (compact && status == 'cancelled' && cell(netCol).isNotEmpty) {
@@ -138,7 +173,70 @@ class PlatformStatement {
     for (final day in days.values) {
       day.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
     }
-    return PlatformStatement._(source, days, hasNet);
+    return PlatformStatement._(source, days, hasNet,
+        ownCourierOrders: ownCourier, ownCourierRates: ownRates)
+      ..ownCourierWithoutRate = ownCourierMissing;
+  }
+
+  /// Migros Yemek partner panel "Geçmiş Siparişler" list copied as text
+  /// (the panel has no CSV export). Each block is:
+  ///   Sipariş No: / `id` / dd.mm.yyyy, HH:MM / Zincir… / Restoran… /
+  ///   `products` / Tutar:`amount` TL / Kurye: …
+  /// The list shows only completed orders, so every block is delivered. The
+  /// panel shows no net, so net stays the Finans rate estimate.
+  static PlatformStatement parseMigrosText(String text, {DateTime? now}) {
+    final today = istanbulDay(now ?? DateTime.now());
+    final blocks = text.replaceAll('\r', '').split(RegExp(r'Sipariş\s*No\s*:'));
+    final days = <String, List<Json>>{};
+    final ids = <String>{};
+    var n = 0;
+    for (final block in blocks.skip(1)) {
+      n++;
+      final lines = block.split('\n').map((l) => l.trim())
+          .where((l) => l.isNotEmpty).toList();
+      if (lines.length < 2) {
+        throw FormatException('$n. sipariş okunamadı.');
+      }
+      final id = lines[0];
+      if (!RegExp(r'^\d{4,20}$').hasMatch(id)) {
+        throw FormatException('$n. sipariş: sipariş no geçersiz ($id).');
+      }
+      if (!ids.add(id)) {
+        throw FormatException('$id metinde iki kez var.');
+      }
+      final m = RegExp(r'^(\d{2})\.(\d{2})\.(\d{4}),?\s+(\d{2}):(\d{2})$')
+          .firstMatch(lines[1]);
+      final day = m == null ? '' : '${m[3]}-${m[2]}-${m[1]}';
+      final time = m == null ? '' : '${m[4]}:${m[5]}';
+      if (m == null || !validManualSalesDay(day) ||
+          !RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(time)) {
+        throw FormatException('$id: tarih/saat okunamadı (${lines[1]}).');
+      }
+      if (day.compareTo(today) > 0) {
+        throw FormatException('$id: ileri tarihli sipariş.');
+      }
+      final amountAt = lines.indexWhere((l) => RegExp(r'^Tutar\s*:').hasMatch(l));
+      final gross = amountAt < 0 ? null
+          : reportCents(lines[amountAt].replaceFirst(RegExp(r'^Tutar\s*:'), ''));
+      if (gross == null || gross > 100000000000) {
+        throw FormatException('$id: tutar okunamadı.');
+      }
+      final restaurantAt = lines.indexWhere((l) => l.startsWith('Restoran:'));
+      final products = restaurantAt >= 0 && restaurantAt + 1 < amountAt
+          ? lines.sublist(restaurantAt + 1, amountAt).join(', ') : '';
+      (days[day] ??= []).add({
+        'id': id, 'time': time, 'grossCents': gross, 'netCents': null,
+        'status': 'delivered', 'note': '',
+        if (products.isNotEmpty) 'reportDetails': {'products': products},
+      });
+    }
+    if (days.isEmpty) {
+      throw const FormatException('Metinde "Sipariş No:" ile başlayan sipariş yok.');
+    }
+    for (final day in days.values) {
+      day.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
+    }
+    return PlatformStatement._('Migros Yemek', days, false);
   }
 
   String snapshot(Json state) => jsonEncode([

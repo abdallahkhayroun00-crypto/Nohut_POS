@@ -118,6 +118,67 @@ void main() {
     });
   });
 
+  group('real panel formats (synthetic values)', () {
+    test('Yemeksepeti "Alındı" (Restoran Teslimatlı) counts on a closed day only', () {
+      const head = 'Sipariş No,Teslimat türü,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n';
+      const csv = '${head}r-1,Restoran Teslimatlı,Alındı,2026-12-19 14:31,"485,00","415,16"\n'
+          'r-2,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-19 15:00,"1.050,00","637,25"\n';
+      final p = PlatformStatement.parse(csv, source: ys, now: DateTime.utc(2026, 12, 21, 12));
+      expect(p.delivered.length, 2);
+      expect(p.grossCents, 48500 + 105000);
+      expect(p.netCents, 41516 + 63725);
+      expect(
+          () => PlatformStatement.parse(
+              '${head}r-3,Restoran Teslimatlı,Alındı,2026-12-21 10:00,"100,00","80,00"\n',
+              source: ys, now: DateTime.utc(2026, 12, 21, 12)),
+          throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('kapanmadı'))));
+    });
+
+    test('own-courier Yemeksepeti rows use the Finans rate, not the report net', () {
+      const csv = 'Sipariş No,Teslimat türü,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n'
+          'c-1,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-09 12:00,"430,00","260,97"\n'
+          'c-2,Restoran Teslimatlı,Alındı,2026-12-13 12:00,"665,00","569,24"\n';
+      final now = DateTime.utc(2026, 12, 21, 12);
+      final p = PlatformStatement.parse(csv, source: ys, now: now,
+          ownCourierDeduction: (day) => 40);
+      expect(p.ownCourierOrders, 1);
+      expect(p.days['2026-12-09']!.single['netCents'], 26097);
+      expect(p.days['2026-12-13']!.single['netCents'], 66500 - 26600);
+      final raw = PlatformStatement.parse(csv, source: ys, now: now);
+      expect(raw.ownCourierWithoutRate, 1);
+      expect(raw.days['2026-12-13']!.single['netCents'], 56924);
+    });
+
+    test('Migros Yemek panel text paste', () {
+      const text = 'Sipariş No:\n900001\n20.12.2026, 17:19\nZincir:Demo\nRestoran:Demo, Şube\n'
+          '1 x Demo Dürüm, 1 x Su\nTutar:210,00 TL\nKurye:\nMigros Yemek Teslimatı\n'
+          'Migros Yemek Katkısı\n  329,99 TL\n'
+          'Sipariş No:\n900002\n19.12.2026, 20:48\nZincir:Demo\nRestoran:Demo, Şube\n'
+          '1 x Demo Tabağı\nTutar:1.010,00 TL\nKurye:\nMigros Yemek Teslimatı\n\n1';
+      final p = PlatformStatement.parseMigrosText(text, now: DateTime.utc(2026, 12, 21, 12));
+      expect(p.source, migros);
+      expect(p.sortedDays, ['2026-12-19', '2026-12-20']);
+      expect(p.grossCents, 21000 + 101000);
+      expect(p.netCents, isNull);
+      final first = p.days['2026-12-20']!.single;
+      expect(first['time'], '17:19');
+      expect(importedOrderProducts(first), '1 x Demo Dürüm, 1 x Su');
+      final s = emptyPosState();
+      p.apply(s, expectedSnapshot: p.snapshot(s));
+      expect(manualDailyPlatformSale(s, migros, '2026-12-19')!['grossCents'], 101000);
+      // Same text again changes nothing.
+      final again = PlatformStatement.parseMigrosText(text, now: DateTime.utc(2026, 12, 21, 12));
+      expect(again.unchangedDays(s), 2);
+      for (final bad in ['', 'Sipariş No:\nabc\n20.12.2026, 17:19\nTutar:5,00 TL',
+        'Sipariş No:\n900003\n2026-12-20 17:19\nTutar:5,00 TL',
+        'Sipariş No:\n900004\n22.12.2026, 10:00\nTutar:5,00 TL',
+        'Sipariş No:\n900005\n20.12.2026, 10:00\nKurye:']) {
+        expect(() => PlatformStatement.parseMigrosText(bad, now: DateTime.utc(2026, 12, 21, 12)),
+            throwsFormatException, reason: bad);
+      }
+    });
+  });
+
   group('import into the POS', () {
     test('repeat import never double counts; stale preview fails', () {
       final s = emptyPosState();
@@ -245,7 +306,7 @@ void main() {
       expect(without.grossCents, 9900, reason: 'old callers unchanged');
     });
 
-    test('imported facts stay local and registered', () {
+    test('imported facts are registered; only commercial facts reach the cloud', () {
       final s = emptyPosState();
       final now = DateTime.utc(2026, 12, 7);
       final p = PlatformStatement.parse(
@@ -254,11 +315,41 @@ void main() {
           source: ys, now: now);
       p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
       expect(unregisteredFieldPaths(s), isEmpty);
-      expect(projectForCloud(s).containsKey('manualDailyPlatformSales'), isFalse);
+      // Owner 2026-12-21: the day reaches Supabase, without products,
+      // payment type, notes or edit history.
+      final cloud = jsonEncode(projectForCloud(s)['manualDailyPlatformSales']);
+      expect(cloud, contains('test-item'));
+      for (final local in ['Synthetic Wrap', 'Online', 'reportDetails', 'history', 'note']) {
+        expect(cloud, isNot(contains(local)));
+      }
     });
   });
 
   group('screens', () {
+    testWidgets('Geçmiş shows all orders with brüt, kesinti and net per month', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final s = emptyPosState();
+      addFee(s, migros, '2026-11-01', 30);
+      final now = DateTime.utc(2026, 12, 21, 12);
+      final p = PlatformStatement.parseMigrosText(
+          'Sipariş No:\n900001\n21.12.2026, 12:00\nRestoran:Demo\n1 x Demo\nTutar:100,00 TL\n'
+          'Sipariş No:\n900002\n29.11.2026, 16:40\nRestoran:Demo\n1 x Demo\nTutar:200,00 TL',
+          now: now);
+      p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+        child: ImportedStatementArchive(source: migros, state: s,
+          businessDay: '2026-12-21', history: true)))));
+      expect(find.text('900001'), findsOneWidget);
+      expect(find.text('900002'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('archive-deduction-Migros Yemek'))).data,
+          contains(formatTry(9000)));
+      expect(tester.widget<Text>(find.byKey(const ValueKey('archive-net-Migros Yemek'))).data,
+          'Net ≈ ${formatTry(21000)}');
+      expect(find.byKey(const ValueKey('archive-month-Migros Yemek-2026-11')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('archive filters and opens read-only detail', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -318,6 +409,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(edits, 1);
       expect(manualDailyPlatformSale(s, ys, day)!['reportedNetCents'], 15000);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Migros dialog reads pasted panel text', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: PlatformStatementImportDialog(
+        source: migros, state: emptyPosState(), onEdit: (_) => true))));
+      await tester.enterText(find.byKey(const ValueKey('statement-paste')),
+          'Sipariş No:\n900001\n01.12.2026, 12:00\nRestoran:Demo\n1 x Demo\nTutar:100,00 TL');
+      await tester.ensureVisible(find.byKey(const ValueKey('statement-paste-read')));
+      await tester.tap(find.byKey(const ValueKey('statement-paste-read')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 teslim'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

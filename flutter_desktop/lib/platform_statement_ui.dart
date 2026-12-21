@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'platform_net.dart';
 import 'platform_statement.dart';
 import 'pos_logic.dart';
 
@@ -31,7 +32,8 @@ class ImportedStatementArchive extends StatelessWidget {
     final rows = importedPlatformOrders(state, source).where((entry) {
       final day = entry.day;
       if (!history && day != businessDay) return false;
-      if (history && (day.compareTo(businessDay) >= 0 ||
+      // Geçmiş shows every imported order (today included), newest first.
+      if (history && (day.compareTo(businessDay) > 0 ||
           (selectedDay != null && selectedDay != day))) return false;
       final orderStatus =
           entry.row['status'] == 'delivered' ? 'Delivered' : 'Cancelled';
@@ -39,11 +41,22 @@ class ImportedStatementArchive extends StatelessWidget {
       return '${entry.row['id']}'.toLowerCase().contains(q) ||
           importedOrderProducts(entry.row).toLowerCase().contains(q);
     }).toList();
-    final delivered = rows.where((r) => r.row['status'] == 'delivered');
+    final delivered = rows.where((r) => r.row['status'] == 'delivered').toList();
     final gross = delivered.fold<int>(0, (sum, r) => sum + (r.row['grossCents'] as int));
-    final nets = delivered.map((r) => r.row['netCents']);
-    final net = nets.every((v) => v is int)
-        ? nets.fold<int>(0, (sum, v) => sum + (v as int)) : null;
+    final nets = delivered.map((r) => importedOrderNet(state, source, r.day, r.row)).toList();
+    final net = nets.every((v) => v != null)
+        ? nets.fold<int>(0, (sum, v) => sum + v!.cents) : null;
+    final estimated = nets.any((v) => v != null && v.estimated);
+    final months = <String, (int, int?, int)>{};
+    for (var i = 0; i < delivered.length; i++) {
+      final month = delivered[i].day.substring(0, 7);
+      final g = delivered[i].row['grossCents'] as int;
+      final n = nets[i]?.cents;
+      final old = months[month] ?? (0, 0, 0);
+      months[month] = (old.$1 + g, old.$2 == null || n == null ? null : old.$2! + n, old.$3 + 1);
+    }
+    String percent(int part, int whole) => whole == 0 ? ''
+        : ' (%${(part * 100 / whole).toStringAsFixed(1).replaceAll('.', ',')})';
     final last = importedPlatformOrders(state, source).firstOrNull;
     return Card(
       key: ValueKey('statement-archive-$source'),
@@ -68,9 +81,32 @@ class ImportedStatementArchive extends StatelessWidget {
           const SizedBox(height: 4),
           Text('${rows.length} kayıt · ${delivered.length} teslim · '
             '${rows.length - delivered.length} iptal'),
-          Text('Brüt ${formatTry(gross)}'
-            '${net == null ? '' : ' · Platform neti ${formatTry(net)}'}',
-            style: const TextStyle(fontWeight: FontWeight.w700, color: NohutBrand.green)),
+          Wrap(spacing: 16, runSpacing: 4, children: [
+            Text('Brüt ${formatTry(gross)}', key: ValueKey('archive-gross-$source'),
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (net != null) Text('Kesinti ${formatTry(gross - net)}${percent(gross - net, gross)}',
+              key: ValueKey('archive-deduction-$source'),
+              style: const TextStyle(fontWeight: FontWeight.w700, color: _red)),
+            Text(net == null ? 'Net: Finans\'ta $source oranı yok'
+                : '${estimated ? 'Net ≈' : 'Net'} ${formatTry(net)}',
+              key: ValueKey('archive-net-$source'),
+              style: const TextStyle(fontWeight: FontWeight.w800, color: NohutBrand.green)),
+          ]),
+          Text(source == 'Migros Yemek'
+              ? 'Migros kuryesiyle teslim. Net, Finans\'taki Migros Yemek kesinti oranıyla hesaplanır.'
+              : 'Yemeksepeti kuryesi: rapordaki Tahmini Kazanç. Kendi kuryemiz (Restoran Teslimatlı): Finans\'taki Yemeksepeti oranı.',
+            style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          if (history && months.length > 1) ...[
+            const SizedBox(height: 6),
+            for (final m in (months.keys.toList()..sort((a, b) => b.compareTo(a))))
+              Text('$m · ${months[m]!.$3} sipariş · Brüt ${formatTry(months[m]!.$1)}'
+                '${months[m]!.$2 == null ? '' : ' · Kesinti ${formatTry(months[m]!.$1 - months[m]!.$2!)} · Net ${formatTry(months[m]!.$2!)}'}',
+                key: ValueKey('archive-month-$source-$m'),
+                style: const TextStyle(fontSize: 12)),
+          ],
+          if (!history && rows.isEmpty && last != null)
+            const Text('Bugün aktarılan sipariş yok. Tüm siparişler Geçmiş sekmesinde.',
+              style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
           Text(last == null
               ? 'Henüz rapor aktarılmadı. $source partner panelinden sipariş raporunu CSV olarak indirip buradan seçin.'
               : 'Son aktarılan sipariş: ${last.day} ${last.row['time']} · '
@@ -90,7 +126,7 @@ class ImportedStatementArchive extends StatelessWidget {
               return ListTile(
                 key: ValueKey('archive-detail-$id'),
                 onTap: () => showImportedOrderDetails(context, source, entry.day, row),
-                isThreeLine: products.isNotEmpty,
+                isThreeLine: true,
                 leading: Icon(cancelled ? Icons.cancel_outlined : Icons.check_circle_outline,
                   color: cancelled ? _red : NohutBrand.green),
                 title: Text(id),
@@ -102,10 +138,14 @@ class ImportedStatementArchive extends StatelessWidget {
                   Column(mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end, children: [
                       Text('Brüt ${formatTry(row['grossCents'] as int)}'),
-                      if (row['netCents'] is int || cancelled)
-                        Text(cancelled ? 'Satışa eklenmez'
-                            : 'Net ${formatTry(row['netCents'] as int)}',
+                      if (cancelled)
+                        const Text('Satışa eklenmez', style: TextStyle(fontWeight: FontWeight.w700))
+                      else if (importedOrderNet(state, source, entry.day, row) case final n?) ...[
+                        Text('Kesinti ${formatTry((row['grossCents'] as int) - n.cents)}',
+                          style: const TextStyle(fontSize: 12, color: _red)),
+                        Text('${n.estimated ? 'Net ≈' : 'Net'} ${formatTry(n.cents)}',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ],
                     ]),
                   if (onEdit != null && history) IconButton(
                     key: ValueKey('archive-exclude-$id'), tooltip: 'Kayıttan çıkar',
@@ -151,6 +191,25 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
   PlatformStatement? preview;
   String? snapshot, error, fileName;
   bool replace = false, loading = false, complete = false;
+  final pasted = TextEditingController();
+
+  @override
+  void dispose() {
+    pasted.dispose();
+    super.dispose();
+  }
+
+  /// Migros Yemek has no CSV export: the "Geçmiş Siparişler" list is copied
+  /// from the partner panel and pasted here.
+  void readPasted() {
+    setState(() { error = null; preview = null; replace = false; complete = false; });
+    try {
+      final parsed = PlatformStatement.parseMigrosText(pasted.text);
+      setState(() { preview = parsed; snapshot = parsed.snapshot(widget.state); fileName = null; });
+    } on FormatException catch (e) {
+      setState(() { error = e.message; });
+    }
+  }
 
   Future<String?> _readFile() async {
     final file = await openFile(acceptedTypeGroups: const [
@@ -170,7 +229,9 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
     try {
       final text = await (widget.pickFile ?? _readFile)();
       if (text == null) return;
-      final parsed = PlatformStatement.parse(text, source: widget.source);
+      final parsed = PlatformStatement.parse(text, source: widget.source,
+          ownCourierDeduction: (day) =>
+              deliveryDeductionPercent(widget.state, widget.source, day: day));
       if (!mounted) return;
       setState(() { preview = parsed; snapshot = parsed.snapshot(widget.state); });
     } catch (e) {
@@ -206,6 +267,23 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
             onPressed: loading ? null : choose,
             icon: const Icon(Icons.folder_open_outlined),
             label: Text(fileName ?? 'CSV Dosyası Seç')),
+          if (widget.source == 'Migros Yemek') ...[
+            const SizedBox(height: 12),
+            const Text('veya panelden sipariş listesini kopyalayıp yapıştırın ("Sipariş No: …, Tutar: … TL"):',
+              style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+            const SizedBox(height: 6),
+            TextField(
+              key: const ValueKey('statement-paste'),
+              controller: pasted, minLines: 4, maxLines: 8,
+              decoration: const InputDecoration(border: OutlineInputBorder(),
+                hintText: 'Sipariş No:\n1545389955\n20.12.2026, 17:19\n…\nTutar:210,00 TL')),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              key: const ValueKey('statement-paste-read'),
+              onPressed: loading ? null : readPasted,
+              icon: const Icon(Icons.content_paste_go_outlined),
+              label: const Text('Yapıştırılan Metni Oku')),
+          ],
           if (p != null) ...[
             const SizedBox(height: 12),
             Text(days.length == 1 ? days.first : '${days.first} – ${days.last}',
@@ -217,6 +295,12 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
                 ? 'Raporda net sütunu yok: net, Finans\'taki kesinti oranıyla tahmin edilir.'
                 : 'Platform neti: ${formatTry(p.netCents!)}',
               style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (p.ownCourierOrders > 0) Text(
+              key: const ValueKey('statement-own-courier'),
+              p.ownCourierWithoutRate > 0
+                ? '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı). Finans\'ta Yemeksepeti kesinti oranı olmadığı için ${p.ownCourierWithoutRate} siparişte rapordaki net kullanıldı; kurye maliyeti düşülmedi.'
+                : '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı): rapordaki net yalnız Yemeksepeti kesintisini içerdiği için Finans oranı (%${p.ownCourierRates.map((r) => r.toStringAsFixed(r == r.roundToDouble() ? 0 : 1)).join(', %')}) uygulandı.',
+              style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
             if (unchanged > 0) Text(nothingNew
                 ? 'Bu rapor zaten aynen aktarılmış. Değişecek bir şey yok.'
                 : '$unchanged gün zaten aynen aktarılmış; atlanacak.',
@@ -258,6 +342,18 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
       ],
     );
   }
+}
+
+/// Net of one imported, delivered order: the report's own net when it has
+/// one, otherwise the Finans deduction rate of that day (estimated).
+({int cents, bool estimated})? importedOrderNet(
+    Json state, String source, String day, Json row) {
+  final net = row['netCents'], gross = row['grossCents'];
+  if (gross is! int) return null;
+  if (net is int) return (cents: net, estimated: false);
+  final rate = deliveryDeductionPercent(state, source, day: day);
+  if (rate == null) return null;
+  return (cents: gross - (gross * rate / 100).round(), estimated: true);
 }
 
 /// Reports saved by Excel on Turkish Windows are often Windows-1254, not

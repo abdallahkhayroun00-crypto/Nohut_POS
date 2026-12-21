@@ -295,6 +295,19 @@ const cloudAllowedFieldPaths = <String>{
   'tgoOperationAudit[].packageId', 'tgoOperationAudit[].orderNumber',
   'tgoOperationAudit[].action', 'tgoOperationAudit[].result',
   'tgoOperationAudit[].at',
+  // Owner 2026-12-21: Yemeksepeti / Migros Yemek CSV day reports reach the
+  // cloud. Current declaration only: history, notes and report details stay
+  // on the PC.
+  'manualDailyPlatformSales', 'manualDailyPlatformSales[].source',
+  'manualDailyPlatformSales[].day', 'manualDailyPlatformSales[].grossCents',
+  'manualDailyPlatformSales[].orderCount', 'manualDailyPlatformSales[].reportedNetCents',
+  'manualDailyPlatformSales[].updatedAt', 'manualDailyPlatformSales[].voided',
+  'manualDailyPlatformSales[].importedOrders',
+  'manualDailyPlatformSales[].importedOrders[].id',
+  'manualDailyPlatformSales[].importedOrders[].time',
+  'manualDailyPlatformSales[].importedOrders[].grossCents',
+  'manualDailyPlatformSales[].importedOrders[].netCents',
+  'manualDailyPlatformSales[].importedOrders[].status',
   // Soft-deleted orders (tombstones with audit); the archived order itself
   // is projected through the `orders[]` rules above.
   'deletedOrders', 'deletedOrders[].orderId', 'orders[]', 'deletedOrders[].deletedAt',

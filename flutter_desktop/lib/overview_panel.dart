@@ -6,6 +6,8 @@ import 'dashboard_sales.dart';
 import 'overview_metrics.dart';
 import 'platform_net.dart';
 import 'pos_logic.dart';
+import 'work_import.dart' show WorkRecordsDialog;
+import 'workforce.dart';
 
 const _channelColors = <String, Color>{
   'Masa': Color(0xff184C3A),
@@ -31,7 +33,10 @@ class OverviewPanel extends StatelessWidget {
     this.now,
     this.onEdit,
     this.platformPanel,
+    this.read,
   });
+  /// Current state for dialogs that stay open across edits.
+  final Json Function()? read;
 
   final Json state;
   final String businessDay;
@@ -134,6 +139,14 @@ class OverviewPanel extends StatelessWidget {
           _Notice(text: onlineWarning!),
           const SizedBox(height: 12),
         ],
+        // Owner 2026-12-21: the week's Vardiya next to the actual Mesai.
+        const _SectionLabel('Bu Haftanın Vardiyası'),
+        const SizedBox(height: 8),
+        WeekRoster(state: state, businessDay: businessDay,
+          onOpen: onEdit == null ? null : (employee) => showDialog<void>(
+            context: context, builder: (_) => WorkRecordsDialog(
+              read: read ?? () => state, employee: employee, edit: onEdit!))),
+        const SizedBox(height: 12),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
         _Grid(minTileWidth: 260, children: [
@@ -201,7 +214,7 @@ class OverviewPanel extends StatelessWidget {
         if (today.hasManualDaily) const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text('Manuel günlük toplamlar API tutarının yerine geçer. '
-            'Bu özet ve satış grafiğinde geçerlidir; Finans ve bulut henüz dahil değildir.',
+            'Bu özet, satış grafiği, Raporlar, Finans ve bulutta geçerlidir.',
             style: TextStyle(fontSize: 12, color: NohutBrand.muted))),
 
         const SizedBox(height: 12),
@@ -1127,4 +1140,77 @@ class _ChannelTile extends StatelessWidget {
           ),
         ]),
       );
+}
+
+
+/// Mon–Sun of the business day's week: each employee's Vardiya plan and the
+/// Mesai actually recorded (exact minutes; Maaş uses Mesai, never the plan).
+class WeekRoster extends StatelessWidget {
+  const WeekRoster({super.key, required this.state, required this.businessDay, this.onOpen});
+  final Json state;
+  final String businessDay;
+  final void Function(Json employee)? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final monday = weekStartOf(businessDay);
+    final days = [for (var i = 0; i < 7; i++) addDays(monday, i)];
+    final people = asMaps(state['employees']).where((e) => e['active'] == true).toList();
+    final plans = sharedSchedule(state, days.first, days.last);
+    final work = asMaps(state['shifts']).where((w) => w['voided'] != true &&
+        days.contains(istanbulDayOfInstant(DateTime.parse('${w['start']}')))).toList();
+    const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+    String span(DateTime a, DateTime? b) => '${hmOf(a)}–${b == null ? '…' : hmOf(b)}';
+    String hours(int m) => '${m ~/ 60}s ${(m % 60).toString().padLeft(2, '0')}dk';
+    final rows = [
+      for (final e in people)
+        if (plans.any((p) => p['employeeId'] == e['id']) || work.any((w) => w['employeeId'] == e['id'])) e,
+    ];
+    return Container(
+      key: const ValueKey('overview-week-roster'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _border)),
+      child: rows.isEmpty
+        ? const Text('Bu hafta Vardiya veya Mesai kaydı yok.', style: TextStyle(color: NohutBrand.muted))
+        : SingleChildScrollView(scrollDirection: Axis.horizontal, child: Table(
+          defaultColumnWidth: const FixedColumnWidth(112),
+          columnWidths: const {0: FixedColumnWidth(150), 8: FixedColumnWidth(96)},
+          defaultVerticalAlignment: TableCellVerticalAlignment.top,
+          children: [
+            TableRow(children: [
+              const Padding(padding: EdgeInsets.all(6), child: Text('Personel', style: TextStyle(fontWeight: FontWeight.w800))),
+              for (var i = 0; i < 7; i++) Padding(padding: const EdgeInsets.all(6),
+                child: Text('${names[i]} ${days[i].substring(8)}.${days[i].substring(5, 7)}',
+                  style: TextStyle(fontWeight: FontWeight.w800,
+                    color: days[i] == businessDay ? NohutBrand.green : null))),
+              const Padding(padding: EdgeInsets.all(6), child: Text('Mesai', style: TextStyle(fontWeight: FontWeight.w800))),
+            ]),
+            for (final e in rows) TableRow(
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: _border))),
+              children: [
+              InkWell(key: ValueKey('roster-person-${e['id']}'),
+                onTap: onOpen == null ? null : () => onOpen!(e),
+                child: Padding(padding: const EdgeInsets.all(6), child: Text('${e['name']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)))),
+              for (final d in days) Padding(padding: const EdgeInsets.all(6), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final p in plans.where((p) => p['employeeId'] == e['id'] && p['date'] == d))
+                    Text(p['dayOff'] == true ? 'İzinli' : 'V ${p['start']}–${p['end']}',
+                      style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+                  for (final w in work.where((w) => w['employeeId'] == e['id'] &&
+                      istanbulDayOfInstant(DateTime.parse('${w['start']}')) == d))
+                    Text('M ${span(DateTime.parse('${w['start']}'), w['end'] == null ? null : DateTime.parse('${w['end']}'))}',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                        color: w['end'] == null ? const Color(0xff325577) : NohutBrand.green)),
+                ])),
+              Padding(padding: const EdgeInsets.all(6), child: Text(hours(work
+                  .where((w) => w['employeeId'] == e['id'])
+                  .fold<int>(0, (a, w) => a + workMinutes(w))),
+                key: ValueKey('roster-total-${e['id']}'),
+                style: const TextStyle(fontWeight: FontWeight.w800))),
+            ]),
+          ])),
+    );
+  }
 }

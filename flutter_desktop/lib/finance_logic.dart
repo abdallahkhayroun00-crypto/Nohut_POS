@@ -695,7 +695,8 @@ bool platformHasAutomaticSales(Json state, String source, String month) {
     final date = DateTime.tryParse(stamp);
     return date != null && istanbulDay(date).startsWith(month);
   }
-  return deliveryNetEstimates(state, inMonth, source: source)
+  return deliveryNetEstimates(state, inMonth, source: source,
+      withDailyDeclarations: true)
     .any((value) => value.orderCount > 0);
 }
 
@@ -781,7 +782,9 @@ List<FinancePlatformFigure> financePlatformFigures(Json state, String month) {
     final date = DateTime.tryParse(stamp);
     return date != null && istanbulDay(date).startsWith(month);
   }
-  final auto = deliveryNetEstimates(state, included);
+  // Imported platform reports and daily declarations are whole days, so the
+  // month uses them too (owner 2026-12-21: "all data, net, graphs").
+  final auto = deliveryNetEstimates(state, included, withDailyDeclarations: true);
   return [
     for (final p in auto)
       if (p.orderCount > 0 || !manualIncomePlatforms.contains(p.source))
