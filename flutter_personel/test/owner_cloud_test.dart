@@ -82,8 +82,23 @@ void main() {
     expect(cards['canToggle'], false, reason: 'live provider writes never go through the cloud read');
     expect((cards['cards'] as List), hasLength(1));
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
-    await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
+    final demand = await api.request({'operation': 'ownerDemand'});
+    expect(demand['ok'], false, reason: 'no projection yet is said, not shown as zero');
+    await expectLater(api.request({'operation': 'ownerMenuWrite', 'data': {}}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
+    enqueued.clear();
+    await api.submitOrder({'requestId': '00000000-0000-4000-8000-000000000001', 'source': 'Gel-Al', 'lines': []});
+    expect(enqueued.single['p_action'], 'create_order', reason: 'owner orders use the Windows-acknowledged cloud command');
+  });
+
+  test('demand view is rebuilt from the cloud heatmap', () {
+    final heat = List.generate(7, (d) => List.generate(24, (h) => d == 4 && h == 13 ? 9 : (d == 1 && h == 12 ? 2 : 0)));
+    final v = demandFromHeatmap(heat, 'week');
+    expect(v['orders'], 11);
+    expect(v['peak'], {'weekday': 4, 'hour': 13, 'orders': 9});
+    expect(v['busiestWeekday'], 4);
+    expect(demandFromHeatmap(List.generate(7, (_) => List.filled(24, 0)), 'week')['peak'], isNull);
+    expect(() => demandFromHeatmap([[1]], 'week'), throwsFormatException);
   });
 
   test('an authenticated owner uses cloud even with a remembered LAN pairing', () async {
