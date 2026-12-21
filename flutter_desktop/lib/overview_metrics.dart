@@ -5,9 +5,10 @@ import 'pos_logic.dart';
 import 'trendyol_go_readonly.dart';
 
 /// Sales for one Istanbul business day, counted the same way as the
-/// dashboard chart: Masa at order creation, Gel-Al collections at payment
-/// time, and delivered non-test platform orders. Order counts and basket
-/// averages retain the original order-day basis.
+/// dashboard chart: Masa and Gel-Al only when paid (collections at payment
+/// time), and delivered non-test platform orders. Unpaid orders never count
+/// as sales. Order counts and basket averages retain the original order-day
+/// basis.
 class DaySales {
   const DaySales({
     required this.revenueCents,
@@ -17,17 +18,20 @@ class DaySales {
     this.deliveryEstimates = const [],
     this.gelAlBookedCents,
     this.gelAlRefundCents = 0,
+    this.masaBookedCents,
+    this.masaRefundCents = 0,
   });
   final int revenueCents, orders;
-  final int? gelAlBookedCents;
-  final int gelAlRefundCents;
+  final int? gelAlBookedCents, masaBookedCents;
+  final int gelAlRefundCents, masaRefundCents;
+  int get localRefundCents => gelAlRefundCents + masaRefundCents;
   final Map<String, int> channelCents, channelOrders;
   final List<DeliveryNetEstimate> deliveryEstimates;
   bool get hasManualDaily => deliveryEstimates.any((p) => p.manual);
   bool get orderCountComplete => deliveryEstimates.every((p) => p.orderCountKnown);
   int get localRevenueCents => (channelCents['Masa'] ?? 0) + (channelCents['Gel-Al'] ?? 0);
   int get localOrders => (channelOrders['Masa'] ?? 0) + (channelOrders['Gel-Al'] ?? 0);
-  int get localBookedCents => (channelCents['Masa'] ?? 0) +
+  int get localBookedCents => (masaBookedCents ?? channelCents['Masa'] ?? 0) +
       (gelAlBookedCents ?? channelCents['Gel-Al'] ?? 0);
   int get localAverageCents => localOrders == 0 ? 0 : (localBookedCents / localOrders).round();
   int get onlineGrossCents => revenueCents - localRevenueCents;
@@ -48,7 +52,7 @@ class DaySales {
   }
   int? get estimatedNetRevenueCents {
     final online=estimatedOnlineNetCents;
-    return online==null?null:localRevenueCents+online-gelAlRefundCents;
+    return online==null?null:localRevenueCents+online-localRefundCents;
   }
   int? get estimatedNetAverageCents {
     final online=estimatedOnlineNetCents;
@@ -71,19 +75,25 @@ int istanbulMinuteOfDay(DateTime instant) {
   return wall.hour * 60 + wall.minute;
 }
 
-/// Real Gel-Al till entries only; use payment/refund timestamps rather than
-/// receipt creation. Keep cancelled-order refunds for financial integrity.
-Iterable<LedgerEntry> gelAlReceiptEntries(Json state) {
+/// Real Masa and Gel-Al till entries only; use payment/refund timestamps
+/// rather than order creation. Keep cancelled-order refunds for financial
+/// integrity.
+Iterable<LedgerEntry> localReceiptEntries(Json state) {
   final ids = {
     for (final order in asMaps(state['orders']))
-      if (order['source'] == 'Gel-Al' &&
+      if ((order['source'] == 'Gel-Al' || order['source'] == 'Masa') &&
           order['testPackage'] != true && order['demoRemoteStatus'] == null)
         order['id'],
   };
-  return ledger(state).where((e) => e.source == 'Gel-Al' &&
+  return ledger(state).where((e) =>
+      (e.source == 'Gel-Al' || e.source == 'Masa') &&
       ids.contains(e.orderId) && (e.method == 'Nakit' || e.method == 'Kart') &&
       (e.kind == 'Tahsilat' || e.kind == 'İade'));
 }
+
+/// Gel-Al subset of [localReceiptEntries].
+Iterable<LedgerEntry> gelAlReceiptEntries(Json state) =>
+    localReceiptEntries(state).where((e) => e.source == 'Gel-Al');
 
 /// [untilMinute] limits the day to orders created before that Istanbul
 /// wall-clock minute, so "today so far" can be compared with the same hours
@@ -91,15 +101,12 @@ Iterable<LedgerEntry> gelAlReceiptEntries(Json state) {
 DaySales daySales(Json state, String day, {int? untilMinute}) {
   final cents = {for (final c in overviewChannels) c: 0};
   final counts = {for (final c in overviewChannels) c: 0};
-  var gelAlBooked = 0, gelAlRefunds = 0;
+  final booked = {'Masa': 0, 'Gel-Al': 0};
+  final refunds = {'Masa': 0, 'Gel-Al': 0};
   bool include(Object? stamp) {
     final instant = DateTime.tryParse('$stamp');
     if (instant == null || istanbulDay(instant) != day) return false;
     return untilMinute == null || istanbulMinuteOfDay(instant) < untilMinute;
-  }
-  void add(String channel, int amount) {
-    cents[channel] = cents[channel]! + amount;
-    counts[channel] = counts[channel]! + 1;
   }
   for (final o in asMaps(state['orders'])) {
     if (o['cancelled'] == true || o['testPackage'] == true ||
@@ -111,19 +118,16 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
     if (!include(o['createdAt'])) continue;
     final amount = orderTotalCents(o);
     if (amount < 0) continue;
-    if (source == 'Gel-Al') {
-      gelAlBooked += amount;
-      counts[source] = counts[source]! + 1;
-    } else {
-      add(source, amount);
-    }
+    booked[source] = booked[source]! + amount;
+    counts[source] = counts[source]! + 1;
   }
-  for (final entry in gelAlReceiptEntries(state)) {
+  // Masa and Gel-Al count only once paid: money is booked at payment time.
+  for (final entry in localReceiptEntries(state)) {
     if (!include(entry.stamp)) continue;
     if (entry.kind == 'Tahsilat' && entry.amount > 0) {
-      cents['Gel-Al'] = cents['Gel-Al']! + entry.amount;
+      cents[entry.source] = cents[entry.source]! + entry.amount;
     } else if (entry.kind == 'İade' && entry.amount < 0) {
-      gelAlRefunds -= entry.amount;
+      refunds[entry.source] = refunds[entry.source]! - entry.amount;
     }
   }
   // Use the exact same delivered-order invoice base and configured rates
@@ -141,9 +145,49 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
     channelCents: cents,
     channelOrders: counts,
     deliveryEstimates: List.unmodifiable(estimates),
-    gelAlBookedCents: gelAlBooked,
-    gelAlRefundCents: gelAlRefunds,
+    gelAlBookedCents: booked['Gel-Al'],
+    gelAlRefundCents: refunds['Gel-Al']!,
+    masaBookedCents: booked['Masa'],
+    masaRefundCents: refunds['Masa']!,
   );
+}
+
+/// Sales from the 1st of [day]'s month up to and including [day], counted
+/// exactly like [daySales] (paid local orders, delivered platform orders).
+/// Starts again from zero on the 1st of each month.
+({int revenueCents, int orders, int? netCents}) monthToDateSales(
+    Json state, String day) {
+  final parsed = DateTime.parse(day);
+  var cents = 0, orders = 0;
+  int? net = 0;
+  for (var d = 1; d <= parsed.day; d++) {
+    final key = DateTime.utc(parsed.year, parsed.month, d)
+        .toIso8601String().substring(0, 10);
+    final s = daySales(state, key);
+    cents += s.revenueCents;
+    orders += s.orders;
+    final n = s.estimatedNetRevenueCents;
+    net = net == null || n == null ? null : net + n;
+  }
+  return (revenueCents: cents, orders: orders, netCents: net);
+}
+
+/// Money still owed on local orders opened on [day] (cancelled, test and
+/// demo orders excluded).
+({int cents, int orders}) dayUnpaid(Json state, String day) {
+  var cents = 0, orders = 0;
+  for (final o in asMaps(state['orders'])) {
+    if (!['Masa', 'Gel-Al'].contains(o['source']) || o['cancelled'] == true ||
+        o['testPackage'] == true || o['demoRemoteStatus'] != null ||
+        !onIstanbulDay(o['createdAt'], day)) {
+      continue;
+    }
+    final due = orderDueCents(o);
+    if (due <= 0) continue;
+    cents += due;
+    orders++;
+  }
+  return (cents: cents, orders: orders);
 }
 
 /// Percentage change, or null when there is nothing to compare against.

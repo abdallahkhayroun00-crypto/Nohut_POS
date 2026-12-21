@@ -59,8 +59,10 @@ void main() {
       order(3, 'Masa', at(day, 13, 20), [('Falafel Dürüm', 160, 1)],
           closed: false),
       order(4, 'Masa', at(day, 12), [('Çay', 20, 3)], cancelled: true),
-      order(5, 'Masa', at('2026-11-19', 11), [('Falafel Tabağı', 240, 1)]),
-      order(6, 'Masa', at('2026-11-19', 18), [('Humus', 110, 4)]),
+      order(5, 'Masa', at('2026-11-19', 11), [('Falafel Tabağı', 240, 1)],
+          payments: [pay('Nakit', 240, at('2026-11-19', 11, 30))]),
+      order(6, 'Masa', at('2026-11-19', 18), [('Humus', 110, 4)],
+          payments: [pay('Kart', 440, at('2026-11-19', 18, 10))]),
     ];
     s['trendyolGoOrders'] = [
       {'status': 'Delivered', 'createdAt': at(day, 12), 'totalCents': 50000},
@@ -79,11 +81,13 @@ void main() {
     return s;
   }
 
-  test('day sales count local totals and delivered platform orders only', () {
+  test('day sales count paid local orders and delivered platform orders only', () {
     final today = daySales(state(), day);
-    expect(today.revenueCents, 32000 + 18000 + 16000 + 50000);
+    // Order 3 (open table, unpaid) is not a sale until it is paid.
+    expect(today.revenueCents, 32000 + 18000 + 50000);
     expect(today.orders, 4);
-    expect(today.channelCents['Masa'], 48000);
+    expect(today.channelCents['Masa'], 32000);
+    expect(today.masaBookedCents, 48000);
     expect(today.channelCents['Gel-Al'], 18000);
     expect(today.channelCents['Trendyol Go'], 50000);
     expect(today.averageCents, 29000);
@@ -119,13 +123,13 @@ void main() {
     final s=state();
     s['settings']={'platformDeductionRates':{'Trendyol Go':38.4}};
     final sales=daySales(s,day);
-    expect(sales.localRevenueCents,66000);
+    expect(sales.localRevenueCents,50000);
     expect(sales.localOrders,3);
     expect(sales.localAverageCents,22000);
     expect(sales.onlineGrossCents,50000);
     expect(sales.onlineDeductionCents,19200);
     expect(sales.estimatedOnlineNetCents,30800);
-    expect(sales.estimatedNetRevenueCents,96800);
+    expect(sales.estimatedNetRevenueCents,80800);
     expect(sales.averageCents,29000);
     expect(sales.estimatedNetAverageCents,24200);
     final early=daySales(s,day,untilMinute:12*60);
@@ -148,7 +152,7 @@ void main() {
       find.byKey(ValueKey('overview-kpi-$label'))).data!;
     s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4}};
     await showOverview();
-    expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(96800));
+    expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(80800));
     expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
     final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));
     expect(tester.widget<Text>(rate).data, '%38,4');
@@ -157,7 +161,7 @@ void main() {
     expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
 
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
-      formatTry(116000));
+      formatTry(100000));
     s['settings'] = {'platformDeductionRates': {}};
     await showOverview();
     expect(headline('Bugünkü Net Ciro · Tahmini'), '—');
@@ -173,7 +177,7 @@ void main() {
       grossCents: 100000, now: now);
     var sales = daySales(s, day);
     expect(sales.onlineGrossCents, 100000);
-    expect(sales.estimatedNetRevenueCents, 127600);
+    expect(sales.estimatedNetRevenueCents, 111600);
     expect(sales.orderCountComplete, isFalse);
     expect(sales.estimatedNetAverageCents, isNull);
     expect(daySales(s, day, untilMinute: 15 * 60).onlineGrossCents, 50000);
@@ -209,7 +213,7 @@ void main() {
     expect(sales.localAverageCents,22000);
     s['settings']={'platformDeductionRates':{'Trendyol Go':0}};
     sales=daySales(s,day);
-    expect(sales.estimatedNetRevenueCents,116000);
+    expect(sales.estimatedNetRevenueCents,100000);
     expect(sales.estimatedNetAverageCents,29000);
     expect(daySales(emptyPosState(),day).estimatedNetRevenueCents,0);
   });
@@ -229,9 +233,29 @@ void main() {
     expect(sales.channelCents['Migros Yemek'],25000);
     expect(sales.onlineGrossCents,75000);
     expect(sales.onlineDeductionCents,25450);
-    expect(sales.estimatedNetRevenueCents,115550);
+    expect(sales.estimatedNetRevenueCents,99550);
     expect(sales.orders,5);
     expect(sales.estimatedNetAverageCents,23110);
+  });
+
+  test('Masa counts when paid, Bugün Ödenmemiş and Bu Ay cards', () {
+    final s = state();
+    expect(dayUnpaid(s, day), (cents: 16000, orders: 1));
+    final open = (s['orders'] as List<Json>).firstWhere((o) => o['id'] == 3);
+    open['payments'] = [pay('Kart', 160, at(day, 14))];
+    open['closed'] = true;
+    expect(daySales(s, day).channelCents['Masa'], 48000);
+    expect(dayUnpaid(s, day), (cents: 0, orders: 0));
+    // 19th: 24000 + 44000; 20th: 48000 + 18000 + 50000.
+    final month = monthToDateSales(s, day);
+    expect(month.revenueCents, 68000 + 116000);
+    expect(month.orders, 2 + 4);
+    // A new month starts from zero.
+    expect(monthToDateSales(s, '2026-12-01').revenueCents, 0);
+    // A Masa refund is counted against the refund day.
+    ((open['payments'] as List).last as Map)['refunds'] =
+        [{'amount': 60, 'createdAt': at(day, 15)}];
+    expect(daySales(s, day).masaRefundCents, 6000);
   });
 
   test('comparison can stop at the same time of day', () {

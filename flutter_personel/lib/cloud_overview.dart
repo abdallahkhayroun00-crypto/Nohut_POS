@@ -71,7 +71,7 @@ class CloudOverview extends StatelessWidget {
         color: channelColors['Masa']!,
         icon: Icons.table_restaurant_outlined,
         title: 'Masa',
-        caption: 'rezervasyon dahil',
+        caption: 'ödenen · rezervasyon dahil',
         cents: t.cents['Masa'] ?? 0,
         share: t.total == 0 ? 0 : (t.cents['Masa'] ?? 0) / t.total,
         detail: '${t.count['Masa'] ?? 0} adisyon',
@@ -82,7 +82,7 @@ class CloudOverview extends StatelessWidget {
         color: channelColors['Gel-Al']!,
         icon: Icons.shopping_bag_outlined,
         title: 'Gel-Al',
-        caption: 'sipariş tutarı',
+        caption: 'tahsil edilen',
         cents: t.cents['Gel-Al'] ?? 0,
         share: t.total == 0 ? 0 : (t.cents['Gel-Al'] ?? 0) / t.total,
         detail: '${t.count['Gel-Al'] ?? 0} sipariş',
@@ -165,6 +165,43 @@ class CloudOverview extends StatelessWidget {
             );
           },
         ),
+        const SizedBox(height: 12),
+        // Owner 2026-12-21: same three cards as the Windows POS.
+        _Grid(
+          minTileWidth: 250,
+          children: [
+            _Live(
+              key: const ValueKey('overview-open-accounts'),
+              icon: Icons.account_balance_wallet_outlined,
+              label: 'Açık Hesaplar',
+              value: t.openAccountCents == null ? '—' : money(t.openAccountCents!),
+              detail: t.openAccountCents == null
+                  ? 'Bulut özeti bekleniyor'
+                  : t.openAccountOrders == 0 ? 'Açık hesap yok' : '${t.openAccountOrders} Gel-Al sipariş · veresiye',
+              onTap: () => onNavigate('open-accounts'),
+            ),
+            _Live(
+              key: const ValueKey('overview-unpaid'),
+              icon: Icons.pending_actions_outlined,
+              label: isToday ? 'Bugün Ödenmemiş' : 'Ödenmemiş',
+              value: money(t.dayUnpaid),
+              detail: t.dayUnpaidOrders == 0
+                  ? 'Siparişlerin hepsi ödendi'
+                  : '${t.dayUnpaidOrders} sipariş · ödenince ciroya girer',
+              onTap: () => onNavigate('open-accounts'),
+            ),
+            _Live(
+              key: const ValueKey('overview-month'),
+              icon: Icons.calendar_month_outlined,
+              label: 'Bu Ay',
+              value: t.monthCents == null ? '—' : money(t.monthCents!),
+              detail: t.monthCents == null
+                  ? 'Bulut özeti bekleniyor'
+                  : '${t.monthOrders} sipariş · ayın 1\'inden ${isToday ? 'bugüne' : 'bu güne'}',
+              onTap: () => onNavigate('reports'),
+            ),
+          ],
+        ),
         const SizedBox(height: 18),
         _SectionLabel(isToday ? 'Şu An' : 'Gün Sonu Durumu'),
         const SizedBox(height: 8),
@@ -200,14 +237,6 @@ class CloudOverview extends StatelessWidget {
               value: t.cash == null ? '—' : money(t.cash!),
               detail: 'Kart ${t.card == null ? '—' : money(t.card!)} · iade düşülmüş',
               onTap: () => onNavigate('reports'),
-            ),
-            _Live(
-              key: const ValueKey('overview-unpaid'),
-              icon: Icons.pending_actions_outlined,
-              label: 'Ödenmemiş',
-              value: money(t.unpaid),
-              detail: 'Açık hesap ${t.openAccounts} · ${money(t.unpaid)}',
-              onTap: () => onNavigate('open-accounts'),
             ),
           ],
         ),
@@ -246,7 +275,8 @@ class CloudOverview extends StatelessWidget {
         ],
         const SizedBox(height: 8),
         Text(
-          'Tutarlar sipariş tarihine göre brüttür; platform komisyonu düşülmemiştir. '
+          'Masa ve Gel-Al yalnız ödenen tutarla, online siparişler teslim edildiğinde sayılır. '
+          'Tutarlar brüttür; platform komisyonu düşülmemiştir. '
           'Dün ve geçen hafta karşılaştırması aynı saate kadardır.',
           style: TextStyle(fontSize: 12, color: nc.muted),
         ),
@@ -264,8 +294,15 @@ class DaySummary {
   final count = <String, int>{};
   int total = 0, orders = 0, online = 0, onlineOrders = 0, onlineActive = 0;
   int openTables = 0, openTableCents = 0, openPickups = 0, unpaid = 0, openAccounts = 0;
+  /// Order amounts as booked (paid or not), for the basket average.
+  int booked = 0;
+  /// Still owed on this day's Masa / Gel-Al orders.
+  int dayUnpaid = 0, dayUnpaidOrders = 0;
   int? cash, card;
-  int? get average => orders == 0 ? null : total ~/ orders;
+  /// From nohut_owner_overview_totals; null when not available.
+  int? monthCents, monthOrders, openAccountCents, openAccountOrders;
+  int? get average => orders == 0 ? null : booked ~/ orders;
+  static const _finished = {'Delivered', 'Cancelled', 'UnSupplied', 'closed'};
 
   static List<Json> _rows(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : [];
   static int _i(Object? v) => v is int
@@ -287,15 +324,29 @@ class DaySummary {
         }
       }
       final src = '${o['source']}';
-      final v = _i(o['totalCents']);
+      final total = _i(o['totalCents']);
+      final isOnline = CloudOverview.online.contains(src);
+      if (isOnline) {
+        // Owner 2026-12-21: platform orders count once delivered.
+        if (o['closed'] != true && !_finished.contains('${o['status']}')) s.onlineActive++;
+        if (o['status'] != 'Delivered') continue;
+      }
+      // Masa / Gel-Al count only what was paid.
+      final v = isOnline ? total : o['paidCents'] is num ? _i(o['paidCents']) : (o['closed'] == true ? total : 0);
       s.cents[src] = (s.cents[src] ?? 0) + v;
       s.count[src] = (s.count[src] ?? 0) + 1;
       s.total += v;
+      s.booked += total;
       s.orders++;
-      if (CloudOverview.online.contains(src)) {
+      if (isOnline) {
         s.online += v;
         s.onlineOrders++;
-        if (o['closed'] != true) s.onlineActive++;
+      } else {
+        final due = o['dueCents'] is num ? _i(o['dueCents']) : total - v;
+        if (due > 0) {
+          s.dayUnpaid += due;
+          s.dayUnpaidOrders++;
+        }
       }
     }
     final open = _rows(d['openAccounts']);
@@ -312,6 +363,14 @@ class DaySummary {
     }
     if (d['cashCents'] is num) s.cash = _i(d['cashCents']);
     if (d['cardCents'] is num) s.card = _i(d['cardCents']);
+    final totals = d['totals'];
+    if (totals is Map) {
+      int? n(Object? v) => v is num ? v.toInt() : null;
+      s.monthCents = n(totals['monthCents']);
+      s.monthOrders = n(totals['monthOrders']);
+      s.openAccountCents = n(totals['openAccountCents']);
+      s.openAccountOrders = n(totals['openAccountOrders']);
+    }
     return s;
   }
 }
