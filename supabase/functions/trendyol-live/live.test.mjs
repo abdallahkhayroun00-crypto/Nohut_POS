@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createReader, loadConfig, projectOrder, projectReview, runOnce } from './live.mjs';
 
 const env = { NOHUT_TRENDYOL_SUPPLIER_ID: '11', NOHUT_TRENDYOL_STORE_ID: '22', NOHUT_TRENDYOL_API_KEY: 'synthetic-key',
-  NOHUT_TRENDYOL_API_SECRET: 'synthetic-secret', NOHUT_TRENDYOL_EXECUTOR_USER: 'syn@example.test',
-  NOHUT_TRENDYOL_RESTAURANT_ID: 'F3000000-0000-4000-8000-000000000001' };
-const cfg = loadConfig((k) => env[k]);
+  NOHUT_TRENDYOL_API_SECRET: 'synthetic-secret', NOHUT_TRENDYOL_EXECUTOR_USER: 'syn@example.test' };
+const restaurant = 'F3000000-0000-4000-8000-000000000001';
+const cfg = loadConfig((k) => env[k], restaurant);
 const now = Date.parse('2026-12-21T18:00:00Z');
 const pkg = (id, over = {}) => ({ id, orderNumber: `N${id}`, packageStatus: 'Created', packageCreationDate: now - 60_000,
   storeId: 22, totalPrice: 245.5, customer: { firstName: 'Gizli', lastName: 'Kişi', email: 'x@y.z' },
@@ -70,5 +70,6 @@ test('a wrong scheduler key never reaches Trendyol', async () => {
 });
 
 test('missing settings stop the run', () => {
-  assert.throws(() => loadConfig((k) => (k === 'NOHUT_TRENDYOL_API_KEY' ? '' : env[k])), /^Error: config API_KEY$/);
+  assert.throws(() => loadConfig((k) => (k === 'NOHUT_TRENDYOL_API_KEY' ? '' : env[k]), restaurant), /^Error: config API_KEY$/);
+  assert.throws(() => loadConfig((k) => env[k]), /^Error: config restaurant$/);
 });

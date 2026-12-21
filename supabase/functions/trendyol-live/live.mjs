@@ -10,20 +10,21 @@ const cents = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.rou
 const iso = (ms) => { const n = Number(ms); return Number.isFinite(n) && n > 0 ? new Date(n).toISOString() : null; };
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
 
-export function loadConfig(env) {
+/// [restaurant] comes from the database scheduler, together with its key.
+export function loadConfig(env, restaurant) {
   const c = {
     supplierId: text(env('NOHUT_TRENDYOL_SUPPLIER_ID')),
     storeId: text(env('NOHUT_TRENDYOL_STORE_ID')),
     key: text(env('NOHUT_TRENDYOL_API_KEY'), 500),
     secret: text(env('NOHUT_TRENDYOL_API_SECRET'), 500),
     user: text(env('NOHUT_TRENDYOL_EXECUTOR_USER')),
-    restaurantId: text(env('NOHUT_TRENDYOL_RESTAURANT_ID')).toLowerCase(),
+    restaurantId: text(restaurant).toLowerCase(),
   };
   // Names only, so a wrong setting can be found without showing its value.
   const bad = [
     /^[0-9]{1,20}$/.test(c.supplierId) ? '' : 'SUPPLIER_ID', /^[0-9]{0,20}$/.test(c.storeId) ? '' : 'STORE_ID',
     c.key ? '' : 'API_KEY', c.secret ? '' : 'API_SECRET', c.user ? '' : 'EXECUTOR_USER',
-    /^[0-9a-f-]{36}$/.test(c.restaurantId) ? '' : 'RESTAURANT_ID',
+    /^[0-9a-f-]{36}$/.test(c.restaurantId) ? '' : 'restaurant',
   ].filter(Boolean);
   if (bad.length) throw new Error(`config ${bad.join(',')}`);
   return c;

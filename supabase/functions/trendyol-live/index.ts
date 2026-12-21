@@ -39,7 +39,8 @@ Deno.serve(async (req) => {
   const key = req.headers.get("x-nohut-key") ?? "";
   if (req.method !== "POST" || !/^[0-9a-f]{64}$/.test(key)) return send(403);
   try {
-    const cfg = loadConfig((k: string) => Deno.env.get(k));
+    const body = await req.json().catch(() => null);
+    const cfg = loadConfig((k: string) => Deno.env.get(k), body?.restaurant);
     const out = await runOnce({cfg, key, reader: createReader(cfg), rpc, push: () => push(cfg.restaurantId), now: Date.now()});
     if (out.errors?.length) console.warn("trendyol-live", out.errors.join(" "));
     return send(out.status);
