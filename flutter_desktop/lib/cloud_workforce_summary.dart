@@ -90,7 +90,13 @@ Json serializeWorkforceSummaries(Json state, {DateTime? now, List<String>? weeks
         'remainingKurus': st['remainingCents'],
         'financialStatus': st['financialStatus'],
         'reviewStatus': st['reviewStatus'],
-        'submissionStatus': st['submission'],
+        // Cloud vocabulary: Taslak / Gönderildi / Çalışmadı. A week edited
+        // after sending is not up to date there, so it reads Taslak.
+        'submissionStatus': switch (st['submission']) {
+          'Gönderildi' => 'Gönderildi',
+          'Çalışma yok' => 'Çalışmadı',
+          _ => 'Taslak',
+        },
         'submittedAt': st['submittedAt'],
         'overdue': st['overdue'] == true,
         'legacy': legacy,
