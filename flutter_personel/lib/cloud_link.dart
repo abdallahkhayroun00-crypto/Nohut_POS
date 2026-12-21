@@ -84,6 +84,8 @@ class SecureSessionStore implements SessionStore {
 
 String _uuid() => newCloudRequestId();
 
+enum AutoUnlock { ok, offline, refused, none }
+
 class CloudLink {
   CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http})
       : _http = http ?? _newClient(),
@@ -100,7 +102,35 @@ class CloudLink {
   final SessionStore _storeRef;
   CloudSessionInfo? info;
 
-  static const _infoKey = 'info';
+  static const _infoKey = 'info', _pinKey = 'quick_pin';
+
+  /// Owner 2026-12-21: the APK stays signed in until Çıkış Yap. The PIN is
+  /// kept in the Android Keystore (secure storage, no backup) and reopens the
+  /// session by itself on restart and before the hourly token runs out.
+  /// Browsers keep asking for the PIN.
+  bool rememberPin = !kIsWeb;
+
+  Future<void> _keepPin(String pin) async {
+    if (rememberPin) await _storeRef.write(_pinKey, pin.trim());
+  }
+
+  /// Reopens the session with the kept PIN, without a screen.
+  /// [AutoUnlock.offline] keeps the PIN for the next try; a refused PIN is
+  /// forgotten so the person types it once.
+  Future<AutoUnlock> autoUnlock() async {
+    if (!rememberPin || info == null) return AutoUnlock.none;
+    final pin = await _storeRef.read(_pinKey);
+    if (pin == null || pin.isEmpty) return AutoUnlock.none;
+    try {
+      await _apply(session.unlock(pin));
+      return AutoUnlock.ok;
+    } on FormatException catch (e) {
+      if (e.message == authMessage('unavailable')) return AutoUnlock.offline;
+      await _storeRef.write(_pinKey, null);
+      return AutoUnlock.refused;
+    }
+  }
+
   bool get signedIn => info != null && session.accessToken.isNotEmpty;
 
   Future<void> _remember(CloudSessionInfo i) async {
@@ -125,23 +155,23 @@ class CloudLink {
 
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
 
-  Future<void> login(String username, String pin) => _apply(session.login(username, pin));
+  Future<void> login(String username, String pin) => _apply(session.login(username, pin), pin);
 
   /// One-app sign-in. Returns false while the POS / a Yönetici phone has not
   /// approved this new username yet (poll [joinStatus]).
   Future<bool> join(String username, String pin) {
     deviceApproval = false;
     codeRequired = false;
-    return _joined(() => session.join(username, pin));
+    return _joined(() => session.join(username, pin), pin);
   }
   Future<bool> joinStatus(String username, String pin, {String? code}) =>
-      _joined(() => session.joinStatus(username, pin, device: deviceApproval, code: code));
+      _joined(() => session.joinStatus(username, pin, device: deviceApproval, code: code), pin);
 
   /// Last pending answer: a Yönetici / owner new-device approval (no session
   /// yet), and whether the POS approved and its code is needed now.
   bool deviceApproval = false, codeRequired = false;
 
-  Future<bool> _joined(Future<AuthOutcome> Function() call) async {
+  Future<bool> _joined(Future<AuthOutcome> Function() call, String pin) async {
     var out = await call();
     if (out is AuthRefused && out.code == 'device_in_use') {
       await session.resetDevice();
@@ -150,6 +180,7 @@ class CloudLink {
     switch (out) {
       case AuthOk(:final session):
         await _remember(session);
+        await _keepPin(pin);
         return true;
       case AuthPending(:final device, codeRequired: final needCode):
         deviceApproval = deviceApproval || device;
@@ -173,15 +204,16 @@ class CloudLink {
     return '${r['status']}';
   }
   Future<void> ownerLogin(String username, String password, String code, String pin) =>
-      _apply(session.ownerLogin(username, password, code, pin));
-  Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin));
-  Future<void> unlock(String pin) => _apply(session.unlock(pin));
+      _apply(session.ownerLogin(username, password, code, pin), pin);
+  Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin), pin);
+  Future<void> unlock(String pin) => _apply(session.unlock(pin), pin);
 
-  Future<void> _apply(Future<AuthOutcome> call) async {
+  Future<void> _apply(Future<AuthOutcome> call, [String? pin]) async {
     final out = await call;
     switch (out) {
       case AuthOk(:final session):
         await _remember(session);
+        if (pin != null) await _keepPin(pin);
       case AuthPending():
         throw const FormatException('Giriş onay bekliyor.');
       case AuthRefused(:final code):
@@ -190,6 +222,7 @@ class CloudLink {
   }
 
   Future<void> logout() async {
+    await _storeRef.write(_pinKey, null);
     await session.logout();
     info = null;
     await _storeRef.write(_infoKey, null);
@@ -247,8 +280,19 @@ class CloudLink {
   }
 
   Future<Json?> ownerOverview(String? day) async {
-    final data = await _rpc('nohut_owner_overview', {'p_day': day});
-    return data['status'] == 'ok' && data['overview'] is Map ? Map<String, dynamic>.from(data['overview'] as Map) : null;
+    final results = await Future.wait([
+      _rpc('nohut_owner_overview', {'p_day': day}),
+      // Bu Ay + Açık Hesaplar cards; optional so an older database still works.
+      _rpc('nohut_owner_overview_totals', {'p_day': day}).then<Json?>((v) => v, onError: (_) => null),
+    ]);
+    final data = results[0]!;
+    if (data['status'] != 'ok' || data['overview'] is! Map) return null;
+    final overview = Map<String, dynamic>.from(data['overview'] as Map);
+    final totals = results[1];
+    if (totals != null && totals['status'] == 'ok' && totals['totals'] is Map) {
+      overview['totals'] = Map<String, dynamic>.from(totals['totals'] as Map);
+    }
+    return overview;
   }
 
   late final CloudCommandChannel _commands = CloudCommandChannel(

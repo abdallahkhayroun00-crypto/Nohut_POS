@@ -97,7 +97,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_start());
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _checkAge());
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_checkAge()));
   }
 
   @override
@@ -110,16 +110,25 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkAge();
+    if (state == AppLifecycleState.resumed) unawaited(_checkAge());
   }
 
-  void _checkAge() {
+  bool _renewing = false;
+  Future<void> _checkAge() async {
     final l = link;
-    if (gate != CloudGate.home || l == null) return;
+    if (gate != CloudGate.home || l == null || _renewing) return;
     final at = l.session.accessAt;
-    if (at == null || DateTime.now().difference(at) > tokenLife) {
+    if (at != null && DateTime.now().difference(at) <= tokenLife) return;
+    // Owner 2026-12-21: stay signed in; renew with the kept PIN.
+    _renewing = true;
+    try {
+      final r = await l.autoUnlock();
+      // Offline: stay on the screens and try again on the next tick.
+      if (r == AutoUnlock.ok || r == AutoUnlock.offline || !mounted) return;
       l.session.lock();
       setState(() => gate = CloudGate.unlock);
+    } finally {
+      _renewing = false;
     }
   }
 
@@ -132,6 +141,16 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       return;
     }
     await l.restore();
+    if (!mounted) return;
+    if (l.info != null && await l.autoUnlock() == AutoUnlock.ok) {
+      try {
+        await _enter(l);
+        return;
+      } on FormatException catch (e) {
+        if (mounted) setState(() { gate = CloudGate.signIn; error = e.message; });
+        return;
+      }
+    }
     if (!mounted) return;
     setState(() => gate = l.info != null ? CloudGate.unlock : CloudGate.signIn);
   }

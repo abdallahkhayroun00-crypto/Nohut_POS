@@ -64,6 +64,9 @@ class OverviewPanel extends StatelessWidget {
     final top = topProducts(state, businessDay);
     final peak = peakHour(state, businessDay);
     final accounts = pickupOpenAccounts(state);
+    final accountsCents = accounts.fold<int>(0, (sum, a) => sum + a.dueCents);
+    final unpaidToday = dayUnpaid(state, businessDay);
+    final month = monthToDateSales(state, businessDay);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -92,6 +95,38 @@ class OverviewPanel extends StatelessWidget {
             value: moneyOrUnknown(netAverage),
             yesterday: comparableYesterday ? netChange(netAverage, yesterday.estimatedNetAverageCents) : null,
             lastWeek: comparableWeek ? netChange(netAverage, lastWeek.estimatedNetAverageCents) : null,
+          ),
+        ]),
+        const SizedBox(height: 12),
+        // Owner 2026-12-21: three money cards next to Bugün Toplam.
+        _Grid(minTileWidth: 250, children: [
+          _Live(
+            key: const ValueKey('overview-open-accounts'),
+            icon: Icons.account_balance_wallet_outlined,
+            label: 'Açık Hesaplar',
+            value: formatTry(accountsCents),
+            detail: accounts.isEmpty ? 'Açık hesap yok'
+                : '${accounts.length} müşteri · Gel-Al veresiye',
+            onTap: () => onNavigate('open-accounts'),
+          ),
+          _Live(
+            key: const ValueKey('overview-unpaid'),
+            icon: Icons.pending_actions_outlined,
+            label: 'Bugün Ödenmemiş',
+            value: formatTry(unpaidToday.cents),
+            detail: unpaidToday.orders == 0 ? 'Bugünkü siparişlerin hepsi ödendi'
+                : '${unpaidToday.orders} sipariş · ödenince ciroya girer'
+                  '${live.cancelledToday > 0 ? ' · ${live.cancelledToday} iptal' : ''}',
+            onTap: () => onNavigate('payments'),
+          ),
+          _Live(
+            key: const ValueKey('overview-month'),
+            icon: Icons.calendar_month_outlined,
+            label: 'Bu Ay',
+            value: formatTry(month.revenueCents),
+            detail: '${month.orders} sipariş · ayın 1\'inden bugüne'
+                '${month.netCents == null ? '' : ' · net ${formatTry(month.netCents!)}'}',
+            onTap: () => onNavigate('reports'),
           ),
         ]),
         const SizedBox(height: 12),
@@ -134,20 +169,6 @@ class OverviewPanel extends StatelessWidget {
             detail: 'Kart ${formatTry(collected.cardCents)} · iade düşülmüş',
             onTap: () => onNavigate('reports'),
           ),
-          // Unpaid in one place (owner 2026-12-18): open tables + Gel-Al
-          // balances and the Gel-Al veresiye accounts.
-          _Live(
-            key: const ValueKey('overview-unpaid'),
-            icon: Icons.pending_actions_outlined,
-            label: 'Ödenmemiş',
-            value: formatTry(live.unpaidCents + accounts.fold<int>(0, (sum, a) => sum + a.dueCents)),
-            detail: [
-              'Açık hesap ${formatTry(live.unpaidCents)}',
-              if (accounts.isNotEmpty) 'Veresiye ${formatTry(accounts.fold<int>(0, (sum, a) => sum + a.dueCents))} · ${accounts.length} müşteri',
-              if (live.cancelledToday > 0) 'Bugün ${live.cancelledToday} iptal',
-            ].join(' · '),
-            onTap: () => onNavigate(accounts.isNotEmpty && live.unpaidCents == 0 ? 'open-accounts' : 'payments'),
-          ),
         ]),
         const SizedBox(height: 18),
         if (platformPanel != null) ...[
@@ -186,7 +207,7 @@ class OverviewPanel extends StatelessWidget {
         const SizedBox(height: 12),
         _Reconciliation(r: dayReconciliation(state, businessDay)),
         const SizedBox(height: 8),
-        const Text('Gel-Al ciroya yalnız tahsilat tarihinde girer; iadeler netten düşülür. '
+        const Text('Masa ve Gel-Al ciroya yalnız ödendiğinde (tahsilat tarihinde), online siparişler teslim edildiğinde girer; iadeler netten düşülür. '
           'Sipariş adedi ve sepet ortalaması sipariş tarihine göredir. '
           'Kesinti sonrası tutarlar Finans ayarlarındaki oranlarla tahmin edilir. '
           'Aylık manuel gelir, işletme giderleri ve gerçek banka ödemeleri dahil değildir.',
@@ -430,8 +451,9 @@ class _SalesBreakdown extends StatelessWidget {
               border: const TableBorder(horizontalInside: BorderSide(color: _border)),
               children: [
                 row(columns, heading: true),
-                row(['Masa', '${sales.channelOrders['Masa']}', money(sales.channelCents['Masa']),
-                  '—', '—', money(sales.channelCents['Masa'])]),
+                row(['Masa · Tahsilat', '${sales.channelOrders['Masa']}', money(sales.channelCents['Masa']),
+                  '—', money(sales.masaRefundCents),
+                  money((sales.channelCents['Masa'] ?? 0) - sales.masaRefundCents)]),
                 row(['Gel-Al · Tahsilat', '${sales.channelOrders['Gel-Al']}', money(sales.channelCents['Gel-Al']),
                   '—', money(sales.gelAlRefundCents),
                   money((sales.channelCents['Gel-Al'] ?? 0) - sales.gelAlRefundCents)]),
@@ -443,7 +465,7 @@ class _SalesBreakdown extends StatelessWidget {
                     !p.manual && p.orderCount == 0 ? '—' : money(p.estimatedNetCents)],
                     source: p.source, color: _channelColors[p.source]),
                 row(['Toplam', sales.orderCountComplete ? '${sales.orders}' : '—', money(sales.revenueCents), '—',
-                  money(sales.onlineDeductionCents == null ? null : sales.onlineDeductionCents! + sales.gelAlRefundCents), money(sales.estimatedNetRevenueCents)], total: true),
+                  money(sales.onlineDeductionCents == null ? null : sales.onlineDeductionCents! + sales.localRefundCents), money(sales.estimatedNetRevenueCents)], total: true),
               ],
             ),
           ),
@@ -939,7 +961,7 @@ class _ChannelTotals extends StatelessWidget {
           color: _channelColors['Masa']!,
           icon: Icons.table_restaurant_outlined,
           title: 'Masa',
-          caption: 'rezervasyon dahil',
+          caption: 'ödenen · rezervasyon dahil',
           cents: masa,
           share: total == 0 ? 0 : masa / total,
           detail: '$masaOrders adisyon${reserved > 0 ? ' · $reserved rezervasyonlu' : ''}',
