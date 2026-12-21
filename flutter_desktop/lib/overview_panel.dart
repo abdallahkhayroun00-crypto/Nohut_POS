@@ -57,9 +57,9 @@ class OverviewPanel extends StatelessWidget {
     final lastWeek = daySales(state, shiftDay(businessDay, -7),
       untilMinute: minute);
     final comparableYesterday = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -1));
+        declarationsComparable(state, shiftDay(businessDay, -1));
     final comparableWeek = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -7));
+        declarationsComparable(state, shiftDay(businessDay, -7));
     final net = today.estimatedNetRevenueCents;
     final netAverage = today.estimatedNetAverageCents;
     String moneyOrUnknown(int? value) => value == null ? '—' : formatTry(value);

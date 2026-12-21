@@ -13,11 +13,13 @@ import 'style.dart';
 typedef PlatformRequest = Future<Map<String, dynamic>> Function(Map<String, dynamic> payload);
 
 class PlatformSnapshot {
-  const PlatformSnapshot(this.cards, {required this.canToggle});
+  const PlatformSnapshot(this.cards, {required this.canToggle, this.toggleNote});
   final List<PlatformCard> cards;
 
   /// `platform.store.toggle` for the signed-in person, decided by Windows.
   final bool canToggle;
+  /// Why Aç/Kapat is not offered here (cloud: only Windows writes to providers).
+  final String? toggleNote;
 }
 
 /// Where the phone reads and sends. Windows checks permission again.
@@ -40,6 +42,7 @@ class OwnerPlatformSource implements PlatformSource {
     return PlatformSnapshot(
       PlatformCard.completeSet([for (final c in raw) if (c is Map) PlatformCard.fromJson(c)]),
       canToggle: r['canToggle'] == true,
+      toggleNote: r['toggleNote'] is String ? r['toggleNote'] as String : null,
     );
   }
 
@@ -102,7 +105,7 @@ mixin _Loader<T extends StatefulWidget> on State<T> {
   }
 
   String? blocked(PlatformCard c, DateTime now) =>
-      offline ? 'Bağlantı yok.' : c.toggleBlockedReason(now, granted: snap.canToggle);
+      offline ? 'Bağlantı yok.' : !snap.canToggle && snap.toggleNote != null ? snap.toggleNote : c.toggleBlockedReason(now, granted: snap.canToggle);
 
   Future<void> toggle(PlatformCard card) async {
     final target = card.toggleTarget;

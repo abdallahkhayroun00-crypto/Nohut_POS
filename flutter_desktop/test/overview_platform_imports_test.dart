@@ -81,6 +81,19 @@ Future<void> _shot(WidgetTester t, String name) async {
 }
 
 void main() {
+  test('Dün % works when yesterday is an imported Yemeksepeti day (sliced by order time)', () {
+    final s = seeded();
+    // 19:00 Istanbul: YS1 (13:10) counts, YS2 (19:45) does not.
+    final y = daySales(s, '2026-12-20', untilMinute: 19 * 60);
+    expect(y.channelCents['Yemeksepeti'], 40000);
+    expect(y.channelOrders['Yemeksepeti'], 1);
+    expect(declarationsComparable(s, '2026-12-20'), isTrue);
+    // A manual total without times still blocks the comparison.
+    saveManualDailyPlatformSale(s, source: 'Migros Yemek', day: '2026-12-20', grossCents: 10000,
+      orderCount: 1, now: now);
+    expect(declarationsComparable(s, '2026-12-20'), isFalse);
+  });
+
   test('imported days count in daySales and month to date', () {
     final s = seeded();
     expect(daySales(s, '2026-12-20').channelCents['Yemeksepeti'], 95000);
