@@ -410,7 +410,15 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(feed==null)return [notice('Bildirimler şu anda alınamıyor.')];
     return [
       if(feed.stale)notice('Son eşitlenen bildirimler · güncellik doğrulanmadı.'),
-      Text('${feed.unreadCount} okunmamış · Son ${feed.items.length} bildirim'),
+      Row(children:[
+        Expanded(child:Text('${feed.unreadCount} okunmamış · Son ${feed.items.length} bildirim')),
+        if(feed.items.any((e)=>!e.read))TextButton.icon(key:const ValueKey('notifications-read-all'),
+          onPressed:() async {
+            try{await api.markNotificationsRead([for(final e in feed.items)if(!e.read)e.id]);}catch(_){}
+            await loadNotifications();
+          },
+          icon:const Icon(Icons.done_all,size:18),label:const Text('Tümünü okundu say')),
+      ]),
       if(feed.items.isEmpty)notice('Bildirim yok.'),
       for(final e in feed.items)Card(child:ListTile(
         leading:Icon(e.read?Icons.notifications_none:Icons.notifications_active_outlined),
@@ -504,7 +512,9 @@ class _OwnerHomeState extends State<OwnerHome> {
       final fresh=await api.request({'operation':'ownerGoogle',if(token!=null)'pageToken':token});
       if(mounted)setState(()=>google=fresh);
     } catch(_){
-      if(mounted)setState(()=>googleError='Google bilgileri alınamadı. Bağlantıyı ve Google yetkisini kontrol edin.');
+      if(mounted)setState(()=>googleError=api.cloudMode&&!api.ownerLanPaired
+        ?'Google İşletme Profili şu an Nohut POS’tan yönetilir (yorumlar ve yanıtlar orada). Bulut sürümü sıradaki güncellemede.'
+        :'Google bilgileri alınamadı. Bağlantıyı ve Google yetkisini kontrol edin.');
     } finally{if(mounted)setState(()=>googleBusy=false);}
   }
   Future<void> reply(Json review) async {
@@ -763,10 +773,21 @@ class _OwnerHomeState extends State<OwnerHome> {
           onTap:offline?null:()=>Navigator.of(context).push(menuAdminRoute(api)))),
         notice('Yayınlama, gözden geçirip onayladığınızda Windows’taki anahtarla yapılır; telefonda anahtar tutulmaz. '
           'Uzaktan (bulut) menü düzenleme henüz hazır değil.'),
-        title('Windows POS menüsü'),...[
-          for(final p in entries('menu'))line((p['name']??'').toString(),(p['category']??'').toString(),
-            p['price'] is num?money(asCents(p['price'])):'—'),
-        ],
+        title('Windows POS menüsü'),...(){
+          // Cloud: the same synced menu the order screen uses (owner 2026-12-21: list was empty).
+          final items=entries('menu').isNotEmpty?entries('menu'):widget.controller.products;
+          if(items.isEmpty)return [notice(widget.controller.online?'Menü henüz eşitlenmedi.':'Bağlantı yok.')];
+          final byCat=<String,List<Json>>{};
+          for(final p in items){byCat.putIfAbsent((p['category']??'Diğer').toString(),()=><Json>[]).add(p);}
+          return [
+            Text('${items.length} ürün · ${byCat.length} kategori',key:const ValueKey('cloud-menu-count'),
+              style:TextStyle(color:context.nohut.muted)),
+            for(final c in byCat.entries)ExpansionTile(key:ValueKey('cloud-menu-cat-${c.key}'),
+              tilePadding:EdgeInsets.zero,title:Text('${c.key} (${c.value.length})',style:const TextStyle(fontWeight:FontWeight.w700)),
+              children:[for(final p in c.value)line((p['name']??'').toString(),'',
+                p['price'] is num?money(asCents(p['price'])):'—')]),
+          ];
+        }(),
       ];
       // Owner 2026-12-19: Açık Hesaplar and Kasa & Ödemeler like the POS.
       case 'open-accounts':
@@ -860,6 +881,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'market-prices':return [
         for(final p in entries('market'))line((p['title']??'').toString(),
           (p['market']??'').toString()+' · '+(p['lastCheckedAt']??'').toString(),amount(p['priceCents'])),
+        if(api.cloudMode&&entries('market').isEmpty)notice('Market Fiyat Takibi şu an yalnızca Nohut POS’ta (restoran Wi-Fi’sinde bu sayfa doludur). Buluta eşitlenmesi sıradaki güncellemede.'),
         notice('Takip edilen fiyatlar Windows kaydından gelir. Yeni takip ve canlı market araması henüz Windows üzerinden yapılır.'),
       ];
       case 'settings':

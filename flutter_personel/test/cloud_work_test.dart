@@ -134,6 +134,9 @@ void main() {
     expect(st3, 200);
     expect((p['performance'] as Map)['orders'], 7);
     expect(calls['nohut_personal_performance_view']!['p_range'], 'day');
+    // Owner 2026-12-21: Bu Hafta counts the shift still running (s2, open).
+    final (_, pw) = await api.work('GET', 'performance', query: {'range': 'week'});
+    expect((pw['performance'] as Map)['workedMinutes'], (w['status'] as Map)['minutes']);
   });
 
   test('Mesai/Vardiya saves are queued for the Nohut POS with only the accepted fields', () async {

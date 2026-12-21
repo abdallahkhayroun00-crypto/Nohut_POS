@@ -149,6 +149,13 @@ class OwnerApi extends NohutApi {
     return CloudNotificationFeed.parse(await cloud!.read('nohut_notifications_list', {'p_limit': 50}));
   }
 
+  /// Marks the given notifications read for this user (server keeps read state).
+  Future<int> markNotificationsRead(List<String> ids) async {
+    if (!cloudMode || ids.isEmpty) return 0;
+    final r = await cloud!.read('nohut_notification_mark_read', {'p_notification_ids': ids});
+    return r['marked'] is int ? r['marked'] as int : 0;
+  }
+
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
   bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
