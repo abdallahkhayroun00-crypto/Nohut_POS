@@ -151,6 +151,25 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
   PlatformStatement? preview;
   String? snapshot, error, fileName;
   bool replace = false, loading = false, complete = false;
+  final pasted = TextEditingController();
+
+  @override
+  void dispose() {
+    pasted.dispose();
+    super.dispose();
+  }
+
+  /// Migros Yemek has no CSV export: the "Geçmiş Siparişler" list is copied
+  /// from the partner panel and pasted here.
+  void readPasted() {
+    setState(() { error = null; preview = null; replace = false; complete = false; });
+    try {
+      final parsed = PlatformStatement.parseMigrosText(pasted.text);
+      setState(() { preview = parsed; snapshot = parsed.snapshot(widget.state); fileName = null; });
+    } on FormatException catch (e) {
+      setState(() { error = e.message; });
+    }
+  }
 
   Future<String?> _readFile() async {
     final file = await openFile(acceptedTypeGroups: const [
@@ -206,6 +225,23 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
             onPressed: loading ? null : choose,
             icon: const Icon(Icons.folder_open_outlined),
             label: Text(fileName ?? 'CSV Dosyası Seç')),
+          if (widget.source == 'Migros Yemek') ...[
+            const SizedBox(height: 12),
+            const Text('veya panelden sipariş listesini kopyalayıp yapıştırın ("Sipariş No: …, Tutar: … TL"):',
+              style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+            const SizedBox(height: 6),
+            TextField(
+              key: const ValueKey('statement-paste'),
+              controller: pasted, minLines: 4, maxLines: 8,
+              decoration: const InputDecoration(border: OutlineInputBorder(),
+                hintText: 'Sipariş No:\n1545389955\n20.12.2026, 17:19\n…\nTutar:210,00 TL')),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              key: const ValueKey('statement-paste-read'),
+              onPressed: loading ? null : readPasted,
+              icon: const Icon(Icons.content_paste_go_outlined),
+              label: const Text('Yapıştırılan Metni Oku')),
+          ],
           if (p != null) ...[
             const SizedBox(height: 12),
             Text(days.length == 1 ? days.first : '${days.first} – ${days.last}',
