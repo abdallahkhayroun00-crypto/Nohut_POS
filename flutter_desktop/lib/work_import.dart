@@ -92,7 +92,7 @@ ParsedWorkMessage parseWorkMessage(String text, {required String today}) {
 }
 
 /// What applying one line would do.
-enum WorkImportAction { add, close, same, conflict, future, duplicate }
+enum WorkImportAction { add, close, same, conflict, shifted, future, duplicate }
 
 class WorkImportRow {
   WorkImportRow(this.line, this.date, this.start, this.end, this.action,
@@ -142,6 +142,18 @@ List<WorkImportRow> planWorkImport(Json state, int employeeId,
         if (d == null && c == a) { action = WorkImportAction.close; existing = s; break; }
         if (a.isBefore(d ?? openEnd(c)) && c.isBefore(b)) {
           action = WorkImportAction.conflict; existing = s; break;
+        }
+      }
+    }
+    // Same times already recorded one day earlier/later: almost always the
+    // same shift entered on the wrong day. Never add it twice.
+    if (action == WorkImportAction.add) {
+      for (final s in mine) {
+        final c = DateTime.parse('${s['start']}');
+        final d = s['end'] == null ? null : DateTime.parse('${s['end']}');
+        final gap = c.difference(a).inMinutes.abs();
+        if (d != null && gap == 24 * 60 && d.difference(c) == b.difference(a)) {
+          action = WorkImportAction.shifted; existing = s; break;
         }
       }
     }
@@ -349,6 +361,7 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
       WorkImportAction.same => 'Zaten kayıtlı',
       WorkImportAction.conflict => 'Çakışıyor: ${hmOf(DateTime.parse('${r.existing?['start'] ?? r.start.toIso8601String()}'))}'
           '${r.existing?['end'] == null ? '' : '–${hmOf(DateTime.parse('${r.existing!['end']}'))}'} · eklenmez',
+      WorkImportAction.shifted => 'Aynı saat ${istanbulDayOfInstant(DateTime.parse('${r.existing!['start']}'))} gününde kayıtlı · eklenmez (gün yanlışsa Mesai Kayıtları\'ndan düzeltin)',
       WorkImportAction.future => 'Gelecek saat · eklenmez',
       WorkImportAction.duplicate => 'Mesajda iki kez · eklenmez',
     };

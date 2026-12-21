@@ -116,6 +116,17 @@ void main() {
     expect(asMaps(v['corrections']).length, 2);
   });
 
+  test('same times on the neighbouring day are flagged, not added twice', () {
+    final s = state();
+    (s['shifts'] as List).add({'id': 'm', 'employeeId': 7,
+      'start': instantOf('2026-12-14', '16:22').toIso8601String(),
+      'end': instantOf('2026-12-14', '20:41').toIso8601String(), 'source': 'manual'});
+    final p = parseWorkMessage('Salı 16:22 - 20:41', today: '2026-12-21');
+    final plan = planWorkImport(s, 7, p, '2026-12-14', now: now);
+    expect(plan.single.action, WorkImportAction.shifted);
+    expect(applyWorkImport(s, 7, plan, by: 'Y', now: now), 0);
+  });
+
   test('future hours are never added', () {
     final p = parseWorkMessage('Pazartesi 12:00 - 22:00', today: '2026-12-21');
     final plan = planWorkImport(state(), 7, p, '2026-12-21', now: now);
