@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
-import 'overview_metrics.dart' show gelAlReceiptEntries;
+import 'overview_metrics.dart' show localReceiptEntries;
 import 'platform_net.dart' show manualDailySources, validManualSalesDay;
 import 'trendyol_go_readonly.dart';
 
@@ -168,12 +168,15 @@ class _DashboardSalesState extends State<DashboardSales> {
               .clamp(0, 1 << 52).toInt()
           : orderTotalCents(order);
       if (amount < 0) continue;
-      found.add(_ChannelSale(index, source == 'Gel-Al' ? 0 : amount, local));
+      found.add(_ChannelSale(index, index < 2 ? 0 : amount, local));
     }
-    for (final entry in gelAlReceiptEntries(widget.state)) {
+    // Masa and Gel-Al count only once paid, at the payment time.
+    for (final entry in localReceiptEntries(widget.state)) {
       if (entry.kind != 'Tahsilat' || entry.amount <= 0) continue;
       final local = _turkeyLocal(entry.stamp);
-      if (local != null) found.add(_ChannelSale(1, entry.amount, local, count: 0));
+      if (local != null) {
+        found.add(_ChannelSale(entry.source == 'Masa' ? 0 : 1, entry.amount, local, count: 0));
+      }
     }
     for (final order in tgoOrders(widget.state)) {
       if (!tgoCountsAsSale(order)) continue;
@@ -721,7 +724,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Masa: sipariş açılışı. Gel-Al: tahsilat tarihi. Online: teslim edilmiş gerçek siparişler; '
+                  'Masa ve Gel-Al: ödendiği an (tahsilat tarihi). Online: teslim edilmiş gerçek siparişler; '
                   'manuel günlük ciro varsa o platformun API toplamının yerine geçer. '
                   'Saat bilgisi olmayan manuel toplamlar Saat yok sütununda, haftalık ve aylık '
                   'grafiklerde kendi gününde/ayında gösterilir. Demo verileri dahil değildir.',

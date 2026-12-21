@@ -247,8 +247,19 @@ class CloudLink {
   }
 
   Future<Json?> ownerOverview(String? day) async {
-    final data = await _rpc('nohut_owner_overview', {'p_day': day});
-    return data['status'] == 'ok' && data['overview'] is Map ? Map<String, dynamic>.from(data['overview'] as Map) : null;
+    final results = await Future.wait([
+      _rpc('nohut_owner_overview', {'p_day': day}),
+      // Bu Ay + Açık Hesaplar cards; optional so an older database still works.
+      _rpc('nohut_owner_overview_totals', {'p_day': day}).then<Json?>((v) => v, onError: (_) => null),
+    ]);
+    final data = results[0]!;
+    if (data['status'] != 'ok' || data['overview'] is! Map) return null;
+    final overview = Map<String, dynamic>.from(data['overview'] as Map);
+    final totals = results[1];
+    if (totals != null && totals['status'] == 'ok' && totals['totals'] is Map) {
+      overview['totals'] = Map<String, dynamic>.from(totals['totals'] as Map);
+    }
+    return overview;
   }
 
   late final CloudCommandChannel _commands = CloudCommandChannel(
