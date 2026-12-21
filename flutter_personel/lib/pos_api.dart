@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import 'cloud_link.dart';
 import 'cloud_command_channel.dart';
 import 'cloud_work.dart' show cloudWork;
 import 'expense_drafts.dart';
+import 'open_accounts.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -416,11 +418,15 @@ class NohutApi {
     'move': 'move_order', 'close': 'close_order', 'status': 'mark_delivered',
     'editLine': 'edit_order_line', 'delete': 'delete_order',
     'printProductPayment': 'print_payment_receipt', 'printOrder': 'print_payment_receipt',
+    'printAccount': 'print_account',
   };
 
   Future<Json> _cloudAction(Json payload) {
     final route = _cloudRoutes['${payload['action']}'];
     if (route == null) throw const FormatException('Bu uzaktan işlem henüz desteklenmiyor.');
+    if (route == 'print_account') {
+      return cloud!.enqueue(route, {for (final k in ['requestId', 'orderId', 'expectedDueCents']) k: payload[k]});
+    }
     return cloud!.enqueue(route, payload);
   }
 
@@ -565,6 +571,7 @@ class PersonelController extends ChangeNotifier {
       .where((p) => p['active'] != false && p['id'] is int &&
           p['price'] is num).toList();
   List<Json> get orders => rows(state['orders']);
+  List<OpenAccount> get accounts => openAccountsOf(state);
   List<Json> get notices => rows(state['staffNotices']);
 
   Future<void> start() async {
@@ -572,7 +579,12 @@ class PersonelController extends ChangeNotifier {
     await notifications.init();
     if (api.paired) await refresh();
     if (_disposed) return;
+    var tick = 0;
     _poller = Timer.periodic(const Duration(seconds: 9), (_) {
+      // In the background (APK alerts) ask less often: every 27 s.
+      final life = WidgetsBinding.instance.lifecycleState;
+      final away = life != null && life != AppLifecycleState.resumed && life != AppLifecycleState.inactive;
+      if (++tick % 3 != 0 && away) return;
       if (api.paired && !busy) unawaited(refresh());
     });
     notifyListeners();
@@ -654,7 +666,7 @@ class PersonelController extends ChangeNotifier {
         final id = '${e['id']}';
         final at = DateTime.tryParse('${e['createdAt']}');
         final old = api.cloudMode && at != null && at.isBefore(fresh);
-        if (seenFeed.add(id) && notify && !quiet && !old && e['read'] != true) {
+        if (seenFeed.add(id) && notify && (!quiet || e['category'] == 'personal') && !old && e['read'] != true) {
           unawaited(notifications.feedEvent(e));
           // Owner request 2026-12-18: also a pop-up in the open app (same
           // card as the Windows POS). Not for an order this person sent.

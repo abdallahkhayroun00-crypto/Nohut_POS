@@ -236,9 +236,16 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
 
   /// Owner read model (market_prices / google_profile) for the cloud Yönetici.
   Future<void> reportOwnerProjection(String kind, Map<String, Object?> payload) async {
-    if (!const {'market_prices', 'google_profile', 'platform_reviews'}.contains(kind)) throw ArgumentError.value(kind, 'kind');
+    if (!const {'market_prices', 'google_profile', 'platform_reviews', 'ordering_menu', 'open_accounts'}.contains(kind)) throw ArgumentError.value(kind, 'kind');
     final r = await _rpc('nohut_agent_report_owner_projection', {'p_kind': kind, 'p_payload': payload});
     if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
+  }
+
+  /// What the staff wrote in Bilgilerim, for the POS screens.
+  Future<List<Object?>> staffProfiles() async {
+    final r = await _rpc('nohut_agent_staff_profiles', {});
+    if (r is! Map || r['status'] != 'ok' || r['profiles'] is! List) throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['profiles'] as List;
   }
 
   /// New notification history rows for the phones. Returns how many of them

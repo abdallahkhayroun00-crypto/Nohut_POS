@@ -101,8 +101,25 @@ Json overlayWork(Json week, List<Json> writes, {List<Json> previous = const []})
   }
   work.sort((a, b) => _time(a['start'])!.compareTo(_time(b['start'])!));
   plans.sort((a, b) => '${a['date']} ${a['start']}'.compareTo('${b['date']} ${b['start']}'));
+  failed.removeWhere((f) => _settled(f, work, here));
   if (plansChanged) status['plannedMinutes'] = plans.fold<int>(0, (n, p) => n + _planMinutes(p));
   return {...week, 'work': work, 'plans': plans, 'status': status, 'failed': failed};
+}
+
+/// A refused Mesai whose hours are recorded after all is no longer news
+/// (owner 2026-12-22: old red cards stayed although the hours were saved).
+/// One refused for an overlap belongs to its own week only, next to the
+/// record it met; there it names that record so it can be corrected.
+bool _settled(Json f, List<Json> work, bool Function(String day) here) {
+  if (f['action'] != 'work_save') return false;
+  final day = '${f['date']}', overlap = '${f['message'] ?? ''}'.contains('başka mesai');
+  if (!here(day)) return overlap;
+  final hit = clashIn({'work': work}, f);
+  if (hit == null) return false;
+  final end = '${f['end'] ?? ''}';
+  if (hit['from'] == f['start'] && (hit['to'] ?? '') == end) return true;
+  if (overlap) f['existing'] = hit;
+  return false;
 }
 
 String _istanbulDay(String iso) =>
@@ -124,6 +141,16 @@ int _planMinutes(Json p) {
 /// What Nohut POS would refuse later, said now: another record of the same
 /// person at the same time. [week] is the overlaid raw week.
 String? overlapIn(Json week, Json command, {DateTime? now}) {
+  final x = clashIn(week, command, now: now);
+  if (x == null) return null;
+  return command['action'] == 'plan_save' ? '${command['date']} tarihinde başka vardiyanız var'
+      : 'Bu saatlerde başka mesai kaydınız var: ${x['from']}–${x['to'] ?? 'devam ediyor'}';
+}
+
+String _wall(String iso) => _time(iso)!.toUtc().add(const Duration(hours: 3)).toIso8601String().substring(11, 16);
+
+/// The record in the way, with its wall-clock `date`, `from` and `to`.
+Json? clashIn(Json week, Json command, {DateTime? now}) {
   if (!const {'work_save', 'plan_save'}.contains(command['action']) || command['dayOff'] == true) return null;
   final start = '${command['start']}', end = '${command['end'] ?? ''}', day = '${command['date']}';
   final clock = (now ?? DateTime.now()).toUtc();
@@ -135,7 +162,8 @@ String? overlapIn(Json week, Json command, {DateTime? now}) {
     final (c, d) = plan ? planSpan(Map<String, dynamic>.from(x))
         : (_time(x['start'])!.toUtc(), x['end'] == null ? clock : _time(x['end'])!.toUtc());
     if (a.isBefore(d) && c.isBefore(b)) {
-      return plan ? '$day tarihinde başka vardiyanız var' : 'Bu saatlerde başka mesai kaydınız var';
+      return plan ? Map<String, dynamic>.from(x) : {...x, 'date': _istanbulDay('${x['start']}'),
+        'from': _wall('${x['start']}'), 'to': x['end'] == null ? null : _wall('${x['end']}')};
     }
   }
   return null;

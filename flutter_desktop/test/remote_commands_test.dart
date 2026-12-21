@@ -160,6 +160,45 @@ void main() {
     });
   });
 
+  group('own name and "Parayı aldım" from the phone (owner 2026-12-22)', () {
+    setUp(() {
+      final s = state();
+      s['employees'] = [
+        {'id': 2, 'name': 'Personel İki', 'role': 'Personel', 'active': true},
+        {'id': 3, 'name': 'Personel Bir', 'role': 'Personel', 'active': true},
+      ];
+      expect(store.replace(s, store.read().revision).ok, true);
+    });
+    List payments() => (financeBook(store.read().data)['payrollPayments'] as List?) ?? const [];
+    Map<String, dynamic> own(String type, Map<String, dynamic> p, String id) =>
+        envelope(type, p, id: id, grants: const ['shifts.self'], ttl: const Duration(days: 7));
+    Map<String, dynamic> got({int paid = 0, String method = 'Havale/EFT'}) => {'weekStart': '2026-11-16', 'paidOn': '2026-11-23',
+      'method': method, 'kind': 'Ödeme', 'amountCents': 150000, 'expectedPaidCents': paid};
+
+    test('corrects only their own name, still after days', () {
+      final r = executeRemoteCommand(store, own('profile_name', {'name': '  Yeni   İsim '}, 'cmd_name_0001'), now: t0.add(const Duration(days: 3)));
+      expect(r.outcome, CommandOutcome.confirmed);
+      expect([for (final e in asMaps(store.read().data['employees'])) e['name']], ['Yeni İsim', 'Personel Bir']);
+      expect(executeRemoteCommand(store, own('profile_name', {'name': 'personel bir'}, 'cmd_name_0002'), now: t0).outcome, CommandOutcome.rejected);
+    });
+
+    test('received pay is written once for the sender', () {
+      final first = own('pay_received', got(), 'cmd_got_00001');
+      for (var i = 0; i < 2; i++) {
+        expect(executeRemoteCommand(store, first, now: t0).outcome, CommandOutcome.confirmed);
+      }
+      final row = payments().single as Map;
+      expect([row['employeeId'], row['bankCents'], row['cashCents'], row['createdBy']], [2, 150000, 0, 'Personel İki (kendi bildirimi)']);
+      // The manager wrote it too, or it was sent again: not counted twice.
+      expect(executeRemoteCommand(store, own('pay_received', got(), 'cmd_got_00002'), now: t0).outcome, CommandOutcome.conflict);
+      expect(executeRemoteCommand(store, own('pay_received', {...got(paid: 150000), 'employeeId': 3}, 'cmd_got_00003'), now: t0).outcome,
+          CommandOutcome.rejected);
+      expect(executeRemoteCommand(store, own('pay_received', got(paid: 150000, method: 'Kart'), 'cmd_got_00004'), now: t0).outcome,
+          CommandOutcome.rejected);
+      expect(payments(), hasLength(1));
+    });
+  });
+
   group('owner payroll payment from Yönetici over the cloud', () {
     Map<String, dynamic> pay({int cash = 50000, String paidOn = '2026-11-27'}) => {
       'employeeId': 3, 'weekStart': '2026-11-23', 'paidOn': paidOn, 'method': 'Nakit',

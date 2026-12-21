@@ -1,5 +1,6 @@
 import 'order_reporting.dart';
 import 'product_customization.dart';
+import 'customer_accounts.dart';
 import 'pos_logic.dart';
 import 'campaign_menu.dart';
 import 'operations.dart';
@@ -148,10 +149,16 @@ Json submitStaffOrder(PosStore store, Json payload) {
             throw const FormatException('Müşteri bilgisi geçersiz');
           }
         }
-        pickup = {
-          for (final field in ['name', 'phone', 'time'])
-            field: customer[field] ?? '',
-        };
+        final account = customer['accountOrderId'];
+        if (account != null && account is! int) {
+          throw const FormatException('Müşteri bilgisi geçersiz');
+        }
+        pickup = account is int
+            ? joinOpenAccount(s, account, '${customer['time'] ?? ''}')
+            : {
+                for (final field in ['name', 'phone', 'time'])
+                  field: customer[field] ?? '',
+              };
       }
       order = newLocalOrder(
         state: s,
@@ -183,7 +190,27 @@ Json submitStaffOrder(PosStore store, Json payload) {
   });
 }
 
+/// Tümünün Fişini Yazdır from a phone: the same non-fiscal statement as Açık
+/// Hesaplar on this computer. Prints only when the account still has the
+/// balance the person saw; it records nothing.
+Json printAccountStatement(PosStore store, Json payload) {
+  final requestId = payload['requestId'], orderId = payload['orderId'];
+  if (requestId is! String || orderId is! int || payload['expectedDueCents'] is! int) {
+    throw const FormatException('Hesap bilgisi geçersiz');
+  }
+  return store.command(requestId, payload, (s) {
+    final account = accountOfOrder(s, orderId);
+    if (account == null || account.dueCents != payload['expectedDueCents']) {
+      throw const FormatException('Açık hesap değişti. Listeyi yenileyin.');
+    }
+    queuePaymentReceipt(s, mutableOrder(s, orderId)!, requestId: 'print_$requestId',
+        allowUnpaid: true, receipt: accountStatementText(account));
+    return {'ok': true, 'orderId': orderId, 'action': 'printAccount'};
+  });
+}
+
 Json submitStaffAction(PosStore store, Json payload) {
+  if (payload['action'] == 'printAccount') return printAccountStatement(store, payload);
   final requestId = payload['requestId'];
   if (requestId is! String)
     throw const FormatException('İstek kimliği gerekli');

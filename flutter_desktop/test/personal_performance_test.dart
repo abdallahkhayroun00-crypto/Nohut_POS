@@ -94,4 +94,17 @@ void main() {
     expect(totals['orders'], 3 + 1 + 1);
     expect(totals['salesCents'], 31000 + people[1]['salesCents'] + 7000);
   });
+
+  test('online orders during my Mesai are shown apart, for everyone on duty', () {
+    Map<String, dynamic> tgo(String id, String at) => {'packageId': id, 'orderNumber': id, 'status': 'Delivered',
+      'createdAt': at, 'totalCents': 10000, 'lines': []};
+    final s = {...state, 'trendyolGoOrders': [tgo('1', '2026-11-27T07:00:00Z'), tgo('2', '2026-11-27T16:00:00Z')]};
+    for (final id in [me, other]) {
+      final p = personalPerformance(s, id, PerformanceRange.day, today);
+      expect((p['online'] as Map)['orders'], 1);
+      expect((p['online'] as Map)['cents'], 10000);
+    }
+    expect(personalPerformance(s, me, PerformanceRange.day, today)['salesCents'],
+      personalPerformance(state, me, PerformanceRange.day, today)['salesCents']);
+  });
 }

@@ -150,21 +150,27 @@ void main() {
     ));
     String headline(String label) => tester.widget<Text>(
       find.byKey(ValueKey('overview-kpi-$label'))).data!;
+    String netHeadline() => tester.widget<Text>(find.byKey(const ValueKey('overview-net'))).data!;
     s['settings'] = {'platformDeductionRates': {'Trendyol Go': 38.4}};
     await showOverview();
-    expect(headline('Bugünkü Net Ciro · Tahmini'), formatTry(80800));
+    expect(find.text('Bugünkü Net Ciro · Tahmini'), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total'))).data, formatTry(100000));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-collected-Kart'))).data, isNotEmpty);
+    // Şu An comes before the week's Vardiya.
+    expect(tester.getTopLeft(find.text('ŞU AN')).dy, lessThan(tester.getTopLeft(find.text('BU HAFTANIN VARDIYASI')).dy));
+    expect(netHeadline(), formatTry(80800));
     expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
     final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));
     expect(tester.widget<Text>(rate).data, '%38,4');
-    final first = find.byKey(const ValueKey('overview-kpi-Bugünkü Net Ciro · Tahmini'));
-    final second = find.byKey(const ValueKey('overview-kpi-Sipariş'));
+    final first = find.byKey(const ValueKey('overview-cash-card'));
+    final second = find.ancestor(of: find.byKey(const ValueKey('overview-kpi-Sipariş')), matching: find.byType(Container)).first;
     expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
 
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
       formatTry(100000));
     s['settings'] = {'platformDeductionRates': {}};
     await showOverview();
-    expect(headline('Bugünkü Net Ciro · Tahmini'), '—');
+    expect(netHeadline(), '—');
     expect(headline('Net Ortalama Sepet · Tahmini'), '—');
     expect(tester.widget<Text>(rate).data, 'Belirtilmedi');
   });

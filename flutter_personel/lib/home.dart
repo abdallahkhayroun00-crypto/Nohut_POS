@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 
+import 'account_page.dart';
+import 'app_prefs.dart';
 import 'expense_drafts.dart';
 import 'performance_page.dart';
 import 'personel_dashboard.dart';
@@ -10,6 +12,8 @@ import 'staff_expense_page.dart';
 import 'customer_pages.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
+import 'open_accounts.dart';
+import 'phone_alerts.dart';
 import 'pos_api.dart';
 import 'reservations_page.dart';
 import 'style.dart';
@@ -46,6 +50,8 @@ class _StaffHomeState extends State<StaffHome> {
   final name = TextEditingController();
   final phone = TextEditingController();
   final pickupTime = TextEditingController();
+  /// Gel-Al for a person who already has an open account.
+  OpenAccount? joinAccount;
   Json? _pendingRequest;
   bool _pendingCloudOrder = false;
   bool sending = false;
@@ -83,6 +89,8 @@ class _StaffHomeState extends State<StaffHome> {
         if (cat == 'reservation') {
           Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff)));
+        } else if (cat == 'review' && _cloud && !widget.ownerMode) {
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api)));
         } else if (cat.startsWith('order')) {
           setState(() => tab = 3);
         }
@@ -484,8 +492,9 @@ class _StaffHomeState extends State<StaffHome> {
       if (source == 'Gel-Al') 'serviceMode': serviceMode,
       if (source == 'Gel-Al')
         'customer': {
-          if (!_cloud) 'name': name.text.trim(),
-          if (!_cloud) 'phone': phone.text.trim(),
+          if (joinAccount case final a?) 'accountOrderId': a.anyOrderId
+          else 'name': name.text.trim(),
+          if (!_cloud && joinAccount == null) 'phone': phone.text.trim(),
           'time': pickupTime.text.trim(),
         },
       'lines': cart.map((x) => x.asOrderLine()).toList(),
@@ -497,6 +506,10 @@ class _StaffHomeState extends State<StaffHome> {
       setState(() {
         cart.clear();
         targetOrderId = null;
+        joinAccount = null;
+        name.clear();
+        phone.clear();
+        pickupTime.clear();
         _pendingRequest = null;
         _pendingCloudOrder = false;
         tab = 3;
@@ -545,6 +558,54 @@ class _StaffHomeState extends State<StaffHome> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(message), duration: const Duration(seconds: 4)));
+  }
+
+  Future<void> _showAccount(OpenAccount account) => showOpenAccount(context, account,
+    onOrder: _showOrder,
+    onPrint: () async {
+      final error = await c.orderAction({
+        'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff, 'action': 'printAccount',
+        'orderId': account.anyOrderId, 'expectedDueCents': account.posDueCents});
+      _message(error ?? '${account.name} · hesap fişi yazıcıya gönderildi ✓');
+    });
+
+  /// A name puts the order in Açık Hesaplar until it is paid. While typing,
+  /// people with an open account are offered so both orders are one account.
+  Widget _customerFields() {
+    final nc = context.nohut;
+    final joined = joinAccount;
+    if (joined != null) {
+      return Card(key: const ValueKey('cart-account'), child: ListTile(
+        leading: const Icon(Icons.account_balance_wallet_outlined),
+        title: Text(joined.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('Açık hesabına eklenir · şu an ${money(joined.dueCents)}'),
+        trailing: IconButton(key: const ValueKey('cart-account-clear'), tooltip: 'Vazgeç', icon: const Icon(Icons.close),
+          onPressed: () => setState(() { joinAccount = null; _dirty(); }))));
+    }
+    final typed = accountNameKey(name.text);
+    final matches = [for (final a in c.accounts) if (typed.isEmpty || accountNameKey(a.name).contains(typed)) a].take(6);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(key: const ValueKey('cart-customer'), controller: name, maxLength: 80,
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) => setState(_dirty),
+        decoration: const InputDecoration(labelText: 'Müşteri adı (isteğe bağlı)', counterText: '',
+          helperText: 'İsim yazılırsa ödenene kadar Açık Hesaplar’da durur.')),
+      if (matches.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Açık hesabı olanlar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: nc.muted)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final a in matches)
+            ActionChip(key: ValueKey('cart-account-${a.anyOrderId}'), label: Text('${a.name} · ${money(a.dueCents)}'),
+              onPressed: () => setState(() { joinAccount = a; name.clear(); _dirty(); })),
+        ]),
+      ],
+      if (!_cloud) ...[
+        const SizedBox(height: 8),
+        TextField(controller: phone, keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Telefon')),
+      ],
+    ]);
   }
 
   Future<void> _showOrder(Json order) async {
@@ -629,6 +690,19 @@ class _StaffHomeState extends State<StaffHome> {
                 sumRow('Kalan', due, color: due > 0 ? nc.danger : nc.success),
               ],
               const SizedBox(height: 14),
+              // Owner 2026-12-22: easy to find; starts the delivery time card.
+              if (local && order['deliveredAt'] == null) ...[
+                SizedBox(height: 52, child: FilledButton.tonalIcon(
+                  key: const ValueKey('deliver-order'),
+                  style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () => act(ctx, {'action': 'status', 'status': 'Teslim Edildi'}, 'Teslim Edildi olarak işaretlendi ✓'),
+                  icon: const Icon(Icons.room_service_outlined),
+                  label: const Text('Teslim Edildi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                const SizedBox(height: 10),
+              ] else if (local) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [
+                Icon(Icons.check_circle, size: 18, color: nc.success), const SizedBox(width: 6),
+                Text('Teslim edildi', style: TextStyle(color: nc.success, fontWeight: FontWeight.w700)),
+              ])),
               if (local && due > 0)
                 SizedBox(height: 58, child: FilledButton.icon(
                   key: const ValueKey('pay-order'),
@@ -657,9 +731,6 @@ class _StaffHomeState extends State<StaffHome> {
                       Navigator.pop(ctx);
                       _target(order['table'] as int, order);
                     }),
-                  if (local && order['deliveredAt'] == null)
-                    secondary(const ValueKey('deliver-order'), Icons.done, 'Teslim Edildi',
-                      () => act(ctx, {'action': 'status', 'status': 'Teslim Edildi'}, 'Teslim Edildi olarak işaretlendi ✓')),
                   if (local && paid == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
                     secondary(const ValueKey('discount-order'), Icons.percent,
                       order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %',
@@ -810,7 +881,7 @@ class _StaffHomeState extends State<StaffHome> {
         icon: const Icon(Icons.takeout_dining_outlined),
         label: const Text('Gel-Al Siparişi Oluştur'),
       ),
-      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder),
+      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder, accounts: c.accounts, onAccount: _showAccount),
     ]);
   }
 
@@ -896,6 +967,9 @@ class _StaffHomeState extends State<StaffHome> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 16)),
+                          if (product['category'] == 'campaign' && product['description'] is Map)
+                            Text('${(product['description'] as Map)['tr'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: context.nohut.muted)),
                           const SizedBox(height: 5),
                           Text(money(asCents(product['price'])),
                             style: TextStyle(
@@ -1065,20 +1139,7 @@ class _StaffHomeState extends State<StaffHome> {
           }),
         ),
         const SizedBox(height: 9),
-        // Customer contact never crosses the cloud queue (privacy rule):
-        // from the cloud app only the pickup time is sent; name/phone are
-        // added on the Nohut POS when needed.
-        if (!_cloud) ...[
-          TextField(controller: name,
-            decoration: const InputDecoration(labelText: 'Müşteri adı')),
-          const SizedBox(height: 8),
-          TextField(controller: phone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Telefon')),
-        ] else
-          Text('Müşteri adı ve telefonu gizlilik için yalnız Nohut POS’ta girilir.',
-            key: const ValueKey('cloud-contact-hint'),
-            style: TextStyle(color: nc.muted, fontSize: 13)),
+        _customerFields(),
         const SizedBox(height: 8),
         TextField(controller: pickupTime,
           keyboardType: TextInputType.datetime,
@@ -1151,7 +1212,8 @@ class _StaffHomeState extends State<StaffHome> {
       const SizedBox(height: 10),
       if (c.orders.isEmpty && platforms.isEmpty)
         const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Açık sipariş yok.')),
-      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder),
+      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder,
+        accounts: c.accounts, onAccount: _showAccount),
       if (platforms.isNotEmpty) ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -1219,17 +1281,29 @@ class _StaffHomeState extends State<StaffHome> {
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
       ],
-      // Cloud app (owner 2026-12-20): these three pages read the Windows POS
-      // over the restaurant Wi-Fi; in the cloud they only showed an error.
+      // Owner 2026-12-22: Personel reads the Trendyol Go feedback too.
       if (!widget.ownerMode && _cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: ListTile(
-          key: const ValueKey('more-cloud-lan-note'),
-          leading: const Icon(Icons.wifi_outlined),
-          title: const Text('Geri Bildirimler, Google ve QR Menü'),
-          subtitle: const Text('Yönetici bölümünde veya restoran Wi-Fi’sinde açılır.'),
+          key: const ValueKey('more-reviews'),
+          leading: const Icon(Icons.star_outline),
+          title: const Text('Geri Bildirimler'),
+          subtitle: const Text('Trendyol Go yorumları ve puanı'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api))),
         )),
       ],
+      if (!widget.ownerMode && _cloud) ...[
+        const NohutSection('Hesabım'),
+        AccountCard(link: c.api.cloud!, name: _signedInLabel(), onChanged: () => c.refresh()),
+        Card(child: ListTile(key: const ValueKey('more-logout'),
+          leading: Icon(Icons.logout, color: context.nohut.danger),
+          title: Text('Çıkış Yap', style: TextStyle(color: context.nohut.danger, fontWeight: FontWeight.w700)),
+          onTap: _logout)),
+        const AlertSettings(),
+      ],
+      const NohutSection('Görünüm'),
+      const Card(child: ThemePicker()),
       if (!widget.ownerMode && !_cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: Column(children: [
@@ -1299,12 +1373,6 @@ class _StaffHomeState extends State<StaffHome> {
         ListTile(leading: const Icon(Icons.refresh),
           title: const Text('Bağlantıyı Yenile'),
           onTap: () => c.refresh()),
-        ListTile(leading: const Icon(Icons.notifications_active_outlined),
-          title: const Text('Bildirim İznini Kontrol Et'),
-          onTap: () async {
-            await c.notifications.init();
-            _message('Android bildirim izinlerini kontrol edin.');
-          }),
         if (!_cloud) ListTile(
           leading: Icon(Icons.phonelink_erase_outlined,
             color: context.nohut.danger),

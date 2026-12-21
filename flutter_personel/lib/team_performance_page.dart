@@ -3,6 +3,7 @@
 // `ownerTeamPerformance`. Same attribution as each person's Performansım.
 import 'package:flutter/material.dart';
 
+import 'online_share.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -54,7 +55,7 @@ class _TeamPerformancePageState extends State<TeamPerformancePage> {
   Widget _person(BuildContext context, Map p, int topCents) {
     final nc = context.nohut;
     final id = _i(p['employeeId']);
-    final idle = _i(p['orders']) + _i(p['additions']) + _i(p['workedMinutes']) == 0;
+    final idle = _i((p['online'] as Map?)?['orders']) + _i(p['orders']) + _i(p['additions']) + _i(p['workedMinutes']) == 0;
     final share = topCents <= 0 ? 0.0 : (_i(p['salesCents']) / topCents).clamp(0.0, 1.0);
     final expanded = open == id;
     return Card(
@@ -83,6 +84,7 @@ class _TeamPerformancePageState extends State<TeamPerformancePage> {
               backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest)),
           ],
           if (expanded) ...[
+            if (p['online'] is Map) ...[const SizedBox(height: 12), OnlineShare(p['online'] as Map, own: false)],
             const SizedBox(height: 12),
             NohutMetricGrid(minTileWidth: 130, children: [
               NohutMetric(label: 'Masa', value: '${_i(p['tables'])}', icon: Icons.table_restaurant_outlined),
@@ -155,7 +157,7 @@ class _TeamPerformancePageState extends State<TeamPerformancePage> {
                 trailing: Text(money(_i(unassigned['salesCents'])),
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)))),
             const SizedBox(height: 10),
-            Text('${d['note'] ?? ''} Online platform siparişleri dahil değildir. '
+            Text('${d['note'] ?? ''} Online siparişler toplama girmez; kişinin mesaisi sırasında gelenler ayrıca gösterilir. '
                 'Saatler yalnızca Mesai kayıtlarından gelir.',
               style: TextStyle(fontSize: 12.5, color: nc.muted, height: 1.35)),
           ],

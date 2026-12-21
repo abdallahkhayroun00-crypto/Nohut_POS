@@ -31,7 +31,7 @@ const Map<String, NotificationCategory> notificationCategories = {
   'payroll': (label: 'Maaş, prim, avans, ödeme', severity: 'normal', permission: 'payroll.view', clients: ['windows', 'yonetici'], windowsOnly: false),
   'report.daily': (label: 'Gün sonu raporu hazır', severity: 'normal', permission: 'sales.view', clients: ['windows', 'yonetici'], windowsOnly: false),
   'personal': (label: 'Kişisel: mesai hatırlatması, maaş ödemesi kaydı', severity: 'normal', permission: null, clients: ['personel', 'yonetici'], windowsOnly: false),
-  'review': (label: 'Yeni platform / Google yorumu', severity: 'normal', permission: 'reviews.reply', clients: ['windows', 'yonetici'], windowsOnly: false),
+  'review': (label: 'Yeni platform / Google yorumu', severity: 'normal', permission: 'reviews.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'pos.unavailable': (label: 'Windows POS erişilemiyor', severity: 'high', permission: null, clients: ['personel', 'yonetici'], windowsOnly: false),
   'command.failed': (label: 'Uzak komut başarısız / bekliyor', severity: 'high', permission: 'online.act', clients: ['windows', 'yonetici'], windowsOnly: false),
   'security': (label: 'Güvenlik ve hesap olayı', severity: 'high', permission: 'users.manage', clients: ['windows', 'yonetici'], windowsOnly: false),

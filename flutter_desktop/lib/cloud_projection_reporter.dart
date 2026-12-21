@@ -17,6 +17,8 @@ import 'personal_performance.dart';
 import 'market_prices.dart' show trackedMarketProducts;
 import 'review_repository.dart';
 import 'review_sync_service.dart' show reviewRowsStateKey;
+import 'campaign_menu.dart';
+import 'customer_accounts.dart';
 import 'pos_logic.dart' show Json;
 import 'sales_view.dart';
 
@@ -122,6 +124,26 @@ Map<String, Object?> platformReviewsPayload(Json state, int revision, DateTime n
         },
     ],
   };
+}
+
+/// The two lists a phone needs at once (sale just taken, campaign just
+/// changed): sent on the 5-second phone tick, only when they changed.
+class PhoneListsReporter {
+  final _sent = <String, String>{};
+
+  Future<void> push({required Json state, required int revision, required DateTime now,
+      required Future<void> Function(String kind, Map<String, Object?> payload) report}) async {
+    final lists = {
+      'ordering_menu': {'products': orderingExtras(state, now: now.toUtc()), 'popular': bestSellerIds(state, now: now)},
+      'open_accounts': {'accounts': openAccountRows(state)},
+    };
+    for (final e in lists.entries) {
+      final fingerprint = jsonEncode(e.value);
+      if (_sent[e.key] == fingerprint) continue;
+      await report(e.key, {'calculatedAt': now.toUtc().toIso8601String(), 'sourceRevision': revision, ...e.value});
+      _sent[e.key] = fingerprint;
+    }
+  }
 }
 
 List<Json> asReviewRows(Object? v) =>

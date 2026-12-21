@@ -29,7 +29,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as hash;
 
 import 'finance_sync_server.dart' show FinanceSyncServer, FinanceVersionConflict;
-import 'payroll.dart' show PayrollConflict;
+import 'operations.dart' show renameEmployee;
+import 'payroll.dart' show PayrollConflict, isPayrollEligible, payrollStatus, recordPayrollPayment;
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
@@ -105,6 +106,10 @@ const _routes = <String, _Route>{
   'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}, ttl: _untilOpen),
   'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}, ttl: _untilOpen),
   'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}, ttl: _untilOpen),
+  // Owner 2026-12-22: the employee corrects their own name and writes the pay
+  // they received; nobody has to confirm it again.
+  'profile_name': _Route('shifts.self', 'profileName', ttl: _untilOpen),
+  'pay_received': _Route('shifts.self', 'payReceived', ttl: _untilOpen),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
@@ -112,6 +117,8 @@ const _routes = <String, _Route>{
   // POS (which holds the Google sign-in) sends it.
   'google_review_reply': _Route('reviews.reply', 'google', ttl: Duration(minutes: 15)),
   'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
+  // Owner 2026-12-22: Tümünün Fişini Yazdır for one open account.
+  'print_account': _Route('receipts.print', 'printAccount', ttl: Duration(minutes: 5)),
   // Owner records a payment made outside the POS (same rules as the LAN page).
   'payroll_payment': _Route('payroll.manage', 'financeWrite'),
   // Every other Finans write; the permission follows the sub-action, exactly
@@ -322,6 +329,26 @@ Map<String, dynamic> _cloudActionRevision(PosStore store, String type, Map<Strin
   return {...body, 'expectedRevision': current.revision};
 }
 
+/// "Parayı aldım" (owner 2026-12-22): a payroll payment the employee reports
+/// for their own week. The person is the signed-in one, never a field.
+Json _payReceived(PosStore store, Json body, Json employee, DateTime? now) => store.command('${body['requestId']}', body, (s) {
+  const keys = {'weekStart', 'paidOn', 'method', 'kind', 'amountCents', 'note', 'expectedPaidCents', 'requestId', 'staffId'};
+  final method = body['method'], amount = body['amountCents'], id = employee['id'] as int;
+  if (body.keys.any((k) => !keys.contains(k)) || amount is! int || !const {'Nakit', 'Havale/EFT'}.contains(method)) {
+    throw const FormatException('Ödeme bilgisi geçersiz');
+  }
+  if (!isPayrollEligible(employee)) throw const FormatException('Haftalık maaş bordrosuna dahil değilsiniz.');
+  if (body['expectedPaidCents'] != null &&
+      payrollStatus(s, id, '${body['weekStart']}', today: '9999-12-31')['paidCents'] != body['expectedPaidCents']) {
+    throw const PayrollConflict('Bu haftaya başka bir ödeme zaten yazıldı. Yenileyip kontrol edin.');
+  }
+  recordPayrollPayment(s, {
+    'employeeId': id, 'weekStart': body['weekStart'], 'paidOn': body['paidOn'], 'method': method, 'kind': body['kind'],
+    method == 'Nakit' ? 'cashCents' : 'bankCents': amount, 'note': body['note'], 'requestId': body['requestId'],
+  }, by: '${employee['name']} (kendi bildirimi)', now: now);
+  return {'ok': true};
+});
+
 /// Pure decision + execution for one envelope. Never throws for bad input:
 /// every problem becomes a `rejected`/`expired`/`conflict` result. Commands
 /// with external side effects need [executeRemoteCommandAsync].
@@ -348,6 +375,12 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
           actorName: '${c.employee['name']}', manager: false, now: _writtenAt(envelope)),
       'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: _writtenAt(envelope)),
+      'profileName' => store.command('${body['requestId']}', body, (s) {
+          renameEmployee(s, c.employee['id'] as int, '${body['name'] ?? ''}');
+          return {'ok': true};
+        }),
+      'payReceived' => _payReceived(store, body, c.employee, _writtenAt(envelope)),
+      'printAccount' => printAccountStatement(store, body),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeGeneric' => FinanceSyncServer.managerWrite(store, {

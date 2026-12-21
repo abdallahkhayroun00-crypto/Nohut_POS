@@ -24,6 +24,7 @@ declare
   agent_token text := repeat('f', 64);
   res jsonb;
   caught boolean;
+  bad jsonb;
 begin
   insert into nohut_private.restaurants(restaurant_id) values (r1), (r2);
   insert into nohut_private.authority_epochs(restaurant_id, authority_epoch) values (r1, ep1), (r2, ep2);
@@ -35,6 +36,8 @@ begin
     values (u_owner, r1, 'syn_proj_owner', 1, 'Yönetici', true),
            (u_staff, r1, 'syn_proj_staff', 2, 'Personel', false),
            (u_other, r2, 'syn_proj_other', 1, 'Yönetici', true);
+  insert into nohut_private.user_grants(user_id, operation_id)
+    select u_staff, x from unnest(array['menu.view', 'payments.take', 'orders.create', 'receipts.print']) x;
   perform nohut_private.enroll_device(u_owner, d_owner, s_owner, 'yonetici', 'Owner Phone');
   perform nohut_private.enroll_device(u_staff, d_staff, s_staff, 'personel', 'Staff Phone');
   perform nohut_private.enroll_device(u_other, d_other, s_other, 'yonetici', 'Other Phone');
@@ -105,6 +108,42 @@ begin
   if res->>'status' <> 'ok' or res->'payload'->'reviews'->0->>'reviewId' <> 't-1' then
     raise exception 'owner platform reviews read failed: %', res;
   end if;
+
+  -- 5c. Ordering extras (campaigns) and Açık Hesaplar reach the staff phone
+  reset role;
+  set local role anon;
+  perform public.nohut_agent_report_owner_projection(agent_token, 'ordering_menu',
+    '{"products":[{"id":-100123,"name":"Synthetic Menü","category":"campaign","price":250,"active":true}]}'::jsonb);
+  perform public.nohut_agent_report_owner_projection(agent_token, 'open_accounts',
+    '{"accounts":[{"name":"Sentetik Kişi","dueCents":25000,"orders":[{"id":7,"dueCents":25000}]}]}'::jsonb);
+  reset role;
+  set local role authenticated;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u_staff, 'session_id', s_staff, 'aal', 'aal1')::text, true);
+  res := public.nohut_owner_projection_view(d_staff, 'personel', 1, 'ordering_menu');
+  if res->>'status' <> 'ok' or res->'payload'->'products'->0->>'category' <> 'campaign' then
+    raise exception 'staff ordering menu read failed: %', res;
+  end if;
+  res := public.nohut_owner_projection_view(d_staff, 'personel', 1, 'open_accounts');
+  if res->>'status' <> 'ok' or res->'payload'->'accounts'->0->>'name' <> 'Sentetik Kişi' then
+    raise exception 'staff open accounts read failed: %', res;
+  end if;
+  -- A campaign line, a name and an existing account are accepted; a phone number is not
+  res := public.nohut_enqueue_command(d_staff, 'personel', 1, gen_random_uuid(), 'create_order',
+    '{"expectedRevision":0,"source":"Gel-Al","table":null,"pickupChannel":"Tezgahtan","serviceMode":"Paket","customer":{"name":"Sentetik Kişi","accountOrderId":7},"lines":[{"productId":-100123,"qty":1,"expectedPriceCents":25000,"note":"","removed":[]}]}'::jsonb);
+  if res->>'status' <> 'accepted' then raise exception 'campaign order refused: %', res; end if;
+  foreach bad in array array[
+    '{"expectedRevision":0,"source":"Gel-Al","customer":{"phone":"0000"},"lines":[{"productId":1,"qty":1}]}',
+    '{"expectedRevision":0,"source":"Gel-Al","lines":[{"productId":-5,"qty":1}]}']::jsonb[] loop
+    caught := false;
+    begin
+      perform public.nohut_enqueue_command(d_staff, 'personel', 1, gen_random_uuid(), 'create_order', bad);
+    exception when invalid_parameter_value then caught := true;
+    end;
+    if not caught then raise exception 'must be refused: %', bad; end if;
+  end loop;
+  res := public.nohut_enqueue_command(d_staff, 'personel', 1, gen_random_uuid(), 'print_account',
+    '{"orderId":7,"expectedDueCents":25000}'::jsonb);
+  if res->>'status' <> 'accepted' then raise exception 'print_account refused: %', res; end if;
 
   -- 6. google_review_reply through the command queue
   perform set_config('request.jwt.claims', jsonb_build_object('sub', u_owner, 'session_id', s_owner, 'aal', 'aal2')::text, true);

@@ -45,7 +45,26 @@ List<String> myStatsWeeks(String today) {
   return weeks;
 }
 
-const _plan = Color(0xff5B8DC9);
+/// Hours of the current month per calendar week: ("1–6", minutes, current?).
+List<({String label, int minutes, bool now})> monthWeeks(List<WorkEntry> entries, String today) {
+  final (first, _, _) = statsMonths(today);
+  final next = statsAddDays(statsMonths(statsAddDays(first, 31)).$1, -1);
+  final out = <({String label, int minutes, bool now})>[];
+  for (var m = statsMonday(first); m.compareTo(next) <= 0; m = statsAddDays(m, 7)) {
+    final from = m.compareTo(first) < 0 ? first : m, end = statsAddDays(m, 6);
+    final to = end.compareTo(next) > 0 ? next : end;
+    int d(String x) => int.parse(x.substring(8));
+    out.add((label: from == to ? '${d(from)}' : '${d(from)}–${d(to)}', minutes: workTotals(entries, from, to).minutes,
+      now: today.compareTo(from) >= 0 && today.compareTo(to) <= 0));
+  }
+  return out;
+}
+
+/// "7,5 sa" over a bar.
+String shortHours(int minutes) {
+  final tenths = (minutes / 6).round();
+  return tenths % 10 == 0 ? '${tenths ~/ 10}' : '${tenths ~/ 10},${tenths % 10}';
+}
 
 class MyWorkStatsCard extends StatefulWidget {
   const MyWorkStatsCard({super.key, required this.api, required this.today, this.currentWeek, this.onOpen});
@@ -59,6 +78,9 @@ class MyWorkStatsCard extends StatefulWidget {
 
 class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
   WorkStats? stats;
+  List<WorkEntry> entries = const [];
+  bool month = false;
+  int? picked;
   bool showMoney = false;
   Json? week;
 
@@ -86,7 +108,8 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
       final got = answers.whereType<Json>().toList();
       if (!mounted || got.isEmpty) return;
       setState(() {
-        stats = workStats(myWorkEntries(got), widget.today);
+        entries = myWorkEntries(got);
+        stats = workStats(entries, widget.today);
         showMoney = got.any((w) => w['pay'] is Map && (w['pay'] as Map)['payrollEligible'] != false);
         week = got.lastWhere((w) => w['weekStart'] == statsMonday(widget.today), orElse: () => got.last);
       });
@@ -98,29 +121,42 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
     final s = stats;
     if (s == null) return const SizedBox.shrink();
     final nc = context.nohut;
-    Widget delta(int? a, int? b) {
-      final label = statsChangeLabel(a, b);
-      if (label == null) return const SizedBox(height: 14);
-      final c = statsChange(a, b)!;
-      return Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
-        color: c > 0 ? nc.success : c < 0 ? nc.danger : nc.muted));
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final green = dark ? const Color(0xff3fae7c) : const Color(0xff1a7046);
+    final gold = dark ? const Color(0xffc98f1f) : NohutStyle.gold;
+
+    // One tile per period; the chosen one drives the graph below.
+    Widget tile(String key, String title, bool isMonth, WorkTotals t, WorkTotals before) {
+      final on = month == isMonth;
+      final change = statsChange(t.minutes, before.minutes);
+      return Expanded(child: Material(
+        color: on ? green.withValues(alpha: dark ? .20 : .12) : nc.raised.withValues(alpha: .6),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: on ? green : nc.outline, width: on ? 1.6 : 1)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(key: ValueKey('$key-tile'), onTap: () => setState(() { month = isMonth; picked = null; }),
+          child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.muted))),
+                if (change != null) Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(change > 0 ? Icons.arrow_upward : change < 0 ? Icons.arrow_downward : Icons.remove, size: 14,
+                      color: change < 0 ? nc.danger : nc.success),
+                  Text('%${change.abs()}', key: ValueKey('$key-change'), style: TextStyle(fontSize: 12.5,
+                      fontWeight: FontWeight.w800, color: change < 0 ? nc.danger : nc.success)),
+                ]),
+              ]),
+              const SizedBox(height: 6),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
+                WorkFormat.hours(t.minutes), key: ValueKey('$key-hours'),
+                style: TextStyle(fontSize: 23, height: 1.1, fontWeight: FontWeight.w800, color: nc.heading))),
+              if (showMoney) Padding(padding: const EdgeInsets.only(top: 3), child: FittedBox(
+                fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
+                  t.cents == null ? 'Ücret —' : money(t.cents!), key: ValueKey('$key-money'),
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: nc.success)))),
+            ])))));
     }
-    Widget block(String key, String title, WorkTotals t, WorkTotals before, String compare) => Expanded(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(fontFamily: 'Barlow', fontSize: 13, fontWeight: FontWeight.w700, color: nc.muted)),
-        const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
-          WorkFormat.hours(t.minutes), key: ValueKey('$key-hours'),
-          style: TextStyle(fontFamily: 'Barlow', fontSize: 20, fontWeight: FontWeight.w800, color: nc.heading))),
-        delta(t.minutes, before.minutes),
-        if (showMoney) ...[
-          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
-            t.cents == null ? 'Ücret —' : money(t.cents!), key: ValueKey('$key-money'),
-            style: TextStyle(fontFamily: 'Barlow', fontSize: 17, fontWeight: FontWeight.w700, color: nc.success))),
-          delta(t.cents, before.cents),
-        ],
-        Text(compare, style: TextStyle(fontSize: 11, color: nc.muted)),
-      ]));
+
     final plans = rows(week?['plans']).where((p) => p['dayOff'] != true && p['cancelled'] != true);
     int planMinutes(String day) => plans.where((p) => p['date'] == day).fold<int>(0, (a, p) {
       final st = '${p['start']}', en = '${p['end']}';
@@ -130,50 +166,83 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
       if (m <= 0 || p['endsNextDay'] == true) m += 1440;
       return a + m - (p['breakMinutes'] is int ? p['breakMinutes'] as int : 0);
     });
-    final days = [for (var i = 0; i < 7; i++) statsAddDays(s.weekStart, i)];
-    final plan = [for (final d in days) planMinutes(d)];
-    final top = [...s.dailyMinutes, ...plan, 60].reduce((a, b) => a > b ? a : b);
     const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+    final bars = month
+        ? [for (final w in monthWeeks(entries, widget.today)) (label: w.label, minutes: w.minutes, plan: 0, now: w.now)]
+        : [for (var i = 0; i < 7; i++) (label: names[i], minutes: s.dailyMinutes[i],
+            plan: planMinutes(statsAddDays(s.weekStart, i)), now: statsAddDays(s.weekStart, i) == widget.today)];
+    final top = [for (final b in bars) ...[b.minutes, b.plan], 60].reduce((a, b) => a > b ? a : b);
+    final anyPlan = bars.any((b) => b.plan > 0);
+    const height = 96.0;
+
+    Widget bar(int i) {
+      final b = bars[i];
+      return Expanded(child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => picked = picked == i ? null : i),
+        child: Column(children: [
+          SizedBox(height: 18, child: b.minutes == 0 ? null : FittedBox(child: Text(shortHours(b.minutes),
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: nc.heading)))),
+          const SizedBox(height: 3),
+          SizedBox(height: height, child: Stack(alignment: Alignment.bottomCenter, children: [
+            // The empty column keeps days without Mesai readable.
+            Container(width: 24, decoration: BoxDecoration(color: nc.outline.withValues(alpha: picked == i ? .8 : .38),
+                borderRadius: BorderRadius.circular(6))),
+            if (b.minutes > 0) AnimatedContainer(key: ValueKey(month ? 'my-week-bar-$i' : 'my-day-bar-$i'),
+              duration: const Duration(milliseconds: 250), width: 24, height: height * b.minutes / top,
+              decoration: BoxDecoration(color: green, borderRadius: const BorderRadius.vertical(top: Radius.circular(4)))),
+            if (b.plan > 0) Positioned(bottom: (height * b.plan / top - 3).clamp(0, height - 3), child: Container(
+                width: 34, height: 3, decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(2)))),
+          ])),
+          const SizedBox(height: 6),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: b.now ? BoxDecoration(color: gold.withValues(alpha: .28), borderRadius: BorderRadius.circular(99)) : null,
+            child: FittedBox(child: Text(b.label, style: TextStyle(fontSize: 12.5,
+                fontWeight: b.now ? FontWeight.w800 : FontWeight.w600, color: b.now ? nc.heading : nc.muted)))),
+        ])));
+    }
+
+    final last = month ? s.lastMonth : s.lastWeek;
+    final p = picked == null || picked! >= bars.length ? null : bars[picked!];
     return Card(
       key: const ValueKey('home-my-stats'),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onOpen,
-        child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(showMoney ? 'Saat ve Kazanç' : 'Çalışma Saatleri', style: TextStyle(fontFamily: 'Barlow',
-              fontSize: 16, fontWeight: FontWeight.w700, color: nc.heading)),
-          const SizedBox(height: 8),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            block('my-week', 'Bu hafta', s.week, s.lastWeekToDate, 'geçen hafta: ${WorkFormat.hours(s.lastWeek.minutes)}'
-                '${showMoney && s.lastWeek.cents != null ? ' · ${money(s.lastWeek.cents!)}' : ''}'),
-            const SizedBox(width: 12),
-            block('my-month', 'Bu ay', s.month, s.lastMonthToDate, 'geçen ay: ${WorkFormat.hours(s.lastMonth.minutes)}'
-                '${showMoney && s.lastMonth.cents != null ? ' · ${money(s.lastMonth.cents!)}' : ''}'),
+      child: Padding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(showMoney ? 'Saat ve Kazanç' : 'Çalışma Saatleri',
+                style: TextStyle(fontFamily: 'Bree', fontSize: 19, color: nc.heading))),
+            IconButton(tooltip: 'Maaş & Avans', onPressed: widget.onOpen, icon: const Icon(Icons.chevron_right)),
           ]),
-          const SizedBox(height: 12),
-          // This week: Vardiya (outline) vs Mesai (filled), per day.
-          SizedBox(height: 86, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            for (var i = 0; i < 7; i++) Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-              SizedBox(height: 62, child: Stack(alignment: Alignment.bottomCenter, children: [
-                if (plan[i] > 0) Container(width: 22, height: 62 * plan[i] / top,
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: _plan, width: 1.5), color: _plan.withValues(alpha: .14))),
-                if (s.dailyMinutes[i] > 0) Container(key: ValueKey('my-day-bar-$i'), width: 14,
-                  height: 62 * s.dailyMinutes[i] / top,
-                  decoration: BoxDecoration(color: nc.success, borderRadius: BorderRadius.circular(4))),
-              ])),
-              const SizedBox(height: 4),
-              Text(names[i], style: TextStyle(fontSize: 11, fontWeight: days[i] == widget.today
-                  ? FontWeight.w800 : FontWeight.w500, color: days[i] == widget.today ? nc.heading : nc.muted)),
-            ])),
-          ])),
-          const SizedBox(height: 4),
-          Text('Çerçeve: Vardiya · dolu: Mesai. Yüzde: geçen haftanın / ayın aynı günlerine göre.',
-            style: TextStyle(fontSize: 11, color: nc.muted)),
+          Row(children: [
+            tile('my-week', 'Bu hafta', false, s.week, s.lastWeekToDate),
+            const SizedBox(width: 10),
+            tile('my-month', 'Bu ay', true, s.month, s.lastMonthToDate),
+          ]),
+          const SizedBox(height: 14),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (var i = 0; i < bars.length; i++) bar(i)]),
+          const SizedBox(height: 10),
+          if (p != null)
+            Text([p.label, 'Mesai ${WorkFormat.hours(p.minutes)}', if (p.plan > 0) 'Vardiya ${WorkFormat.hours(p.plan)}'].join(' · '),
+                key: const ValueKey('my-picked'), textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.heading))
+          else if (anyPlan)
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(width: 11, height: 11, decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(3))),
+              Text('  Mesai (saat)', style: TextStyle(fontSize: 12.5, color: nc.muted)), const SizedBox(width: 18),
+              Container(width: 16, height: 3, color: gold),
+              Text('  Vardiya', style: TextStyle(fontSize: 12.5, color: nc.muted)),
+            ])
+          else
+            Text(month ? 'Haftalara göre saat' : 'Günlere göre saat', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: nc.muted)),
+          const Divider(height: 22),
+          Row(children: [
+            Text(month ? 'Geçen ay toplam' : 'Geçen hafta toplam', style: TextStyle(fontSize: 13, color: nc.muted)),
+            const SizedBox(width: 8),
+            Expanded(child: Text([WorkFormat.hours(last.minutes), if (showMoney && last.cents != null) money(last.cents!)].join(' · '),
+                textAlign: TextAlign.end, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.heading))),
+          ]),
         ])),
-      ),
     );
   }
 }
-

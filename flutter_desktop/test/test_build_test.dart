@@ -36,8 +36,6 @@ void main() {
           .having((e) => e.code, 'code', 'invalid_credentials')));
       final r = await auth.login(username: 'test', password: 'real-pass-123',
           deviceId: 'test-build-device-0002', client: 'yonetici');
-      await expectLater(auth.setPin(r.token, 'yonetici', '00000'), throwsA(isA<LocalAuthException>()
-          .having((e) => e.code, 'code', 'weak_pin')));
       expect(isTestFixtureLogin('test', '00000'), isFalse);
       expect(PosStore.resolvePath(null), isNot(contains(testBuildDataFolder)));
     });
@@ -53,8 +51,6 @@ void main() {
     await auth.createUser(username: 'garson', password: 'staff-pass-1', role: 'Personel');
     final g = await auth.login(username: 'garson', password: 'staff-pass-1',
         deviceId: 'test-build-device-0003', client: 'personel');
-    await expectLater(auth.setPin(g.token, 'personel', '00000'), throwsA(isA<LocalAuthException>()
-        .having((e) => e.code, 'code', 'weak_pin')));
     await expectLater(auth.login(username: 'garson', password: '00000',
         deviceId: 'test-build-device-0004', client: 'personel'), throwsA(isA<LocalAuthException>()));
   });

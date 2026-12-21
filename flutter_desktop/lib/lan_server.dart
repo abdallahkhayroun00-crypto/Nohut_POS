@@ -12,6 +12,7 @@ import 'staff_commands.dart';
 import 'pos_logic.dart';
 import 'reservation_checkin.dart' show staffReservationProjection;
 import 'campaign_menu.dart';
+import 'customer_accounts.dart';
 import 'pos_store.dart';
 import 'mobile_pairing.dart';
 import 'finance_sync_server.dart';
@@ -366,7 +367,8 @@ class PosLanServer extends ChangeNotifier {
             },
           )
           .toList(),
-      'localMenu': orderingProducts(source)
+      'openAccounts': openAccountRows(source),
+      'localMenu': productsBySales(source)
           .where((p) => p['active'] != false)
           .toList(),
       // Send only sanitized order information to the staff panel.

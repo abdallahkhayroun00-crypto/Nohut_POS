@@ -706,14 +706,16 @@ class _HoursDialogState extends State<_HoursDialog> {
   }
 }
 
-/// Ana Sayfa: three compact rows, same rule and command as the page.
+/// Top of Genel Bakış (owner 2026-12-22): three big platform buttons, same rule
+/// and command as the page, plus an optional extra button (Personel QR).
 class PlatformQuickPanel extends StatefulWidget {
   const PlatformQuickPanel({super.key, required this.control, required this.onOpenPage,
-      this.granted = true, DateTime Function()? now})
+      this.granted = true, this.extra, DateTime Function()? now})
       : now = now ?? DateTime.now;
   final PlatformControl control;
   final VoidCallback onOpenPage;
   final bool granted;
+  final Widget? extra;
   final DateTime Function() now;
   @override
   State<PlatformQuickPanel> createState() => _PlatformQuickPanelState();
@@ -732,40 +734,77 @@ class _PlatformQuickPanelState extends State<PlatformQuickPanel> with _PlatformL
   @override
   Widget build(BuildContext context) {
     final now = widget.now();
-    return Card(
-      key: const ValueKey('platform-quick'),
-      child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 8, 8), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Expanded(child: Text('Platformlar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: TextButton(key: const ValueKey('platform-quick-open'), onPressed: widget.onOpenPage,
-              child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Platform Yönetimi'), SizedBox(width: 2), Icon(Icons.chevron_right, size: 18)])))),
-        ]),
-        for (final c in cards)
-          Padding(
-            key: ValueKey('platform-quick-${c.provider}'),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(children: [
-              Expanded(flex: 2, child: Text(c.displayName, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600))),
-              Flexible(flex: 2, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
-                  child: PlatformStatusPill(c.statusLabel(now)))),
-              const SizedBox(width: 8),
-              SizedBox(width: 96, child: Tooltip(
-                message: c.toggleBlockedReason(now, granted: widget.granted) ?? '',
-                child: TextButton(
-                  key: ValueKey('platform-quick-toggle-${c.provider}'),
-                  onPressed: !busy && c.toggleBlockedReason(now, granted: widget.granted) == null ? () => toggle(c) : null,
-                  child: Text(c.toggleTarget == PlatformWorking.open ? 'Aç'
-                      : c.toggleTarget == PlatformWorking.closed ? 'Kapat' : 'Aç/Kapat')),
-              )),
-            ]),
-          ),
-        if (message.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 4, right: 6), child: Text(message,
-              style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted))),
-      ])),
+    final buttons = [for (final c in cards) _button(c, now), ?widget.extra];
+    return Column(key: const ValueKey('platform-quick'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      LayoutBuilder(builder: (context, box) {
+        final columns = box.maxWidth >= 900 ? buttons.length : 2;
+        final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+        return Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final b in buttons) SizedBox(width: width, height: 68, child: b)]);
+      }),
+      if (message.isNotEmpty)
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text(message,
+            style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted))),
+    ]);
+  }
+
+  Widget _button(PlatformCard c, DateTime now) {
+    final blocked = c.toggleBlockedReason(now, granted: widget.granted);
+    final can = blocked == null && !busy;
+    final open = c.toggleTarget == PlatformWorking.closed, closed = c.toggleTarget == PlatformWorking.open;
+    final color = blocked != null ? NohutBrand.muted : open ? _ok : closed ? _bad : _warn;
+    return Tooltip(
+      message: blocked ?? (closed ? 'Dokunun: mağazayı aç' : 'Dokunun: mağazayı kapat'),
+      child: PlatformQuickButton(
+        buttonKey: ValueKey('platform-quick-toggle-${c.provider}'),
+        icon: closed ? Icons.power_settings_new : open ? Icons.storefront : Icons.storefront_outlined,
+        color: color,
+        title: c.displayName,
+        subtitle: c.statusLabel(now),
+        action: can ? (closed ? 'Aç' : 'Kapat') : null,
+        // A platform that cannot be switched here still opens its page.
+        onPressed: can ? () => toggle(c) : c.connection == PlatformConnection.connected ? null : widget.onOpenPage,
+      ),
     );
   }
+}
+
+/// One big button of the quick row.
+class PlatformQuickButton extends StatelessWidget {
+  const PlatformQuickButton({super.key, this.buttonKey, required this.icon, required this.color, required this.title,
+    required this.subtitle, required this.onPressed, this.action});
+  final Key? buttonKey;
+  final IconData icon;
+  final Color color;
+  final String title, subtitle;
+  final String? action;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    key: buttonKey,
+    onPressed: onPressed,
+    style: OutlinedButton.styleFrom(
+      backgroundColor: Colors.white,
+      disabledForegroundColor: NohutBrand.muted,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      side: BorderSide(color: color.withValues(alpha: .45), width: 1.4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    child: Row(children: [
+      Icon(icon, color: color, size: 24),
+      const SizedBox(width: 12),
+      Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: NohutBrand.ink)),
+        Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color)),
+      ])),
+      if (action != null) Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
+        child: Text(action!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+      ),
+    ]),
+  );
 }

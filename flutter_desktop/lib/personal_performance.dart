@@ -11,10 +11,16 @@
 /// * Hours come only from the person's own Mesai records (never planned
 ///   Vardiya), using the same `workMinutes` as the weekly view.
 ///
-/// Platform orders, demo/remote placeholders and other people's data are
-/// never included.
+/// * Platform orders (owner 2026-12-22) are shown apart as `online`: the
+///   delivered ones that came while the person was at work. People at work
+///   together all get the same order, so they are never added up.
+///
+/// Demo/remote placeholders and other people's data are never included.
 library;
 
+import 'package:nohut_core/report_period.dart';
+
+import 'order_ledger.dart';
 import 'pos_logic.dart';
 import 'workforce.dart';
 
@@ -53,8 +59,37 @@ bool _inWindow(Object? stamp, String from, String to) {
 bool _liveLines(Map batch) => asMaps(batch['lines'])
     .any((l) => l['voided'] != true && l['correction'] != true);
 
+const _platforms = ['Trendyol Go', 'Yemeksepeti', 'Migros Yemek'];
+
+Json _onlineDuringWork(Iterable<Json> shifts, Iterable<LedgerOrder> online) {
+  final spans = [
+    for (final s in shifts)
+      if (s['voided'] != true && DateTime.tryParse('${s['start']}') != null)
+        (DateTime.parse('${s['start']}').toUtc(), DateTime.tryParse('${s['end'] ?? ''}')?.toUtc()),
+  ];
+  final now = DateTime.now().toUtc();
+  final count = <String, int>{}, cents = <String, int>{};
+  for (final o in online) {
+    // Reports carry minutes only: the whole minute counts.
+    final at = DateTime.tryParse('${o.day}T${o.time}:00+03:00')?.toUtc();
+    if (at == null || !spans.any((s) => at.add(const Duration(seconds: 59)).isAfter(s.$1) && !at.isAfter(s.$2 ?? now))) continue;
+    count[o.channel] = (count[o.channel] ?? 0) + o.orderCount;
+    cents[o.channel] = (cents[o.channel] ?? 0) + o.grossCents;
+  }
+  return {
+    'orders': count.values.fold<int>(0, (a, b) => a + b),
+    'cents': cents.values.fold<int>(0, (a, b) => a + b),
+    'channels': [for (final c in _platforms) if (count[c] != null) {'source': c, 'orders': count[c], 'cents': cents[c]}],
+  };
+}
+
+List<LedgerOrder> _onlineOrders(Json state, String from, String to) => [
+  for (final o in orderLedger(state, ReportPeriod(from, to)))
+    if (o.counted && _platforms.contains(o.channel)) o,
+];
+
 Json personalPerformance(Json state, int employeeId, PerformanceRange range,
-    String today) {
+    String today, {List<LedgerOrder>? online}) {
   final (from, to) = performanceWindow(range, today);
   var orders = 0, tables = 0, pickups = 0, additions = 0, cancelled = 0;
   var salesCents = 0, open = 0;
@@ -108,6 +143,7 @@ Json personalPerformance(Json state, int employeeId, PerformanceRange range,
     'openOrders': open,
     'salesCents': salesCents,
     'averageCents': orders == 0 ? null : (salesCents * 2 + orders) ~/ (orders * 2),
+    'online': _onlineDuringWork(asMaps(state['shifts']).where((s) => s['employeeId'] == employeeId), online ?? _onlineOrders(state, from, to)),
     'activeDays': days.length,
     'workedMinutes': minutes,
     'collectionsAttributed': false,
@@ -123,10 +159,11 @@ Json personalPerformance(Json state, int employeeId, PerformanceRange range,
 Json teamPerformance(Json state, PerformanceRange range, String today) {
   final (from, to) = performanceWindow(range, today);
   final people = <Json>[];
+  final online = _onlineOrders(state, from, to);
   for (final e in asMaps(state['employees'])) {
     final id = e['id'];
     if (id is! int) continue;
-    final p = personalPerformance(state, id, range, today);
+    final p = personalPerformance(state, id, range, today, online: online);
     final busy = (p['orders'] as int) + (p['additions'] as int) +
             (p['cancelled'] as int) + (p['workedMinutes'] as int) > 0;
     if (e['active'] == false && !busy) continue;
@@ -135,7 +172,7 @@ Json teamPerformance(Json state, PerformanceRange range, String today) {
       'name': '${e['name'] ?? ''}'.trim(),
       'active': e['active'] != false,
       for (final k in ['orders', 'tables', 'pickups', 'additions', 'cancelled',
-          'openOrders', 'salesCents', 'averageCents', 'activeDays', 'workedMinutes'])
+          'openOrders', 'salesCents', 'averageCents', 'activeDays', 'workedMinutes', 'online'])
         k: p[k],
     });
   }

@@ -130,6 +130,14 @@ Future<void> snap(WidgetTester t, String name) async {
   }
 }
 
+/// Taps the PIN on the number buttons.
+Future<void> choose(WidgetTester t, String pin) async {
+  for (final d in pin.split('')) {
+    await t.tap(find.byKey(ValueKey('pin-$d')));
+    await t.pump(const Duration(milliseconds: 150));
+  }
+}
+
 void main() {
   setUpAll(loadNohutFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -153,10 +161,9 @@ void main() {
     expect(find.textContaining('Kullanıcı bulunamadı'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('web-new-account')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('web-pin')), '48263');
-    await t.pumpAndSettle();
+    await choose(t, '4826');
     await snap(t, 'app-3-pin');
-    await t.tap(find.byKey(const ValueKey('web-submit')));
+    await choose(t, '3');
     for (var i = 0; i < 10; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
@@ -188,8 +195,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('web-user')), 'test-yonetici');
     await t.tap(find.byKey(const ValueKey('web-next')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('web-pin')), '48263');
-    await t.tap(find.byKey(const ValueKey('web-submit')));
+    await choose(t, '48263');
     await t.pumpAndSettle();
     expect(find.text('HOME yonetici test-yonetici'), findsOneWidget);
     expect(roles.role, 'yonetici');
@@ -206,13 +212,12 @@ void main() {
     expect(find.textContaining('Kullanıcı bulunamadı'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('web-new-account')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('web-pin')), '12345');
-    await t.tap(find.byKey(const ValueKey('web-submit')));
+    await choose(t, '12345');
     await t.pumpAndSettle();
     expect(find.textContaining('5 haneli rakam'), findsOneWidget);
 
-    await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.theme, home: UnlockPage(username: 'test-personel', role: 'personel',
-        unlock: (_) async {}, onOtherUser: () async {})));
+    await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.darkTheme, home: UnlockPage(username: 'test-personel', role: 'personel',
+        unlock: (_) async {}, onOtherUser: () async {}, quick: () async => null)));
     expect(find.text('test-personel'), findsOneWidget);
     expect(find.text('Başka kullanıcıyla gir'), findsOneWidget);
   });

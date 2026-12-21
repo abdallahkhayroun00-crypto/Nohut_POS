@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_prefs.dart';
 import 'cloud_link.dart';
 import 'cloud_session.dart' show authMessage, lastCloudFailure;
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
+import 'phone_alerts.dart';
+import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
 import 'requests_page.dart' show linkDecisionText, posOnlyRequest;
 import 'style.dart';
@@ -22,6 +25,7 @@ import 'web_sign_in.dart';
 /// Yönetici phone. Afterwards the PIN alone reopens the app.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(loadAppTheme());
   runApp(const NohutCloudApp());
 }
 
@@ -110,7 +114,37 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_checkAge());
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _awayAt ??= DateTime.now();
+    if (state != AppLifecycleState.resumed) return;
+    final away = _awayAt;
+    _awayAt = null;
+    unawaited(_checkAge());
+    if (away != null && DateTime.now().difference(away) >= lockAfter) unawaited(_cover());
+  }
+
+  /// With face / fingerprint on, the app asks again after this long in the
+  /// background. Only a cover: notifications and drafts behind it go on.
+  static const lockAfter = kIsWeb ? tokenLife : Duration(minutes: 5);
+  DateTime? _awayAt;
+  bool covered = false, quick = false;
+  Future<void> _cover() async {
+    if (gate == CloudGate.home && await (link?.quickOn() ?? Future.value(false)) && mounted) {
+      setState(() => covered = quick = true);
+    }
+  }
+
+  /// Face / finger, then the PIN it protects (null: type the PIN).
+  String? _facePin;
+  Future<String?> _quickPin() async {
+    final l = link!;
+    final pin = _facePin = await l.lock.open(l.info!.username.toLowerCase());
+    final at = l.session.accessAt;
+    // Only covered and still signed in: no server needed.
+    if (pin != null && covered && at != null && DateTime.now().difference(at) <= tokenLife) {
+      if (mounted) setState(() => covered = false);
+      return null;
+    }
+    return pin;
   }
 
   bool _renewing = false;
@@ -126,7 +160,8 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       // Offline: stay on the screens and try again on the next tick.
       if (r == AutoUnlock.ok || r == AutoUnlock.offline || !mounted) return;
       l.session.lock();
-      setState(() => gate = CloudGate.unlock);
+      quick = await l.quickOn();
+      if (mounted) setState(() { gate = CloudGate.unlock; covered = false; });
     } finally {
       _renewing = false;
     }
@@ -142,7 +177,8 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     }
     await l.restore();
     if (!mounted) return;
-    if (l.info != null && await l.autoUnlock() == AutoUnlock.ok) {
+    quick = await l.quickOn();
+    if (l.info != null && !quick && await l.autoUnlock() == AutoUnlock.ok) {
       try {
         await _enter(l);
         return;
@@ -178,7 +214,8 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       throw const FormatException('Bu hesabın yönetim yetkisi yok. Personel olarak giriş yapın.');
     }
     await _storage.write(role);
-    if (mounted) setState(() => gate = CloudGate.home);
+    unawaited(l.loadCard());
+    if (mounted) setState(() { gate = CloudGate.home; covered = false; });
   }
 
   /// Owner 2026-12-19: say whether the username is right before the PIN.
@@ -293,7 +330,15 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
 
   Future<void> unlock(String pin) async {
     final l = link!;
-    await l.unlock(pin);
+    try {
+      await l.unlock(pin);
+    } on FormatException catch (e) {
+      if (pin != _facePin || e.message != authMessage('invalid_pin')) rethrow;
+      // The PIN was changed on another phone.
+      await l.disableQuick();
+      if (mounted) setState(() => quick = false);
+      throw const FormatException('PIN’iniz değişmiş. Yeni PIN’i yazın, sonra Ayarlar’dan yüz / parmak izini tekrar açın.');
+    }
     await _enter(l);
   }
 
@@ -308,7 +353,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     if (l != null) {
       try { await l.logout(); } catch (_) {}
     }
-    if (mounted) setState(() { gate = CloudGate.signIn; askRole = true; error = null; });
+    if (mounted) setState(() { gate = CloudGate.signIn; askRole = true; error = null; covered = false; });
   }
 
   void signedOut() {
@@ -317,6 +362,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     setState(() {
       gate = l?.info != null ? CloudGate.unlock : CloudGate.signIn;
       askRole = true;
+      covered = false;
     });
   }
 
@@ -326,15 +372,22 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     if (gate == CloudGate.home && l != null) {
       final home = widget.home;
       if (home != null) return home(role, l, signedOut);
-      return role == 'yonetici'
-          ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
-          : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut);
+      return Stack(textDirection: TextDirection.ltr, children: [
+        WithPhoneAlerts(
+          key: ValueKey('alerts-$role'),
+          link: l,
+          always: role == 'yonetici',
+          child: role == 'yonetici'
+              ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
+              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut)),
+        if (covered)
+          Positioned.fill(child: NohutMaterialApp(title: 'Nohut', home: UnlockPage(key: const ValueKey('cover'),
+              username: l.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser,
+              name: l.shownName, photo: l.photo, quick: _quickPin))),
+      ]);
     }
-    return MaterialApp(
+    return NohutMaterialApp(
       title: 'Nohut',
-      debugShowCheckedModeBanner: false,
-      theme: NohutStyle.theme,
-      darkTheme: NohutStyle.darkTheme,
       home: switch (gate) {
         CloudGate.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
         CloudGate.notConfigured => const _Message(
@@ -344,7 +397,8 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
             username: pendingUser, role: role, onCancel: () => cancelPending(),
             device: l?.deviceApproval ?? false, codeRequired: l?.codeRequired ?? false, onCode: submitCode),
         CloudGate.unlock => UnlockPage(
-            username: l?.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser),
+            username: l?.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser,
+            name: l?.shownName ?? '', photo: l?.photo, quick: quick ? _quickPin : null),
         CloudGate.owner => OwnerVerifyPage(username: pendingUser, submit: ownerSignIn, onBack: () => cancelPending()),
         _ => _SignInWithNote(
             key: ValueKey('sign-in-$role-$askRole'),
@@ -523,8 +577,12 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
 
 /// Reopen with the PIN (this phone is already approved).
 class UnlockPage extends StatefulWidget {
-  const UnlockPage({super.key, required this.username, required this.role, required this.unlock, required this.onOtherUser});
-  final String username, role;
+  const UnlockPage({super.key, required this.username, required this.role, required this.unlock, required this.onOtherUser, this.quick,
+      this.name = '', this.photo});
+  final String username, role, name;
+  final String? photo;
+  /// Face / fingerprint (switched on in Ayarlar): the PIN, or null.
+  final Future<String?> Function()? quick;
   final Future<void> Function(String pin) unlock;
   final Future<void> Function() onOtherUser;
   @override
@@ -536,17 +594,30 @@ class _UnlockPageState extends State<UnlockPage> {
   bool busy = false;
   String? error;
   @override
+  void initState() {
+    super.initState();
+    if (widget.quick != null) WidgetsBinding.instance.addPostFrameCallback((_) => _face());
+  }
+
+  @override
   void dispose() {
     pin.dispose();
     super.dispose();
   }
 
+  Future<void> _face() async {
+    if (busy || !mounted) return;
+    setState(() { busy = true; error = null; });
+    final kept = await widget.quick!();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (kept == null) return;
+    pin.text = kept;
+    await _go();
+  }
+
   Future<void> _go() async {
     if (busy) return;
-    if (!RegExp(r'^[0-9]{5}$').hasMatch(pin.text)) {
-      setState(() => error = '5 haneli PIN’inizi girin.');
-      return;
-    }
     setState(() { busy = true; error = null; });
     try {
       await widget.unlock(pin.text);
@@ -563,54 +634,24 @@ class _UnlockPageState extends State<UnlockPage> {
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
-    final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-              const NohutBrandHeader(subtitle: 'Personel ve yönetim'),
-              const SizedBox(height: 28),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('Tekrar hoş geldiniz', style: TextStyle(color: nc.muted)),
-                    const SizedBox(height: 2),
-                    Text(widget.username, key: const ValueKey('unlock-user'),
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                    Text(roleLabel(widget.role), style: TextStyle(color: nc.muted)),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const ValueKey('unlock-pin'),
-                      controller: pin,
-                      autofocus: true,
-                      obscureText: true,
-                      maxLength: 5,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onSubmitted: (_) => _go(),
-                      decoration: const InputDecoration(labelText: 'PIN (5 hane)', prefixIcon: Icon(Icons.lock_outline), counterText: ''),
-                    ),
-                    const SizedBox(height: 4),
-                    FilledButton.icon(key: const ValueKey('unlock-submit'), onPressed: busy ? null : _go,
-                        icon: const Icon(Icons.lock_open), label: const Text('Aç')),
-                    if (busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
-                    if (error != null)
-                      Padding(padding: const EdgeInsets.only(top: 10),
-                          child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
-                    const SizedBox(height: 6),
-                    TextButton(key: const ValueKey('unlock-other'), onPressed: busy ? null : widget.onOtherUser,
-                        child: const Text('Başka kullanıcıyla gir')),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
+    return SignInFrame(children: [
+      SignInPicture(photo: widget.photo, name: widget.name),
+      const SizedBox(height: 16),
+      Text('Tekrar hoş geldiniz', textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 15)),
+      Text(widget.name.isEmpty ? widget.username : widget.name, key: const ValueKey('unlock-user'), textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 27, fontFamily: 'Bree', color: nc.heading)),
+      Text(roleLabel(widget.role), textAlign: TextAlign.center, style: TextStyle(color: nc.muted)),
+      const SizedBox(height: 22),
+      SizedBox(height: error == null ? 22 : null, child: Text(error ?? 'PIN’inizi girin', key: const ValueKey('unlock-hint'),
+          textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700,
+              color: error == null ? nc.heading : Theme.of(context).colorScheme.error))),
+      const SizedBox(height: 12),
+      PinPad(key: const ValueKey('unlock-pin'), controller: pin, busy: busy, onDone: _go,
+          onFace: widget.quick == null ? null : _face),
+      const SizedBox(height: 14),
+      TextButton(key: const ValueKey('unlock-other'), onPressed: busy ? null : widget.onOtherUser,
+          child: const Text('Başka kullanıcıyla gir')),
+    ]);
   }
 }
 
@@ -760,13 +801,13 @@ class _WithApprovalsState extends State<_WithApprovals> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_allowed || (requests.isEmpty && _note == null)) return widget.child;
+    final ask = _allowed && (requests.isNotEmpty || _note != null);
     final first = requests.isEmpty ? null : requests.first;
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Column(children: [
         Expanded(child: widget.child),
-        Theme(
+        if (ask) Theme(
           data: NohutStyle.theme,
           child: Material(
             elevation: 8,

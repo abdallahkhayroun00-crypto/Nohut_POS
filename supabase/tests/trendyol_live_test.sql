@@ -51,10 +51,10 @@ begin
   res := public.nohut_trendyol_live_store(r1, ord, rev, null);
   if (res->>'queued')::int <> 1 then raise exception 'one new order, no old order, no first-read reviews: %', res; end if;
   res := public.nohut_trendyol_live_store(r1, ord, null, 'reviews:http_401');
-  if (res->>'queued')::int <> 0 then raise exception 'a repeat must not alert'; end if;
+  if (res->>'queued')::int <> 1 then raise exception 'one message still waits, none added'; end if;
   res := public.nohut_trendyol_live_store(r1, null,
     rev || jsonb_build_array(jsonb_build_object('key', 'trendyol_go:1:2:b', 'reviewId', 'b', 'createdAt', now(), 'average', 20, 'comment', 'Soğuk')), null);
-  if (res->>'queued')::int <> 1 then raise exception 'a new review alerts: %', res; end if;
+  if (res->>'queued')::int <> 2 then raise exception 'a new review alerts: %', res; end if;
   res := public.nohut_trendyol_push_claim(r1);
   if jsonb_array_length(res->'messages') <> 2 then raise exception 'yönetici gets both: %', res; end if;
   reset role;

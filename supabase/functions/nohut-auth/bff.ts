@@ -189,6 +189,7 @@ export class LoginBff {
         case 'login': return await this.login(body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
+        case 'account': return await this.account(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
         case 'activate': return await this.activate(body, deviceId, client, ip);
@@ -269,16 +270,17 @@ export class LoginBff {
       if (typeof access !== 'string' || !access || typeof verified.refresh_token !== 'string')
         throw new BffError(401, 'invalid_credentials');
       // Register only the configured provider UUID, and check database-derived
-      // owner role and aal2 before issuing any session to the caller.
+      // owner role and aal2 before issuing any session to the caller. The
+      // username is not compared: the owner may have changed it in the app.
       const checked = await this.auth('user', undefined, access, 'GET');
       if (checked?.id !== uid) throw new BffError(403, 'invalid_credentials');
       await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: String(body.label ?? '').slice(0,60) }, access);
       const w = await this.whoami(access, deviceId, client);
-      if (w.is_owner !== true || w.mfa !== true || w.username !== alias)
+      if (w.is_owner !== true || w.mfa !== true)
         throw new BffError(403, 'invalid_credentials');
       await this.rpc('nohut_set_pin', { p_device_id: deviceId, p_pin: pin }, access);
       const ready = await this.whoami(access, deviceId, client);
-      if (ready.is_owner !== true || ready.mfa !== true || ready.username !== alias || ready.has_pin !== true)
+      if (ready.is_owner !== true || ready.mfa !== true || ready.has_pin !== true)
         throw new BffError(403, 'invalid_credentials');
       this.throttle.clear(throttleKey);
       this.throttle.clear(throttleKey + '|' + ip);
@@ -536,6 +538,37 @@ export class LoginBff {
     // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
     await this.auth('logout', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
+  }
+
+  /** Owner 2026-12-22: change the PIN and / or the username from the phone.
+   *  Always needs the CURRENT PIN. The database changes the sign-in name, the
+   *  credential and the PIN of every phone of this person in one step. */
+  private async account(request: Request, body: Record<string, unknown>, deviceId: string, client: string, ip: string) {
+    const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+    if (access.length < 20) throw new BffError(401, 'auth_required');
+    const current = String(body.currentPin ?? '');
+    const pin = String(body.pin ?? '') || current;
+    if (weakPin(current)) throw new BffError(403, 'invalid_pin');
+    if (weakPin(pin)) throw new BffError(400, 'weak_pin');
+    const me = await this.whoami(access, deviceId, client);
+    const old = String(me.username), owner = me.is_owner === true;
+    const username = String(body.username ?? '').trim().toLowerCase() || old;
+    if (!USERNAME.test(username)) throw new BffError(400, 'invalid_username');
+    if (username !== old && !owner && this.ownerAlias(username)) throw new BffError(409, 'username_taken');
+    // A wrong current PIN keeps the session: 403, so the form stays open.
+    const t = await this.passwordTokens(old, await this.derive(current, old), ip, owner ? this.ownerEmail() : undefined)
+      .catch((e: unknown) => {
+        if (e instanceof BffError && e.status === 401) throw new BffError(403, 'invalid_pin');
+        throw e;
+      });
+    await this.rpc('nohut_register_device', { p_device_id: deviceId, p_client: client, p_label: String(body.label ?? '').slice(0, 60) }, t.access_token);
+    const r = await this.rpc('nohut_change_login', {
+      p_device_id: deviceId, p_username: username, p_password: await this.derive(pin, username), p_pin: pin,
+    }, t.access_token);
+    if (r?.status === 'taken') throw new BffError(409, 'username_taken');
+    if (r?.status !== 'ok') throw new BffError(400, 'invalid_username');
+    const w = await this.whoami(t.access_token, deviceId, client);
+    return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }
 
   /** Set or replace the PIN. Replacing needs the CURRENT PIN: the BFF signs in

@@ -34,8 +34,12 @@ class GateDecision {
 }
 
 class LanAuthGate {
-  LanAuthGate(this.auth, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  LanAuthGate(this.auth, {DateTime Function()? clock, this.cloudPin}) : _clock = clock ?? DateTime.now;
   final LocalAuth auth;
+
+  /// Is this the person's PIN in the cloud app? Asked only after the local PIN
+  /// did not match (owner 2026-12-22: one PIN for the app and the website).
+  final Future<bool> Function(String username, String pin)? cloudPin;
   final DateTime Function() _clock;
 
   static const cookieName = 'nohut_lan';
@@ -85,7 +89,7 @@ class LanAuthGate {
   /// Operation required by a staff phone action (server-side, never trusted
   /// from the client). Unknown actions map to `orders.edit`.
   static String operationForAction(Json payload) => switch ('${payload['action']}') {
-    'printProductPayment' || 'printOrder' => 'receipts.print',
+    'printProductPayment' || 'printOrder' || 'printAccount' => 'receipts.print',
     'move' => 'orders.move',
     'pay' || 'payProducts' || 'payMixed' || 'discount' => 'payments.take',
     'close' => 'orders.release',
@@ -163,18 +167,37 @@ class LanAuthGate {
             return const GateReply(429, {'error': 'too_many_attempts',
               'message': 'Çok fazla hatalı deneme. Biraz sonra tekrar deneyin.'});
           }
-          try {
-            final r = await auth.login(
-              username: '${body['username'] ?? ''}',
-              password: '${body['password'] ?? ''}',
+          if (!auth.hasUsers) {
+            return const GateReply(403, {'error': 'no_accounts',
+              'message': 'Bu bilgisayarda henüz hesap yok. Nohut POS’ta Genel Bakış › Personel QR penceresinden PIN verin.'});
+          }
+          final username = '${body['username'] ?? ''}', pin = '${body['password'] ?? ''}';
+          Future<LoginResult> signIn() => auth.login(
+              username: username,
+              password: pin,
               deviceId: '${body['deviceId'] ?? ''}',
               client: client,
               label: '${body['label'] ?? ''}',
             );
+          try {
+            LoginResult r;
+            try {
+              r = await signIn();
+            } on LocalAuthException catch (e) {
+              if (e.code != 'invalid_credentials' || cloudPin == null ||
+                  !await cloudPin!(username, pin) || !await auth.adoptCloudPin(username, pin)) {
+                rethrow;
+              }
+              r = await signIn();
+            }
             if (token != null && token != r.token) auth.logout(token);
             return GateReply(200, {'session': r.context.toJson()}, setToken: r.token);
           } on LocalAuthException catch (e) {
-            if (e.code == 'invalid_credentials') _fail(ip);
+            if (e.code == 'invalid_credentials') {
+              _fail(ip);
+              return const GateReply(401, {'error': 'invalid_credentials',
+                'message': 'Kullanıcı adı veya PIN hatalı. PIN’inizi Nohut POS’ta Genel Bakış › Personel QR penceresinden yenileyebilirsiniz.'});
+            }
             rethrow;
           }
         case 'activate':

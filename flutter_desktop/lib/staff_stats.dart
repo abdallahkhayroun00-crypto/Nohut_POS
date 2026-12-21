@@ -12,6 +12,7 @@ import 'package:nohut_core/work_stats.dart';
 import 'brand.dart';
 import 'payroll.dart';
 import 'pos_logic.dart';
+import 'staff_profiles.dart';
 import 'workforce.dart';
 
 /// One person's Mesai as shared entries. An open Mesai counts until [now].
@@ -201,13 +202,13 @@ Widget nohutAvatar(Json e, {double size = 34}) {
       : '${parts.first[0]}${parts.last[0]}';
   final id = e['id'] is int ? e['id'] as int : name.hashCode;
   final c = _personAccents[id.abs() % _personAccents.length];
-  return Container(
+  return StaffPhotoCircle(employeeId: e['id'], size: size, fallback: Container(
     width: size, height: size, alignment: Alignment.center,
     decoration: BoxDecoration(shape: BoxShape.circle,
       gradient: LinearGradient(colors: [c, Color.lerp(c, Colors.black, .25)!],
         begin: Alignment.topLeft, end: Alignment.bottomRight),
       border: Border.all(color: NohutBrand.gold, width: 1.5)),
     child: Text(initials.toUpperCase(), style: TextStyle(color: Colors.white,
-      fontFamily: NohutBrand.headingFont, fontSize: size * .38)));
+      fontFamily: NohutBrand.headingFont, fontSize: size * .38))));
 }
 

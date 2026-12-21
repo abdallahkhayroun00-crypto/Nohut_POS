@@ -3,6 +3,7 @@
 // `/api/work/performance`. The server decides whose numbers they are.
 import 'package:flutter/material.dart';
 
+import 'online_share.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -99,8 +100,9 @@ class _PerformancePageState extends State<PerformancePage> {
               NohutMetric(label: 'Açık sipariş', value: '${_i(d['openOrders'])}', icon: Icons.receipt_long_outlined),
               NohutMetric(label: 'İptal edilen', value: '${_i(d['cancelled'])}', icon: Icons.block),
             ]),
+            if (d['online'] is Map) ...[const SizedBox(height: 10), OnlineShare(d['online'] as Map)],
             const SizedBox(height: 12),
-            Text('${d['note'] ?? ''} Online platform siparişleri bu sayılara dahil değildir.',
+            Text(d['online'] is Map ? '${d['note'] ?? ''}' : '${d['note'] ?? ''} Online platform siparişleri bu sayılara dahil değildir.',
               style: TextStyle(fontSize: 12.5, color: nc.muted, height: 1.35)),
           ],
         ]),

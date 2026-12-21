@@ -12,8 +12,11 @@ import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:nohut_core/nohut_core.dart' show bestSellersFirst;
+
 import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
+import 'quick_lock.dart';
 import 'trendyol_live.dart';
 export 'trendyol_live.dart' show Json;
 
@@ -111,7 +114,37 @@ class CloudLink {
   /// Browsers keep asking for the PIN.
   bool rememberPin = !kIsWeb;
 
+  /// Face / fingerprint (Ayarlar). In a browser the PIN of this opened page is
+  /// kept in memory only while it is switched on, for the hourly renewal.
+  late QuickLock lock = QuickLock.forPlatform(_storeRef, () => _storeRef.read(_pinKey));
+  String? _pagePin;
+
+  Future<bool> quickOn() async => info != null && await lock.enabled(info!.username.toLowerCase());
+  Future<bool> enableQuick(String pin) async {
+    if (!await lock.enable(info!.username.toLowerCase(), pin.trim())) return false;
+    await _keepPin(pin);
+    return true;
+  }
+
+  Future<void> disableQuick() async {
+    _pagePin = null;
+    await lock.disable(info!.username.toLowerCase());
+  }
+
+  /// Checks [pin] against the server without changing anything.
+  Future<void> checkPin(String pin) => _apply(session.unlock(pin), pin);
+
+  /// New PIN / username. Returns false when the face / fingerprint could not
+  /// follow the change and was switched off.
+  Future<bool> changeLogin(String currentPin, {String? pin, String? username}) async {
+    final old = info!.username.toLowerCase(), quick = await quickOn();
+    await _apply(session.account(currentPin, pin: pin, username: username), pin ?? currentPin);
+    if (!quick) return true;
+    return lock.follow(old, info!.username.toLowerCase(), (pin ?? currentPin).trim());
+  }
+
   Future<void> _keepPin(String pin) async {
+    if (!rememberPin && await quickOn()) _pagePin = pin.trim();
     if (rememberPin) await _storeRef.write(_pinKey, pin.trim());
   }
 
@@ -119,14 +152,15 @@ class CloudLink {
   /// [AutoUnlock.offline] keeps the PIN for the next try; a refused PIN is
   /// forgotten so the person types it once.
   Future<AutoUnlock> autoUnlock() async {
-    if (!rememberPin || info == null) return AutoUnlock.none;
-    final pin = await _storeRef.read(_pinKey);
+    if (info == null) return AutoUnlock.none;
+    final pin = rememberPin ? await _storeRef.read(_pinKey) : _pagePin;
     if (pin == null || pin.isEmpty) return AutoUnlock.none;
     try {
       await _apply(session.unlock(pin));
       return AutoUnlock.ok;
     } on FormatException catch (e) {
       if (e.message == authMessage('unavailable')) return AutoUnlock.offline;
+      _pagePin = null;
       await _storeRef.write(_pinKey, null);
       return AutoUnlock.refused;
     }
@@ -149,9 +183,29 @@ class CloudLink {
     try {
       info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
       session.deviceUser = info!.username.toLowerCase();
+      final card = await _storeRef.read(_cardKey);
+      if (card != null) await rememberCard(jsonDecode(card));
     } catch (_) {
       info = null;
     }
+  }
+
+  /// Name and photo for the PIN screen, remembered on this phone.
+  String shownName = '';
+  String? photo;
+  static const _cardKey = 'card';
+  Future<void> rememberCard(Object? mine) async {
+    if (mine is! Map) return;
+    shownName = '${mine['name'] ?? ''}'.trim();
+    photo = mine['photoUrl'] as String?;
+    await _storeRef.write(_cardKey, jsonEncode({'name': shownName, 'photoUrl': photo}));
+  }
+
+  Future<void> loadCard() async {
+    try {
+      final r = await read('nohut_staff_profile_view', const {});
+      if (r['status'] == 'ok') await rememberCard(r['mine']);
+    } catch (_) {/* only decoration */}
   }
 
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
@@ -223,10 +277,17 @@ class CloudLink {
   }
 
   Future<void> logout() async {
+    if (info != null) await disableQuick();
     await _storeRef.write(_pinKey, null);
     await session.logout();
     info = null;
+    shownName = '';
+    photo = null;
+    await _storeRef.write(_cardKey, null);
     presence.value = null;
+    _posLists.clear();
+    _posListAt.clear();
+    _bestSellers = const [];
     _liveOrders = const [];
     _liveRev = null;
     _liveAsked = null;
@@ -253,7 +314,9 @@ class CloudLink {
 
   /// Same shape as the LAN bootstrap: {revision, state}.
   Future<Json> staffBootstrap() async {
-    final results = await Future.wait([_rpc('nohut_staff_state', {}), liveTrendyolOrders()]);
+    final results = await Future.wait([_rpc('nohut_staff_state', {}), liveTrendyolOrders(),
+      _posList('ordering_menu', 'products', const Duration(minutes: 1)),
+      _posList('open_accounts', 'accounts', const Duration(seconds: 8))]);
     final data = results[0] as Json;
     if (data['status'] != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     final s = data['state'] is Map ? Map<String, dynamic>.from(data['state'] as Map) : <String, dynamic>{};
@@ -261,6 +324,13 @@ class CloudLink {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
     s['trendyolGoOrders'] = results[1];
+    s['openAccounts'] = results[3];
+    // Campaigns, internal products and Ek Lavaş (the cloud menu has only the
+    // catalogue; owner 2026-12-22 "kampanyalar not shown").
+    final known = {for (final p in s['localMenu'] as List) if (p is Map) p['id']}, now = DateTime.now().toUtc();
+    s['localMenu'] = bestSellersFirst([
+      for (final p in s['localMenu'] as List) if (p is Map) Map<String, dynamic>.from(p),
+      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now)) p], _bestSellers);
     _orderSeen
       ..clear()
       ..addAll({
@@ -272,6 +342,33 @@ class CloudLink {
             },
       });
     return {'revision': 0, 'state': s, 'serverId': 'cloud'};
+  }
+
+  static List<int> _ids(Object? v) => [if (v is List) for (final x in v) if (x is int) x];
+
+  static bool _validNow(Json p, DateTime now) {
+    final from = DateTime.tryParse('${p['startsAt']}'), to = DateTime.tryParse('${p['endsAt']}');
+    return (from == null || !now.isBefore(from.toUtc())) && (to == null || now.isBefore(to.toUtc()));
+  }
+
+  final _posLists = <String, List<Json>>{};
+  List<int> _bestSellers = const [];
+  final _posListAt = <String, DateTime>{};
+
+  /// A list Nohut POS keeps in the cloud for the phones. An older database, a
+  /// missing permission or no connection only leaves the last known rows.
+  Future<List<Json>> _posList(String kind, String field, Duration every) async {
+    final at = _posListAt[kind];
+    if (at == null || DateTime.now().difference(at) >= every) {
+      _posListAt[kind] = DateTime.now();
+      try {
+        final r = await read('nohut_owner_projection_view', {'p_kind': kind});
+        final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
+        if (kind == 'ordering_menu') _bestSellers = _ids(r['payload'] is Map ? (r['payload'] as Map)['popular'] : null);
+        _posLists[kind] = [if (r['status'] == 'ok' && list is List) for (final x in list) if (x is Map) Map<String, dynamic>.from(x)];
+      } catch (_) {}
+    }
+    return _posLists[kind] ?? const [];
   }
 
   /// Read RPCs that check a permission version (payroll, sales, performance).
@@ -405,10 +502,14 @@ class CloudLink {
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
     if (action == 'create_order' || action == 'add_order_items') {
-      // Contact data stays on the POS (server rejects it); only the time goes.
+      // A phone number stays on the POS (the server rejects it).
       if (body['customer'] is Map) {
-        final time = (body['customer'] as Map)['time'];
-        body['customer'] = {if (time is String && time.isNotEmpty) 'time': time};
+        final given = body['customer'] as Map;
+        body['customer'] = {
+          for (final k in ['time', 'name'])
+            if (given[k] is String && (given[k] as String).trim().isNotEmpty) k: (given[k] as String).trim(),
+          if (given['accountOrderId'] is int) 'accountOrderId': given['accountOrderId'],
+        };
       }
     }
     if (_orderActions.contains(action) && body['orderId'] is int) {
