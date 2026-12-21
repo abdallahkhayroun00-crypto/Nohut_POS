@@ -52,7 +52,9 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'corrections': const [],
       'date': _day(start), 'from': _hm(start), 'to': end == null ? null : _hm(end),
       'minutes': span - brk < 0 ? 0 : span - brk,
-      'editable': x['source'] == 'manual' && !voided && end != null,
+      // An open record (only Başlangıç) can be edited to add its Bitiş.
+      'editable': x['source'] == 'manual' && !voided,
+      if (end == null && !voided) 'open': true,
     });
   }
   final submission = '${status['submission'] ?? 'Taslak'}';
@@ -67,7 +69,10 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'status': {
         'status': work.isEmpty && submission == 'Taslak' ? 'Çalışma yok' : submission,
         'submittedAt': status['submittedAt'],
-        'minutes': _int(status['workedMinutes']),
+        'closedMinutes': _int(status['workedMinutes']),
+        // The server counts closed records only; an open one runs until now.
+        'minutes': _int(status['workedMinutes']) + work
+            .where((x) => x['open'] == true).fold<int>(0, (a, x) => a + (x['minutes'] as int)),
         'daysWorked': days,
       },
       'plans': plans,
@@ -147,7 +152,13 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       }
       final id = '${b['requestId'] ?? ''}';
       if (id.isEmpty) return (422, {'error': 'invalid_request', 'message': 'İstek kimliği eksik.'});
-      await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
+      final queued = await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
+      // Owner 2026-12-21: a refusal must show, not vanish.
+      final (state, why) = await cloud.waitCommand('${queued['requestId']}');
+      if (state == 'rejected') {
+        return (422, {'error': 'rejected', 'message': 'Nohut POS kaydetmedi: ${why ?? 'işlem reddedildi.'}'});
+      }
+      if (state == 'confirmed') return (200, {'ok': true});
       return (200, {'ok': true, 'queued': true,
         'message': 'Nohut POS’a iletildi. Birkaç saniye içinde listede görünür.'});
     default:

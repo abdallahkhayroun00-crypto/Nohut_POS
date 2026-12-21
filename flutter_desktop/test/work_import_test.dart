@@ -171,4 +171,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('roster-person-7')));
     expect(opened?['id'], 7);
   });
+
+  testWidgets('team CSV adds every employee in one go; unknown names listed', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final s = state();
+    (s['employees'] as List).add({'id': 8, 'name': 'İkinci Kişi', 'role': 'Personel', 'active': true});
+    var edits = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TeamWorkImportDialog(
+      state: s, now: now, pickFile: () async => 'Personel,Tarih,Başlangıç,Bitiş\n'
+          'Demo Personel,2026-12-14,12:00,22:05\n'
+          'ikinci kişi,2026-12-15,11:05,16:00\n'
+          'Yok Böyle,2026-12-15,11:05,16:00\n',
+      edit: (change) { change(s); edits++; return true; }))));
+    await tester.tap(find.byKey(const ValueKey('team-work-pick')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('team-work-person-7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-work-person-8')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('team-work-unknown'))).data, contains('Yok Böyle'));
+    await tester.tap(find.byKey(const ValueKey('team-work-apply')));
+    await tester.pumpAndSettle();
+    expect(edits, 1);
+    expect(asMaps(s['shifts']).map((r) => r['employeeId']).toSet(), {7, 8});
+    expect(tester.takeException(), isNull);
+  });
 }

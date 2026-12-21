@@ -602,3 +602,133 @@ class _WorkRecordsDialogState extends State<WorkRecordsDialog> {
     );
   }
 }
+
+/// One Mesai CSV for the whole team: rows go to the employee named in the
+/// Personel column. Unknown names are listed and never added.
+class TeamWorkImportDialog extends StatefulWidget {
+  const TeamWorkImportDialog({super.key, required this.state, required this.edit,
+      this.pickFile, this.now});
+  final Json state;
+  final bool Function(void Function(Json) change) edit;
+  /// Test seam: returns the CSV text, or null when cancelled.
+  final Future<String?> Function()? pickFile;
+  final DateTime? now;
+  @override
+  State<TeamWorkImportDialog> createState() => _TeamWorkImportDialogState();
+}
+
+class _TeamWorkImportDialogState extends State<TeamWorkImportDialog> {
+  Map<Json, List<WorkImportRow>>? plans;
+  List<String> unknown = const [];
+  String? error;
+
+  DateTime get _now => (widget.now ?? DateTime.now()).toUtc();
+
+  Future<void> pick() async {
+    setState(() { error = null; plans = null; unknown = const []; });
+    String? text;
+    if (widget.pickFile != null) {
+      text = await widget.pickFile!();
+    } else {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'CSV', extensions: ['csv', 'txt'])]);
+      if (file == null) return;
+      if (await file.length() > 2000000) {
+        setState(() => error = 'Dosya çok büyük.');
+        return;
+      }
+      text = decodeReportBytes(await file.readAsBytes());
+    }
+    if (text == null) return;
+    try {
+      final people = asMaps(widget.state['employees']);
+      final found = <Json, List<WorkImportRow>>{};
+      for (final e in people) {
+        final r = parseWorkCsv(text, employeeName: '${e['name']}');
+        if (r == null) {
+          setState(() => error = 'Dosya Mesai CSV değil (Personel, Tarih, Başlangıç, Bitiş).');
+          return;
+        }
+        if (r.message.lines.isNotEmpty) {
+          found[e] = planWorkImport(widget.state, e['id'] as int, r.message, '2000-01-03', now: _now);
+        }
+      }
+      final records = statementCsvRows(text.replaceFirst('\uFEFF', ''));
+      final nameCol = records.first.map((h) => _fold(h).replaceAll(RegExp(r'[^a-z]'), '')).toList().indexOf('personel');
+      final known = people.map((e) => _fold('${e['name']}'.trim())).toSet();
+      final missing = <String>{
+        for (final row in records.skip(1))
+          if (nameCol >= 0 && nameCol < row.length && row[nameCol].trim().isNotEmpty &&
+              !known.contains(_fold(row[nameCol].trim()))) row[nameCol].trim(),
+      };
+      if (nameCol < 0) {
+        setState(() => error = 'Dosyada "Personel" sütunu yok. Tek kişi için personelin yanındaki Mesai Aktar\'ı kullanın.');
+        return;
+      }
+      setState(() { plans = found; unknown = missing.toList()..sort(); });
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = plans ?? const <Json, List<WorkImportRow>>{};
+    bool adds(WorkImportRow r) => r.action == WorkImportAction.add || r.action == WorkImportAction.close;
+    final total = p.values.expand((rows) => rows).where(adds).length;
+    return AlertDialog(
+      title: const Text('Ekip Mesai Aktar (CSV)'),
+      content: SizedBox(width: 600, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Tek dosyada birden fazla personel olabilir: her satır "Personel" sütunundaki kişiye eklenir. Mevcut kayıtlar değiştirilmez; çakışan, aynı saatte başka güne kayıtlı veya gelecek saatler eklenmez.',
+            style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(key: const ValueKey('team-work-pick'), onPressed: pick,
+            icon: const Icon(Icons.folder_open_outlined), label: const Text('Mesai CSV Dosyası Seç')),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(error!, key: const ValueKey('team-work-error'),
+              style: const TextStyle(color: Color(0xffB3261E)))),
+          if (unknown.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text('POS\'ta bulunamayan isim: ${unknown.join(', ')} · bu satırlar eklenmez.',
+              key: const ValueKey('team-work-unknown'),
+              style: const TextStyle(color: Color(0xffB3261E)))),
+          for (final e in p.keys) ...[
+            const SizedBox(height: 10),
+            Text('${e['name']} · ${p[e]!.where(adds).length} eklenecek · '
+              '${p[e]!.where((r) => !adds(r)).length} atlanacak',
+              key: ValueKey('team-work-person-${e['id']}'),
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            for (final r in p[e]!) Text(
+              '${_dayNames[r.line.weekday]} ${r.date} · ${r.line.start}–${r.line.end} (${_hm(r.minutes)}) · ${switch (r.action) {
+                WorkImportAction.add => 'Eklenecek',
+                WorkImportAction.close => 'Açık kayıt kapatılacak',
+                WorkImportAction.same => 'Zaten kayıtlı',
+                WorkImportAction.conflict => 'Çakışıyor · eklenmez',
+                WorkImportAction.shifted => 'Aynı saat başka gün kayıtlı · eklenmez',
+                WorkImportAction.future => 'Gelecek saat · eklenmez',
+                WorkImportAction.duplicate => 'Dosyada iki kez · eklenmez',
+              }}',
+              style: TextStyle(fontSize: 12, color: adds(r) ? NohutBrand.green : NohutBrand.muted)),
+          ],
+        ],
+      ))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('team-work-apply'),
+          onPressed: total == 0 ? null : () {
+            final ok = widget.edit((s) {
+              for (final e in p.keys) {
+                applyWorkImport(s, e['id'] as int, p[e]!, by: 'Yönetici (Windows POS)', now: _now);
+              }
+            });
+            if (ok && mounted) {
+              Navigator.pop(context);
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+                content: Text('$total mesai kaydı eklendi.')));
+            }
+          }, child: Text(total == 0 ? 'Eklenecek kayıt yok' : '$total Kaydı Ekle')),
+      ],
+    );
+  }
+}
