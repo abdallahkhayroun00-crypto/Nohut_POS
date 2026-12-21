@@ -39,6 +39,10 @@ class LanAuthGate {
   final DateTime Function() _clock;
 
   static const cookieName = 'nohut_lan';
+  /// The Yönetim browser app has its own cookie, so signing in there does not
+  /// replace the Personel session on the same phone (and vice versa).
+  static const ownerCookieName = 'nohut_lan_y';
+  static String cookieFor(String client) => client == 'yonetici' ? ownerCookieName : cookieName;
   static const lanClients = {'personel', 'yonetici'};
   static const maxFailuresPerIp = 10;
   static const failureWindow = Duration(minutes: 10);
@@ -48,11 +52,12 @@ class LanAuthGate {
 
   /// Session token from the cookie header (preferred) or `Authorization:
   /// Bearer lan.<token>` (scripts/tests). Mobile pairing tokens never match.
-  static String? tokenFrom({String? cookie, String? authorization}) {
+  static String? tokenFrom({String? cookie, String? authorization, String client = 'personel'}) {
+    final name = cookieFor(client);
     for (final part in (cookie ?? '').split(';')) {
       final kv = part.trim();
-      if (kv.startsWith('$cookieName=')) {
-        final v = kv.substring(cookieName.length + 1);
+      if (kv.startsWith('$name=')) {
+        final v = kv.substring(name.length + 1);
         if (v.isNotEmpty) return v;
       }
     }
@@ -61,10 +66,12 @@ class LanAuthGate {
     return null;
   }
 
-  static String cookieHeader(String token, {Duration maxAge = const Duration(days: 30)}) =>
-      '$cookieName=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge.inSeconds}';
-  static String get clearCookieHeader =>
-      '$cookieName=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0';
+  static String cookieHeader(String token,
+          {Duration maxAge = const Duration(days: 30), String client = 'personel'}) =>
+      '${cookieFor(client)}=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge.inSeconds}';
+  static String clearCookieFor(String client) =>
+      '${cookieFor(client)}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0';
+  static String get clearCookieHeader => clearCookieFor('personel');
 
   bool _throttled(String ip) {
     final now = _clock();
@@ -80,8 +87,12 @@ class LanAuthGate {
   static String operationForAction(Json payload) => switch ('${payload['action']}') {
     'printProductPayment' || 'printOrder' => 'receipts.print',
     'move' => 'orders.move',
-    'pay' || 'payProducts' || 'payMixed' => 'payments.take',
+    'pay' || 'payProducts' || 'payMixed' || 'discount' => 'payments.take',
     'close' => 'orders.release',
+    // Staff take bookings by phone/Instagram and seat guests (owner rule):
+    // the same grant as taking an order; cancel / no-show like closing.
+    'reservation.cancel' || 'reservation.noShow' => 'orders.release',
+    final a when a.startsWith('reservation.') => 'orders.create',
     _ => 'orders.edit',
   };
 

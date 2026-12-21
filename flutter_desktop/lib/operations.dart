@@ -65,9 +65,40 @@ int paymentNetCents(Json p) => p['reversed'] == true
     : cents(p['amount']) -
           asMaps(p['refunds']).fold<int>(0, (n, r) => n + cents(r['amount']));
 
+/// İndirim % (owner 2026-12-18: anyone who takes payment, with a reason).
+/// Only before the first payment and before the bill is split per person or
+/// product, so every payment and split adds up to the discounted total.
+/// `percent` 0 removes the discount.
+void applyOrderDiscount(Json o, int percent, String reason, {required String by, int? staffId}) {
+  requireLocal(o);
+  requireOpen(o);
+  if (!(o['source'] == 'Masa' || o['source'] == 'Gel-Al')) {
+    throw const FormatException('İndirim yalnız masa ve gel-al hesabında');
+  }
+  if (percent < 0 || percent > 100) throw const FormatException('İndirim %0 ile %100 arasında olmalı');
+  if (asMaps(o['payments']).any((p) => paymentNetCents(p) > 0)) {
+    throw const FormatException('Ödeme alınmış hesapta indirim değiştirilemez');
+  }
+  if (asMaps(o['guestChecks']).isNotEmpty) {
+    throw const FormatException('Hesap kişilere bölünmüş; önce bölmeyi sıfırlayın');
+  }
+  final events = o.putIfAbsent('events', () => <dynamic>[]) as List;
+  if (percent == 0) {
+    if (o.remove('discount') != null) events.add('${nowTime()} · $by — İndirim kaldırıldı');
+    return;
+  }
+  final why = reason.trim();
+  if (why.length < 2 || why.length > 120) throw const FormatException('İndirim nedeni yazın');
+  o['discount'] = {'percent': percent, 'reason': why, 'by': by, 'staffId': ?staffId, 'at': utcNow()};
+  events.add('${nowTime()} · $by — İndirim %$percent · $why');
+}
+
 void addGuest(Json o, String name) {
   requireLocal(o);
   requireOpen(o);
+  if (orderDiscountPercent(o) > 0) {
+    throw const FormatException('İndirimli hesap kişiye veya ürüne göre bölünmez; tutar girerek ödeyin');
+  }
   if (name.trim().isEmpty) throw const FormatException('Kişi adı gerekli');
   final guests = o.putIfAbsent('guestChecks', () => <dynamic>[]) as List;
   final id =
@@ -85,8 +116,9 @@ void allocateProduct(Json o, int guestId, String key, int amount) {
     (l) => l.key == key,
     orElse: () => throw const FormatException('Ürün bulunamadı'),
   );
-  final g = (o['guestChecks'] as List).cast<Map>().firstWhere(
+  final g = (o['guestChecks'] as List? ?? const []).cast<Map>().firstWhere(
     (g) => g['id'] == guestId,
+    orElse: () => throw const FormatException('Kişi bulunamadı'),
   );
   final allocations = g['allocations'] as List;
   final previous = asMaps(allocations)
@@ -145,8 +177,11 @@ void splitEqually(Json o, int count) {
 void changeGuest(Json o, int id, String name, {bool remove = false}) {
   requireLocal(o);
   requireOpen(o);
-  final guests = o['guestChecks'] as List;
-  final guest = guests.cast<Map>().firstWhere((g) => g['id'] == id);
+  final guests = o['guestChecks'] as List? ?? const [];
+  final guest = guests.cast<Map>().firstWhere(
+    (g) => g['id'] == id,
+    orElse: () => throw const FormatException('Kişi bulunamadı'),
+  );
   if (remove) {
     if (asMaps(guest['allocations']).isNotEmpty ||
         asMaps(o['payments']).any(
@@ -186,6 +221,11 @@ String billText(Json o) {
         '  ${l.line['qty']} × ${formatTry(cents(l.line['price']))}',
       ...receiptLineDetails(l.line),
     ],
+    if (orderDiscountPercent(o) > 0) ...[
+      'Ara toplam ${formatTry(orderGrossCents(o))}',
+      'İndirim %${orderDiscountPercent(o)} ${formatTry(-orderDiscountCents(o))}',
+      if ('${(o['discount'] as Map)['reason'] ?? ''}'.isNotEmpty) '  ${(o['discount'] as Map)['reason']}',
+    ],
     'Toplam ${formatTry(total)}',
     if (paid > 0) 'Ödenen ${formatTry(paid)}',
     if (due > 0) 'Kalan ${formatTry(due)}',
@@ -207,7 +247,11 @@ String billText(Json o) {
 
 void assignExistingPayment(Json o, int index, int guestId, int amount) {
   requireLocal(o);
-  final p = ((o['payments'] as List)[index] as Map).cast<String, dynamic>();
+  final all = o['payments'] as List? ?? const [];
+  if (index < 0 || index >= all.length) {
+    throw const FormatException('Ödeme bulunamadı');
+  }
+  final p = (all[index] as Map).cast<String, dynamic>();
   if (p['guestCheckId'] != null || p['reversed'] == true) {
     throw const FormatException(
       'Bu ödeme doğrudan bir kişiye ait / iade edilmiş',
@@ -281,8 +325,14 @@ void cancelProduct(
   final parts = key.split(':');
   final b = (o['batches'] as List).cast<Map>().firstWhere(
     (b) => '${b['id']}' == parts[0],
+    orElse: () => throw const FormatException('Ürün bulunamadı'),
   );
-  final l = (b['lines'][int.parse(parts[1])] as Map).cast<String, dynamic>();
+  final lines = b['lines'] as List;
+  final index = parts.length == 2 ? int.tryParse(parts[1]) : null;
+  if (index == null || index < 0 || index >= lines.length) {
+    throw const FormatException('Ürün bulunamadı');
+  }
+  final l = (lines[index] as Map).cast<String, dynamic>();
   final before = l['qty'] as int;
   if (reason.trim().isEmpty ||
       qty < 1 ||
@@ -292,8 +342,13 @@ void cancelProduct(
     throw const FormatException('İptal adedi / nedeni geçersiz');
   }
   final remaining = cents(l['price']) * (before - qty);
-  if (allocatedTo(o, key) > remaining ||
-      orderTotalCents(o) - cents(l['price']) * qty < orderPaidCents(o)) {
+  // The bill after the cancel keeps its İndirim %, so compare the paid amount
+  // with the discounted total that will remain, not with the gross price.
+  final grossAfter = orderGrossCents(o) - cents(l['price']) * qty;
+  final percent = orderDiscountPercent(o);
+  final totalAfter =
+      grossAfter - (percent == 0 ? 0 : (grossAfter * percent / 100).round());
+  if (allocatedTo(o, key) > remaining || totalAfter < orderPaidCents(o)) {
     throw const FormatException(
       'Önce kişi payını azaltın ve fazla tahsilatı iade edin',
     );
@@ -337,7 +392,8 @@ void cancelProduct(
 }
 
 void cancelLocalOrder(Json state, int id, String reason) {
-  final o = mutableOrder(state, id)!;
+  final o =
+      mutableOrder(state, id) ?? (throw const FormatException('Sipariş yok'));
   requireLocal(o);
   requireOpen(o);
   if (orderPaidCents(o) > 0) {
@@ -440,6 +496,7 @@ void closePickup(Json o) {
     throw const FormatException('Önce ödeme ve teslim tamamlanmalı');
   }
   o['closed'] = true;
+  o['closedAt'] = utcNow();
 }
 
 Json cashBook(Json s) =>
@@ -854,3 +911,4 @@ String _quantityLabel(CheckLine item, int share) {
             .replaceFirst(RegExp(r'0+$'), '')
             .replaceAll('.', ',');
 }
+

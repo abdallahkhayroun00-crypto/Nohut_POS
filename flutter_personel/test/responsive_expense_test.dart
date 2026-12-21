@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_core/nohut_core.dart';
+import 'package:nohut_personel/floor_plan_view.dart';
 import 'package:nohut_personel/expense_drafts.dart';
 import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/pos_api.dart';
@@ -61,11 +62,11 @@ void main() {
       final nav = find.byWidgetPredicate((w) => w is NavigationBar || w is NavigationRail);
       await tester.tap(find.descendant(of: nav, matching: find.byIcon(Icons.table_restaurant_outlined)));
       await tester.pumpAndSettle();
-      expect(find.text('Masa 1'), findsOneWidget);
+      expect(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1')), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Masa 1'));
+      await tester.ensureVisible(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Masa 1')); // a free table opens Ürünler
+      await tester.tap(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1'))); // a free table opens Ürünler
       await tester.pumpAndSettle();
       expect(find.text('Falafel Dürüm'), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -39,15 +39,37 @@ public static class NohutRawSpool {
  }
 }
 '@
-  [NohutRawSpool]::Send($name,[System.IO.File]::ReadAllBytes([string]$job.rawPath))
+  foreach($raw in @($job.rawPaths)){[NohutRawSpool]::Send($name,[System.IO.File]::ReadAllBytes([string]$raw))}
   exit 0
 }
+# Preflight (no paper used): ask the driver how long a page it really prints.
+# Some receipt drivers keep a shorter printable area than the page we ask for,
+# so a long fiş failed with "exceeds driver printable area". Report the limit
+# before anything prints; the POS then splits the fiş into shorter parts.
+$tallest=0.0
+foreach($imagePath in @($job.imagePaths)){$probe=[System.Drawing.Image]::FromFile([string]$imagePath);try{$tallest=[Math]::Max($tallest,$probe.Height/8.0)}finally{$probe.Dispose()}}
+if($tallest -gt 0){
+ $pre=New-Object System.Drawing.Printing.PrintDocument
+ try{
+  $pre.PrinterSettings.PrinterName=$name
+  $pre.PrintController=New-Object System.Drawing.Printing.PreviewPrintController
+  $pre.DefaultPageSettings.Landscape=$false
+  $pre.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0)
+  $pre.DefaultPageSettings.PaperSize=New-Object System.Drawing.Printing.PaperSize('Nohut Receipt',[int][Math]::Round([double]$job.paperWidthMm/0.254),[int][Math]::Ceiling($tallest/0.254))
+  $script:nohutBottom=$null
+  $pre.add_PrintPage({param($sender,$e);$a=$e.PageSettings.PrintableArea;$script:nohutBottom=[Math]::Min(($a.Top+$a.Height),$e.PageBounds.Height)*0.254;$e.HasMorePages=$false})
+  $pre.Print()
+ }finally{$pre.Dispose()}
+ $limit=$script:nohutBottom+[double]$job.marginMm
+ if($script:nohutBottom -ne $null -and $tallest -gt $limit+0.2){throw ('NOHUT_MAX_PART_MM='+[int][Math]::Floor($limit-2))}
+}
+foreach($imagePath in @($job.imagePaths)){
 $doc=New-Object System.Drawing.Printing.PrintDocument
 $image=$null
 try{
  $doc.PrinterSettings.PrinterName=$name
  if(-not $doc.PrinterSettings.IsValid){throw 'Invalid receipt printer.'}
- $image=[System.Drawing.Image]::FromFile([string]$job.imagePath)
+ $image=[System.Drawing.Image]::FromFile([string]$imagePath)
  $paper=[double]$job.paperWidthMm;$width=[double]$job.printableWidthMm
  $margin=[double]$job.marginMm;$offset=[double]$job.offsetMm
  $height=$image.Height/8.0
@@ -61,7 +83,7 @@ try{
  $doc.add_PrintPage({
   param($sender,$e)
   $actualW=$e.PageBounds.Width*0.254;$actualH=$e.PageBounds.Height*0.254
-  if([Math]::Abs($actualW-$paper) -gt 1 -or $actualH -lt $height-0.5){throw 'Driver changed the receipt page size. Select Receipt mode and continuous variable-length paper, or use ESC/POS in Receipt mode.'}
+  if([Math]::Abs($actualW-$paper) -gt 1 -or $actualH -lt $height-0.5){throw 'Driver changed the receipt page size (fiş çok uzun olabilir). Ayarlar > Yazıcı > Uzun fişi böl açık olsun ve parça uzunluğunu düşürün, ya da ESC/POS fiş modunu kullanın.'}
   $area=$e.PageSettings.PrintableArea
   $left=($paper-$width)/2+$offset
   $safeLeft=$area.Left*0.254;$safeRight=($area.Left+$area.Width)*0.254
@@ -76,3 +98,4 @@ try{
  })
  $doc.Print()
 }finally{if($image){$image.Dispose()};$doc.Dispose()}
+}

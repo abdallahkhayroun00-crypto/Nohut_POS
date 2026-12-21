@@ -8,6 +8,7 @@ import 'package:path/path.dart' as paths;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'entity_storage.dart';
+import 'cloud_workforce_summary.dart' show workforceSummaryOutbox, workforceSummarySentKey;
 import 'sync_outbox.dart';
 import 'pos_logic.dart';
 import 'operations.dart';
@@ -266,14 +267,25 @@ class PosStore extends ChangeNotifier {
     prepareReceiptSyncHistory(_cache!,next,stamp);
     preparePaymentLedgerSync(_cache!,next,stamp,cashIdentities:outboxEnabled(_db));
     debugWriteObserver?.call(next);
+    String? summaryHash;
     final changes = outboxEnabled(_db)
-        ? collectOutboxChanges(_cache!, next)
+        ? () {
+            // The catch-up send applies once the cloud is live; before
+            // that the first sync carries the summary.
+            final live = syncStateValue(_db, 'initial_sync_state') == 'active';
+            final (summary, hash) = workforceSummaryOutbox(_cache!, next,
+                lastSent: syncStateValue(_db, workforceSummarySentKey),
+                catchUp: live);
+            summaryHash = hash;
+            return [...collectOutboxChanges(_cache!, next), ...summary];
+          }()
         : const <OutboxChange>[];
     final (cached, _) = writeNormalizedState(
       _db, _cache, next, revision: revision, updatedAt: stamp);
     if (changes.isNotEmpty) {
       writeOutboxEvents(_db, revision: revision, createdAt: stamp, changes: changes);
     }
+    if (summaryHash != null) setSyncState(_db, workforceSummarySentKey, summaryHash!);
     return cached;
   }
 

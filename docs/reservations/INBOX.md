@@ -1,0 +1,7 @@
+# Reservation request inbox
+
+The independent customer page at https://nohutfalafel.github.io/reservasyon/ accepts guest requests. The page at https://nohutfalafel.github.io/reservasyon/yonetim/ requires Supabase email/password and verified TOTP. Only the active owner can review. The Windows button opens the same separate browser console. The TEST dialog remains isolated.
+
+The inbox tracks customer requests and manual acknowledgments. Pending requests do not hold inventory. Staff must call, check actual availability and record the booking locally before acknowledging with a reference. The 90 minute overlap rule covers confirmed inbox entries only. There is no automatic sync to local orders, no messaging or payments. Do not treat availability as live Windows occupancy. Staff must manually release a cancelled table in POS. Access links are private.
+
+The deployed Edge function uses verify_jwt=false for anonymous requests and verifies staff tokens internally. Never expose the service role. Verify deployment configuration on future redeploys. Apply the migration only once. The rollback test belongs in isolated QA with an active owner. Follow-up: real device and staff session QA, retention policy, anti-abuse monitoring, delegated permissions and authoritative Windows allocation, conversion and sync.

@@ -28,13 +28,35 @@ abstract final class NohutBrand {
       scaffoldBackgroundColor: cream,
     );
     return base.copyWith(
+      hoverColor: const Color(0x10123B2D),
+      focusColor: const Color(0x24175C42),
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating, backgroundColor: green,
+        contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
+      ),
+      tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 350),
+        decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(color: Colors.white, fontSize: 13),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: card, surfaceTintColor: Colors.transparent, elevation: 4,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(color: green),
+      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
+        foregroundColor: green, textStyle: const TextStyle(fontFamily: bodyFont, fontWeight: FontWeight.w700),
+      )),
       dividerTheme: const DividerThemeData(color: Color(0xffE2EAE3), thickness: 1),
       listTileTheme: const ListTileThemeData(iconColor: green, minVerticalPadding: 9),
       dataTableTheme: DataTableThemeData(
-        headingRowColor: WidgetStateProperty.all(const Color(0xffF4F7F3)),
+        headingRowColor: WidgetStateProperty.all(const Color(0xffEAF2EC)),
         dataRowMinHeight: 54,
         dataRowMaxHeight: 62,
-        dividerThickness: 0.6,
+        dividerThickness: 0.8,
+        dataRowColor: WidgetStateProperty.resolveWith<Color?>((states) =>
+          states.contains(WidgetState.selected) ? const Color(0xffDCEFE2) :
+          states.contains(WidgetState.hovered) ? const Color(0xffF3F8F4) : null),
         headingTextStyle: const TextStyle(fontWeight: FontWeight.w700, color: green, fontSize: 12),
         dataTextStyle: const TextStyle(fontSize: 13, color: ink),
       ),
@@ -53,10 +75,11 @@ abstract final class NohutBrand {
           fontWeight: FontWeight.w600,
         ),
       ),
-      // Flat cards with a light outline everywhere (same as the new panels).
+
       cardTheme: CardThemeData(
         color: card,
-        elevation: 0,
+        elevation: 1,
+        shadowColor: const Color(0x24123B2D),
         surfaceTintColor: Colors.transparent,
         margin: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
@@ -79,13 +102,20 @@ abstract final class NohutBrand {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: card,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: const TextStyle(fontFamily: headingFont, fontSize: 22, color: green),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: const Color(0xffFBFCFA),
+        floatingLabelStyle: const TextStyle(color: green, fontWeight: FontWeight.w700),
+        errorBorder: OutlineInputBorder(
+          borderSide: const BorderSide(color: Color(0xffB63830)),
+          borderRadius: BorderRadius.circular(12),
+        ),
         enabledBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: Color(0xffD6E1D9)),
+          borderSide: const BorderSide(color: Color(0xffBBCDC0)),
           borderRadius: BorderRadius.circular(12),
         ),
         focusedBorder: OutlineInputBorder(
@@ -100,9 +130,9 @@ abstract final class NohutBrand {
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
-        selectedColor: green,
-        checkmarkColor: Colors.white,
-        secondaryLabelStyle: const TextStyle(color: Colors.white),
+        selectedColor: const Color(0xffDAEDDF),
+        checkmarkColor: green,
+        secondaryLabelStyle: const TextStyle(color: green, fontWeight: FontWeight.w700),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       filledButtonTheme: FilledButtonThemeData(

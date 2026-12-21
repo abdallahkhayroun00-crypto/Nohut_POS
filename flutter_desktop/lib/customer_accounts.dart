@@ -5,6 +5,15 @@ import 'order_reporting.dart';
 String customerPhoneKey(String value) =>
     value.replaceAll(RegExp(r'[^0-9]'), '');
 
+/// Same subscriber for `+90 537…`, `90537…` and `0537…`: Turkish numbers
+/// compare on their last ten digits, others on every digit.
+bool samePhone(String a, String b) {
+  final x = customerPhoneKey(a), y = customerPhoneKey(b);
+  if (x.isEmpty || y.isEmpty) return false;
+  if (x.length >= 10 && y.length >= 10) return x.substring(x.length - 10) == y.substring(y.length - 10);
+  return x == y;
+}
+
 String customerNameKey(String value) =>
     value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
@@ -28,12 +37,11 @@ int savePickupCustomer(
   Map? match;
   for (final item in customers) {
     if (item is! Map) continue;
-    final previousPhone = customerPhoneKey((item['phone'] ?? '').toString());
     if (existingId != null && item['id'] == existingId) {
       match = item;
       break;
     }
-    if (phoneKey.isNotEmpty && phoneKey == previousPhone) {
+    if (phoneKey.isNotEmpty && samePhone(cleanPhone, (item['phone'] ?? '').toString())) {
       match = item;
       break;
     }
@@ -245,4 +253,45 @@ List<PickupAccount> pickupOpenAccounts(Json state) {
         .compareTo('${a.orders.first['createdAt']}');
   });
   return accounts;
+}
+
+
+/// One non-fiscal statement for every unpaid order of a customer, even when
+/// the orders are on different days (Açık Hesaplar › Toplu Hesap Fişi). It
+/// only prints: no payment is recorded and no order changes.
+String accountStatementText(PickupAccount account, {DateTime? now}) {
+  String day(String iso) {
+    final p = iso.split('-');
+    return p.length == 3 ? '${p[2]}.${p[1]}.${p[0]}' : iso;
+  }
+  final orders = [...account.orders]..sort((a, b) {
+    final d = pickupAccountDate(a).compareTo(pickupAccountDate(b));
+    return d != 0 ? d : displayOrderNumber(a).compareTo(displayOrderNumber(b));
+  });
+  final total = orders.fold<int>(0, (n, o) => n + orderTotalCents(o)),
+      paid = orders.fold<int>(0, (n, o) => n + orderPaidCents(o)),
+      due = orders.fold<int>(0, (n, o) => n + orderDueCents(o));
+  return [
+    'NOHUT FALAFEL · HESAP ÖZETİ',
+    'MALİ FİŞ DEĞİLDİR',
+    'Açık Hesap · ${account.name}',
+    if (account.phone.isNotEmpty) account.phone,
+    '${orders.length} ödenmemiş sipariş',
+    receiptStamp((now ?? DateTime.now()).toUtc().toIso8601String()),
+    for (final o in orders) ...[
+      '---',
+      'Sipariş #${displayOrderNumber(o)} · ${day(pickupAccountDate(o))}',
+      for (final line in activeLines(o))
+        '${line['qty'] ?? 1} × ${line['name'] ?? line['productKey'] ?? 'Ürün'} · '
+            '${formatTry(cents(line['price']) * ((line['qty'] as num?)?.toInt() ?? 1))}',
+      if (orderDiscountPercent(o) > 0)
+        '  İndirim %${orderDiscountPercent(o)} ${formatTry(-orderDiscountCents(o))}',
+      if (orderPaidCents(o) > 0) '  Ödenen ${formatTry(orderPaidCents(o))}',
+      'Sipariş kalanı ${formatTry(orderDueCents(o))}',
+    ],
+    '---',
+    'Toplam ${formatTry(total)}',
+    if (paid > 0) 'Ödenen ${formatTry(paid)}',
+    'Kalan ${formatTry(due)}',
+  ].join('\n');
 }

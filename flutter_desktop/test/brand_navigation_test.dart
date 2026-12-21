@@ -12,7 +12,7 @@ import 'package:nohut_falafel_desktop/order_reporting.dart';
 
 void main() {
   testWidgets(
-    'twelve branded destinations include finance, QR management, platforms, orders and reviews',
+    'fourteen branded destinations include reservations, finance, QR management, platforms, orders and reviews',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('nohut-brand-');
       final file = '${dir.path}/db';
@@ -79,13 +79,15 @@ void main() {
               w.key is ValueKey<String> &&
               (w.key as ValueKey<String>).value.startsWith('navigation-'),
         ),
-        findsNWidgets(12),
+        findsNWidgets(14),
       );
+      expect(find.byKey(const ValueKey('navigation-reservations')), findsOneWidget);
+      expect(find.byKey(const ValueKey('navigation-all-orders')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-market-prices')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-finance')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-platform')), findsOneWidget);
       expect(find.text('Personel Yönetimi'), findsNothing);
-      expect(find.text('Online Siparişler'), findsOneWidget);
+      expect(find.byKey(const ValueKey('navigation-online')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-payments')), findsNothing);
       await t.runAsync(
         () => precacheImage(
@@ -107,8 +109,8 @@ void main() {
       });
       await t.tap(find.byKey(const ValueKey('navigation-finance')));
       await t.pumpAndSettle();
-      expect(find.widgetWithText(ChoiceChip, 'Haftalık Maaşlar'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Günlük Malzeme'), findsOneWidget);
+      expect(find.byKey(const ValueKey('finance-tab-Haftalık Maaşlar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('finance-tab-Günlük Malzeme')), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byKey(const ValueKey('navigation-online')));
       await t.pumpAndSettle();
@@ -164,11 +166,11 @@ void main() {
       expect(find.text('Şube ID (Store ID)'), findsNothing);
       await t.tap(find.text('Google Maps'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(Card, 'Google İşletme Profili'));
+      await t.tap(find.byKey(const ValueKey('feedback-open-google')));
       await t.pumpAndSettle();
       expect(find.text('Google Hesabını Bağla'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Performans'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'İzinler'), findsOneWidget);
+      expect(find.byKey(const ValueKey('google-tab-Performans')), findsOneWidget);
+      expect(find.byKey(const ValueKey('google-tab-İzinler')), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('navigation-reviews')));
       await t.pumpAndSettle();
       await t.tap(find.text('Google Maps'));

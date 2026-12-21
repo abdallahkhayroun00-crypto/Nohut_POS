@@ -37,7 +37,7 @@ CloudLink link(bool owner) => CloudLink(
             'echo': jsonDecode(r.body)}), 200);
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
-        return http.Response(jsonEncode({'status': 'accepted'}), 200);
+        return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
       case 'nohut_platform_cards_view':
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
@@ -50,6 +50,8 @@ CloudLink link(bool owner) => CloudLink(
             : {'status': 'ok', 'view': null}), 200);
       case 'nohut_owner_overview':
         return http.Response(jsonEncode({'status': 'ok', 'overview': {'day': '2026-11-29', 'cashCents': 1000, 'cardCents': 2500, 'orderCount': 3}}), 200);
+      case 'nohut_owner_overview_totals':
+        return http.Response(jsonEncode({'status': 'ok', 'totals': {'monthCents': 9000, 'openAccountCents': 700}}), 200);
     }
     return http.Response('{}', 404);
   }));
@@ -69,6 +71,7 @@ void main() {
     expect(api.cloudMode, true);
     final v = await api.overview('2026-11-29');
     expect(v['cashCents'], 1000);
+    expect((v['totals'] as Map)['monthCents'], 9000);
     final pay = await api.request({'operation': 'ownerPayroll', 'weekStart': '2026-11-23'});
     expect(pay['weekStart'], '2026-11-23');
     expect((pay['echo'] as Map)['p_week_start'], '2026-11-23');
@@ -152,3 +155,4 @@ void main() {
         throwsA(isA<FormatException>()));
   });
 }
+

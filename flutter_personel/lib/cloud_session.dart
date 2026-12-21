@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 abstract interface class SessionStore {
@@ -43,6 +44,17 @@ class AuthOk extends AuthOutcome {
   final String accessToken;
 }
 
+/// New username: the account waits for approval on the Nohut POS or a
+/// Yönetici phone (BFF 202). The refresh cookie is kept for polling.
+class AuthPending extends AuthOutcome {
+  const AuthPending({this.device = false, this.codeRequired = false});
+  /// Yönetici / owner new device (owner 2026-12-20): no session yet; the
+  /// phone polls with the PIN and, after "Onayla" on the POS, types the code.
+  final bool device;
+  /// The POS approved; the 6-digit code it shows is needed now.
+  final bool codeRequired;
+}
+
 class AuthRefused extends AuthOutcome {
   const AuthRefused(this.code, this.status);
   final String code;
@@ -56,6 +68,12 @@ const authMessages = <String, String>{
   'invalid_activation': 'Aktivasyon kodu geçersiz, süresi dolmuş veya kilitlenmiş. Yöneticiden yeni kod isteyin.',
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
+  'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
+  'link_rejected': 'Giriş isteği reddedildi. Aynı kullanıcı adı ve PIN ile 2 dakika sonra yeniden onay isteyebilirsiniz.',
+  'wrong_code': 'Kod hatalı. Nohut POS ekranındaki 6 haneli kodu girin.',
+  'code_expired': 'Kodun süresi doldu veya çok fazla deneme yapıldı. Yeniden giriş yapıp tekrar onay isteyin.',
+  'device_approval_required': 'Bu yeni cihaz için Nohut POS onayı gerekli. Yeniden giriş yapın.',
+  'device_in_use': 'Bu telefon başka bir kullanıcıyla eşleşmiş. Tekrar deneyin.',
   'invalid_pin': 'PIN hatalı.',
   'password_required': 'PIN kilitlendi. Kullanıcı adı ve PIN ile yeniden giriş yapın.',
   'auth_required': 'Oturum bitti. Yeniden giriş yapın.',
@@ -64,6 +82,20 @@ const authMessages = <String, String>{
   'not_configured': 'Bulut bağlantısı yapılandırılmadı.',
   'unavailable': 'Sunucuya ulaşılamadı. Bağlantıyı kontrol edin.',
 };
+/// Why the last cloud call did not get an answer (shown under "Sunucuya
+/// ulaşılamadı" so a phone screenshot tells network, TLS, storage and a
+/// non-JSON page apart). No token, PIN or body of a request is kept.
+String? lastCloudFailure;
+
+String _failure(Object e, [int? status, String? body]) {
+  final kind = e.runtimeType.toString();
+  var text = e is FormatException && status != null
+      ? 'HTTP $status: ${(body ?? '').replaceAll(RegExp(r'\s+'), ' ').trim()}'
+      : '$kind: $e';
+  if (text.length > 160) text = '${text.substring(0, 160)}…';
+  return text;
+}
+
 String authMessage(String code) => authMessages[code] ?? 'İşlem tamamlanamadı.';
 
 class CloudSession {
@@ -88,33 +120,74 @@ class CloudSession {
 
   static const _cookieKey = 'nohut.rt', _deviceKey = 'nohut.device';
 
+  /// In a browser the refresh token stays in the BFF's HttpOnly cookie, which
+  /// the browser keeps and sends itself (same origin). Only a marker that a
+  /// session exists is stored here; the token never reaches Dart code.
+  bool browserCookie = kIsWeb;
+  String get _label => browserCookie ? 'Web' : 'Android';
+
+  /// One phone id per username: the database ties a device id to one person,
+  /// so two people (or two test accounts) can use the same phone.
+  String? deviceUser;
+  String get _deviceSlot => deviceUser == null ? _deviceKey : '$_deviceKey.$deviceUser';
+
+  /// Forgets this person's phone id (after "device_in_use"); a new one is made.
+  Future<void> resetDevice() => store.write(_deviceSlot, null);
+
   String get accessToken => _access;
+
+  /// When the current access token was issued (it lives about an hour).
+  DateTime? accessAt;
+
+  /// Drops the in-memory token: the app asks for the PIN again (unlock).
+  void lock() {
+    _access = '';
+    accessAt = null;
+  }
+  /// Pages BFF: https://host/api/auth/<action>. Supabase Edge Function
+  /// (APK): https://ref.supabase.co/functions/v1/nohut-auth/<action>.
+  Uri authUri(String action) {
+    final prefix = base.path.replaceAll(RegExp(r'/+$'), '');
+    return base.replace(path: prefix.isEmpty ? '/api/auth/$action' : '$prefix/$action');
+  }
+
   Future<bool> hasStoredSession() async => (await store.read(_cookieKey)) != null;
   Future<String> deviceId() async {
-    final have = await store.read(_deviceKey);
+    final have = await store.read(_deviceSlot);
     if (have != null && RegExp(r'^[0-9a-f-]{36}$').hasMatch(have)) return have;
     final id = newDeviceId();
-    await store.write(_deviceKey, id);
+    await store.write(_deviceSlot, id);
     return id;
   }
 
   Future<AuthOutcome> _call(String action, Map<String, Object?> body, {bool bearer = false}) async {
+    int? status;
+    String? raw;
     try {
       final cookie = await store.read(_cookieKey);
       final response = await _http
           .post(
-            base.replace(path: '/api/auth/$action'),
+            authUri(action),
             headers: {
               'Content-Type': 'application/json',
-              'Origin': base.origin,
-              if (cookie != null) 'Cookie': '__Host-nohut_rt=${Uri.encodeComponent(cookie)}',
+              if (!browserCookie) 'Origin': base.origin,
+              if (cookie != null && !browserCookie) 'Cookie': '__Host-nohut_rt=${Uri.encodeComponent(cookie)}',
               if (bearer && _access.isNotEmpty) 'Authorization': 'Bearer $_access',
             },
             body: jsonEncode({'deviceId': await deviceId(), 'client': client, ...body}),
           )
           .timeout(const Duration(seconds: 20));
+      status = response.statusCode;
+      raw = response.body;
       final data = response.body.isEmpty ? <String, dynamic>{} : (jsonDecode(response.body) as Map).cast<String, dynamic>();
-      await _takeCookie(response.headers['set-cookie']);
+      if (browserCookie) {
+        if (response.statusCode == 200 || response.statusCode == 202) await store.write(_cookieKey, '1');
+      } else {
+        await _takeCookie(response.headers['set-cookie']);
+      }
+      if (response.statusCode == 202 && data['pending'] == true) {
+        return AuthPending(device: data['device'] == true, codeRequired: data['codeRequired'] == true);
+      }
       if (response.statusCode != 200) {
         final code = '${data['error'] ?? 'unavailable'}';
         if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
@@ -126,10 +199,12 @@ class CloudSession {
       final token = data['accessToken'];
       if (token is String) {
         _access = token;
+        accessAt = DateTime.now();
         return AuthOk(CloudSessionInfo.fromJson((data['session'] as Map).cast<String, dynamic>()), token);
       }
       return AuthOk(CloudSessionInfo.fromJson(((data['session'] ?? const {'status': 'ok'}) as Map).cast<String, dynamic>()), _access);
-    } on Object {
+    } on Object catch (e) {
+      lastCloudFailure = _failure(e, status, raw);
       return const AuthRefused('unavailable', 0);
     }
   }
@@ -142,18 +217,55 @@ class CloudSession {
     await store.write(_cookieKey, value.isEmpty ? null : value);
   }
 
+  /// Username check before the PIN step: {status: member|owner|inactive|
+  /// pending|new|invalid, role?}. Creates nothing; null when unreachable.
+  Future<Map<String, dynamic>?> check(String username) async {
+    try {
+      final response = await _http
+          .post(
+            authUri('check'),
+            headers: {'Content-Type': 'application/json', if (!browserCookie) 'Origin': base.origin},
+            body: jsonEncode({'deviceId': await deviceId(), 'client': client, 'username': username.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 429) return const {'status': 'too_many_attempts'};
+      if (response.statusCode != 200) {
+        lastCloudFailure = 'HTTP ${response.statusCode} (check)';
+        return null;
+      }
+      return (jsonDecode(response.body) as Map).cast<String, dynamic>();
+    } on Object catch (e) {
+      lastCloudFailure = _failure(e);
+      return null;
+    }
+  }
+
   /// First login on a phone or re-login: username + PIN. No password exists.
   Future<AuthOutcome> login(String username, String pin) =>
-      _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': 'Android'});
+      _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': _label});
+
+  /// One app for everyone: a member signs in, a new name waits for approval.
+  Future<AuthOutcome> join(String username, String pin) {
+    deviceUser = username.trim().toLowerCase();
+    return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
+  }
+
+  /// Polls a pending join with the refresh cookie; the PIN is needed only to
+  /// finish the sign-in once approved.
+  Future<AuthOutcome> joinStatus(String username, String pin, {bool device = false, String? code}) {
+    deviceUser = username.trim().toLowerCase();
+    return _call('join-status', {'username': deviceUser, 'pin': pin.trim(), 'label': _label,
+      if (device) 'device': true, if (code != null && code.isNotEmpty) 'code': code.trim()});
+  }
 
   Future<AuthOutcome> ownerLogin(String username, String password, String code, String pin) =>
-      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': 'Android'});
+      _call('owner-login', {'username': username.trim(), 'password': password, 'code': code.trim(), 'pin': pin.trim(), 'label': _label});
 
   Future<AuthOutcome> activate(String username, String code, String pin) => _call('activate', {
         'username': username.trim(),
         'code': code.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase(),
         'pin': pin.trim(),
-        'label': 'Android',
+        'label': _label,
       });
 
   Future<AuthOutcome> unlock(String pin) => _call('unlock', {'pin': pin.trim()});
@@ -166,3 +278,4 @@ class CloudSession {
     await store.write(_cookieKey, null);
   }
 }
+

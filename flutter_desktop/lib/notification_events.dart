@@ -22,6 +22,7 @@ const Map<String, NotificationCategory> notificationCategories = {
   'order.table': (label: 'Yeni masa siparişi', severity: 'normal', permission: 'tables.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'order.pickup': (label: 'Yeni Gel-Al siparişi', severity: 'normal', permission: 'tables.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'order.platform': (label: 'Yeni online sipariş (Trendyol Go / Yemeksepeti / Migros)', severity: 'high', permission: 'online.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
+  'reservation': (label: 'Yeni rezervasyon / misafir değişiklik talebi', severity: 'high', permission: 'tables.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'order.status': (label: 'Sipariş durumu değişti', severity: 'low', permission: 'tables.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'payment.error': (label: 'Ödeme sonucu belirsiz / hata', severity: 'high', permission: 'payments.take', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'print.error': (label: 'Yazdırma hatası', severity: 'high', permission: 'receipts.print', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
@@ -72,6 +73,32 @@ List<Json> deriveOperationalEvents(Json state) {
     events.add(_event('tgo:${o['packageId']}:new', 'order.platform', '${o['createdAt'] ?? ''}',
         'Trendyol Go · Yeni sipariş ${o['orderNumber'] ?? ''}'.trim(),
         ref: {'kind': 'package', 'key': '${o['packageId']}'}));
+  }
+  // Owner request 2026-12-18: every new booking (website or staff) and every
+  // guest change request reaches the phones as a pop-up.
+  for (final r in asMaps(state['reservations'])) {
+    final id = '${r['id'] ?? ''}';
+    if (id.isEmpty) continue;
+    final start = DateTime.tryParse('${r['start']}')?.toUtc().add(const Duration(hours: 3));
+    String two(int v) => v.toString().padLeft(2, '0');
+    final when = start == null ? '' : '${two(start.day)}.${two(start.month)} ${two(start.hour)}:${two(start.minute)}';
+    final tables = [for (final t in (r['tables'] as List? ?? const [])) t];
+    final web = r['source'] == 'Website';
+    events.add(_event('res:$id:new', 'reservation', '${r['createdAt'] ?? ''}',
+        '${web ? 'Web sitesinden rezervasyon' : 'Yeni rezervasyon (${r['source'] ?? 'Personel'})'} · ${r['name'] ?? 'Misafir'} · ${r['party'] ?? 1} kişi',
+        body: [
+          if (when.isNotEmpty) when,
+          tables.isEmpty ? 'Masa seçilmedi' : 'Masa ${tables.join('+')}',
+          if (r['status'] == 'awaitingConfirmation') 'Onay bekliyor',
+        ].join(' · '),
+        ref: {'kind': 'reservation', 'key': id}));
+    final proposal = r['cloudProposal'];
+    if (proposal is Map) {
+      events.add(_event('res:$id:proposal:${r['cloudRevision'] ?? 0}', 'reservation', '',
+          'Misafir ${proposal['kind'] == 'cancel' ? 'iptal' : 'değişiklik'} istedi · ${r['name'] ?? ''}'.trim(),
+          body: 'Rezervasyonlar ekranında kabul edin veya reddedin.',
+          ref: {'kind': 'reservation', 'key': id}));
+    }
   }
   for (final j in asMaps(state['printJobs'])) {
     if (j['state'] != 'Kontrol gerekli') continue;

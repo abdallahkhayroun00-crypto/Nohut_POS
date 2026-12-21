@@ -9,6 +9,7 @@ class _OrderComposer extends StatefulWidget {
     this.originalOrder,
     this.adding = false,
     this.pickupOnly = false,
+    this.initialSource,
     this.tableOrders = const {},
     this.onSubmit,
     this.refreshProducts,
@@ -20,6 +21,7 @@ class _OrderComposer extends StatefulWidget {
   final int? table;
   final Json? originalOrder;
   final bool adding, pickupOnly;
+  final String? initialSource;
   final Map<int, Json> tableOrders;
   final bool Function(OrderRequest)? onSubmit;
   final List<Product> Function()? refreshProducts;
@@ -32,6 +34,7 @@ class _OrderComposerState extends State<_OrderComposer> {
   // Every cart row is independent: two wraps may have different notes.
   final List<Json> draft = [];
   Json pickupCustomer = {};
+  Json reservation = {};
   String category = 'all', search = '', source = 'Masa', pickup = 'Tezgahtan', serviceMode = 'Paket';
   int? table;
   int? selectedEmployeeId;
@@ -47,8 +50,14 @@ class _OrderComposerState extends State<_OrderComposer> {
     table = widget.table;
     if (widget.pickupOnly || (widget.adding && table == null))
       source = 'Gel-Al';
+    if (widget.initialSource != null && !widget.adding) source = widget.initialSource!;
   }
 
+
+  Future<void> editReservation() async {
+    final result = await showReservationForm(context, customers: widget.customers, initial: reservation);
+    if (result != null) setState(() => reservation = result);
+  }
 
   Future<void> editPickupCustomer() async {
     final name = TextEditingController(text: (pickupCustomer['name'] ?? '').toString());
@@ -798,13 +807,14 @@ class _OrderComposerState extends State<_OrderComposer> {
                 children: [
                   if (!widget.adding && !widget.pickupOnly)
                     SizedBox(
-                      width: 180,
+                      width: 200,
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: source,
                         decoration: const InputDecoration(
                           labelText: 'Sipariş türü',
                         ),
-                        items: ['Masa', 'Gel-Al']
+                        items: ['Masa', 'Gel-Al', 'Rezervasyon']
                             .map(
                               (s) => DropdownMenuItem(value: s, child: Text(s)),
                             )
@@ -915,6 +925,21 @@ class _OrderComposerState extends State<_OrderComposer> {
                         onChanged: (v) => setState(() => serviceMode = v!),
                       ),
                     ),
+                  if (source == 'Rezervasyon')
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('reservation-details'),
+                      onPressed: editReservation,
+                      icon: const Icon(Icons.event_seat_outlined),
+                      label: Text(reservation.isEmpty
+                          ? 'Rezervasyon Bilgisi *'
+                          : '${reservation['name']} · ${reservation['date']} ${reservation['time']} · ${reservation['party']} kişi · Masa ${(reservation['tables'] as List).join(' + ')}'),
+                    ),
+                  if (source == 'Rezervasyon')
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text('Ürün eklemek isteğe bağlı: ön sipariş olur, ödeme masada alınır.',
+                          style: TextStyle(color: NohutBrand.muted, fontSize: 12.5)),
+                    ),
                   if (source == 'Gel-Al' && !widget.adding)
                     TextButton(
                       onPressed: editPickupCustomer,
@@ -1020,7 +1045,8 @@ class _OrderComposerState extends State<_OrderComposer> {
                                   fontFamily: NohutBrand.bodyFont, fontSize: 16, fontWeight: FontWeight.w800),
                               ),
                               onPressed:
-                                  draft.isEmpty ||
+                                  (draft.isEmpty && source != 'Rezervasyon') ||
+                                      (source == 'Rezervasyon' && reservation.isEmpty) ||
                                       draft.any((l) => l['_unavailable'] == true) ||
                                       (source == 'Masa' && table == null) ||
                                       (lockedOrder == null && selectedEmployeeId == null)
@@ -1031,7 +1057,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                                         table: source == 'Masa' ? table : null,
                                         pickupChannel: pickup,
                                         serviceMode: source == 'Gel-Al' ? serviceMode : 'Paket',
-                                        customer: pickupCustomer,
+                                        customer: source == 'Rezervasyon' ? reservation : pickupCustomer,
                                         staffId: selectedEmployeeId,
                                         expectedTableOrderId:
                                             tableOrders[table]?['id'] as int?,
@@ -1053,7 +1079,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                                       }
                                     },
                               icon: const Icon(Icons.save),
-                              label: const Text('Siparişi Kaydet'),
+                              label: Text(source == 'Rezervasyon' ? 'Rezervasyonu Kaydet' : 'Siparişi Kaydet'),
                             ),
                           ],
                         ),

@@ -334,3 +334,21 @@ small.due,.due{color:var(--bad)} small.paid,.paid{color:var(--good)}
 
 .gate-tabs{display:flex;gap:6px;margin:0 0 12px}.gate-tabs .tab{flex:1;padding:9px 6px;border-radius:10px;border:1px solid var(--line);background:transparent;font-weight:700}.gate-tabs .tab.on{background:var(--brand,#1b5e3a);color:#fff}
 .form-error{min-height:1.2em;margin:8px 0 0;color:#b3261e;font-size:.9rem;text-align:left}
+
+/* ---------- Rezervasyonlar ---------- */
+.res-time{width:50px;flex:none;font-weight:700;font-variant-numeric:tabular-nums}
+.res-row.faded{opacity:.6}
+.tag.arrived{background:var(--green);color:#fff}
+.gold-ink{color:var(--gold-ink)}.gold-ink strong{color:var(--gold-ink)}
+.res-actions{display:flex;flex-wrap:wrap;gap:8px}.res-actions .btn{flex:1 1 40%}
+.btn.static{pointer-events:none;background:var(--mint);border-color:transparent}
+.center{text-align:center;display:block}
+.res-pick .radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--outline);flex:none}
+.res-pick.on{background:var(--mint)}.res-pick.on .radio{border:7px solid var(--accent)}
+.res-banner{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--gold);background:var(--gold-soft);border-radius:var(--r);color:var(--gold-ink)}
+.res-banner strong{display:block;color:var(--ink)}
+.stack>.tag{justify-self:start}
+.head-actions{display:flex;gap:6px}
+.res-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:block}.field>span{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
+select.input{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--outline);border-radius:10px;background:var(--card);color:var(--ink)}

@@ -9,7 +9,7 @@ import 'package:nohut_falafel_desktop/pos_store.dart';
 import 'package:nohut_falafel_desktop/platform_management.dart';
 import 'package:nohut_core/platform_status.dart';
 
-class FakeControl implements PlatformControl {
+class FakeControl extends PlatformControl {
   final commands = <String>[];
   bool refuse = false;
   @override

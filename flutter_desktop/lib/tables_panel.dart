@@ -311,8 +311,10 @@ class _OpenOrderCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(formatTry(due), style: const TextStyle(
+                  // Paid but still open: the paid total, never 0,00; otherwise what is left.
+                  Text(formatTry(due == 0 ? orderPaidCents(order) : due), style: const TextStyle(
                     fontWeight: FontWeight.w800, fontSize: 15)),
+
                   const SizedBox(height: 4),
                   StatusPill(localStatusStyle(order)),
                 ],

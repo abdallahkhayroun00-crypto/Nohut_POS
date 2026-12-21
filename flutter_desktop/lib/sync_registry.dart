@@ -183,10 +183,28 @@ const syncEntityRegistry = <String, SyncEntity>{
         'do not expand, no platform customers',
   ),
 
+  // Reservations (owner 2026-12-18; PR #136). Windows is authoritative; the
+  // cloud inbox only carries requests. Phone-keyed into `customers`.
+  'reservations': SyncEntity(
+    classes: {DataClass.personalPii, DataClass.internal},
+    cloudTarget: 'reservation projection (planned)',
+    policy: 'Bookings with history; full phone stays on the PC, phones see masked; '
+        'pre-orders are never revenue',
+    status: InventoryStatus.inFlightPr,
+  ),
+  'reservationSettings': SyncEntity(
+    classes: {DataClass.internal},
+    cloudTarget: 'reservation projection (planned)',
+    policy: 'Versioned hours/tables/limits; unverified defaults keep online booking off',
+    status: InventoryStatus.inFlightPr,
+  ),
+
   // Finance and market prices.
   'manualDailyPlatformSales': SyncEntity(
-    classes: {DataClass.financial}, cloudTarget: null,
-    policy: 'Local daily gross declarations and audit history; cloud projection pending',
+    classes: {DataClass.financial},
+    cloudTarget: 'platform_day_reports, orders (report:yemeksepeti|migros)',
+    policy: 'Yemeksepeti / Migros Yemek current day declarations and imported '
+        'order facts (id, time, gross, net, status); history stays local',
   ),
   'finance': SyncEntity(
     classes: {DataClass.financial, DataClass.personalPii},
@@ -286,6 +304,8 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'advanceCents': 'finance.weeklyPayroll row',
   'grossCents': 'manualDailyPlatformSales declaration/history row',
   'orderCount': 'manualDailyPlatformSales declaration/history row',
+  'reportedNetCents': 'manualDailyPlatformSales declaration/history row (local only)',
+  'importedOrders': 'manualDailyPlatformSales declaration/history row (local only)',
   'amountCents': 'finance row',
   'amountsCents': 'finance sync request body',
   'bonusCents': 'finance.weeklyPayroll row',
@@ -333,4 +353,9 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'storeBrand': 'finance sync request body',
   'updatedAt': 'finance sync request body',
   'voided': 'finance sync request body',
+  'start': 'shifts row (Mesai import / manager correction)',
+  'end': 'shifts row (Mesai import / manager correction)',
+  'breakMinutes': 'shifts row (Mesai import / manager correction)',
+  'corrections': 'shifts row audit list',
+  'employeeId': 'shifts row',
 };

@@ -301,6 +301,12 @@ void main() {
     expect(LanAuthGate.operationForAction({'action': 'printOrder'}), 'receipts.print');
     expect(LanAuthGate.operationForAction({'action': 'whatever'}), 'orders.edit');
     expect(LanAuthGate.tokenFrom(cookie: 'a=b; nohut_lan=xyz'), 'xyz');
+    // Personel and Yönetim browser apps keep separate sessions on one phone.
+    const both = 'nohut_lan=staff; nohut_lan_y=owner';
+    expect(LanAuthGate.tokenFrom(cookie: both), 'staff');
+    expect(LanAuthGate.tokenFrom(cookie: both, client: 'yonetici'), 'owner');
+    expect(LanAuthGate.tokenFrom(cookie: 'nohut_lan=staff', client: 'yonetici'), isNull);
+    expect(LanAuthGate.cookieHeader('t', client: 'yonetici'), startsWith('nohut_lan_y=t;'));
     expect(LanAuthGate.tokenFrom(authorization: 'Bearer pairing-token'), isNull);
   });
 

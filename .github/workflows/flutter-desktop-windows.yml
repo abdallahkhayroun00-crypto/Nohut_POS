@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'flutter_desktop/**'
+      - 'flutter_personel/**'
       - 'packages/nohut_core/**'
       - '.github/workflows/flutter-desktop-windows.yml'
   push:
@@ -15,6 +16,7 @@ on:
       - 'pos-demo/split-bill.html'
       - 'pos-demo/vendor/**'
       - 'nohut-menu/**'
+      - 'flutter_personel/**'
       - '.github/workflows/flutter-desktop-windows.yml'
   workflow_dispatch:
   workflow_call:
@@ -36,6 +38,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Provide ZIP extraction for Flutter
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            exit 0
+          fi
+          tools_path="$RUNNER_TEMP/flutter-archive-tools"
+          mkdir -p "$tools_path"
+          # flutter-action calls unzip -q -o <archive> -d <directory>.
+          cat > "$tools_path/unzip" <<'BASH'
+          #!/usr/bin/env bash
+          set -eu
+          if [[ "$#" -ne 5 || "$1" != -q || "$2" != -o || "$4" != -d ]]; then
+            echo "Unexpected Flutter archive extraction arguments" >&2
+            exit 2
+          fi
+          windows_dir="$(cygpath -u "${SYSTEMROOT:-${SystemRoot:-C:/Windows}}")"
+          exec "$windows_dir/System32/tar.exe" -xf "$(cygpath -w "$3")" -C "$(cygpath -w "$5")"
+          BASH
+          chmod +x "$tools_path/unzip"
+          cygpath -w "$tools_path" >> "$GITHUB_PATH"
       - name: Install Flutter stable
         uses: subosito/flutter-action@v2
         with:
@@ -51,6 +74,11 @@ jobs:
       - name: Unit tests
         working-directory: flutter_desktop
         run: flutter test --reporter expanded
+      - name: Shared rules package tests (reservations)
+        working-directory: packages/nohut_core
+        run: |
+          dart pub get
+          dart test --reporter expanded
       - name: Isolated TEST build rules (test / 00000, no live actions)
         working-directory: flutter_desktop
         run: flutter test test/test_build_test.dart --dart-define=NOHUT_TEST_BUILD=true
@@ -90,6 +118,18 @@ jobs:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+      - name: Build the restaurant browser app (Personel + Yönetim in one, /app/)
+        working-directory: flutter_personel
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter build web -t lib/web_main.dart --release --no-web-resources-cdn --base-href /app/
+          if ($LASTEXITCODE -ne 0) { throw 'Restaurant web app build failed' }
+          $dest = '../flutter_desktop/build/windows/x64/runner/Release/web/personel'
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Copy-Item -Path 'build/web/*' -Destination $dest -Recurse -Force
+          if (-not (Test-Path -LiteralPath (Join-Path $dest 'index.html'))) { throw 'Personel web index.html missing' }
+          if (-not (Test-Path -LiteralPath (Join-Path $dest 'canvaskit/canvaskit.wasm'))) { throw 'Local CanvasKit missing (must work without internet)' }
       - name: Bundle the Visual C++ runtime
         shell: pwsh
         run: |

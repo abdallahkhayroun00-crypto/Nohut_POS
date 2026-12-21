@@ -202,6 +202,9 @@ List<OutboxChange> collectOutboxChanges(
 /// change is not syncable. Shared by the outbox writer and the first-sync
 /// snapshot so both produce the same projection.
 (String, Object?)? outboxPayload(Database db, OutboxChange change, String createdAt) {
+  // Derived read projection (cloud_workforce_summary.dart): already the
+  // exact cloud payload, never a state key.
+  if (change.entityType == 'workforceSummaries') return ('upsert', change.row);
   Object? payload;
   var operation = change.op;
   if (change.op == 'delete') {

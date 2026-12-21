@@ -28,7 +28,9 @@ void main() {
     applyWorkCommand(store, {'action': 'work_void', 'requestId': 'synthetic-void', 'id': first['id'],
       'expectedUpdatedAt': edited['updatedAt'], 'reason': 'Synthetic correction'},
       actorId: 2, actorName: 'Synthetic staff', now: now);
-    final events = pendingOutbox(db);
+    final events = pendingOutbox(db).where((e) => e['entity_type'] != 'workforceSummaries').toList();
+    // Every Mesai change also refreshes the cloud weekly summary (owner 2026-12-21).
+    expect(pendingOutbox(db).where((e) => e['entity_type'] == 'workforceSummaries'), isNotEmpty);
     expect(events, hasLength(3));
     final firstRow = (jsonDecode(events.first['payload_json'] as String) as List).single as Map;
     final last = (jsonDecode(events.last['payload_json'] as String) as List).single as Map;

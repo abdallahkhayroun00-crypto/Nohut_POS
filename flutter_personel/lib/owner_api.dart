@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
-import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
@@ -21,7 +23,104 @@ class OwnerApi extends NohutApi {
     if (id == null) return null;
     final store = ExpenseDraftStore.forServer(id);
     store.cloudMonth = null;
+    store.sessionRequest = kIsWeb ? _ownerSession : null;
     return store;
+  }
+
+  // ---- Yönetim app in the restaurant browser (served by Windows at
+  // /yonetim-app/): the owner signs in with username + PIN; the browser
+  // keeps the LAN session cookie and every request goes to /api/owner/v1.
+  bool webSignedIn = false;
+
+  Future<Json> _webJson(String method, String path, [Json? body]) async {
+    final uri = Uri.parse(host!).replace(path: path,
+        queryParameters: method == 'GET' ? {'client': 'yonetici'} : null);
+    final r = method == 'GET'
+        ? await http.get(uri).timeout(const Duration(seconds: 10))
+        : await http.post(uri, headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body ?? const {})).timeout(const Duration(seconds: 30));
+    final decoded = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+    final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    if (r.statusCode == 401) {
+      webSignedIn = false;
+      throw const FormatException('Giriş gerekli. Kullanıcı adı ve PIN ile girin.');
+    }
+    if (r.statusCode >= 400) {
+      throw FormatException('${data['message'] ?? switch ('${data['error']}') {
+        'invalid_credentials' => 'Kullanıcı adı veya PIN hatalı.',
+        'too_many_attempts' || 'locked_out' => 'Çok fazla hatalı deneme. Biraz sonra tekrar deneyin.',
+        'owner_only' => 'Yönetim uygulaması yalnızca işletme sahibi içindir.',
+        _ => 'Bağlantı hatası',
+      }}');
+    }
+    return data;
+  }
+
+  Future<Json> _ownerSession(Json payload) async {
+    final r = await _webJson('POST', '/api/owner/v1', payload);
+    return r;
+  }
+
+  // The owner's browser session is the identity (no Personel login inside).
+  @override
+  bool get signedIn => cloudMode || (kIsWeb ? webSignedIn : super.signedIn);
+  @override
+  bool get loginRequired => kIsWeb && !cloudMode ? false : super.loginRequired;
+  @override
+  int? get sessionEmployeeId => kIsWeb && !cloudMode ? int.tryParse(employeeId ?? '') : super.sessionEmployeeId;
+  @override
+  Future<Json> refreshSession() async => kIsWeb && !cloudMode
+      ? sessionInfo = {'required': false, 'session': {'status': webSignedIn ? 'ok' : 'unknown',
+          'employeeId': int.tryParse(employeeId ?? '')}}
+      : super.refreshSession();
+
+  @override
+  Future<List<Json>> notificationFeed() async {
+    // Cloud app on the web too (owner 2026-12-20: Yönetici saw no
+    // notifications; /api/notifications is the restaurant Wi-Fi address).
+    if (!kIsWeb || cloudMode) return super.notificationFeed();
+    final r = await _webJson('GET', '/api/notifications');
+    final raw = r['notifications'] is List ? r['notifications'] as List : const [];
+    return [
+      for (final e in raw.whereType<Map>())
+        if (e['eventId'] != null)
+          {'id': '${e['eventId']}', 'category': '${e['category'] ?? ''}',
+           'title': '${e['title'] ?? ''}', 'body': '${e['body'] ?? ''}',
+           'createdAt': '${e['createdAt'] ?? ''}', 'read': e['read'] == true},
+    ];
+  }
+
+  Future<void> _webHello() async {
+    final health = await _webJson('GET', '/api/health');
+    serverId = '${health['serverId']}';
+    final hello = await request({'operation': 'ownerHello'});
+    if (hello['ownerId'] is! int) throw const FormatException('İşletme sahibi yetkisi gerekli.');
+    employeeId = '${hello['ownerId']}';
+    ownerName = hello['ownerName'] is String ? hello['ownerName'] as String : null;
+    webSignedIn = true;
+  }
+
+  Future<String> _webDeviceId() async {
+    var id = await _ownerStorage.read(key: 'owner_web_device');
+    if (id == null || !RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(id)) {
+      final r = Random.secure();
+      id = 'web-yonetim-${List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join()}';
+      await _ownerStorage.write(key: 'owner_web_device', value: id);
+    }
+    return id;
+  }
+
+  Future<void> webLogin(String username, String pin) async {
+    host = NohutApi.webOrigin.toString();
+    final r = await _webJson('POST', '/api/auth/login', {
+      'client': 'yonetici', 'username': username.trim(), 'password': pin,
+      'deviceId': await _webDeviceId(), 'label': 'Yönetim Tarayıcı'});
+    final session = r['session'];
+    if (session is! Map || session['isOwner'] != true) {
+      try { await _webJson('POST', '/api/auth/logout', {'client': 'yonetici'}); } catch (_) {}
+      throw const FormatException('Yönetim uygulaması yalnızca işletme sahibi içindir.');
+    }
+    await _webHello();
   }
   ExpenseDraftStore? get finance {
     if (!cloudMode) return _lanFinance;
@@ -52,16 +151,22 @@ class OwnerApi extends NohutApi {
 
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
-  bool get ownerLanPaired => host != null && serverId != null && employeeId != null;
+  bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
   /// An authenticated owner session takes precedence over an old LAN pairing.
   @override
-  bool get cloudMode => cloud?.signedIn == true && cloud?.info?.isOwner == true;
+  bool get cloudMode => cloud?.signedIn == true &&
+      (cloud?.info?.isOwner == true || const {'Yönetici', 'Müdür'}.contains(cloud?.info?.role));
   @override
   bool get paired => ownerLanPaired || cloudMode;
   @override
   String? get sessionUser => cloudMode ? cloud!.info!.username : null;
   @override
   Future<void> restore() async {
+    if (kIsWeb) {
+      host = NohutApi.webOrigin.toString();
+      try { await _webHello(); } catch (_) { webSignedIn = false; }
+      return;
+    }
     final raw = await _ownerStorage.read(key:'owner_pairing_v1');
     if (raw == null) return;
     final data = Map<String,dynamic>.from(jsonDecode(raw) as Map);
@@ -142,6 +247,11 @@ class OwnerApi extends NohutApi {
   }
   Future<Json> request(Json payload) async {
     if (cloudMode) return _cloudRequest(payload);
+    if (kIsWeb) {
+      final r = await _ownerSession(payload);
+      if (r['ok'] != true) throw FormatException('${r['message'] ?? 'İşlem yapılamadı.'}');
+      return r;
+    }
     final f = finance;
     if (f == null || !paired) throw const FormatException('Yönetim eşleştirmesi gerekli.');
     f.host=host;
@@ -194,7 +304,9 @@ class OwnerApi extends NohutApi {
         if (sales is! Map) return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
         return {'ok': true, 'demand': demandFromHeatmap(sales['heatmap'], range() ?? 'week')};
       case 'ownerPlatform':
-        return _cloudPlatform(c, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : const <String, dynamic>{});
+        // Windows does not yet execute platform_store_status_* commands; queuing
+        // one would hold the provider's pending lock without any provider call.
+        throw const FormatException('Aç / Kapat buluttan yapılmaz: Nohut POS › Platform Yönetimi’nden yapın.');
       case 'ownerMenu':
         final r = await c.read('nohut_qr_menu_view', {});
         if (r['status'] == 'forbidden') throw const FormatException('Menü için yetkiniz yok.');
@@ -204,7 +316,8 @@ class OwnerApi extends NohutApi {
       case 'ownerMenuReconcile':
       case 'ownerMenuSync':
       case 'ownerMenuImage':
-        return _cloudMenu(c, op, payload['data'] is Map ? Map<String, dynamic>.from(payload['data'] as Map) : <String, dynamic>{});
+        // Read works from anywhere; edits wait for the Windows qr_menu_* executor.
+        throw const FormatException('Menü düzenleme şimdilik restoran Wi-Fi’sinde Windows ile yapılır.');
       case 'ownerGoogle':
         // Google tokens stay on Windows; no cloud copy of reviews exists yet.
         return {'ok': true, 'connected': false, 'message': 'Google yorumları şimdilik Windows bağlantısıyla görünür.'};
@@ -217,8 +330,8 @@ class OwnerApi extends NohutApi {
     if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     if (op == 'ownerPlatforms') {
       if (r['cards'] is! List) throw const FormatException('Bulut platform verisi alınamadı.');
-      // The server re-checks platform.store.toggle and freshness on every Aç/Kapat.
-      return {'ok': true, 'cards': r['cards'], 'canToggle': c.info?.isOwner == true};
+      return {'ok': true, 'cards': r['cards'], 'canToggle': false,
+          'toggleNote': 'Aç / Kapat buluttan yapılmaz: Nohut POS › Platform Yönetimi’nden yapın.'};
     }
     if (r['sales'] == null && op == 'ownerSales' || r['team'] == null && op == 'ownerTeamPerformance') {
       return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
@@ -267,50 +380,10 @@ class OwnerApi extends NohutApi {
 
   /// Aç/Kapat through the server-checked platform command (fresh verified
   /// state, one pending mutation); Windows calls the provider and reports.
-  Future<Json> _cloudPlatform(CloudLink c, Map<String, dynamic> body) async {
-    final provider = '${body['provider']}';
-    final id = c.requestIdFor('platform:${body['requestKey'] ?? '$provider:${body['action']}:${body['target']}:${body['expected']}'}');
-    final Json r;
-    switch (body['action']) {
-      case 'refresh':
-        r = await c.read('nohut_platform_enqueue_refresh', {'p_request_id': id, 'p_provider': provider});
-      case 'store':
-        if (body['confirmed'] != true) throw const FormatException('Onaylı Aç/Kapat isteği gerekli.');
-        r = await c.read('nohut_platform_enqueue_status_set', {'p_request_id': id, 'p_provider': provider,
-          'p_target_status': body['target'], 'p_expected_status': body['expected'], 'p_confirmed': true});
-      default:
-        throw const FormatException('Platform işlemi desteklenmiyor.');
-    }
-    final status = r['status'];
-    if (status == 'accepted' || status == 'duplicate') {
-      return {'ok': true, 'pending': true, 'requestId': id,
-        'message': 'İstek Windows’a iletildi; platform onayı bekleniyor.'};
-    }
-    return {'ok': false, 'message': status == 'forbidden' ? 'Bu işlem için yetkiniz yok.'
-        : 'Platform durumu değişti veya doğrulanmadı. Yenileyip tekrar deneyin.'};
-  }
-
-  /// Menü edits become `qr_menu_*` commands; Windows applies them to the
-  /// shared draft (stale stamps refused) and publishes with its own key.
-  Future<Json> _cloudMenu(CloudLink c, String op, Map<String, dynamic> data) async {
-    final key = '${data.remove('requestId') ?? ''}';
-    final id = c.requestIdFor('menu:$op:${key.isEmpty ? jsonEncode(data) : key}');
-    final (String action, Map<String, dynamic> body) = switch (op) {
-      'ownerMenuWrite' => ('qr_menu_write', cloudMenuWrite(data)),
-      'ownerMenuPublish' => ('qr_menu_publish', <String, dynamic>{'expectedStamp': data['expectedStamp'],
-          'draftSha256': data['draftSha256'], 'confirmed': true,
-          if (data.containsKey('expectedRevision')) 'expectedRevision': data['expectedRevision']}),
-      'ownerMenuReconcile' => ('qr_menu_reconcile', <String, dynamic>{'targetRequestId': data['targetRequestId'], 'mode': data['mode'] ?? 'reconcile'}),
-      'ownerMenuImage' => ('qr_menu_image', data),
-      _ => ('qr_menu_sync', <String, dynamic>{}),
-    };
-    final r = await c.enqueue(action, {...body, 'requestId': id});
-    return {...r, 'ok': true, 'queued': true, 'message': 'Değişiklik Windows’a iletildi; onaylanınca menüde görünür.'};
-  }
 
   @override
   Future<bool> discover() async {
-    if (!ownerLanPaired || cloudMode) return false;
+    if (kIsWeb || !ownerLanPaired || cloudMode) return false;
     RawDatagramSocket? socket;
     StreamSubscription<RawSocketEvent>? sub;
     final old = host;
@@ -366,6 +439,10 @@ class OwnerApi extends NohutApi {
   @override
   Future<void> forget() async {
     if (cloud?.info != null) { try { await cloud!.logout(); } catch (_) {} }
+    if (kIsWeb) {
+      try { await _webJson('POST', '/api/auth/logout', {'client': 'yonetici'}); } catch (_) {}
+      webSignedIn = false;
+    }
     final id=serverId;
     if(id!=null) {
       await _lanFinance?.disconnect();
@@ -378,13 +455,6 @@ class OwnerApi extends NohutApi {
     host=null;serverId=null;employeeId=null;
   }
 }
-
-/// Server contract for `qr_menu_write`: ids travel as strings (Windows maps
-/// numeric product ids back); nulls are omitted.
-Map<String, dynamic> cloudMenuWrite(Map<String, dynamic> data) => {
-  for (final e in data.entries)
-    if (e.value != null) e.key: e.key == 'id' ? '${e.value}' : e.value,
-};
 
 /// Turns the cloud 7×24 sales heatmap into the Windows `demandView` shape
 /// (peak hour, busiest weekday) so the Yoğunluk page reads the same keys.

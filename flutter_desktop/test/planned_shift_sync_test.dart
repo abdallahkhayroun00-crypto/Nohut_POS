@@ -29,7 +29,7 @@ void main() {
     final updated = shiftPlansOf(store.read().data).single;
     applyPlanCommand(store, {'action': 'plan_cancel', 'requestId': 'synthetic-cancel', 'id': id,
       'expectedUpdatedAt': updated['updatedAt']}, actorId: 2, actorName: 'Synthetic staff', now: now);
-    final events = pendingOutbox(db);
+    final events = pendingOutbox(db).where((e) => e['entity_type'] != 'workforceSummaries').toList();
     expect(events, hasLength(3));
     final row = (jsonDecode(events.last['payload_json'] as String) as List).single as Map;
     expect(row['id'], id);

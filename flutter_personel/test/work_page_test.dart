@@ -121,14 +121,14 @@ void main() {
     expect(writes, 1);
   });
 
-  testWidgets('Mesai Ekle opens the native form; a save without times is refused locally', (t) async {
+  testWidgets('Mesai Ekle opens the native form; a save without Başlangıç is refused locally', (t) async {
     await pump(t, api());
     await t.tap(find.text('Mesai Ekle'));
     await t.pumpAndSettle();
     expect(find.text('Başlangıç'), findsOneWidget);
     await t.tap(find.text('Kaydet'));
     await t.pumpAndSettle();
-    expect(find.text('Başlangıç ve bitiş saatini seçin.'), findsOneWidget);
+    expect(find.text('Başlangıç saatini seçin.'), findsOneWidget);
     expect(writes, 0);
   });
 

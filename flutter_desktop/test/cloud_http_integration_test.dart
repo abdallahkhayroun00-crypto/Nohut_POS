@@ -182,16 +182,17 @@ void main() {
           ];
           return {'ok': true};
         });
-        expect(groupPending(db).single.events, hasLength(5));
+        // 5 entities + the recalculated weekly workforce summary.
+        expect(groupPending(db).single.events, hasLength(6));
         await call('/test/lose-next-ingest-ack');
         expect(await sync.flush(), 0);
-        expect(pendingOutbox(db), hasLength(5));
+        expect(pendingOutbox(db), hasLength(6));
         final committed = await call('/test/inspect');
         expect(committed['expenses'], 1);
         expect(committed['expense_kurus'], '12345');
         expect(committed['transactions'], 1);
         now = now.add(const Duration(minutes: 1));
-        expect(await sync.flush(), 5);
+        expect(await sync.flush(), 6);
         expect(pendingOutbox(db), isEmpty);
         expect(
           (await call('/test/inspect'))['transactions'],
@@ -595,6 +596,32 @@ void main() {
           expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
         }
         expect((await call('/test/inspect'))['session_collector_payments'], 4);
+        // Owner 2026-12-21: an İndirim (percent) order stopped sync with
+        // "Windows order totals mismatch". Half-up like Windows: 33,33 × 50 %.
+        var discounted = 0;
+        store.command('synthetic_discount_order', {}, (s) {
+          final o = newLocalOrder(state: s, source: 'Gel-Al', table: null,
+            cashier: 'Synthetic Employee', staffId: 1,
+            productLines: [{'name': 'Synthetic discounted item', 'price': 33.33, 'qty': 1}]);
+          discounted = o['id'] as int;
+          applyOrderDiscount(o, 50, 'Synthetic indirim', by: 'Synthetic Employee', staffId: 1);
+          expect(orderTotalCents(o), 1666);
+          return {'ok': true};
+        });
+        expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
+        store.command('synthetic_discount_change', {}, (s) {
+          final o = mutableOrder(s, discounted)!;
+          applyOrderDiscount(o, 0, '', by: 'Synthetic Employee', staffId: 1);
+          applyOrderDiscount(o, 10, 'Synthetic indirim iki', by: 'Synthetic Employee', staffId: 1);
+          return {'ok': true};
+        });
+        expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
+        store.command('synthetic_discount_pay', {}, (s) {
+          final o = mutableOrder(s, discounted)!;
+          recordPayment(o, orderDueCents(o), 'Nakit', receivedCents: orderDueCents(o));
+          return {'ok': true};
+        });
+        expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
         final workNow = DateTime.utc(2026, 11, 24, 12);
         final planned = applyPlanCommand(store, {'action': 'plan_save', 'requestId': 'synthetic-plan',
           'date': '2026-11-27', 'start': '22:00', 'end': '06:00', 'breakMinutes': 60, 'repeatWeeks': 1},

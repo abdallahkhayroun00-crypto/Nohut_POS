@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
-import 'overview_metrics.dart' show gelAlReceiptEntries;
+import 'overview_metrics.dart' show localReceiptEntries;
 import 'platform_net.dart' show manualDailySources, validManualSalesDay;
 import 'trendyol_go_readonly.dart';
 
@@ -143,6 +143,22 @@ class _DashboardSalesState extends State<DashboardSales> {
       overrides.add((source, day));
       final i = _channels.indexWhere((c) => c.name == source);
       final date = DateTime.parse(day);
+      // Imported partner reports carry each order's time: place them in
+      // their real hour so the daily chart shows them (owner 2026-12-21).
+      final timed = <_ChannelSale>[];
+      for (final o in asMaps(row['importedOrders'])) {
+        if (o['status'] != 'delivered') continue;
+        final m = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch('${o['time'] ?? ''}');
+        final g = o['grossCents'];
+        if (m == null || g is! int || g < 0) { timed.clear(); break; }
+        timed.add(_ChannelSale(i, g, DateTime.utc(date.year, date.month, date.day,
+          int.parse(m[1]!), int.parse(m[2]!))));
+      }
+      if (timed.isNotEmpty && count == timed.length &&
+          timed.fold<int>(0, (sum, r) => sum + r.amount) == amount) {
+        found.addAll(timed);
+        continue;
+      }
       found.add(_ChannelSale(i, amount, DateTime.utc(date.year, date.month, date.day),
         count: count is int ? count : 0, manual: true, countKnown: count != null));
     }
@@ -164,15 +180,19 @@ class _DashboardSalesState extends State<DashboardSales> {
       if (local == null || (index >= 3 && overrides.contains((source, wallDay(local))))) continue;
       final snapshot = order['platformSnapshot'];
       final amount = index >= 3 && snapshot is Map && snapshot['orderTotal'] != null
-          ? cents(snapshot['orderTotal'])
+          ? (cents(snapshot['orderTotal']) - cents(order['platformCancelledAmount']))
+              .clamp(0, 1 << 52).toInt()
           : orderTotalCents(order);
       if (amount < 0) continue;
-      found.add(_ChannelSale(index, source == 'Gel-Al' ? 0 : amount, local));
+      found.add(_ChannelSale(index, index < 2 ? 0 : amount, local));
     }
-    for (final entry in gelAlReceiptEntries(widget.state)) {
+    // Masa and Gel-Al count only once paid, at the payment time.
+    for (final entry in localReceiptEntries(widget.state)) {
       if (entry.kind != 'Tahsilat' || entry.amount <= 0) continue;
       final local = _turkeyLocal(entry.stamp);
-      if (local != null) found.add(_ChannelSale(1, entry.amount, local, count: 0));
+      if (local != null) {
+        found.add(_ChannelSale(entry.source == 'Masa' ? 0 : 1, entry.amount, local, count: 0));
+      }
     }
     for (final order in tgoOrders(widget.state)) {
       if (!tgoCountsAsSale(order)) continue;
@@ -720,7 +740,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Masa: sipariş açılışı. Gel-Al: tahsilat tarihi. Online: teslim edilmiş gerçek siparişler; '
+                  'Masa ve Gel-Al: ödendiği an (tahsilat tarihi). Online: teslim edilmiş gerçek siparişler; '
                   'manuel günlük ciro varsa o platformun API toplamının yerine geçer. '
                   'Saat bilgisi olmayan manuel toplamlar Saat yok sütununda, haftalık ve aylık '
                   'grafiklerde kendi gününde/ayında gösterilir. Demo verileri dahil değildir.',

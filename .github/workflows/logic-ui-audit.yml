@@ -1,0 +1,53 @@
+name: Nohut isolated logic and UI audit
+on:
+  pull_request:
+    paths:
+      - 'flutter_personel/**'
+      - 'pwa/scripts/logic-ui-audit.cjs'
+      - '.github/workflows/logic-ui-audit.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Flutter packages
+        working-directory: flutter_personel
+        run: flutter pub get
+      - name: Run focused widget and concurrency regressions
+        working-directory: flutter_personel
+        env:
+          NOHUT_RENDER_DIR: ${{ runner.temp }}/nohut-logic-ui/widgets
+        run: |
+          flutter test --reporter expanded test/controller_refresh_race_test.dart test/reservation_logic_ux_audit_test.dart test/owner_date_comparisons_audit_test.dart
+      - name: Build synthetic web entrypoint
+        if: always()
+        working-directory: flutter_personel
+        run: flutter build web -t tool/logic_ui_audit_preview.dart --release --no-web-resources-cdn
+      - name: Install pinned Playwright
+        if: always()
+        working-directory: flutter_desktop/ui-tests
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Browser matrix (actual Flutter web widgets)
+        if: always()
+        working-directory: flutter_desktop/ui-tests
+        env:
+          NODE_PATH: ${{ github.workspace }}/flutter_desktop/ui-tests/node_modules
+        run: node ../../pwa/scripts/logic-ui-audit.cjs ../../flutter_personel/build/web "${{ runner.temp }}/nohut-logic-ui/browser"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nohut-logic-ui-audit-evidence
+          path: ${{ runner.temp }}/nohut-logic-ui/
+          retention-days: 14

@@ -34,7 +34,7 @@ import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'shifts.dart';
-import 'workforce.dart' show applyWorkCommand, applyPlanCommand, WorkforceConflict, OverlapWarning;
+import 'workforce.dart' show applyWorkCommand, applyPlanCommand, submitWeek, WorkforceConflict, OverlapWarning;
 import 'staff_commands.dart';
 import 'trendyol_go_readonly.dart';
 
@@ -85,7 +85,7 @@ class _Route {
 const _routes = <String, _Route>{
   'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
   'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
-  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts'}, ttl: Duration(minutes: 15)),
+  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: Duration(minutes: 15)),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
   'close_order': _Route('orders.release', 'action', actions: {'close'}),
@@ -97,6 +97,11 @@ const _routes = <String, _Route>{
   // Manual workforce operations; cloud admission is a separate review gate.
   'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}),
   'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}),
+  // Owner 2026-12-20 ("full from cloud"): the rest of Mesai/Vardiya.
+  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}),
+  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}),
+  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}),
+  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
@@ -212,9 +217,13 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   final employee = asMaps(state['employees']).where((e) => e['id'] == employeeId && e['active'] == true).firstOrNull;
   if (employeeId is! int || employee == null) return reject('actor_inactive', 'Personel hesabı aktif değil');
 
+  if (route.kind == 'weekSubmit' && payload.keys.any((k) => !const {'action', 'weekStart', 'noWork'}.contains(k))) {
+    return reject('invalid_request', 'Haftalık gönderim içeriği geçersiz');
+  }
   if (route.kind == 'manualWork' || route.kind == 'manualPlan') {
     final allowedKeys = {'action', 'date', 'start', 'end', 'note', 'id', 'expectedUpdatedAt',
-      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap']};
+      if (route.kind == 'manualWork') 'reason',
+      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap', 'fromWeekStart', 'toWeekStart']};
     if (payload.keys.any((k) => !allowedKeys.contains(k)) ||
         (payload['id'] != null && (payload['id'] is! String || payload['expectedUpdatedAt'] is! String))) {
       return reject('invalid_request', 'Manuel kayıt içeriği geçersiz');
@@ -264,6 +273,43 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   return _Checked(type, route, body, employee);
 }
 
+/// Cloud snapshots currently have revision 0 (not a Windows database revision).
+/// Rebase only new/add order commands with explicit table target and server-
+/// checked product prices; never rebase payment or destructive commands.
+Map<String, dynamic> _cloudOrderRevision(PosStore store, Map<String, dynamic> body) {
+  if (body['expectedRevision'] != 0) return body;
+  final lines = body['lines'];
+  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map || l['expectedPriceCents'] is! int || l['customItem'] == true)) return body;
+  if (body['source'] == 'Masa' && (!body.containsKey('expectedTableOrderId') || body['expectedTableOrderId'] != body['orderId'])) return body;
+  if (body['source'] != 'Masa' && body['source'] != 'Gel-Al') return body;
+  return {...body, 'expectedRevision': store.read().revision};
+}
+
+/// Cloud actions on an EXISTING order (payment, split, move, close, edit,
+/// print). The phone cannot know the Windows database revision, so it sends
+/// the order as its cloud snapshot showed it: total, paid and due amounts
+/// (and the table for Masa). Windows runs the action against the current
+/// revision only when that order is still exactly in that state; any other
+/// change in between (another payment, new items, a move) stays a conflict.
+/// Deleting an order is never rebased.
+const _orderPreconditionRoutes = {'record_payment', 'split_bill', 'move_order', 'close_order',
+  'mark_delivered', 'edit_order_line', 'print_payment_receipt'};
+
+Map<String, dynamic> _cloudActionRevision(PosStore store, String type, Map<String, dynamic> body) {
+  final expected = body.remove('expectedOrder');
+  if (body['expectedRevision'] != 0 || !_orderPreconditionRoutes.contains(type)) return body;
+  if (expected is! Map || body['orderId'] is! int) return body;
+  final total = expected['totalCents'], paid = expected['paidCents'], due = expected['dueCents'];
+  if (total is! int || paid is! int || due is! int) return body;
+  final current = store.read();
+  final order = mutableOrder(current.data, body['orderId'] as int);
+  if (order == null) return body;
+  final now = Map<String, dynamic>.from(order);
+  if (orderTotalCents(now) != total || orderPaidCents(now) != paid || orderDueCents(now) != due) return body;
+  if (order['source'] == 'Masa' && expected.containsKey('table') && expected['table'] != order['table']) return body;
+  return {...body, 'expectedRevision': current.revision};
+}
+
 /// Pure decision + execution for one envelope. Never throws for bad input:
 /// every problem becomes a `rejected`/`expired`/`conflict` result. Commands
 /// with external side effects need [executeRemoteCommandAsync].
@@ -282,13 +328,14 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
     final expired = _expiry(envelope, c.route, now);
     if (expired != null) return expired;
     final result = store.withRemoteCommand('${envelope['request_id']}', fingerprint, () => switch (c.route.kind) {
-      'order' => submitStaffOrder(store, body),
+      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body)),
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
           actorName: '${c.employee['name']}', now: now),
       'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
           actorName: '${c.employee['name']}', manager: false, now: now),
+      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: now),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeGeneric' => FinanceSyncServer.managerWrite(store, {
@@ -298,7 +345,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
           'requestId': body['requestId'], 'action': c.type,
           'data': {...body}..remove('requestId')..remove('staffId'),
           'actor': '${c.employee['name'] ?? 'Yönetici'} (Yönetici, bulut)'}),
-      _ => submitStaffAction(store, body),
+      _ => submitStaffAction(store, _cloudActionRevision(store, c.type, body)),
     }, guard: executionGuard);
     return RemoteCommandResult(CommandOutcome.confirmed, 'ok', Map<String, dynamic>.from(result));
   } on WorkforceConflict catch (e) {
@@ -520,3 +567,4 @@ class RemoteCommandWorker {
     return done;
   }
 }
+

@@ -9,6 +9,7 @@ import 'finance_logic.dart';
 import 'market_prices.dart';
 import 'platform_net.dart';
 import 'operations.dart';
+import 'order_ledger.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 
@@ -791,7 +792,7 @@ Future<Uint8List> generateManagementPdf(Json state, ReportPeriod period) async {
     final estimates = deliveryNetEstimates(state, (stamp) {
       final d = DateTime.tryParse(stamp);
       return d != null && istanbulDay(d).startsWith(month) && period.includesStamp(stamp);
-    });
+    }, withDailyDeclarations: true);
     for (final p in financePlatformFigures(state, month)) {
       final a = estimates.firstWhere((e) => e.source == p.source);
       final row = online[p.source]!;
@@ -1060,5 +1061,101 @@ Future<Uint8List> generateManagementPdf(Json state, ReportPeriod period) async {
     note('Avans ikinci kez gider sayılmaz. Hızlı giderlerde ürün miktarı bilinmez. '
       'Sabit giderler mevcut şablonlara dayanır. Yalnızca Windows onaylı kayıtlar dahildir.'),
   ]);
+  return pdf.save();
+}
+
+// ---------------------------------------------------------------- Tüm Siparişler
+
+const _ledgerColors = <String, int>{
+  'Masa': 0xff184C3A, 'Gel-Al': 0xff4D7C6D, 'Trendyol Go': 0xffF27A1A,
+  'Yemeksepeti': 0xffE91E63, 'Migros Yemek': 0xffEF642B,
+};
+
+String _pct(double? v) => v == null ? '—' : '%' + v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1);
+
+/// Branded A4 list of every order in [period] (owner 2026-12-21): summary per
+/// channel, then one coloured row per order with brüt, kesinti % and net.
+Future<Uint8List> generateOrderLedgerPdf(Json state, ReportPeriod period,
+    {String channel = 'Tümü'}) async {
+  period.validate();
+  final normalData = await rootBundle.load('assets/brand/fonts/Barlow-Regular.ttf');
+  final boldData = await rootBundle.load('assets/brand/fonts/Barlow-Bold.ttf');
+  final theme = pw.ThemeData.withFont(
+    base: pw.Font.ttf(normalData.buffer.asByteData(normalData.offsetInBytes, normalData.lengthInBytes)),
+    bold: pw.Font.ttf(boldData.buffer.asByteData(boldData.offsetInBytes, boldData.lengthInBytes)));
+  final all = orderLedger(state, period);
+  final rows = channel == 'Tümü' ? all : all.where((r) => r.channel == channel).toList();
+  final sum = LedgerSummary(rows);
+  final pdf = pw.Document();
+  final periodLabel = period.from == period.to
+      ? _dayName(period.from) : _dayName(period.from) + ' – ' + _dayName(period.to);
+  pw.Widget chip(String c) => pw.Container(
+    padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+    decoration: pw.BoxDecoration(color: PdfColor.fromInt(_ledgerColors[c] ?? 0xff173f33),
+      borderRadius: pw.BorderRadius.circular(4)),
+    child: _text(c, size: 6.4, bold: true, color: PdfColors.white));
+  pw.Widget cell(String v, {bool bold = false, PdfColor? color, pw.TextAlign? align}) =>
+    pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+      child: _text(v, size: 6.8, bold: bold, color: color, align: align));
+  final byChannel = sum.byChannel();
+  final body = <pw.Widget>[
+    pw.Row(children: [
+      _metric('Sipariş', '${sum.orders}', '${sum.cancelled} iptal ayrıca listede'),
+      pw.SizedBox(width: 8),
+      _metric('Brüt', _amount(sum.grossCents), 'Masa/Gel-Al sipariş tutarı · online teslim'),
+      pw.SizedBox(width: 8),
+      _metric('Kesinti', sum.feeKnown ? _amount(sum.feeCents) : 'Eksik oran',
+        'Finans oranları / rapor neti', accent: _coral),
+      pw.SizedBox(width: 8),
+      _metric('Net (tahmini)', _amount(sum.netCents), 'Brüt − kesinti', accent: _green),
+    ]),
+    _section('Kanal özeti'),
+    _table(['Kanal', 'Sipariş', 'Brüt', 'Kesinti', 'Net'], [
+      for (final c in ledgerChannels)
+        if (byChannel[c]!.rows.isNotEmpty)
+          [c, '${byChannel[c]!.orders}', _amount(byChannel[c]!.grossCents),
+            byChannel[c]!.feeKnown ? _amount(byChannel[c]!.feeCents) : '—',
+            _amount(byChannel[c]!.netCents)],
+    ]),
+    _section('Siparişler', detail: '${rows.length} satır · en yeni üstte'),
+    pw.Table(
+      columnWidths: const {
+        0: pw.FixedColumnWidth(58), 1: pw.FixedColumnWidth(62), 2: pw.FixedColumnWidth(52),
+        3: pw.FlexColumnWidth(), 4: pw.FixedColumnWidth(52), 5: pw.FixedColumnWidth(52),
+        6: pw.FixedColumnWidth(34), 7: pw.FixedColumnWidth(52),
+      },
+      border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line, width: .5)),
+      children: [
+        pw.TableRow(decoration: pw.BoxDecoration(color: _forest), children: [
+          for (final h in ['Tarih', 'Kanal', 'No', 'Detay', 'Durum', 'Brüt', 'Kes.', 'Net'])
+            cell(h, bold: true, color: PdfColors.white),
+        ]),
+        for (final (i, r) in rows.indexed) pw.TableRow(
+          decoration: pw.BoxDecoration(color: i.isOdd ? _pale : PdfColors.white),
+          children: [
+            cell(r.day.substring(8) + '.' + r.day.substring(5, 7) + ' ' + r.time),
+            pw.Padding(padding: const pw.EdgeInsets.all(3), child: chip(r.channel)),
+            cell(r.number),
+            cell([
+              if (r.table != null) r.table!,
+              if (r.reservation != null) 'Rezervasyon',
+              if (r.items.isNotEmpty) r.items.take(4).join(', ') + (r.items.length > 4 ? ' +${r.items.length - 4}' : ''),
+              if (r.staff != null && r.staff != 'Atanmamış') r.staff!,
+              if (r.orderCount != 1) '${r.orderCount} sipariş',
+            ].join(' · ')),
+            cell(r.status, color: r.counted ? _ink : _coral),
+            cell(_amount(r.grossCents), align: pw.TextAlign.right),
+            cell(_pct(r.feePercent), align: pw.TextAlign.right, color: _muted),
+            cell(r.netCents == null ? '—' : _amount(r.netCents!), bold: true,
+              align: pw.TextAlign.right, color: r.counted ? _forest : _muted),
+          ]),
+      ]),
+    _notice('Masa ve Gel-Al tutarları sipariş tutarıdır (ödenmemiş olanlar durumda yazar). '
+      'Online siparişlerde kesinti Finans ayarlarındaki oranla, rapor aktarımında net varsa '
+      'raporun netiyle hesaplanır. İptaller sayılmaz. Yönetim amaçlıdır, resmî belge değildir.'),
+  ];
+  _addPages(pdf, theme, title: 'Tüm Siparişler',
+    descriptor: channel == 'Tümü' ? 'Masa · Gel-Al · Trendyol Go · Yemeksepeti · Migros' : channel,
+    period: periodLabel, footer: 'Sipariş listesi · Tahmini net', body: body);
   return pdf.save();
 }

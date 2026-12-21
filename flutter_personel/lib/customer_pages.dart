@@ -57,7 +57,7 @@ class _LoaderState extends State<_Loader> {
         } else if (status == 403) {
           denied = true;
         } else {
-          error = '${body['message'] ?? 'Bilgi alınamadı. Windows bağlantısını kontrol edin.'}';
+          error = '${body['message'] ?? 'Bilgi alınamadı. İnternet bağlantınızı kontrol edin.'}';
         }
       });
     } on Object {

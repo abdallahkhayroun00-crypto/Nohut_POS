@@ -83,10 +83,27 @@ int orderTotalCents(Json order) {
     final cancelled = cents(order['platformCancelledAmount']);
     return (total - cancelled).clamp(0, 1 << 55).toInt();
   }
-  return activeLines(order).fold<int>(0, (sum, row) {
-    final quantity = row['qty'] is num ? (row['qty'] as num).toInt() : 0;
-    return sum + cents(row['price']) * quantity;
-  });
+  return orderGrossCents(order) - orderDiscountCents(order);
+}
+
+/// Sum of the bill's lines before any discount.
+int orderGrossCents(Json order) => activeLines(order).fold<int>(0, (sum, row) {
+      final quantity = row['qty'] is num ? (row['qty'] as num).toInt() : 0;
+      return sum + cents(row['price']) * quantity;
+    });
+
+/// İndirim % on a Masa / Gel-Al bill (owner 2026-12-18): `order.discount`
+/// `{percent, reason, by, at}`; the amount follows the current lines.
+int orderDiscountPercent(Json order) {
+  final d = order['discount'];
+  if (d is! Map || !(order['source'] == 'Masa' || order['source'] == 'Gel-Al')) return 0;
+  final p = d['percent'];
+  return p is int && p > 0 && p <= 100 ? p : 0;
+}
+
+int orderDiscountCents(Json order) {
+  final p = orderDiscountPercent(order);
+  return p == 0 ? 0 : (orderGrossCents(order) * p / 100).round();
 }
 
 int orderPaidCents(Json order) {
@@ -353,7 +370,7 @@ Json newLocalOrder({
   if (source == 'Masa' && (table == null || table < 1 || table > 5)) {
     throw const FormatException('Masa 1–5');
   }
-  if (productLines.isEmpty) throw const FormatException('No products');
+  if (productLines.isEmpty) throw const FormatException('Ürün seçin');
   validateProductLines(productLines);
   validateVisibleProductLines(state, productLines);
   if (source == 'Masa' && activeTable(state, table!) != null) {
@@ -415,7 +432,7 @@ void addOrderBatch(
   String cashier = 'Kasa (PC)',
   int? staffId,
 }) {
-  if (productLines.isEmpty) throw const FormatException('No products');
+  if (productLines.isEmpty) throw const FormatException('Ürün seçin');
   validateProductLines(productLines);
   validateVisibleProductLines(state, productLines);
   final order =
@@ -471,7 +488,7 @@ void recordPayment(
   int? guestId,
 }) {
   if (!['Nakit', 'Kart'].contains(method)) {
-    throw const FormatException('Use bank POS integration for other methods');
+    throw const FormatException('Ödeme yöntemi Nakit veya Kart olmalı');
   }
   if (order['closed'] == true || order['cancelled'] == true) {
     throw const FormatException('Hesap kapalı');
@@ -566,12 +583,13 @@ void closeLocalTable(Json order) {
     throw const FormatException('Terminal sonucu bekleniyor');
   if (order['closed'] == true || order['cancelled'] == true)
     throw const FormatException('Hesap zaten kapalı');
-  if (order['source'] != 'Masa') throw const FormatException('Only tables');
+  if (order['source'] != 'Masa') throw const FormatException('Yalnız masa hesabı kapatılır');
   if (orderDueCents(order) != 0) {
     throw const FormatException('Önce kalan hesabı kapatın');
   }
   order['closed'] = true;
   order['tableReleased'] = true;
+  order['closedAt'] = DateTime.now().toUtc().toIso8601String();
   (order['events'] as List).add('${nowTime()} · Kasa (PC) · Masa kapatıldı');
 }
 
@@ -583,3 +601,4 @@ String formatTry(int amount) {
   );
   return '${amount < 0 ? '-' : ''}$whole,${(absolute % 100).toString().padLeft(2, '0')} ₺';
 }
+

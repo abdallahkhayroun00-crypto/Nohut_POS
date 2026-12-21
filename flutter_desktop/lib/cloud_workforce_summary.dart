@@ -5,9 +5,15 @@
 /// `weekStartOf` functions — never recomputes wages independently in SQL.
 library;
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import 'entity_storage.dart' show jsonEquals;
 import 'finance_logic.dart' show financeRows;
 import 'payroll.dart';
 import 'pos_logic.dart';
+import 'sync_outbox.dart' show OutboxChange;
 import 'workforce.dart';
 
 /// Collects every Monday weekStart that has any shift, plan, submission,
@@ -88,7 +94,13 @@ Json serializeWorkforceSummaries(Json state, {DateTime? now, List<String>? weeks
         'remainingKurus': st['remainingCents'],
         'financialStatus': st['financialStatus'],
         'reviewStatus': st['reviewStatus'],
-        'submissionStatus': st['submission'],
+        // Cloud vocabulary: Taslak / Gönderildi / Çalışmadı. A week edited
+        // after sending is not up to date there, so it reads Taslak.
+        'submissionStatus': switch (st['submission']) {
+          'Gönderildi' => 'Gönderildi',
+          'Çalışma yok' => 'Çalışmadı',
+          _ => 'Taslak',
+        },
         'submittedAt': st['submittedAt'],
         'overdue': st['overdue'] == true,
         'legacy': legacy,
@@ -102,4 +114,53 @@ Json serializeWorkforceSummaries(Json state, {DateTime? now, List<String>? weeks
     'calculated_at': ts.toIso8601String(),
     'rows': rows,
   };
+}
+
+/// State keys the weekly hours / payroll summary is computed from.
+const workforceSummarySources = ['employees', 'shifts', 'shiftPlans', 'timesheetWeeks', 'finance'];
+
+/// Owner 2026-12-21 ("saat and money not calculated" in the cloud app): the
+/// summary was sent only with the first sync, so the cloud kept the 30/11
+/// figures. Every committed change to Mesai, Vardiya, weekly submissions,
+/// employees or payroll now also sends the recalculated summary (same
+/// serializer as the first sync; the cloud keeps the newest revision).
+List<OutboxChange> workforceSummaryChanges(Json previous, Json next, {DateTime? now}) {
+  if (workforceSummarySources.every((k) => jsonEquals(previous[k], next[k]))) return const [];
+  final at = now ?? DateTime.now();
+  final after = serializeWorkforceSummaries(next, now: at);
+  try {
+    final before = serializeWorkforceSummaries(previous, now: at);
+    if (jsonEquals(before['rows'], after['rows'])) return const [];
+  } catch (_) {
+    // An unreadable previous state only means "changed".
+  }
+  return [OutboxChange('workforceSummaries', 'core', 'upsert', after)];
+}
+
+/// sync_state key holding the hash of the last summary rows sent.
+const workforceSummarySentKey = 'workforce_summary_sent_sha256';
+
+String workforceSummaryHash(Json payload) =>
+    sha256.convert(utf8.encode(jsonEncode(payload['rows']))).toString();
+
+/// Like [workforceSummaryChanges], but also compares with the rows last
+/// sent (owner 2026-12-21: after the update the cloud still had 30/11,
+/// because nothing changed the rows since installing). The first write
+/// after an install or upgrade sends the current summary once; afterwards
+/// only real changes are sent. Returns the new hash to store when sent.
+(List<OutboxChange>, String?) workforceSummaryOutbox(Json previous, Json next,
+    {String? lastSent, DateTime? now, bool catchUp = true}) {
+  final at = now ?? DateTime.now();
+  if (lastSent == null && !catchUp) {
+    final changes = workforceSummaryChanges(previous, next, now: at);
+    return (changes, null);
+  }
+  if (lastSent != null &&
+      workforceSummarySources.every((k) => jsonEquals(previous[k], next[k]))) {
+    return (const [], null);
+  }
+  final after = serializeWorkforceSummaries(next, now: at);
+  final hash = workforceSummaryHash(after);
+  if (hash == lastSent) return (const [], null);
+  return ([OutboxChange('workforceSummaries', 'core', 'upsert', after)], hash);
 }

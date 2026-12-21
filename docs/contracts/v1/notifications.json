@@ -68,6 +68,18 @@
       "windowsOnly": false
     },
     {
+      "id": "reservation",
+      "label": "Yeni rezervasyon / misafir değişiklik talebi",
+      "severity": "high",
+      "permission": "tables.view",
+      "clients": [
+        "windows",
+        "personel",
+        "yonetici"
+      ],
+      "windowsOnly": false
+    },
+    {
       "id": "order.status",
       "label": "Sipariş durumu değişti",
       "severity": "low",

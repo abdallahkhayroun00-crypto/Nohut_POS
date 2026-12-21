@@ -16,6 +16,7 @@ import 'cloud_capabilities.dart';
 import 'first_sync_ui.dart' show FirstSyncController;
 import 'windows_vault.dart';
 import 'supabase_agent_transport.dart';
+import 'partner_connection_check.dart';
 import 'partner_credentials.dart';
 import 'receipt_printer.dart';
 import 'receipt_layout.dart';
@@ -357,8 +358,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
            if(widget.secondaryIntegrationPanel!=null) widget.secondaryIntegrationPanel!,
           section(
             'Platform Bağlantıları',
-            'Bağlantı durumları ayrı tutulur. Kayıtlı API anahtarı '
-            'canlı sipariş veya yetki onayı değildir.',
+            'Canlı sipariş durumu ve API erişim testi ayrı gösterilir.',
             [
               ListTile(
                 leading: Icon(
@@ -381,37 +381,35 @@ class _SimpleSettingsState extends State<SimpleSettings> {
                 leading: Icon(Icons.link_off_outlined,
                   color: NohutBrand.gold),
                 title: Text('Yemeksepeti'),
-                subtitle: Text('Canlı sipariş API bağlantısı yok. '
-                  'Yetki ve sipariş endpoints doğrulanmalı.'),
+                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
               ),
               const ListTile(
                 leading: Icon(Icons.link_off_outlined,
                   color: NohutBrand.gold),
                 title: Text('Migros Yemek'),
-                subtitle: Text('Canlı sipariş API bağlantısı yok. '
-                  'Restoran / şube onayı ve gerçek API erişimi gerekli.'),
+                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
               ),
             ],
           ),
           const SizedBox(height: 12),
           section(
             'Platform API Bilgileri',
-            'Şifreli Windows saklama · API bilgilerini paylaşmayın. '
-            'Partner sözleşmesi ve izinler ayrıca doğrulanır.',
+            'Bağlantıyı Test Et ile platformun API yanıtını kontrol edin. '
+            'API bilgileri Windows’ta şifreli saklanır.',
             [
               LayoutBuilder(builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 700;
                 final cards = [
                   _managed('Yemeksepeti', (c) => c.has(CloudProvider.yemeksepeti),
                   PartnerCredentialsCard(
-                    partner: 'Yemeksepeti',
+                    partner: PartnerApi.yemeksepeti,
                     databasePath: widget.store.filePath,
                     portalUrl: onlinePartners['Yemeksepeti']!.url,
-                    documentationUrl: 'https://integration.yemeksepeti.com/en/',
+                    documentationUrl: 'https://developers.deliveryhero.com/documentation/pos.html',
                   )),
                   _managed('Migros Yemek', (c) => c.has(CloudProvider.migrosYemek),
                   PartnerCredentialsCard(
-                    partner: 'Migros Yemek',
+                    partner: PartnerApi.migrosYemek,
                     databasePath: widget.store.filePath,
                     portalUrl: onlinePartners['Migros Yemek']!.url,
                   )),
@@ -543,6 +541,56 @@ class _SimpleSettingsState extends State<SimpleSettings> {
                 const Text(
                   'XP-237B: Önce yazıcının fiş modunda olduğunu doğrulayın. ESC/POS, sayfa uzunluğu sınırını kullanmaz. Etiket modunda seçmeyin.',
                 ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  key: const ValueKey('receipt-split-long'),
+                  contentPadding: EdgeInsets.zero,
+                  value: settings['receiptSplitLong'] != false,
+                  title: const Text('Uzun fişi böl'),
+                  subtitle: Text(
+                    settings['receiptSplitLong'] != false
+                        ? '${settings['receiptMaxPartMm'] ?? ReceiptSplit.defaultMaxPartMm.round()} mm\'den uzun fiş, yazıcı kabul etsin diye art arda 2 veya daha fazla parça halinde yazdırılır. Satırlar kesilmez.'
+                        : 'Kapalı: uzun fiş tek parça gönderilir; yazıcı reddederse çıkmayabilir.',
+                  ),
+                  onChanged: (v) => widget.edit((s) {
+                    (s['settings'] as Map)['receiptSplitLong'] = v;
+                  }),
+                ),
+                if (settings['receiptSplitLong'] != false)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.straighten_outlined),
+                      label: const Text('Parça uzunluğunu değiştir'),
+                      onPressed: () async {
+                        final v = await askFields(
+                          context,
+                          'Uzun fişi böl',
+                          [
+                            (
+                              'En fazla parça uzunluğu (mm)',
+                              '${settings['receiptMaxPartMm'] ?? ReceiptSplit.defaultMaxPartMm.round()}',
+                            ),
+                          ],
+                          validate: (v) {
+                            final mm = double.tryParse(v.first.replaceAll(',', '.'));
+                            if (mm == null ||
+                                !mm.isFinite ||
+                                mm < ReceiptSplit.minMm ||
+                                mm > ReceiptSplit.maxMm) {
+                              return 'Parça uzunluğu 80–1000 mm olmalı';
+                            }
+                            return null;
+                          },
+                        );
+                        if (v != null)
+                          widget.edit((s) {
+                            (s['settings'] as Map)['receiptMaxPartMm'] =
+                                double.parse(v.first.replaceAll(',', '.'));
+                          });
+                      },
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.settings_outlined),
@@ -697,7 +745,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           const ListTile(
             leading: Icon(Icons.receipt_long_outlined),
             title: Text('Trendyol Go sipariş fişi'),
-            subtitle: Text('Sipariş kabul edildiğinde, Masa / Gel-Al fişiyle aynı yazıcıdan ve aynı formatta otomatik yazdırılır (Otomatik Masa / Gel-Al Fişi açıkken).'),
+            subtitle: Text('Sipariş kabul edildiğinde (POS, telefon, Trendyol paneli veya otomatik kabul) Masa / Gel-Al fişiyle aynı yazıcıdan ve aynı formatta bir kez otomatik yazdırılır.'),
           ),
         ],
         if (tab == 'Güvenlik' && widget.accountsPanel != null)

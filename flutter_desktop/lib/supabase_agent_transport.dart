@@ -241,5 +241,68 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     if (r is! Map || r['status'] != 'accepted') throw AgentTransportException('${r is Map ? r['status'] : r}');
   }
 
+  /// Website reservation inbox (`pull`, or a staff decision). The answer
+  /// carries `status`: ok, conflict, stale, reference or denied.
+  Future<Map<String, dynamic>> reservationInbox(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_inbox', {'p_payload': payload});
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return r.cast<String, dynamic>();
+  }
+
+  /// Sends queued guest notifications (Web Push) through the
+  /// `reservation-push` function. Best effort: a failure is retried next tick.
+  /// Guest notification only the POS knows about (arrived / bill closed).
+  Future<String> reservationGuestEvent(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_reservation_guest_event', {'p_payload': payload});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
+  /// Mirror of the restaurant-made bookings (see staffReservationMirror).
+  Future<String> staffReservations(List<Map<String, Object?>> rows,
+      {List<Map<String, Object?>> bills = const []}) async {
+    final r = await _rpc('nohut_agent_staff_reservations', {'p_payload': {'rows': rows, 'bills': bills}});
+    return '${r is Map ? r['status'] : 'invalid'}';
+  }
+
+  Future<void> flushReservationPush() async {
+    HttpClientRequest? request;
+    try {
+      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/reservation-push')).timeout(timeout);
+      request.followRedirects = false;
+      request.headers.set('apikey', credentials.publishableKey);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'action': 'flush', 'token': credentials.token}));
+      final response = await request.close().timeout(timeout);
+      await response.drain<void>();
+    } on TimeoutException {
+      request?.abort();
+    } on IOException {
+      request?.abort();
+    }
+  }
+
+  /// Phones waiting for first approval (username + PIN typed on the phone).
+  Future<List<Map<String, dynamic>>> linkRequests() async {
+    final r = await _rpc('nohut_agent_link_requests', {});
+    if (r is! Map || r['status'] != 'ok' || r['requests'] is! List) {
+      throw const AgentTransportException('invalid_response');
+    }
+    return [for (final x in r['requests'] as List) if (x is Map) x.cast<String, dynamic>()];
+  }
+
+  /// Approves (with a role and optional POS employee) or rejects one phone.
+  Future<String> decideLink(String requestId, {required bool approve, String? role, int? employeeId}) async =>
+      '${(await decideLinkDetail(requestId, approve: approve, role: role, employeeId: employeeId))['status']}';
+
+  /// Same, with the full answer: a Yönetici device approval carries the
+  /// one-time `code` the POS shows (owner 2026-12-20).
+  Future<Map<String, dynamic>> decideLinkDetail(String requestId, {required bool approve, String? role, int? employeeId}) async {
+    final r = await _rpc('nohut_agent_decide_link', {
+      'p_request_id': requestId, 'p_approve': approve,
+      'p_role': role, 'p_pos_employee_id': employeeId,
+    });
+    return r is Map ? r.cast<String, dynamic>() : const {'status': 'invalid'};
+  }
+
   void close() => _client.close(force: true);
 }

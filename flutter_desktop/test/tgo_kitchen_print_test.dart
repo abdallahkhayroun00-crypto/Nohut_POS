@@ -125,6 +125,17 @@ void main() {
     );
   });
 
+  test('a failed Trendyol fiş keeps the printer reason next to Kontrol gerekli', () async {
+    printer.dispose();
+    printer = ReceiptPrinter(store, transport: (_, _) async {
+      throw const FormatException('Yazıcı hatası: Receipt exceeds driver printable area.');
+    });
+    await run({'printerName': 'XP-237B'}, [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
+    final order = tgoOrders(store.read().data).single;
+    expect(order['kitchenPrintState'], 'Kontrol gerekli');
+    expect(order['kitchenPrintError'], 'Yazıcı hatası: Receipt exceeds driver printable area.');
+  });
+
   test('Kabul Et queues the ticket and it prints without any auto switch; payment-only policy still holds it', () async {
     await run({'printerName': 'XP-237B', 'autoPrint': false},
         [{...package(), 'kitchenPrintState': 'Bekliyor'}]);
@@ -149,7 +160,12 @@ void main() {
     final orders = tgoOrders(store.read().data);
     expect(orders.first['kitchenPrintState'], 'Bekliyor');
     expect(orders.last['kitchenPrintState'], 'Kuyruğa gönderildi');
-    expect(queueTgoManualPrint(orders.last, DateTime.utc(2026,12,1)), false);
+    expect(queueTgoManualPrint({...orders.last, 'kitchenPrintState': 'Gönderiliyor'}, DateTime.utc(2026,12,1)), false,
+        reason: 'never while a print is in flight');
+    expect(queueTgoManualPrint(package(status: 'Created'), DateTime.utc(2026,12,1)), false);
+    // Owner 2026-12-17: auto-confirmed orders can be printed again on request.
+    expect(queueTgoManualPrint(orders.last, DateTime.utc(2026,12,1)), true);
+    expect(orders.last['kitchenPrintState'], 'Bekliyor');
     expect(queueTgoManualPrint(package(status: 'Cancelled'), DateTime.utc(2026,12,1)), false);
   });
 

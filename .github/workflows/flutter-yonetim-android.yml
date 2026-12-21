@@ -6,6 +6,10 @@ on:
     paths:
       - 'flutter_personel/**'
       - 'packages/nohut_core/**'
+      - 'supabase/migrations/**'
+      - 'docs/contracts/**'
+      - 'flutter_desktop/lib/cloud_account_link_plan.dart'
+      - 'flutter_desktop/lib/staff_cloud_invite_service.dart'
       - 'flutter_desktop/lib/mobile_pairing.dart'
       - 'flutter_desktop/lib/finance_sync_server.dart'
       - 'flutter_desktop/lib/lan_server.dart'
@@ -14,6 +18,10 @@ on:
     paths:
       - 'flutter_personel/**'
       - 'packages/nohut_core/**'
+      - 'supabase/migrations/**'
+      - 'docs/contracts/**'
+      - 'flutter_desktop/lib/cloud_account_link_plan.dart'
+      - 'flutter_desktop/lib/staff_cloud_invite_service.dart'
       - 'flutter_desktop/lib/mobile_pairing.dart'
       - 'flutter_desktop/lib/finance_sync_server.dart'
       - 'flutter_desktop/lib/lan_server.dart'

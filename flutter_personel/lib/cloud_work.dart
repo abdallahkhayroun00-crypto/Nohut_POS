@@ -1,0 +1,173 @@
+/// Mesai, Vardiya and Performansım in the cloud app (owner 2026-12-20).
+///
+/// The screens were written for the restaurant Wi-Fi `/api/work/*` replies.
+/// In the cloud app there is no Windows address, so those calls reached the
+/// website and got its HTML page ("JSON Parse error: Unrecognized token '<'").
+/// Here the same replies are built from the cloud reads
+/// (`nohut_workforce_own_week`, `nohut_personal_performance_view`) and every
+/// write goes to the Nohut POS as a queued command. The Nohut POS still checks and saves every record.
+library;
+
+import 'cloud_link.dart';
+
+typedef Json = Map<String, dynamic>;
+
+/// Istanbul is UTC+3 all year.
+DateTime _ist(DateTime t) => t.toUtc().add(const Duration(hours: 3));
+String _day(DateTime t) {
+  final i = _ist(t);
+  return '${i.year.toString().padLeft(4, '0')}-${i.month.toString().padLeft(2, '0')}-${i.day.toString().padLeft(2, '0')}';
+}
+String _hm(DateTime t) {
+  final i = _ist(t);
+  return '${i.hour.toString().padLeft(2, '0')}:${i.minute.toString().padLeft(2, '0')}';
+}
+
+int _int(Object? v) => v is num ? v.toInt() : 0;
+
+/// The cloud own-week reply in the LAN `/api/work/week` shape.
+Json cloudWeekToLan(Json r, {String? employeeName}) {
+  final w = r['week'] is Map ? Map<String, dynamic>.from(r['week'] as Map) : <String, dynamic>{};
+  final emp = r['employee'] is Map ? Map<String, dynamic>.from(r['employee'] as Map) : <String, dynamic>{};
+  final status = w['status'] is Map ? Map<String, dynamic>.from(w['status'] as Map) : <String, dynamic>{};
+  final pay = w['pay'] is Map ? Map<String, dynamic>.from(w['pay'] as Map) : null;
+  final name = '${emp['name'] ?? employeeName ?? ''}';
+
+  final plans = <Json>[
+    for (final p in (w['plans'] is List ? w['plans'] as List : const []))
+      if (p is Map) {...Map<String, dynamic>.from(p), 'mine': true, 'employeeName': name},
+  ];
+  final work = <Json>[];
+  for (final x in (w['work'] is List ? w['work'] as List : const [])) {
+    if (x is! Map) continue;
+    final start = DateTime.tryParse('${x['start']}');
+    if (start == null) continue;
+    final end = x['end'] == null ? null : DateTime.tryParse('${x['end']}');
+    final brk = _int(x['breakMinutes']);
+    final span = end == null ? DateTime.now().difference(start).inMinutes : end.difference(start).inMinutes;
+    final voided = x['voided'] == true;
+    work.add({
+      'id': x['id'], 'updatedAt': x['updatedAt'], 'start': x['start'], 'end': x['end'],
+      'source': x['source'], 'breakMinutes': brk, 'note': x['note'], 'voided': voided,
+      'corrections': const [],
+      'date': _day(start), 'from': _hm(start), 'to': end == null ? null : _hm(end),
+      'minutes': span - brk < 0 ? 0 : span - brk,
+      // An open record (only Başlangıç) can be edited to add its Bitiş.
+      'editable': x['source'] == 'manual' && !voided,
+      if (end == null && !voided) 'open': true,
+    });
+  }
+  final submission = '${status['submission'] ?? 'Taslak'}';
+  // Owner 2026-12-21: the server's weekly summary can lag behind the rows
+  // (it was only sent with the first sync), so hours come from the rows
+  // themselves: the same start → end minus break the POS pays from.
+  final closed = work.where((x) => x['voided'] != true && x['open'] != true)
+      .fold<int>(0, (a, x) => a + (x['minutes'] as int));
+  final days = {for (final x in work) if (x['voided'] != true) x['date']}.length;
+  return {
+    'today': r['today'],
+    'self': true,
+    'week': {
+      'weekStart': w['weekStart'],
+      'employee': {'id': emp['id'], 'name': name,
+        'payType': pay?['payType'], 'payRateCents': pay?['rateCents']},
+      'status': {
+        'status': work.isEmpty && submission == 'Taslak' ? 'Çalışma yok' : submission,
+        'submittedAt': status['submittedAt'],
+        'closedMinutes': closed,
+        // Closed records plus an open one running until now.
+        'minutes': closed + work
+            .where((x) => x['open'] == true).fold<int>(0, (a, x) => a + (x['minutes'] as int)),
+        'daysWorked': days,
+      },
+      'plans': plans,
+      'plannedMinutes': _int(status['plannedMinutes']),
+      'work': work,
+      if (pay != null) 'pay': {...pay, 'minutes': closed},
+      'payments': const [],
+    },
+  };
+}
+
+/// Only the fields the cloud queue (and the Nohut POS route) accept.
+/// Owner 2026-12-20 ("full from cloud"): every Mesai/Vardiya write.
+Json? cloudWorkCommand(Json body) {
+  final action = '${body['action'] ?? ''}';
+  String s(Object? v) => v == null ? '' : '$v';
+  Json version() => {'id': '${body['id']}', 'expectedUpdatedAt': s(body['expectedUpdatedAt'])};
+  switch (action) {
+    case 'work_save':
+    case 'plan_save':
+      final plan = action == 'plan_save';
+      return {
+        'action': action,
+        'date': s(body['date']),
+        'start': s(body['start']),
+        'end': s(body['end']),
+        if ('${body['note'] ?? ''}'.isNotEmpty) 'note': '${body['note']}',
+        if (body['id'] != null) ...version(),
+        if (plan) 'dayOff': body['dayOff'] == true,
+        if (plan && body['repeatWeeks'] is int) 'repeatWeeks': body['repeatWeeks'],
+        if (plan && body['confirmOverlap'] == true) 'confirmOverlap': true,
+      };
+    case 'work_void':
+      return {'action': action, ...version(), 'reason': s(body['reason'])};
+    case 'plan_cancel':
+      return {'action': action, ...version()};
+    case 'plan_copy_week':
+      return {'action': action, 'fromWeekStart': s(body['fromWeekStart']), 'toWeekStart': s(body['toWeekStart'])};
+    case 'week_submit':
+      return {'action': action, 'weekStart': s(body['weekStart']), if (body['noWork'] == true) 'noWork': true};
+  }
+  return null;
+}
+
+/// `/api/work/*` answered from the cloud. Same (status, body) contract.
+Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
+    {Map<String, String>? query, Json? body}) async {
+  Json? note(Json r) {
+    if (r['status'] == 'forbidden') return {'message': 'Bu bölüm için yetkiniz yok.'};
+    return null;
+  }
+  switch ((method, path)) {
+    case ('GET', 'week'):
+    case ('GET', 'schedule'):
+      final ws = query?['weekStart'];
+      final r = await cloud.read('nohut_workforce_own_week', {'p_week_start': (ws == null || ws.isEmpty) ? null : ws});
+      final bad = note(r);
+      if (bad != null) return (403, bad);
+      final lan = cloudWeekToLan(r, employeeName: cloud.info?.username);
+      if (path == 'week') return (200, lan);
+      final week = lan['week'] as Json;
+      // The team schedule is not in the cloud yet: one's own plans.
+      return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': week['plans']});
+    case ('GET', 'performance'):
+      final r = await cloud.read('nohut_personal_performance_view', {'p_range': query?['range'] ?? 'day'});
+      final bad = note(r);
+      if (bad != null) return (403, bad);
+      if (r['performance'] is! Map) {
+        return (200, {'message': 'Henüz performans verisi yok. Nohut POS eşitledikten sonra görünür.'});
+      }
+      return (200, {'performance': Map<String, dynamic>.from(r['performance'] as Map)});
+    case ('POST', 'write'):
+      final b = body ?? const {};
+      final command = cloudWorkCommand(b);
+      if (command == null) {
+        return (422, {'error': 'invalid_request', 'message': 'Geçersiz işlem.'});
+      }
+      final id = '${b['requestId'] ?? ''}';
+      if (id.isEmpty) return (422, {'error': 'invalid_request', 'message': 'İstek kimliği eksik.'});
+      final queued = await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
+      // Owner 2026-12-21: a refusal must show, not vanish.
+      final (state, why) = await cloud.waitCommand('${queued['requestId']}');
+      if (state == 'rejected') {
+        return (422, {'error': 'rejected', 'message': 'Nohut POS kaydetmedi: ${why ?? 'işlem reddedildi.'}'});
+      }
+      if (state == 'confirmed') return (200, {'ok': true});
+      return (200, {'ok': true, 'queued': true,
+        'message': 'Nohut POS’a iletildi. Birkaç saniye içinde listede görünür.'});
+    default:
+      return (404, {'message': 'Bu bölüm bulutta henüz yok.'});
+  }
+}
+

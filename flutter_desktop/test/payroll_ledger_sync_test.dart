@@ -29,7 +29,7 @@ void main() {
       reversePayrollPayment(s, {'id': first['id'], 'reason': 'Synthetic correction'}, by: 'Synthetic manager', now: now);
       return {'ok': true};
     });
-    final raw = jsonDecode(pendingOutbox(db).single['payload_json'] as String) as Map;
+    final raw = jsonDecode(pendingOutbox(db).where((e) => e['entity_type'] != 'workforceSummaries').toList().single['payload_json'] as String) as Map;
     expect((raw['payrollPayments'] as List), hasLength(2));
     final ids = CloudIdentityMap(db);
     final rows = serializeFinance(Map<String,dynamic>.from(raw), ids);

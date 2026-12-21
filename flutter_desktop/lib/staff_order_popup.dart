@@ -39,7 +39,7 @@ class StaffOrderPopup extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xffE7F3EA),
+            color: isExtra ? const Color(0xffFBEDCE) : const Color(0xffE7F3EA),
             borderRadius: BorderRadius.circular(14),
           ),
           child: const Icon(Icons.notifications_active_outlined,
@@ -52,7 +52,7 @@ class StaffOrderPopup extends StatelessWidget {
             Text(isExtra ? 'PERSONELDEN EK SİPARİŞ' : 'PERSONELDEN YENİ SİPARİŞ',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17,
                 color: NohutBrand.green)),
-            Text(place, style: const TextStyle(fontSize: 14)),
+            Text(place, style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 22, color: NohutBrand.green)),
           ],
         )),
       ]),
@@ -73,8 +73,14 @@ class StaffOrderPopup extends StatelessWidget {
               if (lines.isEmpty)
                 const Text('Sipariş kaydedildi. Ayrıntılar için açın.'),
               for (final line in lines)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: NohutBrand.cream,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
                   child: Text(
                     '${line['qty'] ?? 1} × ${line['name'] ?? line['productKey'] ?? 'Ürün'}'
                     '${(line['note'] ?? '').toString().trim().isEmpty ? '' : ' · ${line['note']}'}',
