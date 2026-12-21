@@ -49,4 +49,21 @@ void main() {
       expect(find.text('1.355,00 ₺').evaluate().isNotEmpty || find.textContaining('₺').evaluate().isNotEmpty, isTrue);
     });
   }
+
+  testWidgets('a Trendyol order opens with its items while the POS is closed', (t) async {
+    await renderScreen(t, 'cloud-trendyol-detail', MaterialApp(
+      debugShowCheckedModeBanner: false, theme: NohutStyle.theme,
+      home: Scaffold(body: Builder(builder: (c) => Center(child: TextButton(child: const Text('Aç'),
+        onPressed: () => showPlatformOrder(c, {'source': 'Trendyol Go', 'orderNumber': '900112', 'status': 'Created',
+          'totalCents': 31000, 'customerNote': 'Acılı olsun', 'lines': [
+            {'name': 'Falafel Dürüm', 'qty': 2, 'options': ['Büyük'], 'removed': ['Soğan'], 'extras': []},
+            {'name': 'Ayran', 'qty': 1}]}, cloud: true))))),
+    ), size: const Size(412, 800), brightness: Brightness.light);
+    await t.tap(find.text('Aç'));
+    await t.pumpAndSettle();
+    expect(find.text('2 × Falafel Dürüm'), findsOneWidget);
+    expect(find.text('Büyük · Çıkar: Soğan'), findsOneWidget);
+    expect(find.textContaining('laptop'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
 }

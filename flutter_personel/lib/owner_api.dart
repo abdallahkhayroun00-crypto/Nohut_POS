@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
 import 'pos_api.dart';
+import 'trendyol_live.dart' show mergeLiveReviews;
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
 const _financeCloud = {'other_create', 'other_void', 'fixed_save', 'fixed_paid', 'manual_save', 'manual_void',
@@ -297,9 +298,17 @@ class OwnerApi extends NohutApi {
     if (op == 'ownerGoogle' || op == 'ownerMarket' || op == 'ownerPlatformReviews') {
       final kind = switch (op) {
         'ownerGoogle' => 'google_profile', 'ownerMarket' => 'market_prices', _ => 'platform_reviews'};
+      final live = kind == 'platform_reviews' ? c.liveTrendyolReviews() : null;
       final r = await c.read('nohut_owner_projection_view', {'p_kind': kind});
       final status = r['status'];
       if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+      final fromTrendyol = live == null ? null : await live;
+      if (fromTrendyol != null && (status == 'empty' || (status == 'ok' && r['payload'] is Map))) {
+        return mergeLiveReviews(
+            status == 'ok' ? Map<String, dynamic>.from(r['payload'] as Map) : null,
+            [for (final x in fromTrendyol['reviews'] as List) if (x is Map) Map<String, dynamic>.from(x)],
+            fromTrendyol['updatedAt'] as String?);
+      }
       if (status == 'empty') {
         return {'ok': true, 'connected': false, 'empty': true, if (kind == 'market_prices') 'items': const [], if (kind == 'platform_reviews') 'reviews': const []};
       }

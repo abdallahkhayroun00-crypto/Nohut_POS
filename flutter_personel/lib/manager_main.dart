@@ -794,7 +794,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       if(pr?['updatedAt']!=null)Text('Son güncelleme: '+shortTime(pr!['updatedAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
       if(reviewsBusy)const LinearProgressIndicator(),
       if(reviewsError!=null)notice(reviewsError!),
-      if(pr?['empty']==true)notice('Trendyol yorumları henüz gelmedi. Nohut POS açıkken birkaç dakika içinde burada görünür.'),
+      if(pr?['empty']==true)notice('Trendyol yorumları henüz gelmedi. Birkaç dakika içinde burada görünür.'),
       if(all.isNotEmpty)Card(key:const ValueKey('tgo-review-summary'),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
         Container(width:56,height:56,alignment:Alignment.center,
           decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(14)),
@@ -948,8 +948,9 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
       // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
       case 'online':return [
-        OnlineBoard(orders:entries('online'),now:DateTime.now()),
-        notice('Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
+        OnlineBoard(orders:entries('online'),now:DateTime.now(),
+          onTap:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode)),
+        notice(api.cloudMode?'Trendyol Go siparişleri doğrudan Trendyol’dan gelir, Nohut POS kapalıyken de. Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.':'Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
       ];
       case 'reviews':return [
         title('Google yorumları'),...googleContent(),

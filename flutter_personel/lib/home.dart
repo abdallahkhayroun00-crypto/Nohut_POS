@@ -1161,10 +1161,6 @@ class _StaffHomeState extends State<StaffHome> {
     ]);
   }
 
-  static const _tgoNames = {'created': 'Yeni', 'picking': 'Hazırlanıyor', 'invoiced': 'Hazır', 'shipped': 'Yolda'};
-  String _tgoStatus(Json o) =>
-      _tgoNames['${o['status'] ?? ''}'.trim().toLowerCase()] ?? '${o['status'] ?? ''}';
-
   Future<void> _platformAct(Json order, String action) async {
     final error = await c.platformAction({
       'requestId': requestId(),
@@ -1177,53 +1173,8 @@ class _StaffHomeState extends State<StaffHome> {
         ? 'Kabul edildi ✓ Sipariş fişi yazdırılacak.' : 'Hazır olarak işaretlendi ✓'));
   }
 
-  Future<void> _showPlatformOrder(Json order) async {
-    final status = '${order['status'] ?? ''}'.trim().toLowerCase();
-    final canWrite = c.state['tgoCanWrite'] == true && '${order['packageId'] ?? ''}'.isNotEmpty;
-    final lines = rows(order['lines']);
-    await showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (ctx) => SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.78),
-          child: SingleChildScrollView(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Trendyol Go #${order['dailyNumber'] ?? order['orderNumber']}',
-                style: const TextStyle(fontFamily: 'Bree', fontSize: 27)),
-              Text('Platform no: ${order['orderNumber']} · ${_tgoStatus(order)}'),
-              const Divider(height: 22),
-              for (final line in lines)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${line['qty'] ?? 1} × ${line['name'] ?? 'Ürün'}'),
-                ),
-              if ('${order['customerNote'] ?? ''}'.trim().isNotEmpty) Text('Not: ${order['customerNote']}'),
-              const Divider(),
-              Text('Toplam: ${money((order['totalCents'] as num?)?.toInt() ?? 0)}',
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              if (!canWrite)
-                const Padding(
-                  padding: EdgeInsets.only(top: 14),
-                  child: Text('Kabul Et / Hazır şu an laptopta kapalı.')),
-              if (canWrite && status == 'created')
-                Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
-                  key: const ValueKey('tgo-accept'),
-                  onPressed: () { Navigator.pop(ctx); _platformAct(order, 'accept'); },
-                  icon: const Icon(Icons.check), label: const Text('Kabul Et'))),
-              if (canWrite && status == 'picking')
-                Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
-                  key: const ValueKey('tgo-ready'),
-                  onPressed: () { Navigator.pop(ctx); _platformAct(order, 'ready'); },
-                  icon: const Icon(Icons.done_all), label: const Text('Hazır'))),
-            ],
-          )),
-        ),
-      )),
-    );
-  }
+  Future<void> _showPlatformOrder(Json order) => showPlatformOrder(context, order,
+      canWrite: c.state['tgoCanWrite'] == true, cloud: _cloud, onAct: (action) => _platformAct(order, action));
 
   Widget _settingsPage({required bool hasDrafts}) {
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
