@@ -58,6 +58,11 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
     });
   }
   final submission = '${status['submission'] ?? 'Taslak'}';
+  // Owner 2026-12-21: the server's weekly summary can lag behind the rows
+  // (it was only sent with the first sync), so hours come from the rows
+  // themselves: the same start → end minus break the POS pays from.
+  final closed = work.where((x) => x['voided'] != true && x['open'] != true)
+      .fold<int>(0, (a, x) => a + (x['minutes'] as int));
   final days = {for (final x in work) if (x['voided'] != true) x['date']}.length;
   return {
     'today': r['today'],
@@ -69,16 +74,16 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'status': {
         'status': work.isEmpty && submission == 'Taslak' ? 'Çalışma yok' : submission,
         'submittedAt': status['submittedAt'],
-        'closedMinutes': _int(status['workedMinutes']),
-        // The server counts closed records only; an open one runs until now.
-        'minutes': _int(status['workedMinutes']) + work
+        'closedMinutes': closed,
+        // Closed records plus an open one running until now.
+        'minutes': closed + work
             .where((x) => x['open'] == true).fold<int>(0, (a, x) => a + (x['minutes'] as int)),
         'daysWorked': days,
       },
       'plans': plans,
       'plannedMinutes': _int(status['plannedMinutes']),
       'work': work,
-      if (pay != null) 'pay': {...pay, 'minutes': _int(status['workedMinutes'])},
+      if (pay != null) 'pay': {...pay, 'minutes': closed},
       'payments': const [],
     },
   };

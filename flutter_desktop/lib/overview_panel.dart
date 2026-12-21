@@ -6,6 +6,7 @@ import 'dashboard_sales.dart';
 import 'overview_metrics.dart';
 import 'platform_net.dart';
 import 'pos_logic.dart';
+import 'staff_stats.dart';
 import 'work_import.dart' show WorkRecordsDialog;
 import 'workforce.dart';
 
@@ -146,6 +147,10 @@ class OverviewPanel extends StatelessWidget {
           onOpen: onEdit == null ? null : (employee) => showDialog<void>(
             context: context, builder: (_) => WorkRecordsDialog(
               read: read ?? () => state, employee: employee, edit: onEdit!))),
+        const SizedBox(height: 12),
+        const _SectionLabel('Personel Özeti · Saat ve Ücret'),
+        const SizedBox(height: 8),
+        StaffStatsPanel(state: state, businessDay: businessDay),
         const SizedBox(height: 12),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
