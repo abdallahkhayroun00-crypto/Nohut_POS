@@ -96,7 +96,7 @@ void main() {
       {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990},
     ]}, 'platformReviews': [
       {'platform': 'trendyol_go', 'reviewId': 't-1', 'createdAt': '2026-12-21T10:00:00.000Z',
-        'rating': {'average': 9, 'flavor': 9}, 'comment': 'Lezzetli', 'products': ['Falafel Dürüm']},
+        'rating': {'average': 45, 'flavor': 45}, 'comment': 'Lezzetli', 'products': ['Falafel Dürüm']},
     ]};
     final r = CloudProjectionReporter(
       state: () => (data: data, revision: 3), clock: () => clock,
@@ -119,7 +119,7 @@ void main() {
   test('platform reviews payload: same rows as Geri Bildirimler, no identity fields', () {
     final p = platformReviewsPayload({'platformReviews': [
       {'platform': 'trendyol_go', 'reviewId': 't-1', 'createdAt': '2026-12-21T10:00:00.000Z', 'orderNumber': '123',
-        'rating': {'average': 9, 'flavor': 9}, 'comment': 'Lezzetli', 'products': ['Falafel'],
+        'rating': {'average': 45, 'flavor': 45}, 'comment': 'Lezzetli', 'products': ['Falafel'],
         'reply': {'text': 'Teşekkürler', 'status': 'APPROVED'}},
     ]}, 4, now);
     final r = (p['reviews'] as List).single as Map;

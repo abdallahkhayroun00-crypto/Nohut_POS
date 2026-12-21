@@ -777,8 +777,10 @@ class _OwnerHomeState extends State<OwnerHome> {
     final pr=platformReviews;
     final all=rows(pr?['reviews']);
     num? score(Object? v)=>v is num?v:null;
-    // average is out of 10 on Trendyol; stars = round(average / 2).
-    int starsOf(Json r){final a=score(r['average']);return a==null?0:(a/2).round().clamp(0,5);}
+    // Every score is in tenths of a star (45 = 4,5 ★), as on the Windows page;
+    // same whole-star bucket as its distribution.
+    int starsOf(Json r){final a=score(r['average']);return a==null?0:((a.toInt()+5)~/10).clamp(1,5);}
+    String star(Object? v)=>((v as num)/10).toStringAsFixed(1);
     final shown=reviewStarFilter==0?all:all.where((r)=>starsOf(r)==reviewStarFilter).toList();
     final avg=score(pr?['average10']);
     String replyLabel(Object? s)=>switch('$s'){
@@ -795,10 +797,10 @@ class _OwnerHomeState extends State<OwnerHome> {
       if(all.isNotEmpty)Card(key:const ValueKey('tgo-review-summary'),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
         Container(width:56,height:56,alignment:Alignment.center,
           decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(14)),
-          child:Text(avg==null?'—':avg.toStringAsFixed(1),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
+          child:Text(avg==null?'—':star(avg),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Trendyol Go · 10 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
+          const Text('Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
           const SizedBox(height:4),
           Text('${pr?['total']??all.length} yorum · ${pr?['waiting']??0} yanıt bekliyor · ${pr?['unread']??0} okunmamış',
             style:TextStyle(color:nc.muted)),
@@ -820,8 +822,8 @@ class _OwnerHomeState extends State<OwnerHome> {
             Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
           ]),
           if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
-            child:Text([if(r['flavor']!=null)'Lezzet ${r['flavor']}',if(r['service']!=null)'Servis ${r['service']}',
-              if(r['delivery']!=null)'Teslimat ${r['delivery']}'].join(' · '),style:TextStyle(color:nc.muted,fontSize:12.5))),
+            child:Text([if(r['flavor']!=null)'Lezzet ${star(r['flavor'])}',if(r['service']!=null)'Servis ${star(r['service'])}',
+              if(r['delivery']!=null)'Teslimat ${star(r['delivery'])}'].join(' · '),style:TextStyle(color:nc.muted,fontSize:12.5))),
           if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6),child:Text('${r['comment']}')),
           if(r['products'] is List&&(r['products'] as List).isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),
             child:Text((r['products'] as List).join(', '),style:TextStyle(color:nc.muted,fontSize:12.5))),
