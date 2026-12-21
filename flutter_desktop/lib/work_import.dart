@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
 import 'brand.dart';
+import 'finance_sync_server.dart' show FinanceSyncServer;
 import 'platform_statement.dart' show statementCsvRows;
 import 'platform_statement_ui.dart' show decodeReportBytes;
 import 'pos_logic.dart';
@@ -14,6 +15,15 @@ import 'workforce.dart';
 /// the hours become manual Mesai rows, each with an audit entry naming the
 /// manager import. Only hours are read: totals, wages and payments in the
 /// message are ignored. Existing records are never overwritten.
+
+/// Owner-linked employee ids from the Windows accounts (set at startup).
+/// Cloud audit entries must name a real employee: the Windows POS opens as
+/// the owner, so the owner's profile is the manager behind every import,
+/// correction and void (Supabase refused byId null, 2026-12-21).
+List<int> Function() windowsOwnerEmployeeIds = () => const [];
+
+int windowsManagerId(Json state) =>
+    FinanceSyncServer.owner(state, ownerIds: windowsOwnerEmployeeIds())['id'] as int;
 
 const _weekdays = {
   'pazartesi': 0, 'pzt': 0, 'sali': 1, 'carsamba': 2, 'crs': 2,
@@ -173,9 +183,10 @@ List<WorkImportRow> planWorkImport(Json state, int employeeId,
 /// duplicates, future and identical lines are left untouched. Returns how
 /// many records changed.
 int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
-    {required String by, DateTime? now}) {
+    {required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final stamp = clock.toIso8601String();
+  final actor = byId ?? windowsManagerId(state);
   final emp = asMaps(state['employees']).firstWhere((e) => e['id'] == employeeId,
       orElse: () => throw const FormatException('Personel bulunamadı'));
   final shifts = (state['shifts'] ??= <dynamic>[]) as List;
@@ -197,11 +208,9 @@ int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
         'employeeId': employeeId, 'employeeName': emp['name'],
         ...after, 'note': 'Yönetici aktarımı', 'source': 'manual',
         'createdAt': stamp, 'updatedAt': stamp,
-        'corrections': [
-          {'at': stamp, 'byId': null, 'by': by,
-            'before': {'start': null, 'end': null, 'breakMinutes': null},
-            'after': after, 'reason': reason},
-        ],
+        // A new record is not a change of hours: like a staff entry it
+        // starts with no corrections; the note names the import.
+        'corrections': <dynamic>[],
       });
       changed++;
     } else if (r.action == WorkImportAction.close) {
@@ -210,12 +219,12 @@ int applyWorkImport(Json state, int employeeId, List<WorkImportRow> rows,
       if (s['end'] != null || s['voided'] == true) {
         throw const FormatException('Kayıtlar değişti. Mesajı yeniden okuyun.');
       }
-      final before = {'start': s['start'], 'end': null, 'breakMinutes': s['breakMinutes']};
+      final before = {'start': s['start'], 'end': null, if (s['breakMinutes'] is int) 'breakMinutes': s['breakMinutes']};
       s['end'] = r.end.toIso8601String();
       if (s.containsKey('updatedAt')) s['updatedAt'] = bumpVersion(s['updatedAt'], clock);
-      ((s['corrections'] ??= <dynamic>[]) as List).add({'at': stamp, 'byId': null,
+      ((s['corrections'] ??= <dynamic>[]) as List).add({'at': stamp, 'byId': actor,
         'by': by, 'before': before,
-        'after': {'start': s['start'], 'end': s['end'], 'breakMinutes': s['breakMinutes']},
+        'after': {'start': s['start'], 'end': s['end'], if (s['breakMinutes'] is int) 'breakMinutes': s['breakMinutes']},
         'reason': reason});
       changed++;
     }
@@ -437,10 +446,11 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
 void managerCorrectWork(Json state, {required String shiftId,
     required String expectedUpdatedAt, required String date,
     required String start, required String end, required String reason,
-    required String by, DateTime? now}) {
+    required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final why = reason.trim();
   if (why.isEmpty || why.length > 200) throw const FormatException('Düzeltme nedeni gerekli');
+  final actor = byId ?? windowsManagerId(state);
   final hm = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
   if (!isCalendarDay(date) || !hm.hasMatch(start) || !hm.hasMatch(end)) {
     throw const FormatException('Tarih ve saat gerekli (SS:DD)');
@@ -467,34 +477,36 @@ void managerCorrectWork(Json state, {required String shiftId,
   if (brk is int && b.difference(a).inMinutes <= brk) {
     throw const FormatException('Çalışma süresi moladan uzun olmalı');
   }
-  final before = {'start': r['start'], 'end': r['end'], 'breakMinutes': brk};
+  final before = {'start': r['start'], 'end': r['end'], if (brk is int) 'breakMinutes': brk};
   r['start'] = a.toIso8601String();
   r['end'] = b.toIso8601String();
   r['updatedAt'] = bumpVersion(r['updatedAt'], clock);
   ((r['corrections'] ??= <dynamic>[]) as List).add({'at': clock.toIso8601String(),
-    'byId': null, 'by': by, 'before': before,
-    'after': {'start': r['start'], 'end': r['end'], 'breakMinutes': brk},
+    'byId': actor, 'by': by, 'before': before,
+    'after': {'start': r['start'], 'end': r['end'], if (brk is int) 'breakMinutes': brk},
     'reason': 'Yönetici düzeltmesi: $why'});
 }
 
 void managerVoidWork(Json state, {required String shiftId,
     required String expectedUpdatedAt, required String reason,
-    required String by, DateTime? now}) {
+    required String by, int? byId, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();
   final why = reason.trim();
   if (why.isEmpty || why.length > 200) throw const FormatException('İptal nedeni gerekli');
+  final actor = byId ?? windowsManagerId(state);
   final r = ((state['shifts'] ?? const []) as List).cast<Map>()
       .where((x) => x['id'] == shiftId).firstOrNull;
   if (r == null || r['voided'] == true) throw const FormatException('Mesai kaydı bulunamadı');
   if ('${r['updatedAt']}' != expectedUpdatedAt) {
     throw const FormatException('Kayıt değişti. Yeniden açın.');
   }
-  final before = {'start': r['start'], 'end': r['end'], 'breakMinutes': r['breakMinutes']};
+  final before = {'start': r['start'], 'end': r['end'], if (r['breakMinutes'] is int) 'breakMinutes': r['breakMinutes']};
   r..['voided'] = true..['voidedAt'] = clock.toIso8601String()
     ..['voidReason'] = why..['updatedAt'] = bumpVersion(r['updatedAt'], clock);
   ((r['corrections'] ??= <dynamic>[]) as List).add({'at': clock.toIso8601String(),
-    'byId': null, 'by': by, 'before': before, 'after': before,
-    'reason': 'Yönetici iptali: $why'});
+    'byId': actor, 'by': by, 'before': before, 'after': before,
+    // The cloud requires the last entry of a void to be 'İptal: <reason>'.
+    'reason': 'İptal: $why'});
 }
 
 /// The employee's Mesai records (last 120 days), newest first, with
@@ -599,6 +611,136 @@ class _WorkRecordsDialogState extends State<WorkRecordsDialog> {
             ])),
         ])),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kapat'))],
+    );
+  }
+}
+
+/// One Mesai CSV for the whole team: rows go to the employee named in the
+/// Personel column. Unknown names are listed and never added.
+class TeamWorkImportDialog extends StatefulWidget {
+  const TeamWorkImportDialog({super.key, required this.state, required this.edit,
+      this.pickFile, this.now});
+  final Json state;
+  final bool Function(void Function(Json) change) edit;
+  /// Test seam: returns the CSV text, or null when cancelled.
+  final Future<String?> Function()? pickFile;
+  final DateTime? now;
+  @override
+  State<TeamWorkImportDialog> createState() => _TeamWorkImportDialogState();
+}
+
+class _TeamWorkImportDialogState extends State<TeamWorkImportDialog> {
+  Map<Json, List<WorkImportRow>>? plans;
+  List<String> unknown = const [];
+  String? error;
+
+  DateTime get _now => (widget.now ?? DateTime.now()).toUtc();
+
+  Future<void> pick() async {
+    setState(() { error = null; plans = null; unknown = const []; });
+    String? text;
+    if (widget.pickFile != null) {
+      text = await widget.pickFile!();
+    } else {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'CSV', extensions: ['csv', 'txt'])]);
+      if (file == null) return;
+      if (await file.length() > 2000000) {
+        setState(() => error = 'Dosya çok büyük.');
+        return;
+      }
+      text = decodeReportBytes(await file.readAsBytes());
+    }
+    if (text == null) return;
+    try {
+      final people = asMaps(widget.state['employees']);
+      final found = <Json, List<WorkImportRow>>{};
+      for (final e in people) {
+        final r = parseWorkCsv(text, employeeName: '${e['name']}');
+        if (r == null) {
+          setState(() => error = 'Dosya Mesai CSV değil (Personel, Tarih, Başlangıç, Bitiş).');
+          return;
+        }
+        if (r.message.lines.isNotEmpty) {
+          found[e] = planWorkImport(widget.state, e['id'] as int, r.message, '2000-01-03', now: _now);
+        }
+      }
+      final records = statementCsvRows(text.replaceFirst('\uFEFF', ''));
+      final nameCol = records.first.map((h) => _fold(h).replaceAll(RegExp(r'[^a-z]'), '')).toList().indexOf('personel');
+      final known = people.map((e) => _fold('${e['name']}'.trim())).toSet();
+      final missing = <String>{
+        for (final row in records.skip(1))
+          if (nameCol >= 0 && nameCol < row.length && row[nameCol].trim().isNotEmpty &&
+              !known.contains(_fold(row[nameCol].trim()))) row[nameCol].trim(),
+      };
+      if (nameCol < 0) {
+        setState(() => error = 'Dosyada "Personel" sütunu yok. Tek kişi için personelin yanındaki Mesai Aktar\'ı kullanın.');
+        return;
+      }
+      setState(() { plans = found; unknown = missing.toList()..sort(); });
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = plans ?? const <Json, List<WorkImportRow>>{};
+    bool adds(WorkImportRow r) => r.action == WorkImportAction.add || r.action == WorkImportAction.close;
+    final total = p.values.expand((rows) => rows).where(adds).length;
+    return AlertDialog(
+      title: const Text('Ekip Mesai Aktar (CSV)'),
+      content: SizedBox(width: 600, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Tek dosyada birden fazla personel olabilir: her satır "Personel" sütunundaki kişiye eklenir. Mevcut kayıtlar değiştirilmez; çakışan, aynı saatte başka güne kayıtlı veya gelecek saatler eklenmez.',
+            style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(key: const ValueKey('team-work-pick'), onPressed: pick,
+            icon: const Icon(Icons.folder_open_outlined), label: const Text('Mesai CSV Dosyası Seç')),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(error!, key: const ValueKey('team-work-error'),
+              style: const TextStyle(color: Color(0xffB3261E)))),
+          if (unknown.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text('POS\'ta bulunamayan isim: ${unknown.join(', ')} · bu satırlar eklenmez.',
+              key: const ValueKey('team-work-unknown'),
+              style: const TextStyle(color: Color(0xffB3261E)))),
+          for (final e in p.keys) ...[
+            const SizedBox(height: 10),
+            Text('${e['name']} · ${p[e]!.where(adds).length} eklenecek · '
+              '${p[e]!.where((r) => !adds(r)).length} atlanacak',
+              key: ValueKey('team-work-person-${e['id']}'),
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            for (final r in p[e]!) Text(
+              '${_dayNames[r.line.weekday]} ${r.date} · ${r.line.start}–${r.line.end} (${_hm(r.minutes)}) · ${switch (r.action) {
+                WorkImportAction.add => 'Eklenecek',
+                WorkImportAction.close => 'Açık kayıt kapatılacak',
+                WorkImportAction.same => 'Zaten kayıtlı',
+                WorkImportAction.conflict => 'Çakışıyor · eklenmez',
+                WorkImportAction.shifted => 'Aynı saat başka gün kayıtlı · eklenmez',
+                WorkImportAction.future => 'Gelecek saat · eklenmez',
+                WorkImportAction.duplicate => 'Dosyada iki kez · eklenmez',
+              }}',
+              style: TextStyle(fontSize: 12, color: adds(r) ? NohutBrand.green : NohutBrand.muted)),
+          ],
+        ],
+      ))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('team-work-apply'),
+          onPressed: total == 0 ? null : () {
+            final ok = widget.edit((s) {
+              for (final e in p.keys) {
+                applyWorkImport(s, e['id'] as int, p[e]!, by: 'Yönetici (Windows POS)', now: _now);
+              }
+            });
+            if (ok && mounted) {
+              Navigator.pop(context);
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+                content: Text('$total mesai kaydı eklendi.')));
+            }
+          }, child: Text(total == 0 ? 'Eklenecek kayıt yok' : '$total Kaydı Ekle')),
+      ],
     );
   }
 }

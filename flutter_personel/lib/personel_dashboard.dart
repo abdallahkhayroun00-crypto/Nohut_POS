@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'my_work_stats.dart';
 import 'performance_page.dart';
 import 'pos_api.dart';
 import 'style.dart';
@@ -202,6 +203,10 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       Text('HIZLI İŞLEMLER', style: _label(context)),
       const SizedBox(height: 8),
       _tiles(context, width, [..._service, if (_canWork) ..._work]),
+      if (_canWork && week != null && today != null && today!.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(2)),
+      ],
       if (_canWork) ...[const SizedBox(height: 12), _performanceCard(context)],
       const SizedBox(height: 16),
       Text('RESTORAN', style: _label(context)),

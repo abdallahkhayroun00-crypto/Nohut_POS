@@ -8,6 +8,7 @@ import 'package:path/path.dart' as paths;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'entity_storage.dart';
+import 'cloud_workforce_summary.dart' show workforceSummaryChanges;
 import 'sync_outbox.dart';
 import 'pos_logic.dart';
 import 'operations.dart';
@@ -267,7 +268,7 @@ class PosStore extends ChangeNotifier {
     preparePaymentLedgerSync(_cache!,next,stamp,cashIdentities:outboxEnabled(_db));
     debugWriteObserver?.call(next);
     final changes = outboxEnabled(_db)
-        ? collectOutboxChanges(_cache!, next)
+        ? [...collectOutboxChanges(_cache!, next), ...workforceSummaryChanges(_cache!, next)]
         : const <OutboxChange>[];
     final (cached, _) = writeNormalizedState(
       _db, _cache, next, revision: revision, updatedAt: stamp);

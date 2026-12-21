@@ -29,7 +29,8 @@ class ImportedStatementArchive extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final q = query.toLowerCase();
-    final rows = importedPlatformOrders(state, source).where((entry) {
+    List<({String day, String stamp, Json row})> pick(bool history) =>
+        importedPlatformOrders(state, source).where((entry) {
       final day = entry.day;
       if (!history && day != businessDay) return false;
       // Geçmiş shows every imported order (today included), newest first.
@@ -41,6 +42,13 @@ class ImportedStatementArchive extends StatelessWidget {
       return '${entry.row['id']}'.toLowerCase().contains(q) ||
           importedOrderProducts(entry.row).toLowerCase().contains(q);
     }).toList();
+    // Owner 2026-12-21: these platforms send no live orders, so an empty
+    // "Bugün" must not hide the imported history: show all of it instead.
+    var rows = pick(history);
+    final showAll = !history && rows.isEmpty && q.isEmpty &&
+        importedPlatformOrders(state, source).isNotEmpty;
+    if (showAll) rows = pick(true);
+    final all = history || showAll;
     final delivered = rows.where((r) => r.row['status'] == 'delivered').toList();
     final gross = delivered.fold<int>(0, (sum, r) => sum + (r.row['grossCents'] as int));
     final nets = delivered.map((r) => importedOrderNet(state, source, r.day, r.row)).toList();
@@ -96,7 +104,7 @@ class ImportedStatementArchive extends StatelessWidget {
               ? 'Migros kuryesiyle teslim. Net, Finans\'taki Migros Yemek kesinti oranıyla hesaplanır.'
               : 'Yemeksepeti kuryesi: rapordaki Tahmini Kazanç. Kendi kuryemiz (Restoran Teslimatlı): Finans\'taki Yemeksepeti oranı.',
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
-          if (history && months.length > 1) ...[
+          if (all && months.length > 1) ...[
             const SizedBox(height: 6),
             for (final m in (months.keys.toList()..sort((a, b) => b.compareTo(a))))
               Text('$m · ${months[m]!.$3} sipariş · Brüt ${formatTry(months[m]!.$1)}'
@@ -104,8 +112,9 @@ class ImportedStatementArchive extends StatelessWidget {
                 key: ValueKey('archive-month-$source-$m'),
                 style: const TextStyle(fontSize: 12)),
           ],
-          if (!history && rows.isEmpty && last != null)
-            const Text('Bugün aktarılan sipariş yok. Tüm siparişler Geçmiş sekmesinde.',
+          if (showAll)
+            const Text('Bugün aktarılan sipariş yok · tüm aktarılan siparişler gösteriliyor.',
+              key: ValueKey('archive-show-all'),
               style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
           Text(last == null
               ? 'Henüz rapor aktarılmadı. $source partner panelinden sipariş raporunu CSV olarak indirip buradan seçin.'

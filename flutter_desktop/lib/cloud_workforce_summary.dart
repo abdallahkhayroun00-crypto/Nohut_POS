@@ -5,9 +5,11 @@
 /// `weekStartOf` functions — never recomputes wages independently in SQL.
 library;
 
+import 'entity_storage.dart' show jsonEquals;
 import 'finance_logic.dart' show financeRows;
 import 'payroll.dart';
 import 'pos_logic.dart';
+import 'sync_outbox.dart' show OutboxChange;
 import 'workforce.dart';
 
 /// Collects every Monday weekStart that has any shift, plan, submission,
@@ -88,7 +90,13 @@ Json serializeWorkforceSummaries(Json state, {DateTime? now, List<String>? weeks
         'remainingKurus': st['remainingCents'],
         'financialStatus': st['financialStatus'],
         'reviewStatus': st['reviewStatus'],
-        'submissionStatus': st['submission'],
+        // Cloud vocabulary: Taslak / Gönderildi / Çalışmadı. A week edited
+        // after sending is not up to date there, so it reads Taslak.
+        'submissionStatus': switch (st['submission']) {
+          'Gönderildi' => 'Gönderildi',
+          'Çalışma yok' => 'Çalışmadı',
+          _ => 'Taslak',
+        },
         'submittedAt': st['submittedAt'],
         'overdue': st['overdue'] == true,
         'legacy': legacy,
@@ -102,4 +110,25 @@ Json serializeWorkforceSummaries(Json state, {DateTime? now, List<String>? weeks
     'calculated_at': ts.toIso8601String(),
     'rows': rows,
   };
+}
+
+/// State keys the weekly hours / payroll summary is computed from.
+const workforceSummarySources = ['employees', 'shifts', 'shiftPlans', 'timesheetWeeks', 'finance'];
+
+/// Owner 2026-12-21 ("saat and money not calculated" in the cloud app): the
+/// summary was sent only with the first sync, so the cloud kept the 30/11
+/// figures. Every committed change to Mesai, Vardiya, weekly submissions,
+/// employees or payroll now also sends the recalculated summary (same
+/// serializer as the first sync; the cloud keeps the newest revision).
+List<OutboxChange> workforceSummaryChanges(Json previous, Json next, {DateTime? now}) {
+  if (workforceSummarySources.every((k) => jsonEquals(previous[k], next[k]))) return const [];
+  final at = now ?? DateTime.now();
+  final after = serializeWorkforceSummaries(next, now: at);
+  try {
+    final before = serializeWorkforceSummaries(previous, now: at);
+    if (jsonEquals(before['rows'], after['rows'])) return const [];
+  } catch (_) {
+    // An unreadable previous state only means "changed".
+  }
+  return [OutboxChange('workforceSummaries', 'core', 'upsert', after)];
 }

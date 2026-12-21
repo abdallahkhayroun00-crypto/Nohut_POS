@@ -26,7 +26,7 @@ void main() {
     setEmployeeRate(next.data, employeeId: 2, payType: 'Saatlik', rateCents: 12000,
         effectiveFrom: '2026-11-25', by: 'Synthetic manager', now: DateTime.utc(2026, 11, 24));
     expect(store.replace(next.data, next.revision).ok, true);
-    final event = pendingOutbox(db).single;
+    final event = pendingOutbox(db).where((e) => e['entity_type'] != 'workforceSummaries').toList().single;
     expect(event['entity_type'], 'employees');
     final rows = jsonDecode(event['payload_json'] as String) as List;
     expect(rows.first['payrollEligible'], false);

@@ -4,6 +4,7 @@
 /// correction, and the server alone decides whose week this is.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -27,6 +28,17 @@ class WorkFormat {
     final d = parse(day);
     return '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
   }
+  static bool isOpen(Json x) => x['voided'] != true && x['to'] == null && x['start'] != null;
+
+  /// Minutes of an open record so far (Istanbul now − start − break).
+  static int liveMinutes(Json x, [DateTime? now]) {
+    final start = DateTime.tryParse('${x['start']}');
+    if (start == null) return 0;
+    final m = (now ?? DateTime.now()).toUtc().difference(start.toUtc()).inMinutes -
+        ((x['breakMinutes'] as int?) ?? 0);
+    return m < 0 ? 0 : m;
+  }
+
   static String hours(Object? minutes) {
     final m = minutes is int ? minutes : 0;
     return '${m ~/ 60} sa${m % 60 == 0 ? '' : ' ${m % 60} dk'}';
@@ -68,10 +80,22 @@ class _WorkPageState extends State<WorkPage> {
   Json get week => Map<String, dynamic>.from(data!['week'] as Map);
   String get today => '${data!['today']}';
 
+  Timer? _tick;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // Owner 2026-12-21: an open Mesai (only Başlangıç) counts up live.
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && data != null && rows(week['work']).any(WorkFormat.isOpen)) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -219,8 +243,18 @@ class _WeekHeader extends StatelessWidget {
   final String weekStart;
   final bool loading;
   final VoidCallback onPrev, onNext;
+  // Owner 2026-12-21: swipe the week bar left/right to move between weeks
+  // (the page body keeps its own swipe for the Mesai/Vardiya/Maaş tabs).
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => GestureDetector(
+    key: const ValueKey('work-week-swipe'),
+    behavior: HitTestBehavior.opaque,
+    onHorizontalDragEnd: loading ? null : (d) {
+      final v = d.primaryVelocity ?? 0;
+      if (v > 200) onPrev();
+      if (v < -200) onNext();
+    },
+    child: Material(
     color: context.nohut.card,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -231,7 +265,7 @@ class _WeekHeader extends StatelessWidget {
         IconButton(tooltip: 'Sonraki hafta', onPressed: loading ? null : onNext, icon: const Icon(Icons.chevron_right)),
       ]),
     ),
-  );
+  ));
 }
 
 class _Stat extends StatelessWidget {
@@ -274,7 +308,9 @@ class _MesaiTab extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         NohutMetricGrid(minTileWidth: 105, children: [
-          _Stat('Çalışılan', WorkFormat.hours(st['minutes']), icon: Icons.timer_outlined),
+          _Stat('Çalışılan', WorkFormat.hours(((st['closedMinutes'] ?? st['minutes']) as int? ?? 0) +
+              work.where(WorkFormat.isOpen).fold<int>(0, (a, x) => a + WorkFormat.liveMinutes(x))),
+              icon: Icons.timer_outlined),
           _Stat('Gün', '${st['daysWorked'] ?? 0}', icon: Icons.event_available_outlined),
           _Stat('Plan', WorkFormat.hours(w['plannedMinutes']), icon: Icons.calendar_month_outlined),
         ]),
@@ -334,7 +370,9 @@ class _WorkTile extends StatelessWidget {
     final voided = x['voided'] == true;
     final details = [
       if ((x['breakMinutes'] ?? 0) != 0) 'Geçmiş kayıt kesintisi ${x['breakMinutes']} dk',
-      WorkFormat.hours(x['minutes']),
+      WorkFormat.isOpen(x)
+          ? '${WorkFormat.hours(WorkFormat.liveMinutes(x))} · devam ediyor'
+          : WorkFormat.hours(x['minutes']),
       if ('${x['note'] ?? ''}'.isNotEmpty) '${x['note']}',
       if (voided) 'iptal: ${x['voidReason']}',
       if (rows(x['corrections']).isNotEmpty) '${rows(x['corrections']).length} değişiklik',

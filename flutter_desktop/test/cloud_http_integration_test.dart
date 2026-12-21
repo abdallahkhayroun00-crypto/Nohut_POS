@@ -182,16 +182,17 @@ void main() {
           ];
           return {'ok': true};
         });
-        expect(groupPending(db).single.events, hasLength(5));
+        // 5 entities + the recalculated weekly workforce summary.
+        expect(groupPending(db).single.events, hasLength(6));
         await call('/test/lose-next-ingest-ack');
         expect(await sync.flush(), 0);
-        expect(pendingOutbox(db), hasLength(5));
+        expect(pendingOutbox(db), hasLength(6));
         final committed = await call('/test/inspect');
         expect(committed['expenses'], 1);
         expect(committed['expense_kurus'], '12345');
         expect(committed['transactions'], 1);
         now = now.add(const Duration(minutes: 1));
-        expect(await sync.flush(), 5);
+        expect(await sync.flush(), 6);
         expect(pendingOutbox(db), isEmpty);
         expect(
           (await call('/test/inspect'))['transactions'],

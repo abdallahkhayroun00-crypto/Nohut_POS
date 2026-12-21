@@ -1019,6 +1019,17 @@ class StaffPanel extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          key: const ValueKey('team-work-import'),
+          onPressed: () => showDialog<void>(context: context,
+            builder: (_) => TeamWorkImportDialog(state: read?.call() ?? state, edit: edit)),
+          icon: const Icon(Icons.upload_file_outlined),
+          label: const Text('Ekip Mesai Aktar (CSV)'),
+        ),
+      ),
+      const SizedBox(height: 8),
       for (final person in asMaps(state['employees']))
         ListTile(
           onTap: () => change(context, person),

@@ -359,6 +359,23 @@ class CloudLink {
     throw const CloudCommandException('order_pending');
   }
 
+  /// Waits up to ~20 s for the POS to answer a queued command.
+  /// Returns ('confirmed'|'rejected'|'pending', message).
+  Future<(String, String?)> waitCommand(String id) async {
+    for (var attempt = 0; attempt < 10; attempt++) {
+      CloudCommandResult? result;
+      try { result = await _commands.status(id); } catch (_) {}
+      if (result?.state == CloudCommandState.confirmed) return ('confirmed', null);
+      if (result?.state == CloudCommandState.rejected) {
+        final why = result!.result?['message'];
+        return ('rejected', why is String && why.isNotEmpty ? why : null);
+      }
+      if (result?.state == CloudCommandState.reconciliationRequired) break;
+      if (attempt < 9) await Future<void>.delayed(pollEvery);
+    }
+    return ('pending', null);
+  }
+
   void close() { _http.close(); }
 }
 

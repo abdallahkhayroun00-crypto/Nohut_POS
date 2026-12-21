@@ -6,6 +6,7 @@ import 'dashboard_sales.dart';
 import 'overview_metrics.dart';
 import 'platform_net.dart';
 import 'pos_logic.dart';
+import 'staff_stats.dart';
 import 'work_import.dart' show WorkRecordsDialog;
 import 'workforce.dart';
 
@@ -146,6 +147,10 @@ class OverviewPanel extends StatelessWidget {
           onOpen: onEdit == null ? null : (employee) => showDialog<void>(
             context: context, builder: (_) => WorkRecordsDialog(
               read: read ?? () => state, employee: employee, edit: onEdit!))),
+        const SizedBox(height: 12),
+        const _SectionLabel('Personel Özeti · Saat ve Ücret'),
+        const SizedBox(height: 8),
+        StaffStatsPanel(state: state, businessDay: businessDay),
         const SizedBox(height: 12),
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
@@ -1145,72 +1150,193 @@ class _ChannelTile extends StatelessWidget {
 
 /// Mon–Sun of the business day's week: each employee's Vardiya plan and the
 /// Mesai actually recorded (exact minutes; Maaş uses Mesai, never the plan).
-class WeekRoster extends StatelessWidget {
-  const WeekRoster({super.key, required this.state, required this.businessDay, this.onOpen});
+/// Owner 2026-12-21: "Bu Haftanın Vardiyası" as a graph. One line per day on
+/// a 08:00–02:00 time axis: Vardiya (plan) is the light outlined bar, Mesai
+/// the solid bar (an open Mesai runs to now). Swipe or ‹ › moves weeks;
+/// tapping a name opens that person's Mesai records.
+class WeekRoster extends StatefulWidget {
+  const WeekRoster({super.key, required this.state, required this.businessDay, this.onOpen, this.now});
   final Json state;
   final String businessDay;
   final void Function(Json employee)? onOpen;
+  final DateTime? now;
+
+  @override
+  State<WeekRoster> createState() => _WeekRosterState();
+}
+
+class _WeekRosterState extends State<WeekRoster> {
+  int _weeks = 0;
+  static const _from = 8 * 60, _to = 26 * 60;
+  // Owner 2026-12-21: two colours: Vardiya (plan) and Mesai (worked).
+  static const _plan = Color(0xff3B6EA8), _worked = NohutBrand.green;
+
+  void _move(int by) => setState(() => _weeks = (_weeks + by).clamp(-52, 1));
+
+  int _minuteOf(String day, DateTime t) {
+    final hm = hmOf(t);
+    final m = int.parse(hm.substring(0, 2)) * 60 + int.parse(hm.substring(3));
+    final d = istanbulDayOfInstant(t);
+    return m + (d.compareTo(day) > 0 ? 1440 : d.compareTo(day) < 0 ? -1440 : 0);
+  }
+
+  int _planMinute(String hm) => int.parse(hm.substring(0, 2)) * 60 + int.parse(hm.substring(3));
 
   @override
   Widget build(BuildContext context) {
-    final monday = weekStartOf(businessDay);
+    final now = (widget.now ?? DateTime.now()).toUtc();
+    final monday = addDays(weekStartOf(widget.businessDay), _weeks * 7);
     final days = [for (var i = 0; i < 7; i++) addDays(monday, i)];
-    final people = asMaps(state['employees']).where((e) => e['active'] == true).toList();
-    final plans = sharedSchedule(state, days.first, days.last);
-    final work = asMaps(state['shifts']).where((w) => w['voided'] != true &&
+    final people = asMaps(widget.state['employees']).where((e) => e['active'] == true).toList();
+    final plans = sharedSchedule(widget.state, days.first, days.last);
+    final work = asMaps(widget.state['shifts']).where((w) => w['voided'] != true &&
         days.contains(istanbulDayOfInstant(DateTime.parse('${w['start']}')))).toList();
     const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-    String span(DateTime a, DateTime? b) => '${hmOf(a)}–${b == null ? '…' : hmOf(b)}';
     String hours(int m) => '${m ~/ 60}s ${(m % 60).toString().padLeft(2, '0')}dk';
+    String dm(String d) => '${d.substring(8)}.${d.substring(5, 7)}';
     final rows = [
       for (final e in people)
         if (plans.any((p) => p['employeeId'] == e['id']) || work.any((w) => w['employeeId'] == e['id'])) e,
     ];
-    return Container(
-      key: const ValueKey('overview-week-roster'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _border)),
-      child: rows.isEmpty
-        ? const Text('Bu hafta Vardiya veya Mesai kaydı yok.', style: TextStyle(color: NohutBrand.muted))
-        : SingleChildScrollView(scrollDirection: Axis.horizontal, child: Table(
-          defaultColumnWidth: const FixedColumnWidth(112),
-          columnWidths: const {0: FixedColumnWidth(150), 8: FixedColumnWidth(96)},
-          defaultVerticalAlignment: TableCellVerticalAlignment.top,
-          children: [
-            TableRow(children: [
-              const Padding(padding: EdgeInsets.all(6), child: Text('Personel', style: TextStyle(fontWeight: FontWeight.w800))),
-              for (var i = 0; i < 7; i++) Padding(padding: const EdgeInsets.all(6),
-                child: Text('${names[i]} ${days[i].substring(8)}.${days[i].substring(5, 7)}',
-                  style: TextStyle(fontWeight: FontWeight.w800,
-                    color: days[i] == businessDay ? NohutBrand.green : null))),
-              const Padding(padding: EdgeInsets.all(6), child: Text('Mesai', style: TextStyle(fontWeight: FontWeight.w800))),
-            ]),
-            for (final e in rows) TableRow(
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: _border))),
-              children: [
-              InkWell(key: ValueKey('roster-person-${e['id']}'),
-                onTap: onOpen == null ? null : () => onOpen!(e),
-                child: Padding(padding: const EdgeInsets.all(6), child: Text('${e['name']}',
-                  style: const TextStyle(fontWeight: FontWeight.w700)))),
-              for (final d in days) Padding(padding: const EdgeInsets.all(6), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  for (final p in plans.where((p) => p['employeeId'] == e['id'] && p['date'] == d))
-                    Text(p['dayOff'] == true ? 'İzinli' : 'V ${p['start']}–${p['end']}',
-                      style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
-                  for (final w in work.where((w) => w['employeeId'] == e['id'] &&
-                      istanbulDayOfInstant(DateTime.parse('${w['start']}')) == d))
-                    Text('M ${span(DateTime.parse('${w['start']}'), w['end'] == null ? null : DateTime.parse('${w['end']}'))}',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                        color: w['end'] == null ? const Color(0xff325577) : NohutBrand.green)),
-                ])),
-              Padding(padding: const EdgeInsets.all(6), child: Text(hours(work
-                  .where((w) => w['employeeId'] == e['id'])
-                  .fold<int>(0, (a, w) => a + workMinutes(w))),
-                key: ValueKey('roster-total-${e['id']}'),
-                style: const TextStyle(fontWeight: FontWeight.w800))),
-            ]),
+
+    Widget bar(double width, int a, int b, Color c, String label, {required bool top, Key? key}) {
+      final x0 = (a.clamp(_from, _to) - _from) / (_to - _from) * width;
+      final x1 = (b.clamp(_from, _to) - _from) / (_to - _from) * width;
+      return Positioned(left: x0, width: (x1 - x0).clamp(2.0, width),
+        top: top ? 0 : 15, height: 14,
+        child: Container(key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(5)),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.clip, softWrap: false,
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white))));
+    }
+
+    Widget dayLine(String d, int i, double width) {
+      final lanes = <Widget>[];
+      for (final e in rows) {
+        final ps = plans.where((p) => p['employeeId'] == e['id'] && p['date'] == d && p['dayOff'] != true);
+        final ws = work.where((w) => w['employeeId'] == e['id'] &&
+            istanbulDayOfInstant(DateTime.parse('${w['start']}')) == d);
+        final off = plans.any((p) => p['employeeId'] == e['id'] && p['date'] == d && p['dayOff'] == true);
+        if (ps.isEmpty && ws.isEmpty && !off) continue;
+        // Plan on the upper half, Mesai on the lower half of the person's lane.
+        lanes.add(Row(children: [
+          SizedBox(width: 78, child: Text('${e['name']}'.split(' ').first, maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))),
+          Expanded(child: SizedBox(height: 30, child: Stack(clipBehavior: Clip.hardEdge, children: [
+          if (off) const Positioned(left: 0, top: 0, child: Text('İzinli',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _plan))),
+          for (final p in ps) () {
+            final a = _planMinute('${p['start']}');
+            var b = _planMinute('${p['end']}');
+            if (b <= a || p['endsNextDay'] == true) b += 1440;
+            return bar(width - 78, a, b, _plan, 'V ${p['start']}–${p['end']}', top: true);
+          }(),
+          for (final w in ws) () {
+            final st = DateTime.parse('${w['start']}');
+            final en = w['end'] == null ? null : DateTime.parse('${w['end']}');
+            final label = 'M ${hmOf(st)}–${en == null ? '…' : hmOf(en)}';
+            return bar(width - 78, _minuteOf(d, st), _minuteOf(d, en ?? now),
+                en == null ? const Color(0xff2E8B66) : _worked, label,
+                top: false, key: ValueKey('roster-bar-${w['id']}'));
+          }(),
+        ])))]));
+        lanes.add(const SizedBox(height: 3));
+      }
+      final today = d == widget.businessDay;
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: _border))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 72, child: Text('${names[i]} ${dm(d)}',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+              color: today ? NohutBrand.green : null))),
+          Expanded(child: Stack(children: [
+            Positioned(left: 78, right: 0, top: 0, bottom: 0, child: Row(children: [
+              for (var h = 0; h < (_to - _from) ~/ 120; h++) Expanded(child: Container(
+                decoration: const BoxDecoration(border: Border(left: BorderSide(color: Color(0xffEEF2EF)))))),
+            ])),
+            lanes.isEmpty
+              ? const SizedBox(height: 18)
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lanes),
           ])),
+        ]),
+      );
+    }
+
+    return GestureDetector(
+      key: const ValueKey('overview-week-roster'),
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v > 200) _move(-1);
+        if (v < -200) _move(1);
+      },
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            IconButton(key: const ValueKey('roster-prev'), tooltip: 'Önceki hafta',
+              onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
+            Expanded(child: Text('${dm(days.first)} – ${dm(days.last)}'
+                '${_weeks == 0 ? ' · bu hafta' : ''}',
+              key: const ValueKey('roster-range'), textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800))),
+            IconButton(key: const ValueKey('roster-next'), tooltip: 'Sonraki hafta',
+              onPressed: _weeks >= 1 ? null : () => _move(1), icon: const Icon(Icons.chevron_right)),
+          ]),
+          if (rows.isEmpty)
+            const Padding(padding: EdgeInsets.all(8),
+              child: Text('Bu hafta Vardiya veya Mesai kaydı yok.', style: TextStyle(color: NohutBrand.muted)))
+          else ...[
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final e in rows) InkWell(
+                key: ValueKey('roster-person-${e['id']}'),
+                borderRadius: BorderRadius.circular(20),
+                onTap: widget.onOpen == null ? null : () => widget.onOpen!(e),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+                    color: const Color(0xffF5F8F6), border: Border.all(color: _border)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${e['name']} · ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(hours(work.where((w) => w['employeeId'] == e['id'])
+                        .fold<int>(0, (a, w) => a + workMinutes(w))),
+                      key: ValueKey('roster-total-${e['id']}'),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ]))),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              const SizedBox(width: 72 + 78),
+              Expanded(child: Row(children: [
+                for (var h = _from; h < _to; h += 120) Expanded(child: Text(
+                  '${((h ~/ 60) % 24).toString().padLeft(2, '0')}:00',
+                  style: const TextStyle(fontSize: 10, color: NohutBrand.muted))),
+              ])),
+            ]),
+            LayoutBuilder(builder: (context, box) {
+              final width = (box.maxWidth - 72).clamp(120.0, 4000.0);
+              return Column(children: [for (var i = 0; i < 7; i++) dayLine(days[i], i, width)]);
+            }),
+            const SizedBox(height: 6),
+            Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              for (final (c, t) in [(_plan, 'Vardiya (plan)'), (_worked, 'Mesai (çalışılan)')])
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(width: 14, height: 8, decoration: BoxDecoration(color: c,
+                    borderRadius: BorderRadius.circular(3))),
+                  const SizedBox(width: 5),
+                  Text(t, style: const TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                ]),
+              const Text('Kaydırarak haftalar arasında geçin.',
+                style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+            ]),
+          ],
+        ]),
+      ),
     );
   }
 }

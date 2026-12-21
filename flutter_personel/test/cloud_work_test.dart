@@ -26,6 +26,7 @@ class _Mem implements SessionStore {
 
 final calls = <String, Map<String, dynamic>>{};
 final enqueued = <Map<String, dynamic>>[];
+var commandState = 'pending';
 var pending = <Map<String, dynamic>>[
   {'requestId': '11111111-1111-4111-8111-111111111111', 'username': 'selma', 'client': 'personel',
    'role': 'Personel', 'label': 'Android', 'requestedAt': '2026-12-20T08:00:00Z'},
@@ -72,6 +73,10 @@ CloudLink link() => CloudLink(
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
         return _j({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']});
+      case 'nohut_command_status':
+        final id = (jsonDecode(r.body) as Map)['p_request_id'];
+        return _j({'request_id': id, 'state': commandState,
+          if (commandState == 'rejected') 'result': {'message': 'Bu saatlerde başka mesai kaydınız var'}});
       case 'nohut_link_requests':
         return _j({'status': 'ok', 'requests': pending});
       case 'nohut_decide_link':
@@ -87,6 +92,8 @@ Future<NohutApi> signedIn() async {
   final l = link();
   await api.enableCloud('personel', link: l);
   await l.login('deneme', '47302');
+  l.pollEvery = Duration.zero;
+  commandState = 'pending';
   return api;
 }
 
@@ -102,14 +109,18 @@ void main() {
     expect(w['weekStart'], '2026-12-14');
     expect(w['plannedMinutes'], 480);
     final work = (w['work'] as List).cast<Map>();
-    // Istanbul times (UTC+3), open record not editable yet.
+    // Istanbul times (UTC+3). Owner 2026-12-21: an open record can be
+    // edited (to add Bitiş) and its minutes count in the week total.
     expect(work.first['date'], '2026-12-15');
     expect(work.first['from'], '10:00');
     expect(work.first['to'], '18:30');
     expect(work.first['minutes'], 510);
     expect(work.first['editable'], true);
     expect(work.last['to'], isNull);
-    expect(work.last['editable'], false);
+    expect(work.last['editable'], true);
+    expect(work.last['open'], true);
+    expect((w['status'] as Map)['minutes'],
+        (w['status'] as Map)['closedMinutes'] + (work.last['minutes'] as int));
     expect((w['status'] as Map)['status'], 'Taslak');
     expect((w['status'] as Map)['daysWorked'], 2);
     expect((w['pay'] as Map)['remainingCents'], 127500);
@@ -155,6 +166,20 @@ void main() {
       final sentPayload = enqueued.last['p_payload'] is String ? jsonDecode(enqueued.last['p_payload'] as String) : enqueued.last['p_payload'];
       expect(sentPayload, {'action': action, ...extra});
     }
+  });
+
+  test('a refusal by the Nohut POS is shown with its reason', () async {
+    final api = await signedIn();
+    commandState = 'rejected';
+    final (st, b) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop9999', 'action': 'work_save',
+      'date': '2026-12-21', 'start': '11:32', 'end': null});
+    expect(st, 422);
+    expect(b['message'], contains('başka mesai kaydınız var'));
+    commandState = 'confirmed';
+    final (st2, b2) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop9998', 'action': 'work_save',
+      'date': '2026-12-21', 'start': '11:32', 'end': null});
+    expect(st2, 200);
+    expect(b2['queued'], isNull);
   });
 
   test('the cloud mapping keeps voided and open records honest', () {
