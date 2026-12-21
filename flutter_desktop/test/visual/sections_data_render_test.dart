@@ -162,7 +162,9 @@ void seedPayroll(PosStore store, DateTime now) {
   if (people.length < 2) return;
   final a = people[0]['id'] as int, b = people[1]['id'] as int;
   final today = DateTime.utc(now.year, now.month, now.day);
-  final monday = today.subtract(Duration(days: today.weekday - 1));
+  // Three finished days are needed (Mon–Wed shifts end at 20:00): early in
+  // the week the seeded week is the previous one, so a Monday run passes.
+  final monday = today.subtract(Duration(days: today.weekday - 1 + (today.weekday < 4 ? 7 : 0)));
   Json mgr(String id, String action, Map<String, dynamic> data) => FinanceSyncServer.managerWrite(store,
       {'requestId': 'req-render-sections-$id', 'operation': 'managerWrite', 'action': action,
         'data': data, 'actor': 'mudur'});

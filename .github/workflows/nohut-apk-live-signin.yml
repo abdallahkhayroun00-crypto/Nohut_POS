@@ -1,0 +1,55 @@
+name: APK live sign-in check (emulator → nohut-auth)
+
+# Owner 2026-12-21: test the APK sign-in before sending a new APK. Runs the
+# real CloudSession on an Android emulator against production nohut-auth with
+# read-only calls (username check, unlock without session). Runs after the
+# nohut-auth deploy on main, or by hand.
+on:
+  workflow_run:
+    workflows: ['Deploy APK sign-in server (Supabase Edge Function nohut-auth)']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate native Android platform
+        working-directory: flutter_personel
+        run: |
+          flutter create --platforms android --org com.nohutfalafel --project-name nohut_personel .
+          python3 tool/configure_android.py
+          flutter pub get
+      - name: Run the live sign-in test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          working-directory: flutter_personel
+          script: timeout 1200 flutter test integration_test/cloud_live_test.dart -d emulator-5554 --reporter expanded --dart-define=NOHUT_SUPABASE_URL="$NOHUT_SUPABASE_URL" --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY="$NOHUT_SUPABASE_PUBLISHABLE_KEY"
