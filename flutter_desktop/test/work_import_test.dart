@@ -176,8 +176,8 @@ void main() {
     Json? opened;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WeekRoster(
       state: s, businessDay: '2026-12-17', onOpen: (e) => opened = e)))));
-    expect(find.text('V 11:00–16:00'), findsOneWidget);
-    expect(find.text('M 11:05–16:02'), findsOneWidget);
+    expect(find.text('Vardiya 11:00–16:00'), findsOneWidget);
+    expect(find.text('Mesai 11:05–16:02'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const ValueKey('roster-total-7'))).data, '4s 57dk');
     await tester.tap(find.byKey(const ValueKey('roster-person-7')));
     expect(opened?['id'], 7);
@@ -189,7 +189,7 @@ void main() {
     expect(find.text('Bu hafta Vardiya veya Mesai kaydı yok.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('roster-next')));
     await tester.pumpAndSettle();
-    expect(find.text('M 11:05–16:02'), findsOneWidget);
+    expect(find.text('Mesai 11:05–16:02'), findsOneWidget);
   });
 
   testWidgets('team CSV adds every employee in one go; unknown names listed', (tester) async {

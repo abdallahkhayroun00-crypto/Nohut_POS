@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/cloud_overview.dart';
+import 'package:nohut_personel/pos_api.dart' show money;
 import 'package:nohut_personel/style.dart';
 
 import 'render_harness.dart';
@@ -101,4 +102,32 @@ void main() {
       expect(find.text('Bugün Ödenmemiş'), findsOneWidget);
     });
   }
+
+  testWidgets('channel mix sums Bu Hafta / Bu Ay with imported platform days', (t) async {
+    final asked = <String>[];
+    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: Scaffold(body: ListView(children: [
+      CloudOverview(today: today, now: DateTime.utc(2026, 12, 19, 9), day: '2026-12-19',
+        onNavigate: (_) {},
+        loadDay: (d) async {
+          asked.add(d);
+          return d == '2026-12-16'
+              ? day([order('Yemeksepeti', 50000, '2026-12-16T10:00:00Z', status: 'Delivered')])
+              : null;
+        }),
+    ]))));
+    await t.ensureVisible(find.byKey(const ValueKey('channel-mix-week')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('channel-mix-week')));
+    await t.pumpAndSettle();
+    expect(asked, ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+    expect(t.widget<Text>(find.byKey(const ValueKey('channel-mix-total'))).data,
+        money(42000 + 16500 + 22400 + 18900 + 50000));
+    asked.clear();
+    await t.ensureVisible(find.byKey(const ValueKey('channel-mix-month')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('channel-mix-month')));
+    await t.pumpAndSettle();
+    expect(asked.length, 18);
+    expect(mixDays('2026-12-19', MixPeriod.month).first, '2026-12-01');
+  });
 }

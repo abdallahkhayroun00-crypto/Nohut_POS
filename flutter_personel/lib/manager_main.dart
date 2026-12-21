@@ -692,6 +692,8 @@ class _OwnerHomeState extends State<OwnerHome> {
           platformPanel:PlatformQuickCard(source:platforms,offline:offline,onOpen:()=>go('platform')),
           hourly:hourly(),
           recent:orderList('orders').reversed.take(6).toList(),
+          day:day,
+          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}},
         ),
         title('Haftalık Maaş Ödemeleri'),
         payrollPanel(),
