@@ -14,8 +14,9 @@ import 'package:http/http.dart' as http;
 
 import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
+import 'trendyol_live.dart';
+export 'trendyol_live.dart' show Json;
 
-typedef Json = Map<String, dynamic>;
 
 /// Build-time configuration (`--dart-define`). Public values only: the
 /// Supabase publishable key is public by design; no secret is ever embedded.
@@ -226,6 +227,10 @@ class CloudLink {
     await session.logout();
     info = null;
     presence.value = null;
+    _liveOrders = const [];
+    _liveRev = null;
+    _liveAsked = null;
+    _liveCall = null;
     await _storeRef.write(_infoKey, null);
   }
 
@@ -248,12 +253,14 @@ class CloudLink {
 
   /// Same shape as the LAN bootstrap: {revision, state}.
   Future<Json> staffBootstrap() async {
-    final data = await _rpc('nohut_staff_state', {});
+    final results = await Future.wait([_rpc('nohut_staff_state', {}), liveTrendyolOrders()]);
+    final data = results[0] as Json;
     if (data['status'] != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     final s = data['state'] is Map ? Map<String, dynamic>.from(data['state'] as Map) : <String, dynamic>{};
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
+    s['trendyolGoOrders'] = results[1];
     _orderSeen
       ..clear()
       ..addAll({
@@ -305,11 +312,54 @@ class CloudLink {
     return {for (final e in (data['marks'] as Map).entries) if (e.value is String) '${e.key}': e.value as String};
   }
 
+  List<Json> _liveOrders = const [];
+  int? _liveRev;
+  DateTime? _liveAsked;
+  Future<List<Json>>? _liveCall;
+
+  /// Trendyol GO orders read by the server straight from its API, so they come
+  /// while the POS is closed. Empty when the server's copy is older than 3
+  /// minutes: then the POS's own rows are the best there is.
+  Future<List<Json>> liveTrendyolOrders() {
+    final asked = _liveAsked;
+    if (asked != null && DateTime.now().difference(asked) < const Duration(seconds: 15)) {
+      return _liveCall ?? Future.value(_liveOrders);
+    }
+    _liveAsked = DateTime.now();
+    return _liveCall = () async {
+      try {
+        final r = await read('nohut_trendyol_live_view', {'p_part': 'orders', 'p_rev': _liveRev});
+        if (r['status'] != 'ok' || r['fresh'] != true) {
+          _liveRev = null;
+          _liveOrders = const [];
+        } else {
+          _liveRev = r['rev'] is int ? r['rev'] as int : null;
+          if (r['orders'] is List) {
+            _liveOrders = [for (final o in r['orders'] as List) if (o is Map) Map<String, dynamic>.from(o)];
+          }
+        }
+      } catch (_) {
+        // Offline or an older server: never breaks the order screen.
+      }
+      return _liveOrders;
+    }();
+  }
+
+  Future<Json?> liveTrendyolReviews() async {
+    try {
+      final r = await read('nohut_trendyol_live_view', {'p_part': 'reviews'});
+      return r['status'] == 'ok' && r['reviews'] is List ? r : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Json?> ownerOverview(String? day) async {
     final results = await Future.wait([
       _rpc('nohut_owner_overview', {'p_day': day}),
       // Bu Ay + Açık Hesaplar cards; optional so an older database still works.
       _rpc('nohut_owner_overview_totals', {'p_day': day}).then<Json?>((v) => v, onError: (_) => null),
+      liveTrendyolOrders().then<Json?>((v) => {'orders': v}),
     ]);
     final data = results[0]!;
     if (data['status'] != 'ok' || data['overview'] is! Map) return null;
@@ -317,6 +367,14 @@ class CloudLink {
     final totals = results[1];
     if (totals != null && totals['status'] == 'ok' && totals['totals'] is Map) {
       overview['totals'] = Map<String, dynamic>.from(totals['totals'] as Map);
+    }
+    final live = results[2]!['orders'] as List<Json>;
+    if (live.isNotEmpty) {
+      final d = '${overview['day']}';
+      List<Json> pos(String key) => [
+        if (overview[key] is List) for (final o in overview[key] as List) if (o is Map) Map<String, dynamic>.from(o)];
+      overview['orders'] = mergeLiveOrders(pos('orders'), live, d);
+      overview['online'] = mergeLiveOrders(pos('online'), live, d, keepCancelled: true);
     }
     return overview;
   }

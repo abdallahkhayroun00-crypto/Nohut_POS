@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'supabase/functions/trendyol-proxy/**'
+      - 'supabase/functions/trendyol-live/**'
       - 'docs/contracts/v1/trendyol-cloud-proxy.md'
       - '.github/workflows/nohut-trendyol-proxy.yml'
 permissions:
@@ -18,4 +19,4 @@ jobs:
         with:
           node-version: 22
       - name: Run Trendyol Cloud Proxy synthetic tests
-        run: node --test supabase/functions/trendyol-proxy/*.test.mjs
+        run: node --test supabase/functions/trendyol-proxy/*.test.mjs supabase/functions/trendyol-live/*.test.mjs
