@@ -326,6 +326,30 @@ void main() {
   });
 
   group('screens', () {
+    testWidgets('Geçmiş shows all orders with brüt, kesinti and net per month', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final s = emptyPosState();
+      addFee(s, migros, '2026-11-01', 30);
+      final now = DateTime.utc(2026, 12, 21, 12);
+      final p = PlatformStatement.parseMigrosText(
+          'Sipariş No:\n900001\n21.12.2026, 12:00\nRestoran:Demo\n1 x Demo\nTutar:100,00 TL\n'
+          'Sipariş No:\n900002\n29.11.2026, 16:40\nRestoran:Demo\n1 x Demo\nTutar:200,00 TL',
+          now: now);
+      p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+        child: ImportedStatementArchive(source: migros, state: s,
+          businessDay: '2026-12-21', history: true)))));
+      expect(find.text('900001'), findsOneWidget);
+      expect(find.text('900002'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('archive-deduction-Migros Yemek'))).data,
+          contains(formatTry(9000)));
+      expect(tester.widget<Text>(find.byKey(const ValueKey('archive-net-Migros Yemek'))).data,
+          'Net ≈ ${formatTry(21000)}');
+      expect(find.byKey(const ValueKey('archive-month-Migros Yemek-2026-11')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('archive filters and opens read-only detail', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
