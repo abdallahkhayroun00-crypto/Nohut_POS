@@ -1,4 +1,5 @@
 import 'dart:io' show File;
+import 'package:path/path.dart' as paths;
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
 import 'reservation_form.dart';
@@ -81,6 +82,8 @@ import 'shared_integration_owner_ui.dart';
 import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'incremental_sync_runtime.dart';
+import 'cloud_device_approval.dart';
+import 'remote_commands.dart' show RemoteCommandWorker;
 import 'supabase_agent_transport.dart';
 import 'windows_vault.dart';
 import 'incremental_sync_status.dart';
@@ -228,6 +231,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   IncrementalSyncRuntime? _incrementalSync;
   Timer? _projectionTimer;
   Timer? _reservationTimer;
+  Timer? _cloudPhoneTimer;
+  bool _cloudPhoneBusy = false, _linkDialogOpen = false;
+  final _linkSeen = <String>{};
   bool _reservationBusy = false;
   String? _staffMirrorSent;
   DateTime _staffMirrorAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -275,6 +281,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           c == null || !c.valid) return null;
       return TgoMealAdmin(c);
     },
+    auditFile: () => store.isMirror ? null
+        : File(paths.join(paths.dirname(store.filePath), 'platform-audit.json')),
   );
   late final ReviewSyncService reviewSync;
   final List<Json> _pendingReviewPopups = [];
@@ -555,6 +563,88 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (runtime.active) unawaited(_syncWebsiteReservations(vault));
     });
     unawaited(_syncWebsiteReservations(vault));
+    // Cloud phones: run their queued commands and show first-sign-in
+    // approvals within seconds.
+    _cloudPhoneTimer?.cancel();
+    _cloudPhoneTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (runtime.active) unawaited(_cloudPhoneTick(vault));
+    });
+  }
+
+  Future<void> _cloudPhoneTick(File vault) async {
+    if (_cloudPhoneBusy || !mounted) return;
+    _cloudPhoneBusy = true;
+    try {
+      final credentials = await AgentCredentials.load(WindowsVault(vault));
+      if (credentials == null) return;
+      final transport = SupabaseAgentTransport(credentials);
+      try {
+        await RemoteCommandWorker(store, transport).runOnce();
+        if (!_linkDialogOpen) {
+          final pending = [
+            for (final raw in await transport.linkRequests())
+              if (DeviceLinkRequest.fromJson(raw) case final r? when !_linkSeen.contains(r.id)) r
+          ];
+          if (pending.isNotEmpty && mounted) await _askDeviceLink(pending.first, transport);
+        }
+      } finally {
+        transport.close();
+      }
+    } catch (_) {
+      // Offline or not linked: retried on the next tick.
+    } finally {
+      _cloudPhoneBusy = false;
+    }
+  }
+
+  Future<void> _askDeviceLink(DeviceLinkRequest request, SupabaseAgentTransport transport) async {
+    _linkDialogOpen = true;
+    _linkSeen.add(request.id);
+    try {
+      if (store.read().data['settings']?['soundAlerts'] != false) queueStaffPhoneOrderSoundTwice();
+      final employees = {
+        for (final e in asMaps(store.read().data['employees']))
+          if (e['active'] == true && e['id'] is int) e['id'] as int: '${e['name']}'
+      };
+      final choice = await showDialog<DeviceLinkDecision>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => DeviceApprovalDialog(request: request, employees: employees),
+      );
+      if (choice == null) return; // Sonra: asked again after a restart.
+      String status;
+      String? code;
+      try {
+        final answer = await transport.decideLinkDetail(request.id,
+            approve: choice.approve, role: choice.role, employeeId: choice.employeeId);
+        status = '${answer['status']}';
+        final c = answer['code'];
+        if (c is String && RegExp(r'^[0-9]{6}$').hasMatch(c)) code = c;
+      } catch (_) {
+        // Owner 2026-12-20: Onayla failed silently and the phone kept
+        // waiting. Say so and ask again on the next tick.
+        status = 'failed';
+      }
+      if (!mounted) return;
+      if (status == 'approved' && code != null) {
+        await showDialog<void>(context: context, barrierDismissible: false,
+            builder: (_) => DeviceCodeDialog(username: request.username, code: code!));
+        return;
+      }
+      _notify(switch (status) {
+        'approved' => '${request.username} onaylandı. Telefonda giriş birkaç saniye içinde açılır.',
+        'rejected' => '${request.username} reddedildi.',
+        'employee_already_linked' => 'Bu çalışan başka bir hesaba bağlı. Çalışan seçmeden onaylayın.',
+        'username_taken' => '${request.username} adı zaten bir hesapta. Bu isteği reddedin; o kişi kendi PIN’iyle girer.',
+        'failed' => 'Cihaz onayı kaydedilemedi. Birkaç saniye sonra tekrar sorulacak.',
+        _ => 'Cihaz onayı kaydedilemedi ($status).',
+      }, error: status != 'approved' && status != 'rejected');
+      if (status == 'employee_already_linked' || status == 'failed' || status == 'username_taken') {
+        _linkSeen.remove(request.id);
+      }
+    } finally {
+      _linkDialogOpen = false;
+    }
   }
 
   Future<void> _syncWebsiteReservations(File vault) async {
@@ -730,6 +820,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
     _reservationTimer?.cancel();
+    _cloudPhoneTimer?.cancel();
     backups.dispose();
     marketApi.close();
     tgo.dispose();

@@ -4,8 +4,20 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
+
+final _uuidPattern = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+
+String newCloudRequestId() {
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final h = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}';
+}
 
 class CloudCommandSession {
   const CloudCommandSession({required this.accessToken, required this.deviceId,
@@ -80,12 +92,13 @@ class CloudCommandChannel {
 
   /// The caller retains this UUID on retries. Enqueue never means executed.
   Future<CloudCommandResult> enqueue(String requestId, String action, Map<String, dynamic> payload) async {
-    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(requestId)) throw const CloudCommandException('invalid_request_id');
+    if (!_uuidPattern.hasMatch(requestId)) throw const CloudCommandException('invalid_request_id');
     if (!authorityAvailable()) throw const CloudCommandException('windows_offline');
     try {
       final result = await _rpc('nohut_enqueue_command', {
         'p_request_id': requestId, 'p_action': action, 'p_payload': payload,
       });
+      if (result['request_id'] != requestId) throw const CloudCommandException('invalid_response');
       if (result['status'] == 'conflict') return CloudCommandResult(requestId, CloudCommandState.rejected, null);
       if (!{'accepted','duplicate'}.contains(result['status'])) throw const CloudCommandException('invalid_response');
       return CloudCommandResult(requestId, CloudCommandState.pending, null);
@@ -98,11 +111,14 @@ class CloudCommandChannel {
       return CloudCommandResult(requestId, CloudCommandState.pending, null);
     } on http.ClientException {
       return CloudCommandResult(requestId, CloudCommandState.pending, null);
+    } on FormatException {
+      return CloudCommandResult(requestId, CloudCommandState.pending, null);
     }
   }
 
   Future<CloudCommandResult> status(String requestId) async {
     final result = await _rpc('nohut_command_status', {'p_request_id': requestId});
+    if (result['request_id'] != requestId) throw const CloudCommandException('invalid_response');
     final state = switch (result['state']) {
       'confirmed' => CloudCommandState.confirmed,
       'pending' || 'processing' => CloudCommandState.pending,
@@ -116,3 +132,4 @@ class CloudCommandChannel {
 
   void close() => _client.close();
 }
+

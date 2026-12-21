@@ -15,7 +15,7 @@ import 'package:nohut_falafel_desktop/platform_management_ui.dart';
 
 final now = DateTime.utc(2026, 11, 28, 9);
 
-class FakeControl implements PlatformControl {
+class FakeControl extends PlatformControl {
   FakeControl(this.cards);
   List<PlatformCard> cards;
   final refreshes = <String>[];
@@ -33,7 +33,46 @@ class FakeControl implements PlatformControl {
             pending: PlatformPending('r1', target, 'pending'))
         : c];
   }
+  final productCalls = <(String, bool, bool)>[];
+  @override
+  Future<void> setProductActive(String provider, String productId, bool active, {required bool expected}) async {
+    productCalls.add((productId, active, expected));
+  }
+  @override
+  Future<void> refreshMenu(String provider) async {}
 }
+
+PlatformCard tgoFull() => PlatformCard.fromJson({
+  'provider': 'trendyol_go', 'connectionState': 'connected', 'workingStatus': 'OPEN',
+  'verifiedStoreId': '316490', 'verifiedStoreName': 'Nohut Falafel (sentetik)',
+  'lastVerifiedAt': now.subtract(const Duration(minutes: 1)).toIso8601String(),
+  'workingHours': [
+    for (final d in ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'])
+      {'dayOfWeek': d, 'openingTime': '11:00', 'closingTime': d == 'FRIDAY' || d == 'SATURDAY' ? '02:00' : '23:30'},
+  ],
+  'capabilities': {'toggleStore': true, 'editHours': true, 'toggleCatalog': true},
+  'menu': {'readAt': now.toIso8601String(), 'sections': [
+    {'id': '71', 'name': 'Dürümler', 'active': true, 'products': [
+      {'id': '501', 'name': 'Falafel Dürüm', 'active': true, 'priceCents': 14500},
+      {'id': '502', 'name': 'Vegan Dürüm', 'active': true, 'priceCents': 14500},
+      {'id': '503', 'name': 'Nohut Özel Dürüm', 'active': false, 'priceCents': 19000},
+    ]},
+    {'id': '72', 'name': 'Porsiyonlar', 'active': true, 'products': [
+      {'id': '511', 'name': 'Falafel Porsiyon', 'active': true, 'priceCents': 21000},
+      {'id': '512', 'name': 'Vegan Özel Tabağı', 'active': true, 'priceCents': 32500},
+    ]},
+    {'id': '73', 'name': 'İçecekler', 'active': false, 'products': [
+      {'id': '521', 'name': 'Ayran', 'active': true, 'priceCents': 4000},
+    ]},
+  ]},
+  'auditHistory': [
+    {'at': '2026-11-28T08:40:00Z', 'actor': 'Windows POS', 'action': 'product_status', 'oldStatus': 'ACTIVE',
+      'newStatus': 'PASSIVE', 'outcome': 'confirmed', 'subject': 'Nohut Özel Dürüm'},
+    {'at': '2026-11-28T08:10:00Z', 'actor': 'Windows POS', 'action': 'working_hours', 'outcome': 'confirmed'},
+    {'at': '2026-11-27T21:05:00Z', 'actor': 'Windows POS', 'action': 'store_status', 'oldStatus': 'CLOSED',
+      'newStatus': 'OPEN', 'outcome': 'confirmed'},
+  ],
+});
 
 PlatformCard tgoOpen({DateTime? verified, bool caps = true}) => PlatformCard.fromJson({
   'provider': 'trendyol_go', 'connectionState': 'connected', 'workingStatus': 'OPEN',
@@ -181,6 +220,30 @@ void main() {
     await mount(t, SizedBox(width: 420, child: PlatformQuickPanel(control: PendingPlatformControl(),
         onOpenPage: () {}, now: () => now)), size: const Size(470, 330));
     await shot(t, 'platform-quick-today');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('full Trendyol GO page: menu, hours, history; product switch confirms first', (t) async {
+    final control = FakeControl([tgoFull()]);
+    await mount(t, PlatformManagementPage(control: control, now: () => now), size: const Size(1560, 1500));
+    expect(find.text('5 / 6'), findsOneWidget, reason: 'satıştaki ürün');
+    expect(find.byKey(const ValueKey('platform-hours-MONDAY')), findsOneWidget);
+    expect(find.textContaining('Nohut Özel Dürüm: satışa kapatıldı'), findsOneWidget);
+    await t.tap(find.text('Dürümler'));
+    await t.tap(find.text('Porsiyonlar'));
+    await t.pumpAndSettle();
+    await shot(t, 'platform-page-trendyol-full');
+    await t.tap(find.byKey(const ValueKey('platform-product-501')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('POS, QR menü'), findsOneWidget);
+    await t.tap(find.text('Evet, kapat'));
+    await t.pumpAndSettle();
+    expect(control.productCalls, [('501', false, true)]);
+    await t.tap(find.byKey(const ValueKey('platform-hours-edit')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hours-on-SUNDAY')), findsOneWidget);
+    await t.tap(find.text('Vazgeç'));
+    await t.pumpAndSettle();
     await t.pumpWidget(const SizedBox());
   });
 }

@@ -1,0 +1,46 @@
+name: Nohut before and after screenshot proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/logic-ui-before-after.yml'
+      - 'flutter_personel/test/reservation_before_after_evidence_test.dart'
+      - 'flutter_personel/lib/reservations_page.dart'
+permissions:
+  contents: read
+jobs:
+  reservation-evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy identical evidence test
+        run: cp flutter_personel/test/reservation_before_after_evidence_test.dart "${{ runner.temp }}/evidence_test.dart"
+      - name: Checkout pinned before revision
+        if: matrix.version == 'before'
+        uses: actions/checkout@v4
+        with:
+          ref: 5848ef9ac835a1f30aadc749090395901dd4d154
+      - name: Install same evidence test
+        run: cp "${{ runner.temp }}/evidence_test.dart" flutter_personel/test/reservation_before_after_evidence_test.dart
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Capture screenshot and assert expected result
+        working-directory: flutter_personel
+        env:
+          NOHUT_AUDIT_BASELINE: ${{ matrix.version == 'before' && '1' || '0' }}
+          NOHUT_RENDER_DIR: ${{ runner.temp }}/nohut-reservation-proof
+        run: |
+          flutter pub get
+          flutter test --reporter expanded test/reservation_before_after_evidence_test.dart
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reservation-${{ matrix.version }}-evidence
+          path: ${{ runner.temp }}/nohut-reservation-proof
+          retention-days: 14

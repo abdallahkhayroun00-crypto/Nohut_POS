@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'cloud_link.dart';
+import 'cloud_command_channel.dart';
+import 'cloud_work.dart' show cloudWork;
 import 'expense_drafts.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -161,8 +163,8 @@ class NohutApi {
           'locked_out' || 'too_many_attempts' => 'Çok fazla hatalı deneme. Biraz sonra tekrar deneyin.',
           'invalid_pin' => 'PIN hatalı.',
           'invalid_activation' => 'Kullanıcı adı veya aktivasyon kodu hatalı ya da kodun süresi dolmuş.',
-          'weak_password' => 'PIN 5 haneli olmalı ve tahmin edilmesi kolay olmamalı.',
-          'weak_pin' => 'PIN 5 haneli olmalı ve kolay tahmin edilmemeli.',
+          'weak_password' => 'PIN 5 haneli rakam olmalı.',
+          'weak_pin' => 'PIN 5 haneli rakam olmalı.',
           'password_required' => 'Mevcut PIN’inizi girin.',
           'inactive' => 'Hesap devre dışı.',
           'device_revoked' || 'revoked' => 'Bu cihazın oturumu kaldırıldı. Yeniden giriş yapın.',
@@ -315,6 +317,8 @@ class NohutApi {
   Future<(int, Json)> work(String method, String path,
       {Map<String, String>? query, Json? body}) async {
     if (!paired) throw const FormatException('Önce cihazı eşleştirin.');
+    // Cloud app: there is no Windows address here (owner 2026-12-20).
+    if (cloudMode) return cloudWork(cloud!, method, path, query: query, body: body);
     final uri = Uri.parse(host!).replace(path: '/api/work/$path',
         queryParameters: {'client': 'personel', ...?query});
     final response = method == 'GET'
@@ -335,6 +339,9 @@ class NohutApi {
   /// and binds every edit to the draft it was based on; no keys on the phone.
   Future<(int, Json)> menu(String method, String path, {Json? body}) async {
     if (!paired) throw const FormatException('Önce cihazı eşleştirin.');
+    if (cloudMode) {
+      throw const FormatException('QR Menü Yönetimi bulutta Yönetici bölümünden veya restoran Wi-Fi’sinden yapılır.');
+    }
     final uri = Uri.parse(host!).replace(path: '/api/menu/$path',
         queryParameters: method == 'GET' ? {'client': 'personel'} : null);
     final response = method == 'GET'
@@ -400,7 +407,7 @@ class NohutApi {
 
   /// Trendyol Go Kabul Et / Hazır, performed by the laptop (online.act).
   Future<Json> submitPlatform(Json payload) => cloudMode
-      ? cloud!.enqueue('platform_action', {...payload, 'action': payload['operation']}..remove('operation')..remove('platform')..remove('orderNumber'))
+      ? cloud!.enqueue('platform_action', {...payload, 'action': payload['operation'] ?? payload['action']}..remove('operation')..remove('platform')..remove('orderNumber'))
       : _jsonRequest('/api/mobile/platform', body: payload);
 
   static const _cloudRoutes = {
@@ -548,6 +555,9 @@ class PersonelController extends ChangeNotifier {
   String? error;
   final Set<String> seen = {};
   bool _disposed = false;
+  // A slower poll must never overwrite a newer read or a completed write.
+  int _refreshGeneration = 0;
+  bool _current(int generation) => !_disposed && generation == _refreshGeneration;
 
   List<Json> get employees => rows(state['employees'])
       .where((e) => e['active'] == true && e['id'] is int).toList();
@@ -561,6 +571,7 @@ class PersonelController extends ChangeNotifier {
     await api.restore();
     await notifications.init();
     if (api.paired) await refresh();
+    if (_disposed) return;
     _poller = Timer.periodic(const Duration(seconds: 9), (_) {
       if (api.paired && !busy) unawaited(refresh());
     });
@@ -568,11 +579,13 @@ class PersonelController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    if (!api.paired || busy) return;
+    if (_disposed || !api.paired || busy) return;
+    final generation = ++_refreshGeneration;
     try {
       final result = await api.bootstrap();
+      if (!_current(generation)) return;
       try { await api.refreshSession(); } catch (_) {}
-      if (_disposed) return;
+      if (!_current(generation)) return;
       final next = Map<String, dynamic>.from(result['state'] as Map);
       final incoming = rows(next['staffNotices']);
       if (!firstLoad) {
@@ -585,7 +598,8 @@ class PersonelController extends ChangeNotifier {
         }
       }
       seen.addAll(incoming.map((n) => '${n['id']}'));
-      await _feed(notify: !firstLoad);
+      await _feed(notify: !firstLoad, generation: generation);
+      if (!_current(generation)) return;
       firstLoad = false;
       revision = result['revision'] as int;
       state = next;
@@ -598,6 +612,7 @@ class PersonelController extends ChangeNotifier {
         unawaited(finance.sync());
       }
     } catch (e) {
+      if (!_current(generation)) return;
       online = false;
       error = '$e';
       // With Bireysel giriş zorunlu the server refuses the bootstrap until
@@ -606,7 +621,7 @@ class PersonelController extends ChangeNotifier {
         try { await api.refreshSession(); } catch (_) {}
       }
     }
-    if (!_disposed) notifyListeners();
+    if (_current(generation)) notifyListeners();
   }
 
   final Set<String> seenFeed = {};
@@ -615,9 +630,10 @@ class PersonelController extends ChangeNotifier {
 
   /// Pulls the unified feed; the first pull only remembers what exists so an
   /// old backlog never floods the phone. Failures never break the refresh.
-  Future<void> _feed({required bool notify}) async {
+  Future<void> _feed({required bool notify, required int generation}) async {
     try {
       final items = await api.notificationFeed();
+      if (!_current(generation)) return;
       for (final e in items) {
         final id = '${e['id']}';
         if (seenFeed.add(id) && notify && e['read'] != true) {
@@ -636,16 +652,20 @@ class PersonelController extends ChangeNotifier {
   }
 
   Future<String> sendOrder(Json order) async {
-    if (!online || busy) throw const FormatException('Laptop bağlantısı gerekli.');
+    if (_disposed || !online || busy) throw const FormatException('Laptop bağlantısı gerekli.');
     busy = true;
+    ++_refreshGeneration;
     notifyListeners();
     try {
-      final result = await api.submitOrder(order);
+      var result = await api.submitOrder(order);
+      if (api.cloudMode && result['pending'] == true) {
+        result = await api.cloud!.confirmOrder('${result['requestId']}');
+      }
       await refreshAfterWrite();
       return '${result['orderNumber'] ?? result['orderId'] ?? '—'}';
     } finally {
       busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -656,12 +676,21 @@ class PersonelController extends ChangeNotifier {
   Future<String?> platformAction(Json payload) => _write(() => api.submitPlatform(payload));
 
   Future<String?> _write(Future<Json> Function() send) async {
-    if (!online || busy) return 'Laptop bağlantısı gerekli.';
+    if (_disposed || !online || busy) return 'Laptop bağlantısı gerekli.';
     busy = true;
+    ++_refreshGeneration;
     notifyListeners();
     try {
-      await send();
+      var result = await send();
+      if (api.cloudMode && result['pending'] == true && result['requestId'] is String) {
+        // Wait for Nohut POS like an order does; a POS refusal (for example
+        // "Veriler değişti") comes back as its message, never as success.
+        try {
+          result = await api.cloud!.confirmOrder(result['requestId'] as String);
+        } on CloudCommandException catch (_) {}
+      }
       await refreshAfterWrite();
+      if (result['pending'] == true) return 'İşlem kasaya iletildi; henüz onaylanmadı. Tekrar göndermeden kontrol edin.';
       return null;
     } on FormatException catch (e) {
       return e.message;
@@ -669,13 +698,16 @@ class PersonelController extends ChangeNotifier {
       return '$e';
     } finally {
       busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> refreshAfterWrite() async {
+    if (_disposed) return;
+    final generation = ++_refreshGeneration;
     try {
       final result = await api.bootstrap();
+      if (!_current(generation)) return;
       state = Map<String, dynamic>.from(result['state'] as Map);
       revision = result['revision'] as int;
       seen.addAll(rows(state['staffNotices']).map((e) => '${e['id']}'));
@@ -688,10 +720,11 @@ class PersonelController extends ChangeNotifier {
         unawaited(finance.sync());
       }
     } catch (e) {
+      if (!_current(generation)) return;
       error = '$e';
       online = false;
     }
-    notifyListeners();
+    if (_current(generation)) notifyListeners();
   }
 
   @override
@@ -704,6 +737,6 @@ class PersonelController extends ChangeNotifier {
 }
 
 String requestId() {
-  final random = Random.secure();
-  return 'android_${DateTime.now().microsecondsSinceEpoch}_${random.nextInt(999999999)}';
+  return newCloudRequestId();
 }
+

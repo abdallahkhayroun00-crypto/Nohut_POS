@@ -108,7 +108,7 @@ class _ActivationPageState extends State<ActivationPage> {
               prefixIcon: Icon(Icons.key_outlined))),
         ]),
         const SizedBox(height: 8),
-        _step(2, 'PIN’iniz', '5 rakam. Girişte ve uygulama kilitlenince kullanırsınız; kolay tahmin edilen PIN’ler kabul edilmez.', [
+        _step(2, 'PIN’iniz', '5 rakam. Girişte ve uygulama kilitlenince kullanırsınız.', [
           Row(children: [
             Expanded(child: TextField(key: const ValueKey('activation-pin'), controller: pin, obscureText: true,
               keyboardType: TextInputType.number, maxLength: 5,

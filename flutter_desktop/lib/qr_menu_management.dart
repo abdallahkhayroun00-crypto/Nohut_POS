@@ -70,6 +70,8 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
   PublisherDiagnosis? diagnosis;
   bool showDetails=false;
   String tab='Ürünler',query='',filterCategory='all';
+  /// Quick list filter; display only, never changes the draft.
+  String show='all';
 
   DateTime now()=>(widget.now??DateTime.now)();
 
@@ -1194,16 +1196,14 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     final theme=Theme.of(context);
     return Container(
       key:key,
-      constraints:const BoxConstraints(minWidth:150),
-      padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
-      decoration:BoxDecoration(
-        color:theme.colorScheme.surfaceContainerHighest.withValues(alpha:0.45),
-        borderRadius:BorderRadius.circular(10)),
+      constraints:const BoxConstraints(minWidth:120),
+      padding:const EdgeInsets.symmetric(horizontal:4,vertical:2),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-        Text(label,style:theme.textTheme.labelSmall?.copyWith(color:theme.colorScheme.onSurfaceVariant)),
-        const SizedBox(height:2),
+        Text(label.toUpperCase(),style:theme.textTheme.labelSmall?.copyWith(
+          color:theme.colorScheme.onSurfaceVariant,fontWeight:FontWeight.w700,letterSpacing:.5,fontSize:10.5)),
+        const SizedBox(height:3),
         Text(value,style:theme.textTheme.bodyMedium?.copyWith(
-          fontWeight:FontWeight.w700,color:tone)),
+          fontWeight:FontWeight.w800,fontSize:15,color:tone)),
       ]),
     );
   }
@@ -1224,7 +1224,10 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     return Card(
       key:const ValueKey('qr-status'),
       margin:EdgeInsets.zero,
-      child:Padding(padding:const EdgeInsets.fromLTRB(16,12,10,12),
+      clipBehavior:Clip.antiAlias,
+      child:Container(
+        decoration:BoxDecoration(border:Border(left:BorderSide(color:badge.tone,width:5))),
+        padding:const EdgeInsets.fromLTRB(18,14,12,14),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
             runSpacing:8,children:[
@@ -1232,7 +1235,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
               Icon(badge.icon,color:badge.tone,size:22),
               const SizedBox(width:8),
               Text(badge.label,key:const ValueKey('qr-state'),
-                style:theme.textTheme.titleMedium?.copyWith(
+                style:theme.textTheme.titleLarge?.copyWith(fontSize:19,
                   fontWeight:FontWeight.w800,color:badge.tone)),
             ]),
             Row(mainAxisSize:MainAxisSize.min,children:[
@@ -1252,8 +1255,12 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
               'Değişiklikler bu bilgisayarda taslak olarak korunuyor.',
               style:theme.textTheme.bodySmall?.copyWith(color:const Color(0xFFB07A12),
                 fontWeight:FontWeight.w600))),
-          const SizedBox(height:10),
-          Wrap(spacing:8,runSpacing:8,children:[
+          const SizedBox(height:12),
+          Container(
+            padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),
+            decoration:BoxDecoration(color:cs.surfaceContainerHighest.withValues(alpha:0.35),
+              borderRadius:BorderRadius.circular(12)),
+            child:Wrap(spacing:28,runSpacing:10,children:[
             _fact('Yayındaki sürüm',qrRevisionLabel(revision),key:const ValueKey('qr-fact-revision')),
             _fact('Son doğrulama',_time(verifiedAt),key:const ValueKey('qr-fact-verified')),
             _fact('Taslak',changeCount==0?'Değişiklik yok':'$changeCount değişiklik',
@@ -1272,7 +1279,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
             if(widget.sync!=null)AnimatedBuilder(animation:widget.sync!,builder:(context,_)=>
               _fact('Son başarılı eşitleme',_time(widget.sync!.lastSuccessAtUtc),
                 key:const ValueKey('qr-fact-sync-time'))),
-          ]),
+          ])),
           if(diagnosis!=null)Padding(padding:const EdgeInsets.only(top:10),
             child:_repairCard(diagnosis!)),
           if(busy||publishing)const Padding(padding:EdgeInsets.only(top:10),
@@ -1416,12 +1423,27 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
       child:Row(children:[
         const SizedBox(width:54),
         Expanded(flex:5,child:Text('ÜRÜN',style:style)),
-        Expanded(flex:2,child:Text('KATEGORİ',style:style)),
         SizedBox(width:112,child:Text('FİYAT',textAlign:TextAlign.right,style:style)),
         const SizedBox(width:6),
         SizedBox(width:82,child:Text('STOK',textAlign:TextAlign.center,style:style)),
         SizedBox(width:48,child:Text('QR',textAlign:TextAlign.center,style:style)),
         const SizedBox(width:32),
+      ]));
+  }
+
+  Widget _groupHeader(String name,int count,{required bool hidden,Key? key}){
+    final theme=Theme.of(context);
+    return Container(key:key,
+      color:const Color(0xFFF7F5EE),
+      padding:const EdgeInsets.fromLTRB(14,8,14,8),
+      child:Row(children:[
+        Container(width:4,height:16,decoration:BoxDecoration(color:const Color(0xFFC7A15D),
+          borderRadius:BorderRadius.circular(2))),
+        const SizedBox(width:8),
+        Text(name,style:theme.textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w900)),
+        const SizedBox(width:8),
+        Text('$count ürün',style:theme.textTheme.bodySmall?.copyWith(color:theme.colorScheme.onSurfaceVariant)),
+        if(hidden)...[const SizedBox(width:8),_pill('Kategori QR’de gizli',const Color(0xFFB4632F))],
       ]));
   }
 
@@ -1434,7 +1456,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     return InkWell(
       key:ValueKey('qr-row-$id'),
       onTap:canEdit?()=>productEditor(p):null,
-      child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+      child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
         child:Row(children:[
           _thumb(p),
           const SizedBox(width:12),
@@ -1451,8 +1473,6 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
               maxLines:1,overflow:TextOverflow.ellipsis,
               style:theme.textTheme.bodySmall?.copyWith(color:cs.onSurfaceVariant)),
           ])),
-          if(wide)Expanded(flex:2,child:Text(categoryNames[p['category']]??'${p['category']}',
-            maxLines:1,overflow:TextOverflow.ellipsis,style:theme.textTheme.bodySmall)),
           SizedBox(width:wide?112:96,child:Align(alignment:Alignment.centerRight,
             child:TextButton(key:ValueKey('qr-price-$id'),
               onPressed:canEdit?()=>quickPrice(p):null,
@@ -1516,7 +1536,14 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
       final hit=search.isEmpty||
         translations(p['name']).values.any((v)=>v.toLowerCase().contains(search))||
         translations(p['displayName']).values.any((v)=>v.toLowerCase().contains(search));
-      return hit&&(filterCategory=='all'||p['category']==filterCategory);
+      final shown=switch(show){
+        'available'=>p['available']!=false,
+        'soldout'=>p['available']==false,
+        'hidden'=>p['active']==false,
+        'draft'=>isProductEdited(p),
+        _=>true,
+      };
+      return hit&&shown&&(filterCategory=='all'||p['category']==filterCategory);
     }).toList()..sort((a,b){
       final c=(catOrder[a['category']]??0).compareTo(catOrder[b['category']]??0);
       return c!=0?c:((a['order'] as num?)??0).compareTo((b['order'] as num?)??0);
@@ -1572,15 +1599,40 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
               :Row(children:[Expanded(child:searchBox),const SizedBox(width:12),
                 filter,const SizedBox(width:12),add]);
           }),
-          const SizedBox(height:8),
-          Text('${filtered.length} ürün · satıra tıklayınca düzenleme paneli açılır',
-            style:theme.textTheme.bodySmall),
-          const SizedBox(height:6),
+          const SizedBox(height:10),
+          Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            for(final (key,label,count) in [
+              ('all','Tümü',products.length),
+              ('available','Stokta',products.where((p)=>p['available']!=false).length),
+              ('soldout','Tükendi',products.where((p)=>p['available']==false).length),
+              ('hidden','QR’de gizli',products.where((p)=>p['active']==false).length),
+              ('draft','Taslakta',products.where(isProductEdited).length),
+            ])ChoiceChip(
+              key:ValueKey('qr-show-$key'),
+              label:Text('$label · $count'),
+              selected:show==key,
+              onSelected:(_)=>setState(()=>show=key)),
+            const SizedBox(width:6),
+            Text('Satıra tıklayınca düzenleme paneli açılır',style:theme.textTheme.bodySmall),
+          ]),
+          const SizedBox(height:10),
           LayoutBuilder(builder:(context,c){
             final wide=c.maxWidth>=820;
+            final rows=<Widget>[];
+            Object? last=const Object();
+            for(final p in filtered){
+              if(p['category']!=last){
+                last=p['category'];
+                final cat=categories.where((x)=>x['id']==p['category']).firstOrNull;
+                rows.add(_groupHeader(categoryNames[p['category']]??'${p['category']}',
+                  filtered.where((x)=>x['category']==p['category']).length,
+                  hidden:cat!=null&&cat['active']==false,key:ValueKey('qr-group-${p['category']}')));
+              }
+              rows.add(productRow(p,categoryNames,wide));
+            }
             return _list([
               if(wide&&filtered.isNotEmpty)_columnHeader(),
-              for(final p in filtered)productRow(p,categoryNames,wide)],
+              ...rows],
               empty:'Bu filtreyle eşleşen ürün yok.');
           }),
         ]else if(tab=='Kategoriler')...[

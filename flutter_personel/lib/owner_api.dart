@@ -63,20 +63,22 @@ class OwnerApi extends NohutApi {
 
   // The owner's browser session is the identity (no Personel login inside).
   @override
-  bool get signedIn => kIsWeb ? webSignedIn : super.signedIn;
+  bool get signedIn => cloudMode || (kIsWeb ? webSignedIn : super.signedIn);
   @override
-  bool get loginRequired => kIsWeb ? false : super.loginRequired;
+  bool get loginRequired => kIsWeb && !cloudMode ? false : super.loginRequired;
   @override
-  int? get sessionEmployeeId => kIsWeb ? int.tryParse(employeeId ?? '') : super.sessionEmployeeId;
+  int? get sessionEmployeeId => kIsWeb && !cloudMode ? int.tryParse(employeeId ?? '') : super.sessionEmployeeId;
   @override
-  Future<Json> refreshSession() async => kIsWeb
+  Future<Json> refreshSession() async => kIsWeb && !cloudMode
       ? sessionInfo = {'required': false, 'session': {'status': webSignedIn ? 'ok' : 'unknown',
           'employeeId': int.tryParse(employeeId ?? '')}}
       : super.refreshSession();
 
   @override
   Future<List<Json>> notificationFeed() async {
-    if (!kIsWeb) return super.notificationFeed();
+    // Cloud app on the web too (owner 2026-12-20: Yönetici saw no
+    // notifications; /api/notifications is the restaurant Wi-Fi address).
+    if (!kIsWeb || cloudMode) return super.notificationFeed();
     final r = await _webJson('GET', '/api/notifications');
     final raw = r['notifications'] is List ? r['notifications'] as List : const [];
     return [
@@ -152,7 +154,8 @@ class OwnerApi extends NohutApi {
   bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
   /// An authenticated owner session takes precedence over an old LAN pairing.
   @override
-  bool get cloudMode => cloud?.signedIn == true && cloud?.info?.isOwner == true;
+  bool get cloudMode => cloud?.signedIn == true &&
+      (cloud?.info?.isOwner == true || const {'Yönetici', 'Müdür'}.contains(cloud?.info?.role));
   @override
   bool get paired => ownerLanPaired || cloudMode;
   @override

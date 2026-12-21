@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/floor_plan_view.dart';
 import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
@@ -67,7 +68,7 @@ void main() {
     await _open(t, c);
     await t.tap(find.text('Masalar').last);
     await t.pumpAndSettle();
-    await t.tap(find.text('Masa 1'));
+    await t.tap(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1')));
     await t.pumpAndSettle();
     await t.tap(find.text('Ürün Ekle'));
     await t.pumpAndSettle();

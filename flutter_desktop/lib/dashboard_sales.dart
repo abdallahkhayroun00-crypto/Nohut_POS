@@ -164,7 +164,8 @@ class _DashboardSalesState extends State<DashboardSales> {
       if (local == null || (index >= 3 && overrides.contains((source, wallDay(local))))) continue;
       final snapshot = order['platformSnapshot'];
       final amount = index >= 3 && snapshot is Map && snapshot['orderTotal'] != null
-          ? cents(snapshot['orderTotal'])
+          ? (cents(snapshot['orderTotal']) - cents(order['platformCancelledAmount']))
+              .clamp(0, 1 << 52).toInt()
           : orderTotalCents(order);
       if (amount < 0) continue;
       found.add(_ChannelSale(index, source == 'Gel-Al' ? 0 : amount, local));

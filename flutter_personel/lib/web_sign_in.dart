@@ -8,8 +8,18 @@ import 'style.dart';
 /// three short cards — who are you? (Personel / Yönetici) → username → PIN.
 typedef WebLogin = Future<void> Function(String username, String pin);
 
+/// Checks the username before the PIN step: an error stops there, a note is
+/// shown on the PIN step. `unknown` means the name is not registered: the
+/// sign-in stops with an error and offers an explicit "Yeni hesap iste".
+typedef WebCheckUser = Future<({String? error, String? note, bool unknown})> Function(String username);
+
 class WebSignIn extends StatefulWidget {
-  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true});
+  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser});
+
+  final WebCheckUser? checkUser;
+
+  /// Cloud-only Android app: works anywhere, no Wi-Fi / home-screen hints.
+  final bool cloud;
 
   /// 'personel' or 'yonetici': the app that is loaded now.
   final String role;
@@ -29,8 +39,8 @@ class _WebSignInState extends State<WebSignIn> {
   final user = TextEditingController(text: WebSignIn.carriedUsername);
   final pin = TextEditingController();
   final userFocus = FocusNode(), pinFocus = FocusNode();
-  bool busy = false;
-  String? error;
+  bool busy = false, unknown = false;
+  String? error, note;
 
   @override
   void dispose() {
@@ -53,14 +63,50 @@ class _WebSignInState extends State<WebSignIn> {
     userFocus.requestFocus();
   }
 
-  void _next() {
+  Future<void> _next() async {
+    if (busy) return;
     if (user.text.trim().length < 3) {
       setState(() => error = 'Kullanıcı adınızı yazın.');
       return;
     }
+    String? hint;
+    final check = widget.checkUser;
+    if (check != null) {
+      setState(() {
+        busy = true;
+        error = null;
+      });
+      final r = await check(user.text.trim());
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        unknown = r.unknown;
+      });
+      if (r.error != null) {
+        HapticFeedback.heavyImpact();
+        setState(() => error = r.error);
+        userFocus.requestFocus();
+        return;
+      }
+      hint = r.note;
+    }
     setState(() {
       step = 2;
       error = null;
+      note = hint;
+    });
+    pinFocus.requestFocus();
+  }
+
+  /// Explicit new account: the typed name is not registered, so the PIN set
+  /// now waits for approval on Nohut POS or a Yönetici phone.
+  void _requestNew() {
+    setState(() {
+      unknown = false;
+      step = 2;
+      error = null;
+      note = 'Yeni hesap: “${user.text.trim()}” için 5 haneli bir PIN belirleyin. '
+          'Giriş, Nohut POS’ta veya yönetici telefonunda onaylanınca açılır.';
     });
     pinFocus.requestFocus();
   }
@@ -82,7 +128,11 @@ class _WebSignInState extends State<WebSignIn> {
       HapticFeedback.heavyImpact();
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) setState(() => error = 'Restoran bilgisayarına ulaşılamadı. Aynı Wi-Fi’de olduğunuzu kontrol edin.');
+      if (mounted) {
+        setState(() => error = widget.cloud
+            ? 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'
+            : 'Restoran bilgisayarına ulaşılamadı. Aynı Wi-Fi’de olduğunuzu kontrol edin.');
+      }
     } finally {
       if (mounted) {
         pin.clear();
@@ -156,7 +206,7 @@ class _WebSignInState extends State<WebSignIn> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-              const NohutBrandHeader(subtitle: 'Restoran girişi'),
+              NohutBrandHeader(subtitle: widget.cloud ? 'Personel ve yönetim' : 'Restoran girişi'),
               const SizedBox(height: 18),
               card(0, 'Kim olarak giriyorsunuz?', Row(children: [
                 Expanded(child: roleButton('personel', Icons.badge_outlined, 'Personel', 'Sipariş, masa, mesai')),
@@ -171,13 +221,31 @@ class _WebSignInState extends State<WebSignIn> {
                   autocorrect: false,
                   enableSuggestions: false,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) { if (unknown) setState(() => unknown = false); },
                   onSubmitted: (_) => _next(),
                   decoration: const InputDecoration(labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline)),
                 ),
                 const SizedBox(height: 10),
-                FilledButton(key: const ValueKey('web-next'), onPressed: _next, child: const Text('Devam')),
+                FilledButton(key: const ValueKey('web-next'), onPressed: busy ? null : _next, child: const Text('Devam')),
+                if (busy && step == 1) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+                if (unknown && !busy)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: TextButton.icon(
+                      key: const ValueKey('web-new-account'),
+                      onPressed: _requestNew,
+                      icon: const Icon(Icons.person_add_alt_1_outlined),
+                      label: const Text('Yeni hesap iste'),
+                    ),
+                  ),
               ])),
               card(2, 'PIN', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (note != null)
+                  Padding(
+                    key: const ValueKey('web-user-note'),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(note!, style: TextStyle(color: scheme.tertiary, fontWeight: FontWeight.w600)),
+                  ),
                 TextField(
                   key: const ValueKey('web-pin'),
                   controller: pin,
@@ -204,10 +272,11 @@ class _WebSignInState extends State<WebSignIn> {
                   child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700)),
                 ),
               const SizedBox(height: 12),
-              const AddToHomeScreenTile(),
-              const SizedBox(height: 8),
+              if (!widget.cloud) ...[const AddToHomeScreenTile(), const SizedBox(height: 8)],
               Text(
-                'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
+                widget.cloud
+                    ? 'İnternet olan her yerden çalışır. İlk girişte Nohut POS’ta veya yönetici telefonunda onay istenir.'
+                    : 'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: nc.muted, fontSize: 12),
               ),

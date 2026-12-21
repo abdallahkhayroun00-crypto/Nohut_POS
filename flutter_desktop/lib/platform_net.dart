@@ -139,8 +139,10 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
         o['demoRemoteStatus'] != null || o['status'] != 'Delivered' ||
         !inPeriod((o['createdAt'] ?? '').toString())) continue;
     final snapshot = o['platformSnapshot'];
+    // A partial restaurant cancel lowers the platform order (audit 2026-12-19).
     final amount = snapshot is Map && snapshot['orderTotal'] != null
-        ? cents(snapshot['orderTotal']) : orderTotalCents(o);
+        ? (cents(snapshot['orderTotal']) - cents(o['platformCancelledAmount'])).clamp(0, 1 << 52).toInt()
+        : orderTotalCents(o);
     if (amount < 0) continue;
     record(s, amount, o);
   }

@@ -150,7 +150,7 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
         const SizedBox(height: 12),
         Expanded(
           child: list.isEmpty
-              ? const _Empty('Bu gün için rezervasyon yok.')
+              ? _emptyDay()
               : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: Container(
@@ -168,6 +168,54 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
                 ]),
         ),
       ],
+    );
+  }
+
+  /// An empty day still answers "when is the next booking?": the coming
+  /// days that have reservations, one tap to jump there.
+  Widget _emptyDay() {
+    final upcoming = <(DateTime, int, int)>[];
+    for (var i = 1; i <= 30 && upcoming.length < 6; i++) {
+      final d = day.add(Duration(days: i));
+      final key = LocalSlot.fromUtc(d.add(const Duration(hours: 12)), 0).date;
+      final rows = reservationsForDay(widget.state, key, offset: widget.utcOffsetMinutes).where((r) =>
+          ReservationStateMachine.holdsTables(ReservationStatus.values.byName('${r['status']}')) ||
+          r['status'] == 'awaitingConfirmation').toList();
+      if (rows.isNotEmpty) {
+        upcoming.add((d, rows.length, rows.fold<int>(0, (n, r) => n + ((r['party'] as int?) ?? 0))));
+      }
+    }
+    return Container(
+      key: const ValueKey('reservations-empty'),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 64, height: 64, decoration: BoxDecoration(color: NohutBrand.gold.withValues(alpha: 0.16), shape: BoxShape.circle),
+            child: const Icon(Icons.event_available_outlined, size: 30, color: NohutBrand.ink)),
+        const SizedBox(height: 12),
+        const Text('Bu gün için rezervasyon yok.', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: NohutBrand.ink)),
+        const SizedBox(height: 4),
+        const Text('Telefonla gelen rezervasyonu Yeni Rezervasyon ile, web talebini Online Talepler’den ekleyin.',
+            textAlign: TextAlign.center, style: TextStyle(color: NohutBrand.muted)),
+        if (widget.onNewReservation != null) ...[
+          const SizedBox(height: 14),
+          FilledButton.icon(onPressed: widget.onNewReservation, icon: const Icon(Icons.add, size: 18),
+              label: const Text('Yeni Rezervasyon')),
+        ],
+        const SizedBox(height: 22),
+        Text(upcoming.isEmpty ? 'Önümüzdeki 30 günde rezervasyon yok.' : 'YAKLAŞAN GÜNLER',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.7, color: NohutBrand.muted)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+          for (final (d, n, party) in upcoming)
+            ActionChip(
+              key: ValueKey('reservations-jump-${d.toIso8601String().substring(0, 10)}'),
+              avatar: const Icon(Icons.event_outlined, size: 16),
+              label: Text('${_dayLabel(d)} · $n rezervasyon · $party kişi'),
+              onPressed: () => setState(() => day = d)),
+        ]),
+      ])),
     );
   }
 
@@ -655,17 +703,6 @@ class _Strip extends StatelessWidget {
           ),
         ],
       ]);
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) => Container(
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
-        child: Text(text, style: const TextStyle(color: NohutBrand.muted)),
-      );
 }
 
 /// Banner + button on an open table bill (`Rezervasyona Bağla`).

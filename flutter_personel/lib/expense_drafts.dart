@@ -203,7 +203,7 @@ class ExpenseDraftStore extends ChangeNotifier {
     final secret = await _secret();
     final uri = Uri.tryParse(host ?? '');
     if (secret == null || uri == null || !_local(uri)) {
-      throw const FormatException('Windows bağlantısı ve yönetici finans anahtarı gerekli.');
+      throw const FormatException('Bağlantı ve yönetici finans yetkisi gerekli.');
     }
     final response = await _send(secret,
       uri.replace(path: '/api/finance/v1', query: ''), payload);

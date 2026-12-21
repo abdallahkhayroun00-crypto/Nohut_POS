@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/floor_plan_view.dart';
 import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/models.dart';
 import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
 
 void main() {
+  test('ordinary order request uses a cloud-compatible UUID', () {
+    expect(requestId(), matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+  });
   test('QR pairing only accepts a private restaurant LAN address', () {
     final valid = NohutApi.normalizeQr('http://192.168.1.105:8787/personel');
     expect(valid?.host, '192.168.1.105');
@@ -55,8 +59,8 @@ void main() {
     }
     await tester.tap(find.text('Masalar').last);
     await tester.pumpAndSettle();
-    expect(find.text('Masa 1'), findsOneWidget);
-    expect(find.text('Masa 5'), findsOneWidget);
+    expect(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 1')), findsOneWidget);
+    expect(find.descendant(of: find.byType(FloorPlanView), matching: find.text('Masa 5')), findsOneWidget);
     await tester.tap(find.text('Ana Sayfa').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sipariş Al'));
@@ -130,6 +134,8 @@ void main() {
     api.next['trendyolGoOrders'][0]['status'] = 'Picking';
     await c.refreshAfterWrite();
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('#TG-1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('#TG-1'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tgo-accept')), findsNothing);
@@ -137,7 +143,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.platform.last['action'], 'ready');
     // Fiş Yazdır on a local order.
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('print-order')));
     await tester.pumpAndSettle();
@@ -145,7 +151,7 @@ void main() {
     expect(api.actions.single['orderId'], 9);
     expect(api.actions.single['expectedRevision'], isNotNull,
         reason: 'the laptop rejects an action without the revision the phone saw');
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deliver-order')));
     await tester.pumpAndSettle();
@@ -171,3 +177,4 @@ class _RecordingApi extends NohutApi {
   @override
   Future<Map<String, dynamic>> bootstrap() async => {'revision': 1, 'state': next, 'serverId': 's'};
 }
+

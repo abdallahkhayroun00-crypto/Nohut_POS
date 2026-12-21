@@ -95,7 +95,7 @@ class _ManagerFinancePageState extends State<ManagerFinancePage> {
       ));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PDF alınamadı. Windows bağlantısını kontrol edin. Büyük raporları Windows üzerinden alın.')));
+        const SnackBar(content: Text('PDF alınamadı. Bağlantınızı kontrol edip tekrar deneyin.')));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -477,7 +477,7 @@ class _ReportDialogState extends State<_ReportDialog> {
           OutlinedButton.icon(onPressed: () => _pick(false),
             icon: const Icon(Icons.calendar_today_outlined),
             label: Text('Bitiş: ' + range.to)),
-          const Text('Yöneticiye özel. Windows bağlantısı gereklidir. '
+          const Text('Yöneticiye özel. İnternet bağlantısı gereklidir. '
             'Kısmi aylardaki aylık giderler ayrı gösterilir.'),
           if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
         ]))),

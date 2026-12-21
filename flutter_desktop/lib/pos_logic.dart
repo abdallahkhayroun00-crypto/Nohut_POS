@@ -370,7 +370,7 @@ Json newLocalOrder({
   if (source == 'Masa' && (table == null || table < 1 || table > 5)) {
     throw const FormatException('Masa 1–5');
   }
-  if (productLines.isEmpty) throw const FormatException('No products');
+  if (productLines.isEmpty) throw const FormatException('Ürün seçin');
   validateProductLines(productLines);
   validateVisibleProductLines(state, productLines);
   if (source == 'Masa' && activeTable(state, table!) != null) {
@@ -432,7 +432,7 @@ void addOrderBatch(
   String cashier = 'Kasa (PC)',
   int? staffId,
 }) {
-  if (productLines.isEmpty) throw const FormatException('No products');
+  if (productLines.isEmpty) throw const FormatException('Ürün seçin');
   validateProductLines(productLines);
   validateVisibleProductLines(state, productLines);
   final order =
@@ -488,7 +488,7 @@ void recordPayment(
   int? guestId,
 }) {
   if (!['Nakit', 'Kart'].contains(method)) {
-    throw const FormatException('Use bank POS integration for other methods');
+    throw const FormatException('Ödeme yöntemi Nakit veya Kart olmalı');
   }
   if (order['closed'] == true || order['cancelled'] == true) {
     throw const FormatException('Hesap kapalı');
@@ -583,12 +583,13 @@ void closeLocalTable(Json order) {
     throw const FormatException('Terminal sonucu bekleniyor');
   if (order['closed'] == true || order['cancelled'] == true)
     throw const FormatException('Hesap zaten kapalı');
-  if (order['source'] != 'Masa') throw const FormatException('Only tables');
+  if (order['source'] != 'Masa') throw const FormatException('Yalnız masa hesabı kapatılır');
   if (orderDueCents(order) != 0) {
     throw const FormatException('Önce kalan hesabı kapatın');
   }
   order['closed'] = true;
   order['tableReleased'] = true;
+  order['closedAt'] = DateTime.now().toUtc().toIso8601String();
   (order['events'] as List).add('${nowTime()} · Kasa (PC) · Masa kapatıldı');
 }
 
@@ -600,3 +601,4 @@ String formatTry(int amount) {
   );
   return '${amount < 0 ? '-' : ''}$whole,${(absolute % 100).toString().padLeft(2, '0')} ₺';
 }
+

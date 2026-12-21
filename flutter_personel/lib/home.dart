@@ -13,6 +13,8 @@ import 'models.dart';
 import 'pos_api.dart';
 import 'reservations_page.dart';
 import 'style.dart';
+import 'tables_board.dart';
+import 'online_board.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
 
@@ -45,9 +47,12 @@ class _StaffHomeState extends State<StaffHome> {
   final phone = TextEditingController();
   final pickupTime = TextEditingController();
   Json? _pendingRequest;
+  bool _pendingCloudOrder = false;
   bool sending = false;
 
   PersonelController get c => widget.controller;
+  /// Cloud app (app_main.dart): no kasa / laptop / Wi-Fi wording.
+  bool get _cloud => c.api.cloud != null;
 
   @override
   void initState() {
@@ -100,7 +105,7 @@ class _StaffHomeState extends State<StaffHome> {
     super.dispose();
   }
 
-  void _dirty() => _pendingRequest = null;
+  void _dirty() { if (!_pendingCloudOrder) _pendingRequest = null; }
   int get count => cart.fold(0, (s, e) => s + e.qty);
   int get total => cart.fold(0, (s, e) => s + e.totalCents);
 
@@ -272,6 +277,28 @@ class _StaffHomeState extends State<StaffHome> {
       ]));
   }
 
+  /// Çıkış Yap (owner 2026-12-19): asks once; in the cloud app it returns
+  /// to the username + PIN sign-in.
+  Future<void> _logout() async {
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Çıkış yapılsın mı?'),
+      content: const Text('Tekrar girmek için kullanıcı adı ve PIN gerekir.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+        FilledButton.icon(key: const ValueKey('logout-confirm'), onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.logout), label: const Text('Çıkış Yap')),
+      ]));
+    if (yes != true || !mounted) return;
+    final cloud = c.api.cloud != null;
+    await c.api.logout();
+    if (!mounted) return;
+    if (cloud) {
+      widget.onUnpair();
+    } else {
+      setState(() {});
+    }
+  }
+
   void _openWork([int initialTab = 0]) => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => WorkPage(api: c.api, initialTab: initialTab)));
 
@@ -310,7 +337,7 @@ class _StaffHomeState extends State<StaffHome> {
             } on FormatException catch (e) {
               setSheet(() { busy = false; error = e.message; });
             } catch (_) {
-              setSheet(() { busy = false; error = 'Windows POS’a ulaşılamadı.'; });
+              setSheet(() { busy = false; error = _cloud ? 'Sunucuya ulaşılamadı.' : 'Windows POS’a ulaşılamadı.'; });
             }
           }, child: const Text('PIN Kaydet')),
         ]),
@@ -399,7 +426,7 @@ class _StaffHomeState extends State<StaffHome> {
               HapticFeedback.heavyImpact();
               set(() { busy = false; error = e.message; });
             } catch (_) {
-              set(() { busy = false; error = 'Laptop bağlantısı kurulamadı.'; });
+              set(() { busy = false; error = _cloud ? 'Sunucuya ulaşılamadı.' : 'Laptop bağlantısı kurulamadı.'; });
             }
           }, child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
               : Text(locked ? 'Kilidi Aç' : 'Giriş Yap')),
@@ -428,20 +455,20 @@ class _StaffHomeState extends State<StaffHome> {
   int? get _actingStaff => c.api.signedIn ? c.api.sessionEmployeeId : selectedStaff;
 
   Future<void> _send() async {
-    if (source == 'Rezervasyon') return _sendReservation();
-    if (sending || cart.isEmpty) return;
+    if (!_pendingCloudOrder && source == 'Rezervasyon') return _sendReservation();
+    if (sending || (!_pendingCloudOrder && cart.isEmpty)) return;
     if (c.api.loginRequired && !c.api.signedIn) {
       _message('Sipariş için giriş yapın.');
       unawaited(_login());
       return;
     }
     if (_actingStaff == null) {
-      _message(c.api.signedIn ? 'Hesabınız bir personele bağlı değil. Windows › Kullanıcılar.'
+      _message(c.api.signedIn ? (_cloud ? 'Hesabınız bir personele bağlı değil. Yöneticinize başvurun.' : 'Hesabınız bir personele bağlı değil. Windows › Kullanıcılar.')
           : 'Önce giriş yapın veya personel adınızı seçin.');
       return;
     }
     if (!c.online) {
-      _message('Laptop bağlantısı kesildi. Sipariş sepeti korundu.');
+      _message(_cloud ? 'İnternet bağlantısı yok. Sipariş sepeti korundu.' : 'Laptop bağlantısı kesildi. Sipariş sepeti korundu.');
       return;
     }
     _pendingRequest ??= {
@@ -450,19 +477,20 @@ class _StaffHomeState extends State<StaffHome> {
       'staffId': _actingStaff,
       'source': source,
       'table': source == 'Masa' ? tableNumber : null,
+      if (_cloud && source == 'Masa') 'expectedTableOrderId': targetOrderId,
       if (targetOrderId != null && source == 'Masa')
         'orderId': targetOrderId,
       'pickupChannel': pickupChannel,
       if (source == 'Gel-Al') 'serviceMode': serviceMode,
       if (source == 'Gel-Al')
         'customer': {
-          'name': name.text.trim(),
-          'phone': phone.text.trim(),
+          if (!_cloud) 'name': name.text.trim(),
+          if (!_cloud) 'phone': phone.text.trim(),
           'time': pickupTime.text.trim(),
         },
       'lines': cart.map((x) => x.asOrderLine()).toList(),
     };
-    setState(() => sending = true);
+    setState(() { sending = true; if (_cloud) _pendingCloudOrder = true; });
     try {
       final number = await c.sendOrder(_pendingRequest!);
       if (!mounted) return;
@@ -470,16 +498,22 @@ class _StaffHomeState extends State<StaffHome> {
         cart.clear();
         targetOrderId = null;
         _pendingRequest = null;
+        _pendingCloudOrder = false;
         tab = 3;
       });
       _message('Sipariş #$number laptopa kaydedildi ✓');
     } catch (e) {
       if (!mounted) return;
+      if (_cloud && !('$e'.contains('order_pending'))) {
+        setState(() { _pendingCloudOrder = false; _pendingRequest = null; });
+      }
       if ('$e'.contains('Başka cihaz')) {
         _pendingRequest = null;
         await c.refresh();
       }
-      _message('Sipariş onayı alınamadı: $e. Aynı isteği yeniden deneyin.');
+      _message(_pendingCloudOrder
+          ? 'Kasa onayı bekleniyor. Aynı isteği kontrol edin; yeni sipariş göndermeyin.'
+          : 'Sipariş onayı alınamadı: $e. Sepeti kontrol edin.');
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -670,20 +704,16 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   Widget _tablePage(double width) {
-    final busy = [for (var n = 1; n <= 5; n++)
-      if (c.orders.any((o) => o['source'] == 'Masa' && o['table'] == n)) n];
-    final pickups = c.orders.where((o) => o['source'] == 'Gel-Al').length;
+    final now = DateTime.now();
     return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-      _heading('Masa Planı', 'Masayı seçerek sipariş oluşturun'),
+      _heading('Masalar', 'Boş masaya dokunun: yeni sipariş. Dolu masaya dokunun: hesap ve ödeme.'),
       const SizedBox(height: 12),
-      NohutMetricGrid(minTileWidth: 140, children: [
-        NohutMetric(label: 'Dolu masa', value: '${busy.length} / 5', icon: Icons.table_restaurant_outlined),
-        NohutMetric(label: 'Açık Gel-Al', value: '$pickups', icon: Icons.takeout_dining_outlined),
-      ]),
-      const SizedBox(height: 14),
       FloorPlanView(orders: c.orders, plan: c.state['floorPlan'], onTable: _chooseTable),
-      const SizedBox(height: 14),
+      const SizedBox(height: 12),
+      TablesSummary(orders: c.orders, now: now),
+      const SizedBox(height: 10),
       FilledButton.tonalIcon(
+        key: const ValueKey('tables-new-pickup'),
         onPressed: () => setState(() {
           source = 'Gel-Al';
           targetOrderId = null;
@@ -693,6 +723,7 @@ class _StaffHomeState extends State<StaffHome> {
         icon: const Icon(Icons.takeout_dining_outlined),
         label: const Text('Gel-Al Siparişi Oluştur'),
       ),
+      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder),
     ]);
   }
 
@@ -947,12 +978,20 @@ class _StaffHomeState extends State<StaffHome> {
           }),
         ),
         const SizedBox(height: 9),
-        TextField(controller: name,
-          decoration: const InputDecoration(labelText: 'Müşteri adı')),
-        const SizedBox(height: 8),
-        TextField(controller: phone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Telefon')),
+        // Customer contact never crosses the cloud queue (privacy rule):
+        // from the cloud app only the pickup time is sent; name/phone are
+        // added on the Nohut POS when needed.
+        if (!_cloud) ...[
+          TextField(controller: name,
+            decoration: const InputDecoration(labelText: 'Müşteri adı')),
+          const SizedBox(height: 8),
+          TextField(controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Telefon')),
+        ] else
+          Text('Müşteri adı ve telefonu gizlilik için yalnız Nohut POS’ta girilir.',
+            key: const ValueKey('cloud-contact-hint'),
+            style: TextStyle(color: nc.muted, fontSize: 13)),
         const SizedBox(height: 8),
         TextField(controller: pickupTime,
           keyboardType: TextInputType.datetime,
@@ -1006,10 +1045,10 @@ class _StaffHomeState extends State<StaffHome> {
                   ? const SizedBox(height: 17, width: 17,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.send),
-              label: Text(source == 'Rezervasyon' ? 'Rezervasyon Oluştur' : 'Siparişi Laptopa Kaydet')),
+              label: Text(source == 'Rezervasyon' ? 'Rezervasyon Oluştur' : (_cloud ? 'Siparişi Gönder' : 'Siparişi Laptopa Kaydet'))),
             if (MediaQuery.sizeOf(context).height >= 700) ...[const SizedBox(height: 6),
-            Text(c.online ? 'Windows POS onaylayınca kaydedilir. Bağlantı kesilirse sepet korunur.'
-                : 'Laptop bağlantısı yok. Sepet korunuyor; bağlanınca gönderebilirsiniz.',
+            Text(c.online ? (_cloud ? 'Nohut POS’a iletilir. Bağlantı kesilirse sepet korunur.' : 'Windows POS onaylayınca kaydedilir. Bağlantı kesilirse sepet korunur.')
+                : (_cloud ? 'İnternet yok. Sepet korunuyor; bağlanınca gönderebilirsiniz.' : 'Laptop bağlantısı yok. Sepet korunuyor; bağlanınca gönderebilirsiniz.'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: nc.muted))],
           ]),
@@ -1021,37 +1060,16 @@ class _StaffHomeState extends State<StaffHome> {
   Widget _ordersPage(double width) {
     final platforms = rows(c.state['trendyolGoOrders']);
     return ListView(padding: const EdgeInsets.all(14), children: [
-      _heading('Açık Siparişler', 'Laptop ile ortak sipariş listesi'),
+      _heading('Açık Siparişler', _cloud ? 'Nohut POS ile ortak sipariş listesi' : 'Laptop ile ortak sipariş listesi'),
       const SizedBox(height: 10),
       if (c.orders.isEmpty && platforms.isEmpty)
         const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Açık sipariş yok.')),
-      for (final order in c.orders)
-        Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
-          leading: Icon(order['source'] == 'Masa'
-              ? Icons.table_restaurant_outlined : Icons.takeout_dining_outlined),
-          title: Text(orderLabel(order),
-            style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text([
-            money(orderTotal(order)),
-            '${orderLines(order).fold<int>(0, (n, l) => n + ((l['qty'] as num?)?.toInt() ?? 0))} ürün',
-            '${order['serviceStatus'] ?? 'Açık'}',
-          ].join(' · ')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showOrder(order),
-        )),
+      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder),
       if (platforms.isNotEmpty) ...[
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('Trendyol Go',
-            style: TextStyle(fontWeight: FontWeight.w800))),
-        for (final order in platforms)
-          Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
-            title: Text('#${order['orderNumber']}'),
-            subtitle: Text('${_tgoStatus(order)} · ${money((order['totalCents'] as num?)?.toInt() ?? 0)}'),
-            leading: const Icon(Icons.delivery_dining_outlined),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _showPlatformOrder(order),
-          )),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+          child: Text('Online Siparişler', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.nohut.heading))),
+        OnlineBoard(orders: platforms, now: DateTime.now(), onTap: _showPlatformOrder),
       ],
     ]);
   }
@@ -1142,7 +1160,8 @@ class _StaffHomeState extends State<StaffHome> {
           ],
           // With the explicit grant the signed-in person submits to Windows
           // (own entries only); otherwise the existing paired outbox stays.
-          if (canSubmitExpenses(c.api))
+          // Hızlı Gider is written by Windows over the restaurant Wi-Fi only.
+          if (canSubmitExpenses(c.api) && !_cloud)
             ListTile(key: const ValueKey('open-staff-expense'),
               leading: const Icon(Icons.account_balance_wallet_outlined), title: const Text('Hızlı Gider'),
               subtitle: const Text('Alışveriş gideri ekle · kendi kayıtlarım'),
@@ -1162,7 +1181,18 @@ class _StaffHomeState extends State<StaffHome> {
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
       ],
-      if (!widget.ownerMode) ...[
+      // Cloud app (owner 2026-12-20): these three pages read the Windows POS
+      // over the restaurant Wi-Fi; in the cloud they only showed an error.
+      if (!widget.ownerMode && _cloud) ...[
+        const NohutSection('Müşteri'),
+        Card(child: ListTile(
+          key: const ValueKey('more-cloud-lan-note'),
+          leading: const Icon(Icons.wifi_outlined),
+          title: const Text('Geri Bildirimler, Google ve QR Menü'),
+          subtitle: const Text('Yönetici bölümünde veya restoran Wi-Fi’sinde açılır.'),
+        )),
+      ],
+      if (!widget.ownerMode && !_cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: Column(children: [
           ListTile(
@@ -1209,7 +1239,7 @@ class _StaffHomeState extends State<StaffHome> {
           const Divider(),
           if (c.api.signedIn)
             ListTile(leading: const Icon(Icons.logout), title: const Text('Çıkış Yap'),
-              onTap: () async { await c.api.logout(); if (mounted) setState(() {}); })
+              onTap: _logout)
           else
             ListTile(leading: const Icon(Icons.login), title: const Text('Giriş Yap'), onTap: _login),
         ])),
@@ -1217,10 +1247,10 @@ class _StaffHomeState extends State<StaffHome> {
       const NohutSection('Bağlantı'),
       Card(child: Column(children: [
         ListTile(
-          leading: Icon(c.online ? Icons.wifi : Icons.wifi_off,
+          leading: Icon(_cloud ? (c.online ? Icons.cloud_done_outlined : Icons.cloud_off_outlined) : (c.online ? Icons.wifi : Icons.wifi_off),
             color: c.online ? context.nohut.success : context.nohut.warning),
-          title: Text(c.online ? 'Laptop bağlı' : 'Bağlantı yok'),
-          subtitle: Text(c.api.host ?? 'Sunucu bulunamadı'),
+          title: Text(c.online ? (_cloud ? 'Bulut bağlı' : 'Laptop bağlı') : 'Bağlantı yok'),
+          subtitle: Text(_cloud ? 'İnternet olan her yerden çalışır' : (c.api.host ?? 'Sunucu bulunamadı')),
           trailing: NohutPill(c.online ? 'Bağlı' : 'Bağlantı yok',
             tone: c.online ? NohutTone.success : NohutTone.danger),
         ),
@@ -1237,7 +1267,7 @@ class _StaffHomeState extends State<StaffHome> {
             await c.notifications.init();
             _message('Android bildirim izinlerini kontrol edin.');
           }),
-        ListTile(
+        if (!_cloud) ListTile(
           leading: Icon(Icons.phonelink_erase_outlined,
             color: context.nohut.danger),
           title: const Text('Bu Cihazın Bağlantısını Unut'),
@@ -1262,7 +1292,8 @@ class _StaffHomeState extends State<StaffHome> {
         ),
       ])),
       const SizedBox(height: 10),
-      Text('Siparişler restoran Wi-Fi ağında Windows POS’a '
+      Text(_cloud ? 'Siparişler internet üzerinden Nohut POS’a iletilir; Nohut POS kaydedince listede görünür.'
+        : 'Siparişler restoran Wi-Fi ağında Windows POS’a '
         'kaydedilir. Uygulama kapalıyken bulut push bildirimi yoktur; '
         'Android açıkken yeni personel siparişleri bildirilir.',
         style: TextStyle(fontSize: 12, color: context.nohut.muted)),
@@ -1332,7 +1363,7 @@ class _StaffHomeState extends State<StaffHome> {
           appBar: AppBar(
             toolbarHeight: height < 500 ? 56 : 64,
             title: NohutBrandHeader(online: c.online,
-              subtitle: c.online ? 'Laptop bağlı' : 'Bağlantı bekleniyor'),
+              subtitle: c.online ? (_cloud ? 'Bulut bağlı' : 'Laptop bağlı') : 'Bağlantı bekleniyor'),
             actions: [
               if (widget.ownerMode)
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -1347,10 +1378,7 @@ class _StaffHomeState extends State<StaffHome> {
                       Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => PerformancePage(api: c.api)));
                     }
-                    if (v == 'logout') {
-                      await c.api.logout();
-                      if (mounted) setState(() {});
-                    }
+                    if (v == 'logout') await _logout();
                   },
                   itemBuilder: (_) => [
                     PopupMenuItem(enabled: false, child: Text(_signedInLabel(),
@@ -1421,14 +1449,22 @@ class _StaffHomeState extends State<StaffHome> {
             Expanded(child: Column(children: [
               if (!c.online && tab != 5)
                 MaterialBanner(
-                  content: const Text('Laptop çevrimdışı · Sepet korunuyor',
+                  content: Text(_cloud ? 'İnternet yok · Sepet korunuyor' : 'Laptop çevrimdışı · Sepet korunuyor',
                     style: TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700)),
                   actions: [TextButton(
                     onPressed: c.refresh, child: const Text('Yenile'))],
                 ),
               // Keyed so each tab starts at its own top instead of inheriting
               // the previous tab's scroll offset.
-              Expanded(child: KeyedSubtree(key: ValueKey('page-$tab'), child: screen)),
+              Expanded(child: _pendingCloudOrder
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+                    mainAxisSize: MainAxisSize.min, children: [
+                      const Text('Sipariş kasa onayı bekliyor. Sepet korunuyor.'),
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: sending || !c.online ? null : _send,
+                        child: Text(sending ? 'Onay kontrol ediliyor…' : 'Aynı isteği kontrol et')),
+                    ])))
+                : KeyedSubtree(key: ValueKey('page-$tab'), child: screen)),
             ])),
           ]),
           // Large system text: labels scale at most 1.15× so they never wrap.
@@ -1513,3 +1549,4 @@ class EventPopup extends StatelessWidget {
     );
   }
 }
+

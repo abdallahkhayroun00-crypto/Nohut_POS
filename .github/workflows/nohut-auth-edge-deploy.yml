@@ -1,0 +1,54 @@
+name: Deploy APK sign-in server (Supabase Edge Function nohut-auth)
+
+# The APK signs in through Supabase, because *.pages.dev is not reachable
+# from the restaurant phones' network without a VPN (owner 2026-12-21).
+# Only this one function is deployed; no migration, no other function.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/nohut-auth/**'
+      - 'pwa/functions/_lib/bff.ts'
+      - '.github/workflows/nohut-auth-edge-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nohut-auth-edge-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The edge copy must equal the Pages BFF
+        run: cmp pwa/functions/_lib/bff.ts supabase/functions/nohut-auth/bff.ts
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: "Deploy nohut-auth (no gateway JWT, the phone has none before sign-in)"
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: supabase functions deploy nohut-auth --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api --yes
+      - name: Verify (read-only calls, synthetic device id)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          base="${SUPABASE_URL%/}/functions/v1/nohut-auth"
+          origin="$(echo "$SUPABASE_URL" | sed -E 's#^(https://[^/]+).*#\1#')"
+          dev=2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90
+          for i in 1 2 3 4 5 6; do
+            out=$(curl -s -o /tmp/r -w '%{http_code}' -X POST "$base/check" -H "Origin: $origin" \
+              -H 'Content-Type: application/json' -d "{\"deviceId\":\"$dev\",\"client\":\"yonetici\",\"username\":\"omer1\"}")
+            [ "$out" = 200 ] && break; sleep 10
+          done
+          echo "check -> $out $(cat /tmp/r)"
+          grep -q '"status":"owner"' /tmp/r
+          code=$(curl -s -o /tmp/u -w '%{http_code}' -X POST "$base/unlock" -H "Origin: $origin" \
+            -H 'Content-Type: application/json' -d "{\"deviceId\":\"$dev\",\"client\":\"personel\",\"pin\":\"48263\"}")
+          echo "unlock without cookie -> $code $(cat /tmp/u)"
+          [ "$code" = 401 ]

@@ -69,7 +69,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         setState(() => error = 'Haftalık bilgiler alınamadı.');
       }
     } catch (_) {
-      if (mounted) setState(() => error = 'Haftalık bilgiler için Windows bağlantısı gerekli.');
+      if (mounted) setState(() => error = 'Haftalık bilgiler alınamadı. Bağlantınızı kontrol edin.');
     } finally {
       if (mounted) setState(() => loading = false);
     }

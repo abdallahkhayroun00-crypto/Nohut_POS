@@ -195,6 +195,25 @@ void main() {
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
+    for (final section in ['payments', 'open-accounts']) {
+      testWidgets('owner $section $m', (t) async {
+        final api = FakeOwnerApi();
+        await renderScreen(t, 'owner-$section-$m', MaterialApp(debugShowCheckedModeBanner: false,
+            theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+            home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
+            brightness: mode, before: (t) async {
+              await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Daha Fazla')));
+              await t.pumpAndSettle();
+              await t.ensureVisible(find.byKey(ValueKey('owner-nav-$section')));
+              await t.pumpAndSettle();
+              await t.tap(find.byKey(ValueKey('owner-nav-$section')));
+              await t.pumpAndSettle();
+            });
+        expect(t.takeException(), isNull);
+        expect(find.byKey(ValueKey(section == 'payments' ? 'kasa-total' : 'accounts-due')), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
     testWidgets('owner dashboard $m', (t) async {
       final api = FakeOwnerApi();
       await renderScreen(t, 'owner-dashboard-$m', MaterialApp(debugShowCheckedModeBanner: false,
@@ -202,12 +221,15 @@ void main() {
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode);
       expect(t.takeException(), isNull);
-      // §24.3: payroll panel and today's team on Ana Sayfa.
-      expect(find.byKey(const ValueKey('dash-payroll')), findsOneWidget);
-      expect(find.text('1 gecikti'), findsOneWidget);
-      // Platformlar quick card sits above payroll (same cards as the page).
-      expect(find.byKey(const ValueKey('platform-quick')), findsOneWidget);
+      // Owner 2026-12-19: Genel Bakış laid out like the Windows POS.
+      expect(find.byKey(const ValueKey('overview-channel-Toplam')), findsOneWidget);
+      expect(find.byKey(const ValueKey('overview-channel-Masa')), findsOneWidget);
+      expect(find.text('ŞU AN'), findsOneWidget);
+      // Platformlar quick card (same cards as the page), then payroll.
+      await t.scrollUntilVisible(find.byKey(const ValueKey('platform-quick')), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Bilinmiyor'), findsOneWidget);
+      await t.scrollUntilVisible(find.byKey(const ValueKey('dash-payroll')), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('1 gecikti'), findsOneWidget);
       await t.scrollUntilVisible(find.textContaining('Planlı 2 kişi'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('Planlı 2 kişi'), findsOneWidget);
       await t.pumpWidget(const SizedBox()); // stop the 30 s refresh timer

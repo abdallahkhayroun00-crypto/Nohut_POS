@@ -90,6 +90,9 @@ class _AccountsPanelState extends State<AccountsPanel> {
       _toast(done);
     } on LocalAuthException catch (e) {
       _toast(e.message.isNotEmpty ? e.message : 'İşlem yapılamadı (${e.code}).');
+    } catch (e) {
+      // Never fail silently: the owner pressed a button and must see a result.
+      _toast('İşlem yapılamadı: $e');
     }
     if (mounted) setState(() {});
   }
@@ -534,7 +537,9 @@ class _AccountsPanelState extends State<AccountsPanel> {
       case 'password':
         return _passwordDialog(user);
       case 'pin':
-        return _run(() async => auth.resetPin(id, actor: actor), 'Cihaz PIN’i sıfırlandı; sonraki kilitte kullanıcı adı ve PIN istenir.');
+        return _run(() async => auth.resetPin(id, actor: actor),
+            'Restoran Wi-Fi (LAN) cihaz PIN’i sıfırlandı; sonraki kilitte kullanıcı adı ve PIN istenir. '
+            'Bulut (Nohut uygulaması) girişi bundan etkilenmez: bulut hesapları “Yeni cihaz girişi” onayıyla yönetilir.');
       case 'sessions':
         return _run(() async => auth.revokeSessions(id, actor: actor), 'Tüm oturumlar kapatıldı.');
       case 'devices':
@@ -685,7 +690,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
                 if (u['isOwner'] != true && u['active'] == true)
                   const PopupMenuItem(value: 'cloud-link', child: Text('Bulut hesabını eşleştir — ön kontrol')),
                 const PopupMenuItem(value: 'password', child: Text('PIN belirle (giriş)')),
-                const PopupMenuItem(value: 'pin', child: Text('Cihaz PIN’ini sıfırla')),
+                const PopupMenuItem(value: 'pin', child: Text('Cihaz PIN’ini sıfırla (yalnız restoran Wi-Fi)')),
                 const PopupMenuItem(value: 'sessions', child: Text('Oturumları kapat')),
                 const PopupMenuItem(value: 'devices', child: Text('Cihazları kaldır')),
                 if (u['isOwner'] == true && u['mfa'] != true)

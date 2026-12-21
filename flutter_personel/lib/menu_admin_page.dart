@@ -63,7 +63,7 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
   Json? view;
   String? error;
   bool busy = false;
-  String tab = 'products', query = '', category = 'all';
+  String tab = 'products', query = '', category = 'all', show = 'all';
   final _rand = Random.secure();
 
   @override
@@ -147,9 +147,13 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
       'service_down' => 'Windows’ta QR yayınlama hizmeti çalışmıyor; yayın şu an yapılamaz.',
       _ => null,
     };
+    final accent = pending ? context.nohut.danger : n == 0 ? context.nohut.success : context.nohut.warning;
     return Card(
       key: const ValueKey('menu-status'),
-      child: Padding(padding: const EdgeInsets.all(14), child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: accent, width: 5))),
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(n == 0 ? 'Yayındakiyle aynı' : '$n değişiklik yayın bekliyor',
@@ -327,7 +331,7 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
       leading: _thumb(p),
       title: Text(_tr(p['name']), maxLines: 1, overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text('${names[p['category']] ?? p['category']} · ${menuPrice(p['price'])}',
+      subtitle: Text(menuPrice(p['price']),
         maxLines: 1, overflow: TextOverflow.ellipsis),
       onTap: allowed('menu.product.edit') || allowed('menu.price.edit') ? () => _editProduct(p) : null,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -402,7 +406,15 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
       final q = query.trim().toLowerCase();
       final products = list('products').where((p) =>
           (category == 'all' || p['category'] == category) &&
+          switch (show) { 'in' => p['available'] != false, 'out' => p['available'] == false,
+            'hidden' => p['active'] == false, _ => true } &&
           (q.isEmpty || ['tr', 'en', 'ar'].any((l) => _tr(p['name'], l).toLowerCase().contains(q)))).toList();
+      final catIndex = {for (final (i, c) in list('categories').indexed) c['id']: i};
+      final pos = {for (final (i, p) in products.indexed) p: i};
+      products.sort((a, b) {
+        final c = (catIndex[a['category']] ?? 999).compareTo(catIndex[b['category']] ?? 999);
+        return c != 0 ? c : pos[a]!.compareTo(pos[b]!);
+      });
       body.addAll([
         _status(),
         const SizedBox(height: 8),
@@ -428,15 +440,36 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
                 label: Text(_tr(c['name'])), selected: category == c['id'],
                 onSelected: (_) => setState(() => category = '${c['id']}'))),
           ])),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final (key, label, count) in [
+              ('all', 'Tümü', list('products').length),
+              ('in', 'Stokta', list('products').where((p) => p['available'] != false).length),
+              ('out', 'Tükendi', list('products').where((p) => p['available'] == false).length),
+              ('hidden', 'Gizli', list('products').where((p) => p['active'] == false).length),
+            ])
+              FilterChip(key: ValueKey('menu-show-$key'), label: Text('$label · $count'), selected: show == key,
+                showCheckmark: false, visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => show = key)),
+          ]),
           const SizedBox(height: 6),
           if (allowed('menu.product.edit') && allowed('menu.price.edit'))
             Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(
               key: const ValueKey('menu-new-product'), onPressed: () => _editProduct(),
               icon: const Icon(Icons.add), label: const Text('Yeni Ürün'))),
-          Card(child: Column(children: [
+          Card(clipBehavior: Clip.antiAlias, child: Column(children: [
             if (products.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Ürün yok.')),
             for (var i = 0; i < products.length; i++) ...[
-              if (i > 0) const Divider(height: 1),
+              if (i == 0 || products[i]['category'] != products[i - 1]['category'])
+                Container(
+                  key: ValueKey('menu-group-${products[i]['category']}'),
+                  width: double.infinity,
+                  color: context.nohut.raised,
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  child: Text('${names[products[i]['category']] ?? products[i]['category']} · '
+                      '${products.where((p) => p['category'] == products[i]['category']).length}',
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)))
+              else const Divider(height: 1),
               _productRow(products[i], names),
             ],
           ])),

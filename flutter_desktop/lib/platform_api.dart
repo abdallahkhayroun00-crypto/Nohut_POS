@@ -39,8 +39,8 @@ Future<PlatformJson> platformsView(PlatformControl control,
             'verified': platformVerifiedText(c.lastVerifiedAt),
             'hours': [for (final h in c.workingHours) '${platformDayName(h.dayOfWeek)}  ${h.opening} – ${h.closing}'],
             'audit': [
-              for (final a in c.audit.take(5))
-                '${a.at} · ${a.actor} · ${platformStatusWord(a.oldStatus)} › ${platformStatusWord(a.newStatus)} · ${platformOutcomeWord(a.outcome)}',
+              for (final a in c.audit.take(10))
+                '${platformStamp(a.at)} · ${a.actor} · ${platformAuditText(a)}',
             ],
           },
         },
@@ -67,6 +67,25 @@ Future<PlatformJson> platformCommand(PlatformControl control, PlatformJson body,
           throw const FormatException('Onaylı Aç/Kapat isteği gerekli.');
         }
         await control.setStoreStatus(provider, target, expected: expected);
+      case 'menu':
+        await control.refreshMenu(provider);
+      case 'product' || 'section':
+        if (!canToggle) return {'ok': false, 'error': 'forbidden', 'message': 'Bu işlem için yetkiniz yok.'};
+        final id = '${body['id'] ?? ''}', active = body['active'], expected = body['expected'];
+        if (id.isEmpty || active is! bool || expected is! bool || active == expected || body['confirmed'] != true) {
+          throw const FormatException('Onaylı ürün/kategori isteği gerekli.');
+        }
+        body['action'] == 'product'
+            ? await control.setProductActive(provider, id, active, expected: expected)
+            : await control.setSectionActive(provider, id, active, expected: expected);
+      case 'hours':
+        if (!canToggle) return {'ok': false, 'error': 'forbidden', 'message': 'Bu işlem için yetkiniz yok.'};
+        final raw = body['hours'];
+        if (raw is! List || body['confirmed'] != true) throw const FormatException('Onaylı çalışma saati isteği gerekli.');
+        await control.setWorkingHours(provider, [
+          for (final h in raw.whereType<Map>())
+            PlatformHours('${h['dayOfWeek']}', '${h['openingTime']}', '${h['closingTime']}'),
+        ]);
       default:
         throw const FormatException('Platform işlemi desteklenmiyor.');
     }

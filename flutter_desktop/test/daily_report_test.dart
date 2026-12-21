@@ -97,6 +97,34 @@ void main() {
     expect(r['comparison'], {'day': prev, 'netCents': 10000, 'diffCents': sales['netCents'] - 10000});
   });
 
+  test('a refund for a cancelled product or order is not deducted from sales twice', () {
+    final s = state();
+    s['orders'] = [
+      // 2 × 100 paid by card, then 100 refunded and one product cancelled.
+      {...order(10, 'Masa', ist(day, 12), [('Falafel Tabağı', 100, 1)], payments: [
+        {'method': 'Kart', 'amount': 200, 'createdAt': ist(day, 12, 5),
+         'refunds': [{'amount': 100, 'createdAt': ist(day, 12, 10)}]},
+      ]), 'voids': [{'name': 'Falafel Tabağı', 'qty': 1, 'price': 100}]},
+      // Whole order cancelled after its 50 cash was refunded.
+      {...order(11, 'Gel-Al', ist(day, 13), [('Ayran', 25, 2)], cancelled: true, payments: [
+        {'method': 'Nakit', 'amount': 50, 'createdAt': ist(day, 13, 1),
+         'refunds': [{'amount': 50, 'createdAt': ist(day, 13, 2)}]},
+      ]), 'voids': [{'name': 'Ayran', 'qty': 2, 'price': 25}]},
+      // Goodwill refund of 30 on a closed bill (nothing cancelled): deducted.
+      order(12, 'Masa', ist(day, 14), [('Humus Tabağı', 80, 1)], payments: [
+        {'method': 'Nakit', 'amount': 80, 'createdAt': ist(day, 14, 5),
+         'refunds': [{'amount': 30, 'createdAt': ist(day, 14, 10)}]},
+      ]),
+    ];
+    final r = buildDailyReport(s, day, now: DateTime.parse(ist(day, 23)));
+    final sales = r['sales'] as Map;
+    expect(sales['localCents'], 10000 + 8000);
+    expect(sales['refundsCents'], 3000);
+    expect(sales['netCents'], 10000 + 8000 - 3000);
+    // Cash flow still shows every refund.
+    expect((r['collections'] as Map)['netAfterRefundsCents'], 20000 + 5000 + 8000 - 18000);
+  });
+
   test('preliminary while trading or with open accounts; no comparison then', () {
     final s = state();
     final before = buildDailyReport(s, day, now: DateTime.parse(ist(day, 20, 59)));

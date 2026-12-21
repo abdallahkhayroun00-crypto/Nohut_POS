@@ -7,8 +7,8 @@
 library;
 
 import 'dart:convert';
-import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -30,8 +30,15 @@ class CloudConfig {
     const personel = String.fromEnvironment('NOHUT_CLOUD_BASE_PERSONEL', defaultValue: 'https://nohut-personel.pages.dev');
     const yonetici = String.fromEnvironment('NOHUT_CLOUD_BASE_YONETICI', defaultValue: 'https://nohut-yonetici.pages.dev');
     if (url.isEmpty || key.isEmpty) return null;
+    // The one web app is served by both Pages projects; each has its own
+    // login server on the same origin, so both roles use this page's origin.
+    final web = kIsWeb && Uri.base.scheme == 'https' ? Uri.parse(Uri.base.origin) : null;
+    // The APK signs in through Supabase (Edge Function nohut-auth), not
+    // *.pages.dev: owner 2026-12-21, pages.dev is not reachable from the
+    // phone's network in Turkey without a VPN, supabase.co is.
+    final native = kIsWeb ? null : Uri.parse('${url.replaceAll(RegExp(r'/+$'), '')}/functions/v1/nohut-auth');
     return CloudConfig(
-      base: Uri.parse(client == 'yonetici' ? yonetici : personel),
+      base: web ?? native ?? Uri.parse(client == 'yonetici' ? yonetici : personel),
       supabase: Uri.parse(url),
       publishableKey: key,
     );
@@ -43,21 +50,39 @@ class SecureSessionStore implements SessionStore {
   final String client;
   final FlutterSecureStorage _s;
   String _k(String key) => 'cloud.$client.$key';
+  /// Android can restore this store from a backup or after reinstalling with
+  /// another signing key; its encryption key is then gone and every read
+  /// throws. Before, that surfaced as "Sunucuya ulaşılamadı" on every sign-in
+  /// (owner 2026-12-20). An unreadable store is wiped: the phone signs in
+  /// again with username + PIN, like a new install.
   @override
-  Future<String?> read(String key) => _s.read(key: _k(key));
+  Future<String?> read(String key) async {
+    try {
+      return await _s.read(key: _k(key));
+    } catch (_) {
+      await _wipe();
+      return null;
+    }
+  }
+
   @override
-  Future<void> write(String key, String? value) =>
-      value == null ? _s.delete(key: _k(key)) : _s.write(key: _k(key), value: value);
+  Future<void> write(String key, String? value) async {
+    try {
+      value == null ? await _s.delete(key: _k(key)) : await _s.write(key: _k(key), value: value);
+    } catch (_) {
+      await _wipe();
+      if (value != null) await _s.write(key: _k(key), value: value);
+    }
+  }
+
+  Future<void> _wipe() async {
+    try {
+      await _s.deleteAll();
+    } catch (_) {}
+  }
 }
 
-String _uuid() {
-  final r = Random.secure();
-  final b = List.generate(16, (_) => r.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-}
+String _uuid() => newCloudRequestId();
 
 class CloudLink {
   CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http})
@@ -92,6 +117,7 @@ class CloudLink {
     if (raw == null) return;
     try {
       info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
+      session.deviceUser = info!.username.toLowerCase();
     } catch (_) {
       info = null;
     }
@@ -100,6 +126,52 @@ class CloudLink {
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
 
   Future<void> login(String username, String pin) => _apply(session.login(username, pin));
+
+  /// One-app sign-in. Returns false while the POS / a Yönetici phone has not
+  /// approved this new username yet (poll [joinStatus]).
+  Future<bool> join(String username, String pin) {
+    deviceApproval = false;
+    codeRequired = false;
+    return _joined(() => session.join(username, pin));
+  }
+  Future<bool> joinStatus(String username, String pin, {String? code}) =>
+      _joined(() => session.joinStatus(username, pin, device: deviceApproval, code: code));
+
+  /// Last pending answer: a Yönetici / owner new-device approval (no session
+  /// yet), and whether the POS approved and its code is needed now.
+  bool deviceApproval = false, codeRequired = false;
+
+  Future<bool> _joined(Future<AuthOutcome> Function() call) async {
+    var out = await call();
+    if (out is AuthRefused && out.code == 'device_in_use') {
+      await session.resetDevice();
+      out = await call();
+    }
+    switch (out) {
+      case AuthOk(:final session):
+        await _remember(session);
+        return true;
+      case AuthPending(:final device, codeRequired: final needCode):
+        deviceApproval = deviceApproval || device;
+        codeRequired = needCode;
+        return false;
+      case AuthRefused(:final code):
+        throw FormatException(authMessage(code));
+    }
+  }
+
+  /// First-sign-in requests waiting for approval (owner / Yönetici phones).
+  Future<List<Json>> linkRequests() async {
+    final r = await _rpc('nohut_link_requests', {});
+    if (r['status'] == 'forbidden') throw const FormatException('Cihaz onayı için yetkiniz yok.');
+    if (r['status'] != 'ok' || r['requests'] is! List) throw const FormatException('Bulut verisi alınamadı.');
+    return [for (final x in r['requests'] as List) if (x is Map) Map<String, dynamic>.from(x)];
+  }
+
+  Future<String> decideLink(String requestId, {required bool approve, String? role}) async {
+    final r = await _rpc('nohut_decide_link', {'p_request_id': requestId, 'p_approve': approve, 'p_role': role});
+    return '${r['status']}';
+  }
   Future<void> ownerLogin(String username, String password, String code, String pin) =>
       _apply(session.ownerLogin(username, password, code, pin));
   Future<void> activate(String username, String code, String pin) => _apply(session.activate(username, code, pin));
@@ -110,6 +182,8 @@ class CloudLink {
     switch (out) {
       case AuthOk(:final session):
         await _remember(session);
+      case AuthPending():
+        throw const FormatException('Giriş onay bekliyor.');
       case AuthRefused(:final code):
         throw FormatException(authMessage(code));
     }
@@ -146,6 +220,16 @@ class CloudLink {
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
+    _orderSeen
+      ..clear()
+      ..addAll({
+        for (final raw in s['orders'] as List)
+          if (raw is Map && raw['id'] is int && raw['totalCents'] is int && raw['paidCents'] is int && raw['dueCents'] is int)
+            raw['id'] as int: {
+              'totalCents': raw['totalCents'], 'paidCents': raw['paidCents'], 'dueCents': raw['dueCents'],
+              if (raw['source'] == 'Masa' && raw['table'] is int) 'table': raw['table'],
+            },
+      });
     return {'revision': 0, 'state': s, 'serverId': 'cloud'};
   }
 
@@ -177,6 +261,12 @@ class CloudLink {
           client: client, permissionVersion: i.permissionVersion ?? 0);
     });
 
+  /// Each open order as the last cloud snapshot showed it. Sent with an
+  /// action on that order so the POS runs it only if nothing changed since.
+  final _orderSeen = <int, Json>{};
+  static const _orderActions = {'record_payment', 'split_bill', 'move_order', 'close_order',
+    'mark_delivered', 'edit_order_line', 'print_payment_receipt'};
+
   final _requestIds = <String, String>{};
   /// One stable UUID per screen-level request id, so a retry after a lost
   /// reply is the same cloud command and Windows records it once.
@@ -186,6 +276,17 @@ class CloudLink {
   Future<Json> enqueue(String action, Json payload) async {
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
+    if (action == 'create_order' || action == 'add_order_items') {
+      // Contact data stays on the POS (server rejects it); only the time goes.
+      if (body['customer'] is Map) {
+        final time = (body['customer'] as Map)['time'];
+        body['customer'] = {if (time is String && time.isNotEmpty) 'time': time};
+      }
+    }
+    if (_orderActions.contains(action) && body['orderId'] is int) {
+      final seen = _orderSeen[body['orderId']];
+      if (seen != null) body['expectedOrder'] = {...seen};
+    }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {
       throw const FormatException('İşlem reddedildi. Ekranı yenileyip tekrar deneyin.');
@@ -193,5 +294,27 @@ class CloudLink {
     return {'ok': true, 'pending': true, 'orderNumber': 'Bekliyor', 'requestId': requestId};
   }
 
+  /// Keep the original UUID while waiting. A network error is not rejection.
+  Duration pollEvery = const Duration(seconds: 2);
+  Future<Json> confirmOrder(String id) async {
+    // Windows polls the queue every 5 s; wait up to ~20 s before telling the
+    // user it is still pending (the cart and the request id are kept).
+    for (var attempt = 0; attempt < 10; attempt++) {
+      CloudCommandResult? result;
+      try { result = await _commands.status(id); } catch (_) {}
+      if (result?.state == CloudCommandState.confirmed) {
+        return {...?result!.result, 'pending': false};
+      }
+      if (result?.state == CloudCommandState.rejected) {
+        final why = result!.result?['message'];
+        throw FormatException(why is String && why.isNotEmpty ? why : 'Nohut POS siparişi kabul etmedi. Sepeti kontrol edin.');
+      }
+      if (result?.state == CloudCommandState.reconciliationRequired) break;
+      if (attempt < 9) await Future<void>.delayed(pollEvery);
+    }
+    throw const CloudCommandException('order_pending');
+  }
+
   void close() { _http.close(); }
 }
+

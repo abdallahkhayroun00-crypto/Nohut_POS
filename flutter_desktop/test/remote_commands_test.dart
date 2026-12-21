@@ -111,6 +111,26 @@ void main() {
       expect(p['breakMinutes'], 0);
       expect(asMaps(store.read().data['shifts']), isEmpty);
     });
+
+    test('cloud void, cancel, copy and week submit (owner 2026-12-20)', () {
+      expect(run(cmd('work_save', work())).outcome, CommandOutcome.confirmed);
+      final row = asMaps(store.read().data['shifts']).single;
+      expect(run(cmd('week_submit', {'action': 'week_submit', 'weekStart': '2026-11-23'}, id: 'cmd_week_0001')).outcome,
+          CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['timesheetWeeks']).single['employeeId'], 2);
+      expect(run(cmd('work_void', {'action': 'work_void', 'id': row['id'], 'expectedUpdatedAt': row['updatedAt'],
+          'reason': 'yanlış gün'}, id: 'cmd_void_0001')).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shifts']).single['voided'], true);
+      expect(run(cmd('plan_save', plan(), id: 'cmd_plan_0002')).outcome, CommandOutcome.confirmed);
+      final p = asMaps(store.read().data['shiftPlans']).single;
+      expect(run(cmd('plan_copy_week', {'action': 'plan_copy_week', 'fromWeekStart': '2026-11-23',
+          'toWeekStart': '2026-11-30'}, id: 'cmd_copy_0001')).outcome, CommandOutcome.confirmed);
+      expect(run(cmd('plan_cancel', {'action': 'plan_cancel', 'id': p['id'], 'expectedUpdatedAt': p['updatedAt']},
+          id: 'cmd_cancel_0001')).outcome, CommandOutcome.confirmed);
+      // A smuggled field is refused before anything runs.
+      expect(run(cmd('week_submit', {'action': 'week_submit', 'weekStart': '2026-11-23', 'employeeId': 3},
+          id: 'cmd_week_0002')).outcome, CommandOutcome.rejected);
+    });
   });
 
   group('owner payroll payment from Yönetici over the cloud', () {
@@ -199,6 +219,40 @@ void main() {
     expect(orders, hasLength(1));
     expect(orders.single['table'], 1);
     expect(orderTotalCents(orders.single), 28000);
+  });
+
+  test('cloud payment at revision 0 runs only while the order is as the phone saw it', () {
+    expect(run(envelope('create_order', newOrder(), id: 'cmd_pre_order')).outcome, CommandOutcome.confirmed);
+    final order = asMaps(store.read().data['orders']).single;
+    final id = order['id'] as int;
+    Map<String, dynamic> pay(Map<String, dynamic>? seen, {int amount = 10000}) => {
+      'action': 'pay', 'orderId': id, 'method': 'Kart', 'amountCents': amount, 'confirmed': true,
+      'printReceipt': false, 'expectedRevision': 0, if (seen != null) 'expectedOrder': seen};
+    final seen = {'totalCents': 28000, 'paidCents': 0, 'dueCents': 28000, 'table': 1};
+
+    // No precondition: still a conflict (old behaviour, never a blind write).
+    expect(run(envelope('record_payment', pay(null), id: 'cmd_pre_none')).code, 'conflict');
+    // Wrong table or stale amounts: conflict, nothing paid.
+    expect(run(envelope('record_payment', pay({...seen, 'table': 2}), id: 'cmd_pre_tbl')).code, 'conflict');
+    expect(run(envelope('record_payment', pay({...seen, 'totalCents': 14000, 'dueCents': 14000}), id: 'cmd_pre_old')).code, 'conflict');
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 0);
+
+    // Matching snapshot: paid once.
+    final ok = run(envelope('record_payment', pay(seen), id: 'cmd_pre_ok'));
+    printOnFailure('${ok.code} ${ok.result}');
+    expect(ok.outcome, CommandOutcome.confirmed);
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 10000);
+
+    // A second phone with the same (now stale) snapshot cannot pay again.
+    expect(run(envelope('record_payment', pay(seen), id: 'cmd_pre_twice')).code, 'conflict');
+    expect(orderPaidCents(asMaps(store.read().data['orders']).single), 10000);
+
+    // Deleting is never rebased.
+    final del = run(envelope('delete_order', {'action': 'delete', 'orderId': id, 'confirmed': true, 'reason': 'x',
+        'expectedRevision': 0, 'expectedOrder': {'totalCents': 28000, 'paidCents': 10000, 'dueCents': 18000}},
+        id: 'cmd_pre_del', grants: const ['orders.edit']));
+    expect(del.outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
   test('the acting employee comes from the envelope, not the payload', () {
@@ -335,6 +389,18 @@ void main() {
     expect(run(e).outcome, CommandOutcome.confirmed);
   });
 
+  test('cloud zero revision can create a checked empty table exactly once', () {
+    final p = newOrder()
+      ..['expectedRevision'] = 0
+      ..['expectedTableOrderId'] = null;
+    final e = envelope('create_order', p, id: 'cmd_cloud_zero_001');
+    expect(run(e).outcome, CommandOutcome.confirmed);
+    expect(run(e).outcome, CommandOutcome.confirmed);
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+    expect(run(envelope('create_order', p, id: 'cmd_cloud_zero_002')).outcome, CommandOutcome.rejected);
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+  });
+
   test('stale expected revision is a conflict, not a silent overwrite', () {
     final p = newOrder()..['expectedRevision'] = store.read().revision - 1;
     final r = run(envelope('create_order', p));
@@ -390,3 +456,4 @@ class _FakeTransport implements CommandTransport {
     completed.add(result);
   }
 }
+
