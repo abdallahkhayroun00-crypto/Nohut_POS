@@ -40,6 +40,9 @@ CloudLink link(bool owner) => CloudLink(
         return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
       case 'nohut_owner_projection_view':
         final kind = (jsonDecode(r.body) as Map)['p_kind'];
+        if (kind == 'platform_reviews') {
+          return http.Response(jsonEncode({'status': 'empty'}), 200);
+        }
         return http.Response(jsonEncode(kind == 'market_prices'
             ? {'status': 'ok', 'updatedAt': '2026-12-21T19:00:00Z', 'payload': {'items': [
                 {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990}]}}
@@ -176,6 +179,9 @@ void main() {
     expect(google['connected'], true);
     expect(google['canReply'], true);
     expect(((google['reviews'] as List).single as Map)['reviewId'], 'rev-1');
+    final tgo = await api.request({'operation': 'ownerPlatformReviews'});
+    expect(tgo['empty'], true);
+    expect(tgo['reviews'], isEmpty);
     final r = await api.request({'operation': 'ownerGoogleReply', 'reviewId': 'rev-1', 'comment': '  Teşekkürler  ', 'confirmed': true});
     expect(r['queued'], true);
     final sent = enqueued.single;

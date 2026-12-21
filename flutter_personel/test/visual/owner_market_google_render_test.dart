@@ -32,6 +32,15 @@ class _CloudOwner extends FakeOwnerApi {
           'reviewReply': {'comment': 'Teşekkür ederiz, yine bekleriz!'}},
         {'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Lezzetli ama paket biraz geç geldi.', 'createTime': '2026-12-21T12:05:00Z'},
       ]},
+    'ownerPlatformReviews' => {'ok': true, 'connected': true, 'updatedAt': '2026-12-21T16:45:00Z',
+      'total': 3, 'average10': 43, 'unread': 1, 'waiting': 1, 'distribution': {'5': 2, '4': 0, '3': 1, '2': 0, '1': 0},
+      'reviews': [
+        {'platform': 'trendyol_go', 'reviewId': 't1', 'createdAt': '2026-12-21T13:20:00Z', 'average': 48, 'flavor': 50,
+          'service': 50, 'delivery': 45, 'comment': 'Dürüm sıcak geldi, çok lezzetli.', 'products': ['Falafel Dürüm', 'Ayran'],
+          'replyStatus': 'answered', 'replyText': 'Afiyet olsun!'},
+        {'platform': 'trendyol_go', 'reviewId': 't2', 'createdAt': '2026-12-21T11:05:00Z', 'average': 30, 'flavor': 40,
+          'service': 30, 'delivery': 20, 'comment': 'Kurye biraz geç kaldı.', 'products': ['Humus Tabağı'], 'replyStatus': 'waiting'},
+      ]},
     'ownerGoogleReply' => () { replies.add(payload); return <String, dynamic>{'status': 'accepted', 'queued': true}; }(),
     _ => super.request(payload),
   };
@@ -61,6 +70,24 @@ void main() {
           brightness: mode, before: (t) => open(t, 'market-prices'));
       expect(find.byKey(const ValueKey('market-item-nohut')), findsOneWidget);
       expect(find.text('%12.0'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('cloud Geri Bildirimler $m', (t) async {
+      final api = _CloudOwner();
+      await renderScreen(t, 'owner-reviews-cloud-$m', MaterialApp(debugShowCheckedModeBanner: false,
+          theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+          home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
+          size: const Size(412, 1500), brightness: mode, before: (t) async {
+            await open(t, 'reviews');
+            await t.scrollUntilVisible(find.byKey(const ValueKey('tgo-review-summary')), 300,
+                scrollable: find.byType(Scrollable).first);
+            await t.pumpAndSettle();
+          });
+      expect(find.text('4.3'), findsOneWidget, reason: '43 tenths = 4.3 of 5');
+      expect(find.text('Lezzet 4.0 · Servis 3.0 · Teslimat 2.0'), findsOneWidget);
+      expect(find.text('Yanıtınız: Afiyet olsun!'), findsOneWidget);
+      expect(find.text('Yanıt bekliyor'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });

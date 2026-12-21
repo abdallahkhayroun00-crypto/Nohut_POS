@@ -28,7 +28,12 @@ void main() {
     final c = PersonelController(api, StaffNotifications())
       ..online = true
       ..revision = 7;
-    final soon = DateTime.now().toUtc().add(const Duration(minutes: 40)).toIso8601String();
+    // Stay inside today's Istanbul day (UTC+3) even when the suite runs late at night.
+    final nowUtc = DateTime.now().toUtc();
+    final local = nowUtc.add(const Duration(hours: 3));
+    final dayEndUtc = DateTime.utc(local.year, local.month, local.day, 23, 59).subtract(const Duration(hours: 3));
+    final soonAt = nowUtc.add(const Duration(minutes: 40));
+    final soon = (soonAt.isBefore(dayEndUtc) ? soonAt : dayEndUtc).toIso8601String();
     final later = DateTime.now().toUtc().add(const Duration(days: 1)).toIso8601String();
     c.state = api.state = {
       'reservations': [

@@ -15,6 +15,8 @@ import 'package:nohut_core/platform_status.dart';
 import 'order_reporting.dart' show istanbulDay;
 import 'personal_performance.dart';
 import 'market_prices.dart' show trackedMarketProducts;
+import 'review_repository.dart';
+import 'review_sync_service.dart' show reviewRowsStateKey;
 import 'pos_logic.dart' show Json;
 import 'sales_view.dart';
 
@@ -95,6 +97,35 @@ Map<String, Object?> marketPricesPayload(Json state, int revision, DateTime now)
           'lastCheckedAt', 'imageUrl']) if (p[k] != null) k: p[k]},
   ],
 };
+
+/// Geri Bildirimler (Trendyol GO etc.) for the cloud Yönetici: the same rows
+/// and numbers as the Windows page. No customer identity is in the rows.
+Map<String, Object?> platformReviewsPayload(Json state, int revision, DateTime now) {
+  final rows = asReviewRows(state[reviewRowsStateKey]);
+  final stats = reviewStats(rows);
+  return {
+    'calculatedAt': now.toUtc().toIso8601String(), 'sourceRevision': revision,
+    'total': stats.total, 'average10': stats.average10,
+    'unread': stats.unread, 'waiting': stats.waiting, 'answered': stats.answered,
+    'distribution': {for (final e in stats.distribution.entries) '${e.key}': e.value},
+    'reviews': [
+      for (final r in queryReviews(rows, const ReviewQuery()).take(100))
+        {
+          'platform': r['platform'], 'reviewId': r['reviewId'], 'createdAt': r['createdAt'],
+          'average': reviewStars10(r),
+          'flavor': (r['rating'] as Map?)?['flavor'],
+          'service': (r['rating'] as Map?)?['service'],
+          'delivery': (r['rating'] as Map?)?['delivery'],
+          'comment': r['comment'], 'products': r['products'],
+          'replyStatus': replyStatusOf(r),
+          'replyText': (r['reply'] as Map?)?['text'],
+        },
+    ],
+  };
+}
+
+List<Json> asReviewRows(Object? v) =>
+    [if (v is List) for (final r in v) if (r is Map) Map<String, dynamic>.from(r)];
 
 class ProjectionPushResult {
   const ProjectionPushResult(this.sent, this.failed, this.skipped);
@@ -177,6 +208,8 @@ class CloudProjectionReporter {
       }
       final market = marketPricesPayload(s.data, s.revision, now);
       await project('market_prices', market, jsonEncode(market['items']));
+      final reviews = platformReviewsPayload(s.data, s.revision, now);
+      await project('platform_reviews', reviews, jsonEncode(reviews['reviews']));
       final g = googleSnapshot;
       // Google is an external API: at most every 10 minutes.
       if (g != null && (_googleAt == null || now.difference(_googleAt!) >= const Duration(minutes: 10))) {

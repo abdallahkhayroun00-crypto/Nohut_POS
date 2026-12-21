@@ -294,13 +294,14 @@ class OwnerApi extends NohutApi {
       final r = await c.enqueue('google_review_reply', {'reviewId': id, 'comment': comment, 'confirmed': true});
       return {...r, 'queued': true};
     }
-    if (op == 'ownerGoogle' || op == 'ownerMarket') {
-      final kind = op == 'ownerGoogle' ? 'google_profile' : 'market_prices';
+    if (op == 'ownerGoogle' || op == 'ownerMarket' || op == 'ownerPlatformReviews') {
+      final kind = switch (op) {
+        'ownerGoogle' => 'google_profile', 'ownerMarket' => 'market_prices', _ => 'platform_reviews'};
       final r = await c.read('nohut_owner_projection_view', {'p_kind': kind});
       final status = r['status'];
       if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
       if (status == 'empty') {
-        return {'ok': true, 'connected': false, 'empty': true, if (kind == 'market_prices') 'items': const []};
+        return {'ok': true, 'connected': false, 'empty': true, if (kind == 'market_prices') 'items': const [], if (kind == 'platform_reviews') 'reviews': const []};
       }
       if (status != 'ok' || r['payload'] is! Map) throw const FormatException('Bulut verisi alınamadı.');
       return {...Map<String, dynamic>.from(r['payload'] as Map), 'ok': true, 'connected': true,
