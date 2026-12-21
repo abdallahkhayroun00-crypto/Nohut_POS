@@ -41,6 +41,11 @@ begin
     or public.nohut_staff_profile_save(d2, 'personel', 1, full_profile || '{"birthDate":"1999-02-31"}')->>'status' <> 'invalid'
     or public.nohut_staff_profile_save(d2, 'personel', 1, full_profile || '{"phone":"abc"}')->>'status' <> 'invalid' then
     raise exception 'bad values must be refused'; end if;
+  -- Every field is optional, the IBAN too.
+  if public.nohut_staff_profile_save(d2, 'personel', 1, '{"photoUrl":"https://media.example.com/a.jpg"}')->>'status' <> 'ok'
+    or public.nohut_staff_profile_save(d2, 'personel', 1, '{}')->>'status' <> 'ok'
+    or public.nohut_staff_profile_save(d2, 'personel', 1, full_profile)->>'status' <> 'ok' then
+    raise exception 'an empty IBAN must be accepted'; end if;
   res := public.nohut_staff_profile_view(d2, 'personel', 1);
   if (res->>'manage')::boolean or res->'team' <> 'null'::jsonb or res->'mine'->>'ibanName' <> 'Syn Personel' then raise exception 'own view: %', res; end if;
   reset role;
