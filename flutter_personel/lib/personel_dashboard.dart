@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'duty_card.dart';
 import 'my_work_stats.dart';
 import 'performance_page.dart';
 import 'pos_api.dart';
@@ -198,6 +199,10 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         ])),
       ]),
       const SizedBox(height: 12),
+      if (_canWork && widget.api.cloudMode) ...[
+        DutyCard(api: widget.api, onChanged: _load),
+        const SizedBox(height: 12),
+      ],
       _weekCard(context),
       const SizedBox(height: 16),
       Text('HIZLI İŞLEMLER', style: _label(context)),

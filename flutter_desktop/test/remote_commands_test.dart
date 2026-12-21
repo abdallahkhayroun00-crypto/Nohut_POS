@@ -102,6 +102,33 @@ void main() {
         id: 'cmd_manual_0002', employeeId: 3)).outcome, CommandOutcome.conflict);
     });
 
+    test('Mesai sent while this computer was off is saved when it opens (owner 2026-12-21)', () {
+      final start = cmd('work_save', {'action': 'work_save', 'date': '2026-11-27', 'start': '05:00', 'end': ''});
+      final issued = DateTime.parse('${start['issued_at']}');
+      Map<String, dynamic> late(Map<String, dynamic> e, [int minutes = 0]) => {...e,
+          'issued_at': issued.add(Duration(minutes: minutes)).toIso8601String(),
+          'expires_at': issued.add(const Duration(days: 7)).toIso8601String()};
+      final opened = issued.add(const Duration(hours: 20));
+      // Opened the next day: "only today without Bitiş" is judged at the tap.
+      expect(run(late(start), now: opened).outcome, CommandOutcome.confirmed);
+      final row = asMaps(store.read().data['shifts']).single;
+      // The phone already knew this id and version and wrote Çıkış on it.
+      expect(row['id'], 'mw_${start['request_id']}');
+      expect(row['updatedAt'], issued.toIso8601String());
+      final out = cmd('work_save', {'action': 'work_save', 'id': row['id'], 'expectedUpdatedAt': '${row['updatedAt']}'.replaceAll('Z', '+00:00'),
+        'date': '2026-11-27', 'start': '05:00', 'end': '14:30'}, id: 'cmd_manual_0008');
+      expect(run(late(out, 45), now: opened).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shifts']).single['end'], '2026-11-27T11:30:00.000Z');
+      final p = late(cmd('plan_save', {...plan(), 'date': '2026-11-27'}, id: 'cmd_plan_late'));
+      expect(run(p, now: opened).outcome, CommandOutcome.confirmed, reason: 'today when it was written');
+      expect(asMaps(store.read().data['shiftPlans']).single['id'], 'vp_cmd_plan_late_0');
+      expect(run(late(cmd('work_save', work(), id: 'cmd_manual_0009')), now: issued.add(const Duration(days: 8))).outcome,
+          CommandOutcome.expired);
+      // Orders never wait like this.
+      expect(run(late(envelope('create_order', {}, id: 'cmd_order_late')), now: issued.add(const Duration(hours: 1))).outcome,
+          CommandOutcome.expired);
+    });
+
     test('plan is not attendance; forged actor and absent grant are refused', () {
       expect(run(cmd('plan_save', {...plan(), 'employeeId': 3})).outcome, CommandOutcome.rejected);
       expect(run(envelope('work_save', work())).code, 'forbidden');

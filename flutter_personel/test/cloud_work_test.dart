@@ -143,13 +143,19 @@ void main() {
     final api = await signedIn();
     enqueued.clear();
     final (st, b) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop1234', 'action': 'work_save',
-      'date': '2026-12-20', 'start': '10:00', 'end': null, 'breakMinutes': 0, 'note': ''});
+      'date': '2026-12-20', 'start': '07:00', 'end': '09:00', 'breakMinutes': 0, 'note': ''});
     expect(st, 200);
     expect(b['queued'], true);
     final sent = enqueued.single;
     expect(sent['p_action'], 'work_save');
     final payload = sent['p_payload'] is String ? jsonDecode(sent['p_payload'] as String) : sent['p_payload'];
-    expect(payload, {'action': 'work_save', 'date': '2026-12-20', 'start': '10:00', 'end': ''});
+    expect(payload, {'action': 'work_save', 'date': '2026-12-20', 'start': '07:00', 'end': '09:00'});
+    // The open Mesai of that day runs since 10:00: said now, nothing sent.
+    final (clash, why) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop1235', 'action': 'work_save',
+      'date': '2026-12-20', 'start': '12:00', 'end': '13:00'});
+    expect(clash, 422);
+    expect(why['message'], contains('başka mesai'));
+    expect(enqueued, hasLength(1));
 
     final (st2, b2) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop5678', 'action': 'plan_save',
       'date': '2026-12-22', 'dayOff': false, 'start': '10:00', 'end': '18:00', 'breakMinutes': 0, 'note': 'x', 'repeatWeeks': 0});
@@ -175,12 +181,12 @@ void main() {
     final api = await signedIn();
     commandState = 'rejected';
     final (st, b) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop9999', 'action': 'work_save',
-      'date': '2026-12-21', 'start': '11:32', 'end': null});
+      'date': '2026-12-19', 'start': '11:32', 'end': '12:00'});
     expect(st, 422);
     expect(b['message'], contains('başka mesai kaydınız var'));
     commandState = 'confirmed';
     final (st2, b2) = await api.work('POST', 'write', body: {'requestId': 'abcdefghijklmnop9998', 'action': 'work_save',
-      'date': '2026-12-21', 'start': '11:32', 'end': null});
+      'date': '2026-12-19', 'start': '11:32', 'end': '12:00'});
     expect(st2, 200);
     expect(b2['queued'], isNull);
   });

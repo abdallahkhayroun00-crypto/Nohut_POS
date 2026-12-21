@@ -9,6 +9,7 @@
 library;
 
 import 'cloud_link.dart';
+import 'work_overlay.dart' show overlapIn, overlayWork;
 
 typedef Json = Map<String, dynamic>;
 
@@ -55,6 +56,7 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       // An open record (only Başlangıç) can be edited to add its Bitiş.
       'editable': x['source'] == 'manual' && !voided,
       if (end == null && !voided) 'open': true,
+      if (x['waiting'] == true) 'waiting': true,
     });
   }
   final submission = '${status['submission'] ?? 'Taslak'}';
@@ -85,6 +87,7 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'work': work,
       if (pay != null) 'pay': {...pay, 'minutes': closed},
       'payments': const [],
+      if (w['failed'] is List) 'failed': w['failed'],
     },
   };
 }
@@ -122,6 +125,35 @@ Json? cloudWorkCommand(Json body) {
   return null;
 }
 
+/// The own week with the writes Nohut POS has not taken yet.
+Future<Json> _ownWeek(CloudLink cloud, String? weekStart) async {
+  final reads = await Future.wait<Json?>([
+    cloud.read('nohut_workforce_own_week', {'p_week_start': weekStart}),
+    // Optional: a missing answer only hides what still waits.
+    cloud.read('nohut_work_writes', const {}).then<Json?>((v) => v, onError: (_) => null),
+  ]);
+  final r = reads[0]!;
+  final items = reads[1]?['items'];
+  if (r['week'] is! Map || items is! List || items.isEmpty) return r;
+  final writes = [for (final x in items) if (x is Map) Map<String, dynamic>.from(x)];
+  final week = Map<String, dynamic>.from(r['week'] as Map);
+  var previous = <Json>[];
+  for (final w in writes) {
+    final p = w['payload'];
+    if (p is Map && p['action'] == 'plan_copy_week' && p['toWeekStart'] == week['weekStart'] && w['state'] != 'confirmed') {
+      final old = await cloud.read('nohut_workforce_own_week', {'p_week_start': p['fromWeekStart']});
+      final raw = old['week'] is Map ? overlayWork(Map<String, dynamic>.from(old['week'] as Map), writes) : const <String, dynamic>{};
+      previous = [for (final x in (raw['plans'] as List? ?? const [])) if (x is Map) Map<String, dynamic>.from(x)];
+    }
+  }
+  return {...r, 'week': overlayWork(week, writes, previous: previous)};
+}
+
+String _mondayOf(String day) {
+  final d = DateTime.parse('${day}T00:00:00Z');
+  return d.subtract(Duration(days: d.weekday - 1)).toIso8601String().substring(0, 10);
+}
+
 /// `/api/work/*` answered from the cloud. Same (status, body) contract.
 Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
     {Map<String, String>? query, Json? body}) async {
@@ -133,7 +165,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
     case ('GET', 'week'):
     case ('GET', 'schedule'):
       final ws = query?['weekStart'];
-      final r = await cloud.read('nohut_workforce_own_week', {'p_week_start': (ws == null || ws.isEmpty) ? null : ws});
+      final r = await _ownWeek(cloud, (ws == null || ws.isEmpty) ? null : ws);
       final bad = note(r);
       if (bad != null) return (403, bad);
       final lan = cloudWeekToLan(r, employeeName: cloud.info?.username);
@@ -155,7 +187,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       final range = query?['range'] ?? 'day';
       if (range == 'day' || range == 'week') {
         try {
-          final w = await cloud.read('nohut_workforce_own_week', {'p_week_start': null});
+          final w = await _ownWeek(cloud, null);
           if (w['status'] == null || w['status'] == 'ok') {
             final lan = cloudWeekToLan(w, employeeName: cloud.info?.username);
             final week = lan['week'] as Json;
@@ -177,15 +209,27 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       }
       final id = '${b['requestId'] ?? ''}';
       if (id.isEmpty) return (422, {'error': 'invalid_request', 'message': 'İstek kimliği eksik.'});
+      // Say an overlap now: Nohut POS may only answer tomorrow.
+      if (command['date'] is String && command['confirmOverlap'] != true) {
+        String? clash;
+        try {
+          final r = await _ownWeek(cloud, _mondayOf('${command['date']}'));
+          if (r['week'] is Map) clash = overlapIn(Map<String, dynamic>.from(r['week'] as Map), command);
+        } catch (_) {/* Nohut POS still checks */}
+        if (clash != null) {
+          return command['action'] == 'plan_save'
+              ? (409, {'error': 'overlap', 'message': clash}) : (422, {'error': 'overlap_work', 'message': '$clash.'});
+        }
+      }
       final queued = await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
       // Owner 2026-12-21: a refusal must show, not vanish.
-      final (state, why) = await cloud.waitCommand('${queued['requestId']}');
+      final (state, why) = await cloud.waitCommand('${queued['requestId']}', attempts: 4);
       if (state == 'rejected') {
         return (422, {'error': 'rejected', 'message': 'Nohut POS kaydetmedi: ${why ?? 'işlem reddedildi.'}'});
       }
       if (state == 'confirmed') return (200, {'ok': true});
       return (200, {'ok': true, 'queued': true,
-        'message': 'Nohut POS’a iletildi. Birkaç saniye içinde listede görünür.'});
+        'message': 'Kaydınız alındı. Nohut POS kapalıysa, açılınca kendiliğinden yazılır.'});
     default:
       return (404, {'message': 'Bu bölüm bulutta henüz yok.'});
   }

@@ -8,7 +8,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -225,6 +225,7 @@ class CloudLink {
     await _storeRef.write(_pinKey, null);
     await session.logout();
     info = null;
+    presence.value = null;
     await _storeRef.write(_infoKey, null);
   }
 
@@ -270,6 +271,31 @@ class CloudLink {
   Future<Json> read(String fn, Json args) {
     final v = info?.permissionVersion ?? 0;
     return _rpc(fn, {'p_permission_version': v, ...args});
+  }
+
+  /// Varım (owner 2026-12-21): `always` = management, alerted all the time;
+  /// `on` = this person is alerted now. Null until the server answered.
+  final presence = ValueNotifier<({bool always, bool on})?>(null);
+
+  /// Reads Varım, or sets it when [on] is given.
+  Future<void> syncPresence([bool? on]) async {
+    final r = await read('nohut_staff_presence', {'p_on': on});
+    if (r['status'] != 'ok') throw const FormatException('Varım kaydedilemedi.');
+    presence.value = (always: r['always'] == true, on: r['on'] == true);
+  }
+
+  Future<String> pushKey() async {
+    final key = (await read('nohut_app_push_key', {}))['key'];
+    if (key is! String || key.isEmpty) throw const FormatException('Bildirim anahtarı alınamadı.');
+    return key;
+  }
+
+  /// Links this browser to the signed-in session (ends with Çıkış Yap).
+  Future<void> savePush(String subscription) async {
+    final s = (jsonDecode(subscription) as Map).cast<String, dynamic>();
+    final keys = s['keys'] is Map ? s['keys'] as Map : const {};
+    await read('nohut_app_push_subscribe',
+        {'p_endpoint': s['endpoint'], 'p_p256dh': keys['p256dh'], 'p_auth': keys['auth']});
   }
 
   /// Change markers only (no business data); drives the live reconciler.
@@ -361,8 +387,8 @@ class CloudLink {
 
   /// Waits up to ~20 s for the POS to answer a queued command.
   /// Returns ('confirmed'|'rejected'|'pending', message).
-  Future<(String, String?)> waitCommand(String id) async {
-    for (var attempt = 0; attempt < 10; attempt++) {
+  Future<(String, String?)> waitCommand(String id, {int attempts = 10}) async {
+    for (var attempt = 0; attempt < attempts; attempt++) {
       CloudCommandResult? result;
       try { result = await _commands.status(id); } catch (_) {}
       if (result?.state == CloudCommandState.confirmed) return ('confirmed', null);
@@ -371,7 +397,7 @@ class CloudLink {
         return ('rejected', why is String && why.isNotEmpty ? why : null);
       }
       if (result?.state == CloudCommandState.reconciliationRequired) break;
-      if (attempt < 9) await Future<void>.delayed(pollEvery);
+      if (attempt < attempts - 1) await Future<void>.delayed(pollEvery);
     }
     return ('pending', null);
   }

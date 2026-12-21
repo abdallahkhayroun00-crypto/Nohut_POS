@@ -28,7 +28,7 @@ begin
     perform nohut_private.enroll_device(u[i], d[i], s[i], cl, 'Phone');
     if i > 1 then
       insert into nohut_private.user_grants(user_id, operation_id, granted_by)
-      select u[i], op, u[1] from unnest(array['menu.view', 'tables.view', 'online.view']) op;
+      select u[i], op, u[1] from unnest(array['menu.view', 'tables.view', 'online.view', 'shifts.self']) op;
     end if;
   end loop;
   insert into nohut_private.windows_agents(restaurant_id, authority_epoch, windows_device_id, token_sha256, expires_at)
@@ -95,5 +95,52 @@ begin
   -- A Varım forgotten for a night ends by itself.
   update nohut_private.staff_presence set on_duty = true, changed_at = now() - interval '17 hours' where user_id = u[2];
   if nohut_private.wants_alerts(u[2]) then raise exception 'old Varım must expire'; end if;
+
+  -- Mesai waits for a closed POS (up to 7 days), also after signing out; it is
+  -- visible to its writer. Another command keeps 15 minutes.
+  insert into nohut_private.sync_migrations(restaurant_id, migration_id, authority_epoch, snapshot_revision, snapshot_seq,
+      schema_version, manifest_sha256, status)
+    values (r1, gen_random_uuid(), ep1, 0, 0, 1, repeat('a', 64), 'active');
+  perform nohut_private.enqueue_command(u[4], s[4], d[4], 'personel', 1, 'f3000000-0000-4000-8000-000000000501', 'work_save',
+    '{"action":"work_save","date":"2026-12-21","start":"11:32","end":"22:35"}');
+  if (select expires_at - issued_at from nohut_private.commands where request_id = 'f3000000-0000-4000-8000-000000000501')
+      <> interval '7 days' then raise exception 'work_save must wait 7 days'; end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u[4], 'session_id', s[4], 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  res := public.nohut_work_writes(d[4], 'personel', 1)->'items';
+  if jsonb_array_length(res) <> 1 or res->0->>'state' <> 'pending' or res->0->'payload'->>'end' <> '22:35' then
+    raise exception 'waiting Mesai not shown: %', res; end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u[2], 'session_id', s[2], 'aal', 'aal1')::text, true);
+  if public.nohut_work_writes(d[2], 'personel', 1)->'items' <> '[]'::jsonb then raise exception 'saw a colleague''s Mesai'; end if;
+  reset role;
+  -- Refused stays visible until the same day is written again.
+  update nohut_private.commands set state = 'rejected', result = '{"state":"rejected","message":"Çakışma"}'
+   where request_id = 'f3000000-0000-4000-8000-000000000501';
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u[4], 'session_id', s[4], 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  if public.nohut_work_writes(d[4], 'personel', 1)->'items'->0->>'message' <> 'Çakışma' then raise exception 'refusal hidden'; end if;
+  reset role;
+  perform nohut_private.enqueue_command(u[4], s[4], d[4], 'personel', 1, 'f3000000-0000-4000-8000-000000000502', 'work_save',
+    '{"action":"work_save","date":"2026-12-21","start":"11:32","end":"22:30"}');
+  set local role authenticated;
+  res := public.nohut_work_writes(d[4], 'personel', 1)->'items';
+  if jsonb_array_length(res) <> 1 or res->0->>'state' <> 'pending' then raise exception 'old refusal still shown: %', res; end if;
+  reset role;
+  update nohut_private.sessions set revoked_at = now() where session_id = s[4];
+  if (select nohut_private.command_still_authorized(r1, envelope) from nohut_private.commands
+       where request_id = 'f3000000-0000-4000-8000-000000000501') is not true then
+    raise exception 'signing out cancelled the waiting Mesai'; end if;
+  if (select nohut_private.command_still_authorized(r1, envelope || '{"action_type":"clock_in_out"}') from nohut_private.commands
+       where request_id = 'f3000000-0000-4000-8000-000000000501') is not false then
+    raise exception 'only Mesai/Vardiya outlive the session'; end if;
+  delete from nohut_private.user_grants where user_id = u[4] and operation_id = 'shifts.self';
+  if (select nohut_private.command_still_authorized(r1, envelope) from nohut_private.commands
+       where request_id = 'f3000000-0000-4000-8000-000000000501') is not false then
+    raise exception 'a removed grant must stop it'; end if;
+  insert into nohut_private.user_grants(user_id, operation_id, granted_by) values (u[4], 'shifts.self', u[1]);
+  update nohut_private.devices set revoked_at = now() where device_id = d[4];
+  if (select nohut_private.command_still_authorized(r1, envelope) from nohut_private.commands
+       where request_id = 'f3000000-0000-4000-8000-000000000501') is not false then
+    raise exception 'a blocked phone must stop it'; end if;
 end $$;
 rollback;
