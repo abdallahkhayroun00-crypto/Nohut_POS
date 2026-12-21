@@ -549,109 +549,196 @@ class _StaffHomeState extends State<StaffHome> {
 
   Future<void> _showOrder(Json order) async {
     final lines = orderLines(order);
+    final total = orderTotal(order);
+    final paid = boardPaid(order);
+    final due = boardDue(order);
+    final local = order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']);
+    final masa = order['source'] == 'Masa' && order['id'] is int;
+    final settled = local && total > 0 && due == 0;
+    final opened = DateTime.tryParse('${order['createdAt'] ?? ''}');
+    Future<void> act(BuildContext ctx, Json payload, String ok) async {
+      Navigator.pop(ctx);
+      final error = await c.orderAction({
+        'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+        'orderId': order['id'], ...payload});
+      _message(error ?? ok);
+    }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      builder: (ctx) {
+        final nc = ctx.nohut;
+        Widget sumRow(String label, int cents, {Color? color, bool big = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(label, style: TextStyle(color: nc.muted, fontSize: big ? 15 : 13.5))),
+            Text(money(cents), style: TextStyle(fontWeight: FontWeight.w800, fontSize: big ? 22 : 15, color: color ?? nc.heading)),
+          ]));
+        Widget secondary(Key key, IconData icon, String label, VoidCallback onTap) => SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(key: key, onPressed: onTap,
+            style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            icon: Icon(icon, size: 19), label: Text(label, overflow: TextOverflow.ellipsis)));
+        return SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.78),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
           child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(orderLabel(order), style: const TextStyle(
-                fontFamily: 'Bree', fontSize: 27)),
-              const Divider(height: 22),
-              for (final line in lines)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${line['qty'] ?? 1} × ${line['name'] ?? 'Ürün'}'),
-                  subtitle: '${line['note'] ?? ''}'.trim().isEmpty
-                      ? null : Text('${line['note']}'),
-                ),
-              const Divider(),
+              Row(children: [
+                Icon(order['source'] == 'Masa' ? Icons.table_restaurant : Icons.shopping_bag_outlined, color: NohutStyle.gold),
+                const SizedBox(width: 10),
+                Expanded(child: Text(orderLabel(order), overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontFamily: 'Bree', fontSize: 22))),
+                if (opened != null) Text(boardDuration(DateTime.now().difference(opened).inMinutes.clamp(0, 1 << 30)),
+                  style: TextStyle(color: nc.muted, fontWeight: FontWeight.w700)),
+              ]),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(color: nc.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: nc.outline)),
+                child: Column(children: [
+                  for (final line in lines)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(width: 30, alignment: Alignment.center, padding: const EdgeInsets.symmetric(vertical: 2),
+                        decoration: BoxDecoration(color: NohutStyle.goldSoft, borderRadius: BorderRadius.circular(8)),
+                        child: Text('${line['qty'] ?? 1}×', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xff3d300b)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${line['name'] ?? 'Ürün'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        if ('${line['note'] ?? ''}'.trim().isNotEmpty)
+                          Text('${line['note']}', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                      ])),
+                      if (line['price'] != null)
+                        Text(money(asCents(line['price']) * ((line['qty'] as num?)?.toInt() ?? 1)),
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ])),
+                ]),
+              ),
+              const SizedBox(height: 12),
               if (order['discount'] is Map && order['grossCents'] is int)
-                Text('İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - orderTotal(order))}'
-                    '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text('Toplam: ${money(orderTotal(order))}',
-                style: const TextStyle(fontSize: 22,
-                    fontWeight: FontWeight.w800)),
-              if (order['id'] is int && order['deliveredAt'] == null &&
-                  const {'Masa', 'Gel-Al'}.contains(order['source']))
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('deliver-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final error = await c.orderAction({
-                        'requestId': requestId(),
-                        'expectedRevision': c.revision,
-                        'staffId': _actingStaff,
-                        'action': 'status',
-                        'orderId': order['id'],
-                        'status': 'Teslim Edildi',
-                      });
-                      _message(error ?? 'Teslim Edildi olarak işaretlendi ✓');
-                    },
-                    icon: const Icon(Icons.done),
-                    label: const Text('Teslim Edildi'),
-                  ),
-                ),
-              if (order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']) &&
-                  (order['paidCents'] ?? 0) == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('discount-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await _discount(order);
-                    },
-                    icon: const Icon(Icons.percent),
-                    label: Text(order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %'),
-                  ),
-                ),
-              if (order['id'] is int)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('print-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final error = await c.orderAction({
-                        'requestId': requestId(),
-                        'expectedRevision': c.revision,
-                        'staffId': _actingStaff,
-                        'action': 'printOrder',
-                        'orderId': order['id'],
-                      });
-                      _message(error ?? 'Fiş yazıcıya gönderildi ✓');
-                    },
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('Fiş Yazdır'),
-                  ),
-                ),
-              if (order['source'] == 'Masa' && order['id'] is int)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: FilledButton.icon(
-                    onPressed: () {
+                Padding(padding: const EdgeInsets.only(bottom: 4), child: NohutPill(
+                  'İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - total)}'
+                  '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
+                  tone: NohutTone.warning)),
+              sumRow('Toplam', total, big: true),
+              if (local) ...[
+                sumRow('Ödenen', paid, color: nc.success),
+                sumRow('Kalan', due, color: due > 0 ? nc.danger : nc.success),
+              ],
+              const SizedBox(height: 14),
+              if (local && due > 0)
+                SizedBox(height: 58, child: FilledButton.icon(
+                  key: const ValueKey('pay-order'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xff1F7A52), foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () async { Navigator.pop(ctx); await _pay(order); },
+                  icon: const Icon(Icons.payments_outlined),
+                  label: Text('Ödeme Al · ${money(due)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))),
+              if (masa && settled) ...[
+                const SizedBox(height: 10),
+                SizedBox(height: 56, child: FilledButton.icon(
+                  key: const ValueKey('close-order'),
+                  style: FilledButton.styleFrom(backgroundColor: NohutStyle.gold, foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () => act(ctx, {'action': 'close'}, 'Hesap kapatıldı, masa boşaldı ✓'),
+                  icon: const Icon(Icons.task_alt),
+                  label: const Text('Hesabı Kapat · Masayı Boşalt', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+              ],
+              const SizedBox(height: 10),
+              GridView.count(
+                crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 3.2,
+                children: [
+                  if (masa)
+                    secondary(const ValueKey('add-to-table'), Icons.add, 'Ürün Ekle', () {
                       Navigator.pop(ctx);
                       _target(order['table'] as int, order);
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Bu Masaya Ürün Ekle'),
-                  ),
-                ),
+                    }),
+                  if (local && order['deliveredAt'] == null)
+                    secondary(const ValueKey('deliver-order'), Icons.done, 'Teslim Edildi',
+                      () => act(ctx, {'action': 'status', 'status': 'Teslim Edildi'}, 'Teslim Edildi olarak işaretlendi ✓')),
+                  if (local && paid == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
+                    secondary(const ValueKey('discount-order'), Icons.percent,
+                      order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %',
+                      () async { Navigator.pop(ctx); await _discount(order); }),
+                  if (order['id'] is int)
+                    secondary(const ValueKey('print-order'), Icons.print_outlined, 'Fiş Yazdır',
+                      () => act(ctx, {'action': 'printOrder'}, 'Fiş yazıcıya gönderildi ✓')),
+                ],
+              ),
             ],
           )),
         ),
-      )),
+      ));
+      },
     );
+  }
+
+  /// Ödeme Al (owner 2026-12-21): Personel with payments.take records a cash
+  /// or card payment; Nohut POS confirms it (a card is the physical terminal).
+  Future<void> _pay(Json order) async {
+    final due = boardDue(order);
+    final amount = TextEditingController(text: (due / 100).toStringAsFixed(2).replaceAll('.', ','));
+    final received = TextEditingController();
+    var method = 'Nakit';
+    var print = true;
+    int? cents(String t) {
+      final v = double.tryParse(t.trim().replaceAll('.', '').replaceAll(',', '.'));
+      return v == null ? null : (v * 100).round();
+    }
+    final ok = await showDialog<bool>(context: context, builder: (dctx) => StatefulBuilder(builder: (dctx, setLocal) {
+      final a = cents(amount.text);
+      final r = method == 'Nakit' ? cents(received.text) : null;
+      final valid = a != null && a > 0 && a <= due && (r == null || r >= a);
+      return AlertDialog(
+        title: Text('Ödeme Al · ${orderLabel(order)}'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Kalan: ${money(due)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            key: const ValueKey('pay-method'),
+            segments: const [
+              ButtonSegment(value: 'Nakit', icon: Icon(Icons.payments_outlined), label: Text('Nakit')),
+              ButtonSegment(value: 'Kart', icon: Icon(Icons.credit_card), label: Text('Kart')),
+            ],
+            selected: {method}, onSelectionChanged: (v) => setLocal(() => method = v.first)),
+          const SizedBox(height: 10),
+          TextField(key: const ValueKey('pay-amount'), controller: amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Tutar (₺)'), onChanged: (_) => setLocal(() {})),
+          if (method == 'Nakit') ...[
+            TextField(key: const ValueKey('pay-received'), controller: received,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Alınan nakit (isteğe bağlı)'), onChanged: (_) => setLocal(() {})),
+            if (a != null && r != null && r >= a)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text('Para üstü: ${money(r - a)}',
+                key: const ValueKey('pay-change'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          ],
+          if (method == 'Kart')
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('Kartı POS cihazından çekip onaylandıktan sonra kaydedin.')),
+          if (a != null && a > due) const Text('Tutar kalan borçtan fazla olamaz.', style: TextStyle(color: Color(0xffB3261E))),
+          SwitchListTile(contentPadding: EdgeInsets.zero, value: print, onChanged: (v) => setLocal(() => print = v),
+            title: const Text('Fiş yazdır')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Vazgeç')),
+          FilledButton(key: const ValueKey('pay-confirm'), onPressed: valid ? () => Navigator.pop(dctx, true) : null,
+            child: Text(a == null ? 'Kaydet' : '${money(a)} $method Kaydet')),
+        ],
+      );
+    }));
+    if (ok != true) return;
+    final a = cents(amount.text)!;
+    final r = method == 'Nakit' ? cents(received.text) : null;
+    final error = await c.orderAction({
+      'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+      'action': 'pay', 'orderId': order['id'], 'amountCents': a, 'method': method,
+      'confirmed': true, 'printReceipt': print, if (r != null) 'receivedCents': r,
+    });
+    _message(error ?? '${money(a)} $method ödeme alındı ✓${a == due && order['source'] == 'Masa' ? ' · Hesabı kapatabilirsiniz' : ''}');
   }
 
   /// Owner rule 2026-12-18: everyone allowed to take payment may give a %

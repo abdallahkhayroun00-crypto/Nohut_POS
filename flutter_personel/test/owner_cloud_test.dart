@@ -38,6 +38,13 @@ CloudLink link(bool owner) => CloudLink(
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
         return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
+      case 'nohut_owner_projection_view':
+        final kind = (jsonDecode(r.body) as Map)['p_kind'];
+        return http.Response(jsonEncode(kind == 'market_prices'
+            ? {'status': 'ok', 'updatedAt': '2026-12-21T19:00:00Z', 'payload': {'items': [
+                {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990}]}}
+            : {'status': 'ok', 'canReply': true, 'payload': {'averageRating': 4.7, 'totalReviewCount': 12,
+                'reviews': [{'reviewId': 'rev-1', 'starRating': 'FIVE', 'comment': 'Harika'}]}}), 200);
       case 'nohut_platform_cards_view':
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
@@ -154,5 +161,27 @@ void main() {
     await expectLater(api.request({'operation': 'managerWrite', 'requestId': 'x', 'action': 'drop_all', 'data': {}}),
         throwsA(isA<FormatException>()));
   });
-}
 
+  test('Yönetici reads Market Fiyat and Google from the cloud and queues a review reply', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    enqueued.clear();
+    final api = OwnerApi();
+    await api.enableCloud('yonetici', link: link(true));
+    await api.login('omer', '47302');
+    final market = await api.request({'operation': 'ownerMarket'});
+    expect(market['connected'], true);
+    expect(((market['items'] as List).single as Map)['priceCents'], 8950);
+    expect(market['updatedAt'], '2026-12-21T19:00:00Z');
+    final google = await api.request({'operation': 'ownerGoogle'});
+    expect(google['connected'], true);
+    expect(google['canReply'], true);
+    expect(((google['reviews'] as List).single as Map)['reviewId'], 'rev-1');
+    final r = await api.request({'operation': 'ownerGoogleReply', 'reviewId': 'rev-1', 'comment': '  Teşekkürler  ', 'confirmed': true});
+    expect(r['queued'], true);
+    final sent = enqueued.single;
+    expect(sent['p_action'], 'google_review_reply');
+    expect(sent['p_payload'], {'reviewId': 'rev-1', 'comment': 'Teşekkürler', 'confirmed': true});
+    await expectLater(api.request({'operation': 'ownerGoogleReply', 'reviewId': 'rev-1', 'comment': ' '}),
+        throwsA(isA<FormatException>()));
+  });
+}

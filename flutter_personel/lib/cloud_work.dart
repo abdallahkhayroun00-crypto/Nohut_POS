@@ -148,7 +148,27 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       if (r['performance'] is! Map) {
         return (200, {'message': 'Henüz performans verisi yok. Nohut POS eşitledikten sonra görünür.'});
       }
-      return (200, {'performance': Map<String, dynamic>.from(r['performance'] as Map)});
+      final perf = Map<String, dynamic>.from(r['performance'] as Map);
+      // The view's hours come from the last weekly summary, which leaves out a
+      // shift still running. Count today / this week from the live Mesai rows
+      // instead (owner 2026-12-21: Performansım showed 0 sa while working).
+      final range = query?['range'] ?? 'day';
+      if (range == 'day' || range == 'week') {
+        try {
+          final w = await cloud.read('nohut_workforce_own_week', {'p_week_start': null});
+          if (w['status'] == null || w['status'] == 'ok') {
+            final lan = cloudWeekToLan(w, employeeName: cloud.info?.username);
+            final week = lan['week'] as Json;
+            final today = '${lan['today'] ?? ''}';
+            final work = [for (final x in (week['work'] as List? ?? const [])) if (x is Map && x['voided'] != true) x];
+            final live = range == 'week'
+                ? ((week['status'] as Map?)?['minutes'] as int? ?? 0)
+                : work.where((x) => x['date'] == today).fold<int>(0, (a, x) => a + ((x['minutes'] as int?) ?? 0));
+            if (live > ((perf['workedMinutes'] as num?)?.toInt() ?? 0)) perf['workedMinutes'] = live;
+          }
+        } catch (_) {}
+      }
+      return (200, {'performance': perf});
     case ('POST', 'write'):
       final b = body ?? const {};
       final command = cloudWorkCommand(b);
