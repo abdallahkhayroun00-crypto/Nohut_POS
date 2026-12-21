@@ -3617,6 +3617,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     integration: tgo,
     businessDay: businessDay,
     initialSource: onlinePlatform,
+    statementState: db,
+    onEditStatement: _edit,
     // Explicit local print for any accepted active ticket, also a second
     // copy (orders are auto-confirmed now). Recheck live state after the
     // operator confirmation; never requeue a ticket that is printing.

@@ -168,7 +168,8 @@ class _SalesReportsState extends State<SalesReports> {
   ));
 
   String _rateLabel(DeliveryNetEstimate p) => p.mixed
-      ? (p.deductionCents == null ? 'Eksik oran' : 'Birden fazla oran')
+      ? (p.deductionCents == null ? 'Eksik oran'
+          : p.manual ? 'Rapor/beyan dahil' : 'Birden fazla oran')
       : p.deductionPercent == null ? 'Bilinmiyor'
       : '%${p.deductionPercent!.toStringAsFixed(2).replaceAll('.', ',')}';
 
@@ -228,7 +229,7 @@ class _SalesReportsState extends State<SalesReports> {
         .toList();
     final activity = ReportActivity(widget.state, includes, source);
     final platformNet = deliveryNetEstimates(widget.state, includes,
-      source: source);
+      source: source, withDailyDeclarations: true);
     final net = entries.fold<int>(0, (n, e) => n + e.amount),
         refund = entries
             .where((e) => e.amount < 0)
