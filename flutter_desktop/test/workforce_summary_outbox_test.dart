@@ -30,4 +30,18 @@ void main() {
     final a = state(), b = state()..['tables'] = [];
     expect(workforceSummaryChanges(a, b, now: now), isEmpty);
   });
+
+  test('after an upgrade the first write sends the summary once, then only changes', () {
+    final a = state(), b = state()..['tables'] = [];
+    final (first, hash) = workforceSummaryOutbox(a, b, now: now);
+    expect(first.single.entityType, 'workforceSummaries');
+    expect(hash, isNotNull);
+    final (again, none) = workforceSummaryOutbox(a, b, lastSent: hash, now: now);
+    expect(again, isEmpty);
+    expect(none, isNull);
+    final c = state()..['employees'] = [...asMaps(a['employees']), {'id': 8, 'name': 'Demo İki', 'active': true}];
+    final (changed, newHash) = workforceSummaryOutbox(a, c, lastSent: hash, now: now);
+    expect(changed, hasLength(1));
+    expect(newHash, isNot(hash));
+  });
 }

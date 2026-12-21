@@ -5,6 +5,10 @@
 /// `weekStartOf` functions — never recomputes wages independently in SQL.
 library;
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import 'entity_storage.dart' show jsonEquals;
 import 'finance_logic.dart' show financeRows;
 import 'payroll.dart';
@@ -131,4 +135,32 @@ List<OutboxChange> workforceSummaryChanges(Json previous, Json next, {DateTime? 
     // An unreadable previous state only means "changed".
   }
   return [OutboxChange('workforceSummaries', 'core', 'upsert', after)];
+}
+
+/// sync_state key holding the hash of the last summary rows sent.
+const workforceSummarySentKey = 'workforce_summary_sent_sha256';
+
+String workforceSummaryHash(Json payload) =>
+    sha256.convert(utf8.encode(jsonEncode(payload['rows']))).toString();
+
+/// Like [workforceSummaryChanges], but also compares with the rows last
+/// sent (owner 2026-12-21: after the update the cloud still had 30/11,
+/// because nothing changed the rows since installing). The first write
+/// after an install or upgrade sends the current summary once; afterwards
+/// only real changes are sent. Returns the new hash to store when sent.
+(List<OutboxChange>, String?) workforceSummaryOutbox(Json previous, Json next,
+    {String? lastSent, DateTime? now, bool catchUp = true}) {
+  final at = now ?? DateTime.now();
+  if (lastSent == null && !catchUp) {
+    final changes = workforceSummaryChanges(previous, next, now: at);
+    return (changes, null);
+  }
+  if (lastSent != null &&
+      workforceSummarySources.every((k) => jsonEquals(previous[k], next[k]))) {
+    return (const [], null);
+  }
+  final after = serializeWorkforceSummaries(next, now: at);
+  final hash = workforceSummaryHash(after);
+  if (hash == lastSent) return (const [], null);
+  return ([OutboxChange('workforceSummaries', 'core', 'upsert', after)], hash);
 }

@@ -68,6 +68,7 @@ import 'backup_service.dart';
 import 'backup_ui.dart';
 import 'platform_workflows.dart';
 import 'work_import.dart' show windowsOwnerEmployeeIds;
+import 'order_ledger_ui.dart';
 import 'review_sync_service.dart';
 import 'trendyol_admin.dart' show TgoMealAdmin;
 import 'tgo_review_api.dart';
@@ -336,6 +337,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
         if (managementSections[i].$1 == 'tables')
           ('reservations', Icons.event_seat_outlined, 'Rezervasyonlar'),
+        // Owner 2026-12-21: every order of the period in one list + PDF.
+        if (managementSections[i].$1 == 'reports')
+          ('all-orders', Icons.receipt_long_outlined, 'Tüm Siparişler'),
       ],
   ];
 
@@ -2556,6 +2560,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         );
       case 'reports':
         return _reports(db);
+      case 'all-orders':
+        return OrderLedgerPage(state: db);
       case 'finance':
         return FinancePanel(
           state: db, edit: _edit, onlineWarning: _onlineDataWarning,
