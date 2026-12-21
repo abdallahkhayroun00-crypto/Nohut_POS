@@ -232,6 +232,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final BackupService backups;
   IncrementalSyncRuntime? _incrementalSync;
   Timer? _projectionTimer;
+  CloudProjectionReporter? _reporter;
   Timer? _reservationTimer;
   Timer? _cloudPhoneTimer;
   bool _cloudPhoneBusy = false, _linkDialogOpen = false;
@@ -540,7 +541,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   void _startProjectionReporter(IncrementalSyncRuntime runtime) {
     final vault = FirstSyncController.agentVaultFile(store.filePath);
     // Platform cards are read from the existing verified control; this never toggles anything.
-    final reporter = CloudProjectionReporter(
+    final reporter = _reporter = CloudProjectionReporter(
       state: () { final snap = store.read(); return (data: snap.data, revision: snap.revision); },
       sink: (method, payload) async {
         final credentials = await AgentCredentials.load(WindowsVault(vault));
@@ -548,6 +549,24 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         final transport = SupabaseAgentTransport(credentials);
         try { return await transport.reportProjection(method, payload); }
         finally { transport.close(); }
+      },
+      ownerSink: (kind, payload) async {
+        final credentials = await AgentCredentials.load(WindowsVault(vault));
+        if (credentials == null) throw StateError('agent_not_linked');
+        final transport = SupabaseAgentTransport(credentials);
+        try { await transport.reportOwnerProjection(kind, payload); }
+        finally { transport.close(); }
+      },
+      googleSnapshot: () async {
+        if (!google.connected) return null;
+        final profile = await google.profile();
+        final reviews = await google.reviews();
+        return {
+          'profile': {for (final k in ['title', 'websiteUri', 'phoneNumbers', 'regularHours', 'openInfo']) k: profile[k]},
+          'averageRating': reviews['averageRating'], 'totalReviewCount': reviews['totalReviewCount'],
+          'reviews': [for (final r in asMaps(reviews['reviews']).take(50))
+            {for (final k in ['reviewId', 'starRating', 'comment', 'createTime', 'updateTime', 'reviewReply']) k: r[k]}],
+        };
       },
       platformCards: () => platformControl.load(),
       platformSink: (args) async {
@@ -585,7 +604,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (credentials == null) return;
       final transport = SupabaseAgentTransport(credentials);
       try {
-        await RemoteCommandWorker(store, transport).runOnce();
+        await RemoteCommandWorker(store, transport,
+            google: google.connected ? (id, comment) async {
+              await google.reply(id, comment);
+              _reporter?.refreshGoogleSoon();
+            } : null).runOnce();
         if (!_linkDialogOpen) {
           final pending = [
             for (final raw in await transport.linkRequests())

@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'demand_view.dart' show demandView;
 import 'finance_sync_server.dart' show FinanceSyncServer;
@@ -13,6 +14,7 @@ import 'package:nohut_core/platform_status.dart';
 
 import 'order_reporting.dart' show istanbulDay;
 import 'personal_performance.dart';
+import 'market_prices.dart' show trackedMarketProducts;
 import 'pos_logic.dart' show Json;
 import 'sales_view.dart';
 
@@ -83,6 +85,17 @@ Map<String, Object?> platformStateArgs(PlatformCard c, int revision) {
   };
 }
 
+/// Market Fiyat Takibi for the cloud Yönetici (owner 2026-12-21: "work like
+/// the POS"). Read-only copy of the tracked products; no search or edit.
+Map<String, Object?> marketPricesPayload(Json state, int revision, DateTime now) => {
+  'calculatedAt': now.toUtc().toIso8601String(), 'sourceRevision': revision,
+  'items': [
+    for (final p in trackedMarketProducts(state).take(300))
+      {for (final k in ['key', 'title', 'market', 'unit', 'priceCents', 'previousPriceCents',
+          'lastCheckedAt', 'imageUrl']) if (p[k] != null) k: p[k]},
+  ],
+};
+
 class ProjectionPushResult {
   const ProjectionPushResult(this.sent, this.failed, this.skipped);
   final int sent, failed, skipped;
@@ -90,8 +103,16 @@ class ProjectionPushResult {
 
 class CloudProjectionReporter {
   CloudProjectionReporter({required this.state, required this.sink, this.platformCards,
-      this.platformSink, DateTime Function()? clock})
+      this.platformSink, this.ownerSink, this.googleSnapshot, DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
+
+  /// Owner read models (Market Fiyat, Google) and where to send them.
+  final Future<void> Function(String kind, Map<String, Object?> payload)? ownerSink;
+  /// Google profile + recent reviews, or null while Google is not connected.
+  final Future<Map<String, Object?>?> Function()? googleSnapshot;
+  DateTime? _googleAt;
+  /// A phone reply was published: send the new Google state on the next push.
+  void refreshGoogleSoon() => _googleAt = null;
 
   /// Current cards (already verified by the platform control) and where to send them.
   final Future<List<PlatformCard>> Function()? platformCards;
@@ -145,6 +166,28 @@ class CloudProjectionReporter {
           try { await psink(args); _pushed[key] = (s.revision, fingerprint); sent++; } catch (_) { failed++; }
         }
       } catch (_) { failed++; }
+    }
+    final owner = ownerSink;
+    if (owner != null) {
+      Future<void> project(String kind, Map<String, Object?> payload, String fingerprint) async {
+        final key = 'owner:$kind';
+        final last = _pushed[key];
+        if (last != null && last.$2 == fingerprint) { skipped++; return; }
+        try { await owner(kind, payload); _pushed[key] = (s.revision, fingerprint); sent++; } catch (_) { failed++; }
+      }
+      final market = marketPricesPayload(s.data, s.revision, now);
+      await project('market_prices', market, jsonEncode(market['items']));
+      final g = googleSnapshot;
+      // Google is an external API: at most every 10 minutes.
+      if (g != null && (_googleAt == null || now.difference(_googleAt!) >= const Duration(minutes: 10))) {
+        _googleAt = now;
+        try {
+          final snap = await g();
+          if (snap != null) {
+            await project('google_profile', {...snap, 'calculatedAt': now.toUtc().toIso8601String()}, jsonEncode(snap));
+          }
+        } catch (_) { failed++; }
+      }
     }
     return ProjectionPushResult(sent, failed, skipped);
   }

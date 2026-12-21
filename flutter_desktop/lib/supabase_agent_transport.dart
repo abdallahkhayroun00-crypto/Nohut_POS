@@ -234,6 +234,13 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '$status';
   }
 
+  /// Owner read model (market_prices / google_profile) for the cloud Yönetici.
+  Future<void> reportOwnerProjection(String kind, Map<String, Object?> payload) async {
+    if (!const {'market_prices', 'google_profile'}.contains(kind)) throw ArgumentError.value(kind, 'kind');
+    final r = await _rpc('nohut_agent_report_owner_projection', {'p_kind': kind, 'p_payload': payload});
+    if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
+  }
+
   /// One provider card for the Platform kartları view (read-only status; never
   /// a store toggle). Arguments are the RPC's named parameters.
   Future<void> reportPlatformState(Map<String, Object?> args) async {

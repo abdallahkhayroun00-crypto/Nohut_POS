@@ -285,6 +285,27 @@ class OwnerApi extends NohutApi {
               : throw const FormatException('Bu işlem bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
       return {...r, 'queued': true};
     }
+    if (op == 'ownerGoogleReply') {
+      // Nohut POS holds the Google sign-in and publishes the reply; the phone
+      // only queues it (reviews.reply is checked by the server and by Windows).
+      final id = '${payload['reviewId'] ?? ''}';
+      final comment = '${payload['comment'] ?? ''}'.trim();
+      if (id.isEmpty || comment.isEmpty) throw const FormatException('Yanıt boş olamaz.');
+      final r = await c.enqueue('google_review_reply', {'reviewId': id, 'comment': comment, 'confirmed': true});
+      return {...r, 'queued': true};
+    }
+    if (op == 'ownerGoogle' || op == 'ownerMarket') {
+      final kind = op == 'ownerGoogle' ? 'google_profile' : 'market_prices';
+      final r = await c.read('nohut_owner_projection_view', {'p_kind': kind});
+      final status = r['status'];
+      if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+      if (status == 'empty') {
+        return {'ok': true, 'connected': false, 'empty': true, if (kind == 'market_prices') 'items': const []};
+      }
+      if (status != 'ok' || r['payload'] is! Map) throw const FormatException('Bulut verisi alınamadı.');
+      return {...Map<String, dynamic>.from(r['payload'] as Map), 'ok': true, 'connected': true,
+          'canReply': r['canReply'] == true, 'updatedAt': r['updatedAt']};
+    }
     String? range() { final r = '${payload['range'] ?? ''}'; return r.isEmpty ? null : r; }
     Json args;
     String fn;

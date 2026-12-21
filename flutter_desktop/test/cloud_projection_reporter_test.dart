@@ -87,4 +87,29 @@ void main() {
     await r.push();
     expect(sent, isEmpty, reason: 'unchanged cards are not resent');
   });
+
+  test('owner projections: market prices on change, Google at most every 10 minutes', () async {
+    final sent = <String>[];
+    var clock = now;
+    var googleCalls = 0;
+    final data = {...state, 'marketPrices': {'tracked': [
+      {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990},
+    ]}};
+    final r = CloudProjectionReporter(
+      state: () => (data: data, revision: 3), clock: () => clock,
+      sink: (m, p) async => 'ok',
+      ownerSink: (kind, payload) async => sent.add(kind),
+      googleSnapshot: () async { googleCalls++; return {'averageRating': 4.7, 'reviews': [{'reviewId': 'r$googleCalls'}]}; },
+    );
+    await r.push();
+    expect(sent, ['market_prices', 'google_profile']);
+    sent.clear();
+    clock = now.add(const Duration(minutes: 2));
+    await r.push();
+    expect(sent, isEmpty, reason: 'market unchanged, Google not due');
+    r.refreshGoogleSoon();
+    await r.push();
+    expect(sent, ['google_profile'], reason: 'a phone reply asks for a fresh Google state');
+    expect(googleCalls, 2);
+  });
 }

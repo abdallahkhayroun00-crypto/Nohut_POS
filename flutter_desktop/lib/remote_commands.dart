@@ -105,6 +105,9 @@ const _routes = <String, _Route>{
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
+  // Owner 2026-12-21: Yönetici answers a Google review from the phone; Nohut
+  // POS (which holds the Google sign-in) sends it.
+  'google_review_reply': _Route('reviews.reply', 'google', ttl: Duration(minutes: 15)),
   'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
   // Owner records a payment made outside the POS (same rules as the LAN page).
   'payroll_payment': _Route('payroll.manage', 'financeWrite'),
@@ -317,7 +320,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
   final checked = _check(store, envelope, now);
   if (checked is RemoteCommandResult) return checked;
   final c = checked as _Checked;
-  if (c.route.kind == 'platform') return _reject('async_required', 'Platform işlemi ayrı yürütülür');
+  if (c.route.kind == 'platform' || c.route.kind == 'google') return _reject('async_required', 'Platform işlemi ayrı yürütülür');
   final body = c.body;
   try {
     final fingerprint = envelopeSha256(envelope);
@@ -370,6 +373,9 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
 /// malformed response AFTER acceptance and therefore means unknown outcome.
 typedef PlatformCall = Future<bool> Function(Json order, String action, {int? preparationMinutes});
 
+/// Sends one Google review reply through the POS's Google sign-in.
+typedef GoogleReplyCall = Future<void> Function(String reviewId, String comment);
+
 class PlatformPreflightException extends FormatException {
   const PlatformPreflightException(super.message);
 }
@@ -381,12 +387,14 @@ Future<RemoteCommandResult> executeRemoteCommandAsync(
   PosStore store,
   Map<String, dynamic> envelope, {
   PlatformCall? platform,
+  GoogleReplyCall? google,
   DateTime? now,
   bool Function()? executionGuard,
 }) async {
   final checked = _check(store, envelope, now);
   if (checked is RemoteCommandResult) return checked;
   final c = checked as _Checked;
+  if (c.route.kind == 'google') return _googleReply(store, envelope, c, google, now, executionGuard);
   if (c.route.kind != 'platform') return executeRemoteCommand(store, envelope, now: now, executionGuard: executionGuard);
 
   final requestId = '${envelope['request_id']}';
@@ -438,6 +446,50 @@ Future<RemoteCommandResult> executeRemoteCommandAsync(
     return RemoteCommandResult(CommandOutcome.rejected, 'invalid_request', result);
   } catch (_) {
     final result = <String, dynamic>{'message': 'Platform yanıtı alınamadı; platform panelinden durumu kontrol edin'};
+    store.finishPlatformAttempt(requestId, 'reconciliation_required', result);
+    return RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required', result);
+  }
+}
+
+Future<RemoteCommandResult> _googleReply(PosStore store, Map<String, dynamic> envelope, _Checked c,
+    GoogleReplyCall? google, DateTime? now, bool Function()? executionGuard) async {
+  final requestId = '${envelope['request_id']}';
+  final sha = envelopeSha256(envelope);
+  final previous = store.platformAttempt(requestId);
+  if (previous != null) {
+    if (previous['payload_sha256'] != sha) {
+      return _reject('idempotency_payload_mismatch', 'İstek kimliği farklı içerikle tekrar kullanıldı');
+    }
+    final stored = Map<String, dynamic>.from(previous['result'] as Map);
+    return switch (previous['state']) {
+      'confirmed' => RemoteCommandResult(CommandOutcome.confirmed, 'ok', stored),
+      'rejected' => RemoteCommandResult(CommandOutcome.rejected, '${stored['code'] ?? 'invalid_request'}', stored),
+      _ => const RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required',
+          {'message': 'Önceki yanıt denemesi yarıda kaldı; Google İşletme Profili’nden kontrol edin'}),
+    };
+  }
+  final expired = _expiry(envelope, c.route, now);
+  if (expired != null) return expired;
+  final id = c.body['reviewId'], comment = c.body['comment'];
+  if (c.body['confirmed'] != true || id is! String || id.isEmpty || comment is! String ||
+      comment.trim().isEmpty || comment.length > 4096) {
+    return _reject('invalid_request', 'Yanıt metni ve onay gerekli');
+  }
+  if (google == null) return _reject('google_unavailable', 'Google bağlantısı Nohut POS’ta etkin değil');
+  if (!store.remoteExecutionAllowed || executionGuard?.call() == false) {
+    return _reject('execution_fenced', 'Komutun yürütme izni sona erdi');
+  }
+  if (!store.beginPlatformAttempt(requestId, sha)) {
+    return const RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required',
+        {'message': 'Aynı yanıt zaten gönderiliyor'});
+  }
+  try {
+    await google(id, comment.trim());
+    final result = <String, dynamic>{'ok': true, 'by': c.employee['name']};
+    store.finishPlatformAttempt(requestId, 'confirmed', result);
+    return RemoteCommandResult(CommandOutcome.confirmed, 'ok', result);
+  } catch (_) {
+    final result = <String, dynamic>{'message': 'Google yanıtı doğrulanamadı; Google İşletme Profili’nden kontrol edin'};
     store.finishPlatformAttempt(requestId, 'reconciliation_required', result);
     return RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required', result);
   }
@@ -520,7 +572,10 @@ abstract class CommandTransport {
 /// Polls the transport, executes on Windows, reports after COMMIT.
 /// Single-flight; network calls never happen inside a SQLite transaction.
 class RemoteCommandWorker {
-  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform}) : _clock = clock ?? DateTime.now;
+  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform, this.google}) : _clock = clock ?? DateTime.now;
+
+  /// Google review replies; null while Google is not connected on this POS.
+  final GoogleReplyCall? google;
 
   final PosStore store;
   final CommandTransport transport;
@@ -553,7 +608,7 @@ class RemoteCommandWorker {
         // The validation request can itself use the remainder of a lease.
         if (!_clock().toUtc().isBefore(claim.leaseUntil)) continue;
         final envelope = claim.envelope;
-        final result = await executeRemoteCommandAsync(store, envelope, platform: platform, now: _clock(),
+        final result = await executeRemoteCommandAsync(store, envelope, platform: platform, google: google, now: _clock(),
             executionGuard: () => _clock().toUtc().isBefore(claim.leaseUntil));
         // Local state is committed (or nothing changed) before reporting.
         await transport.complete(claim, result.toJson());
