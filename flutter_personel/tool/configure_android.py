@@ -64,6 +64,16 @@ raw = raw.replace("</application>", '''    <service
                 android:value="Restaurant order alerts for signed-in staff" />
         </service>
     </application>''', 1)
+# The status bar shows only the shape of an icon: a full-colour app icon is a
+# plain white square there. This is a bowl with steam, in one colour.
+drawable = manifest.parent / "res" / "drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_nohut_alert.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2,12h20c0,4.1 -2.5,7.6 -6,9.2V22H8v-0.8C4.5,19.6 2,16.1 2,12z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,3h1.6v6H8zM11.2,2h1.6v7h-1.6zM14.4,3H16v6h-1.6z"/>
+</vector>
+''', encoding="utf-8")
 # Cleartext is LAN-only. Dart validates that all QR hosts are private IPv4.
 manifest.write_text(raw)
 

@@ -19,6 +19,7 @@ import 'orders_ledger_page.dart';
 import 'platform_page.dart';
 import 'profile_pages.dart';
 import 'expense_drafts.dart';
+import 'event_alert.dart';
 import 'home.dart';
 import 'manager_finance.dart';
 import 'owner_api.dart';

@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:nohut_core/photo_crop.dart';
 import 'package:flutter/services.dart';
 
 import 'pos_logic.dart' show Json;
@@ -41,10 +42,12 @@ class StaffPhotoCircle extends StatelessWidget {
     builder: (context, _, _) {
       final url = staffPhotoUrl(employeeId);
       if (url == null) return fallback;
+      final crop = photoCrop(url), at = Alignment(crop.x * 2 - 1, crop.y * 2 - 1);
       return SizedBox(width: size, height: size, child: Stack(fit: StackFit.expand, children: [
         fallback,
-        Padding(padding: const EdgeInsets.all(1.5), child: ClipOval(child: Image.network(url, fit: BoxFit.cover,
-            cacheWidth: (size * 3).round(), errorBuilder: (_, _, _) => const SizedBox.shrink()))),
+        Padding(padding: const EdgeInsets.all(1.5), child: ClipOval(child: Transform.scale(scale: crop.zoom, alignment: at,
+            child: Image.network(crop.url, fit: BoxFit.cover, alignment: at,
+              cacheWidth: crop.zoom > 1 ? null : (size * 3).round(), errorBuilder: (_, _, _) => const SizedBox.shrink())))),
       ]));
     });
 }

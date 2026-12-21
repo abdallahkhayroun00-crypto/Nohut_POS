@@ -11,6 +11,7 @@ import 'daily_report.dart' show dailyReportEvent;
 import 'payroll_reminders.dart' show payrollReminderEvents;
 import 'local_accounts.dart';
 import 'notification_center.dart';
+import 'order_alert_text.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'review_sync_service.dart' show notificationsStateKey;
@@ -66,12 +67,15 @@ List<Json> deriveOperationalEvents(Json state) {
     events.add(_event('staff:${n['id']}', isTable ? 'order.table' : 'order.pickup',
         '${n['at'] ?? ''}',
         isTable ? '$action · Masa $table' : '$action · Gel-Al',
-        body: '${n['staff'] ?? ''}', ref: {'kind': 'order', 'key': '${n['orderId']}'}));
+        body: staffOrderAlertText(state, n), ref: {'kind': 'order', 'key': '${n['orderId']}'}));
   }
   for (final o in asMaps(state['trendyolGoOrders'])) {
     if (o['testPackage'] == true || o['packageId'] == null) continue;
     events.add(_event('tgo:${o['packageId']}:new', 'order.platform', '${o['createdAt'] ?? ''}',
         'Trendyol Go · Yeni sipariş ${o['orderNumber'] ?? ''}'.trim(),
+        body: asMaps(o['lines']).isEmpty ? '' : orderAlertText(asMaps(o['lines']),
+            totalCents: o['totalCents'] as int?, customerNote: '${o['customerNote'] ?? ''}',
+            who: o['pickup'] == true ? 'Gel-Al' : 'Teslimat'),
         ref: {'kind': 'package', 'key': '${o['packageId']}'}));
   }
   // Owner request 2026-12-18: every new booking (website or staff) and every

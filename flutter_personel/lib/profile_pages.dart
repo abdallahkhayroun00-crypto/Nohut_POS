@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nohut_core/photo_crop.dart';
 
 import 'cloud_link.dart';
 import 'style.dart';
@@ -42,12 +43,12 @@ class StaffPhoto extends StatelessWidget {
     final letter = Container(width: size, height: size, alignment: Alignment.center, color: nc.heading,
         child: Text(name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
             style: TextStyle(color: Theme.of(context).colorScheme.surface, fontWeight: FontWeight.w800, fontSize: radius * .8)));
-    final u = url ?? '';
+    final crop = photoCrop(url ?? ''), u = crop.url, at = Alignment(crop.x * 2 - 1, crop.y * 2 - 1);
     return ClipOval(child: SizedBox(width: size, height: size, child: u.isEmpty ? letter
-        : Image.network(u, width: size, height: size, fit: BoxFit.cover,
+        : Transform.scale(scale: crop.zoom, alignment: at, child: Image.network(u, width: size, height: size, fit: BoxFit.cover, alignment: at,
             // Other sites rarely allow reading their images; showing them is fine.
             webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-            errorBuilder: (_, _, _) => letter)));
+            errorBuilder: (_, _, _) => Transform.scale(scale: 1 / crop.zoom, alignment: at, child: letter)))));
   }
 }
 

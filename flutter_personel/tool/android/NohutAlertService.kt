@@ -88,7 +88,7 @@ class NohutAlertService : Service() {
         return builder
             .setContentTitle("Nohut bildirimleri açık")
             .setContentText("Yeni sipariş ve haberler telefonunuza gelir.")
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_nohut_alert)
             .setContentIntent(open)
             .setOngoing(true)
             .build()

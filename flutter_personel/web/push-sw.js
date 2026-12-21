@@ -11,6 +11,10 @@ self.addEventListener('push', (e) => {
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
     lang: 'tr',
+    timestamp: Date.now(),
+    renotify: true,
+    vibrate: [250, 120, 250, 120, 450],
+    actions: [{action: 'open', title: 'Aç'}],
   }));
 });
 self.addEventListener('notificationclick', (e) => {

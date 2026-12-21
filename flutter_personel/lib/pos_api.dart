@@ -4,7 +4,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/widgets.dart' show AppLifecycleState, Color, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'cloud_link.dart';
 import 'cloud_command_channel.dart';
 import 'cloud_work.dart' show cloudWork;
+import 'event_alert.dart' show AlertBody;
 import 'expense_drafts.dart';
 import 'open_accounts.dart';
 
@@ -494,7 +496,7 @@ class StaffNotifications {
     try {
       initialized = await plugin.initialize(
         const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings('ic_nohut_alert'),
         ),
       ) ?? false;
       if (initialized) {
@@ -510,18 +512,31 @@ class StaffNotifications {
   /// A unified feed event (payroll, print error, daily report, platform order…).
   Future<void> feedEvent(Json event) async {
     if (!initialized) return;
+    final title = '${event['title']}', body = AlertBody.parse('${event['body'] ?? ''}');
+    final order = '${event['category']}'.startsWith('order');
+    try {
+      _logo ??= ByteArrayAndroidBitmap((await rootBundle.load('assets/nohut-logo.webp')).buffer.asUint8List());
+    } catch (_) {}
     try {
       await plugin.show(
         '${event['id']}'.hashCode & 0x7fffffff,
-        'Nohut · ${event['title']}',
-        '${event['body']}'.isEmpty ? null : '${event['body']}',
-        const NotificationDetails(android: AndroidNotificationDetails(
-          'nohut_events_v1', 'Bildirimler',
-          channelDescription: 'Restoran bildirimleri',
-          importance: Importance.high, priority: Priority.high)),
+        title, body.summary.isEmpty ? null : body.summary,
+        NotificationDetails(android: AndroidNotificationDetails(
+          order ? 'nohut_orders_v2' : 'nohut_events_v2', order ? 'Yeni siparişler' : 'Bildirimler',
+          channelDescription: order ? 'Masa, Gel-Al ve online siparişler' : 'Yorum, Mesai, rezervasyon ve uyarılar',
+          importance: order ? Importance.max : Importance.high, priority: order ? Priority.max : Priority.high,
+          // Nohut's own look: green, logo, every product under each other.
+          color: const Color(0xff12382B), largeIcon: _logo, subText: 'Nohut Falafel',
+          category: order ? AndroidNotificationCategory.message : null,
+          vibrationPattern: Int64List.fromList(order ? [0, 250, 120, 250, 120, 450] : [0, 250, 150, 250]),
+          enableLights: true, ledColor: const Color(0xffC9A24B), ledOnMs: 800, ledOffMs: 1200,
+          styleInformation: BigTextStyleInformation(body.html, htmlFormatBigText: true,
+            contentTitle: title, summaryText: body.total.isEmpty ? null : body.total),
+        )),
       );
     } catch (_) {}
   }
+  AndroidBitmap<Object>? _logo;
 
   Future<void> newStaffOrder(Json notice) async {
     if (!initialized) return;
@@ -674,7 +689,7 @@ class PersonelController extends ChangeNotifier {
           final own = me == null ? null
               : '${rows(state['employees']).where((x) => x['id'] == me).firstOrNull?['name'] ?? ''}';
           final mine = (e['category'] == 'order.table' || e['category'] == 'order.pickup') &&
-              own != null && own.isNotEmpty && '${e['body']}'.trim() == own.trim();
+              own != null && AlertBody.sentBy('${e['body']}', own);
           if (!mine && popups.length < 20) popups.add(e);
         }
       }
