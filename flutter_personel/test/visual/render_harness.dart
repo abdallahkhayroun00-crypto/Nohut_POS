@@ -78,7 +78,7 @@ Future<void> shot(WidgetTester t, String name) async {
   if (dir == null) return;
   await t.runAsync(() async {
     for (final e in find.byType(Image).evaluate()) {
-      await precacheImage((e.widget as Image).image, e);
+      await precacheImage((e.widget as Image).image, e, onError: (_, _) {});
     }
   });
   await t.pump(const Duration(milliseconds: 300));

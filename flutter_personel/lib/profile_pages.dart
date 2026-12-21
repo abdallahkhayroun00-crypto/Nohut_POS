@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:nohut_core/photo_crop.dart';
 
 import 'cloud_link.dart';
+import 'photo_crop_page.dart';
 import 'style.dart';
 
 /// "2000-05-31" → "31.05.2000".
@@ -160,6 +161,13 @@ class _ProfilePageState extends State<ProfilePage> {
             _field('emergencyPhone', 'Acil durum telefonu', Icons.phone_in_talk_outlined, type: TextInputType.phone),
             _field('photoUrl', 'Resim linki', Icons.link, type: TextInputType.url,
               helper: 'Resme uzun basıp “Resim adresini kopyala” deyin. Instagram ve LinkedIn linkleri bir süre sonra bozulabilir.'),
+            if (_text['photoUrl']!.text.trim().toLowerCase().startsWith('https://'))
+              Padding(padding: const EdgeInsets.only(top: 10), child: OutlinedButton.icon(key: const ValueKey('profile-crop'),
+                onPressed: () async {
+                  final link = await cropPhoto(context, _text['photoUrl']!.text.trim(), widget.name);
+                  if (link != null && mounted) setState(() => _text['photoUrl']!.text = link);
+                },
+                icon: const Icon(Icons.crop_free), label: const Text('Yüzü Ortala'))),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!,
                 key: const ValueKey('profile-error'), style: TextStyle(color: context.nohut.danger, fontWeight: FontWeight.w700))),
             const SizedBox(height: 18),
