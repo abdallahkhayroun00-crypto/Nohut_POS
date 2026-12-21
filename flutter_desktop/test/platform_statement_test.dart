@@ -134,6 +134,21 @@ void main() {
           throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('kapanmadı'))));
     });
 
+    test('own-courier Yemeksepeti rows use the Finans rate, not the report net', () {
+      const csv = 'Sipariş No,Teslimat türü,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n'
+          'c-1,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-09 12:00,"430,00","260,97"\n'
+          'c-2,Restoran Teslimatlı,Alındı,2026-12-13 12:00,"665,00","569,24"\n';
+      final now = DateTime.utc(2026, 12, 21, 12);
+      final p = PlatformStatement.parse(csv, source: ys, now: now,
+          ownCourierDeduction: (day) => 40);
+      expect(p.ownCourierOrders, 1);
+      expect(p.days['2026-12-09']!.single['netCents'], 26097);
+      expect(p.days['2026-12-13']!.single['netCents'], 66500 - 26600);
+      final raw = PlatformStatement.parse(csv, source: ys, now: now);
+      expect(raw.ownCourierWithoutRate, 1);
+      expect(raw.days['2026-12-13']!.single['netCents'], 56924);
+    });
+
     test('Migros Yemek panel text paste', () {
       const text = 'Sipariş No:\n900001\n20.12.2026, 17:19\nZincir:Demo\nRestoran:Demo, Şube\n'
           '1 x Demo Dürüm, 1 x Su\nTutar:210,00 TL\nKurye:\nMigros Yemek Teslimatı\n'
