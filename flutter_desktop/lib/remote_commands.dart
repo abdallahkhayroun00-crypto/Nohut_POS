@@ -82,6 +82,7 @@ class _Route {
   final Duration ttl;
 }
 
+const _untilOpen = Duration(days: 7);
 const _routes = <String, _Route>{
   'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
   'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
@@ -95,13 +96,15 @@ const _routes = <String, _Route>{
   'clock_in_out': _Route('shifts.self', 'shift', actions: {'clockIn', 'clockOut'}, ttl: Duration(minutes: 5)),
   'correct_shift': _Route('shifts.manage', 'shiftCorrect'),
   // Manual workforce operations; cloud admission is a separate review gate.
-  'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}),
-  'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}),
+  // They carry their own dates and times, so they wait until this computer is
+  // on again (owner 2026-12-21: Çıkış sent after closing was lost).
+  'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}, ttl: _untilOpen),
+  'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}, ttl: _untilOpen),
   // Owner 2026-12-20 ("full from cloud"): the rest of Mesai/Vardiya.
-  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}),
-  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}),
-  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}),
-  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}),
+  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}, ttl: _untilOpen),
+  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}, ttl: _untilOpen),
+  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}, ttl: _untilOpen),
+  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}, ttl: _untilOpen),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
@@ -164,6 +167,12 @@ RemoteCommandResult? _expiry(Map<String, dynamic> envelope, _Route route, DateTi
   }
   return null;
 }
+
+/// Mesai/Vardiya are judged and stamped at the time the person wrote them,
+/// however late this computer reads them ("only today without Bitiş", "no
+/// future hours"). The phone therefore knows the version of a waiting record
+/// and can already correct it.
+DateTime? _writtenAt(Map<String, dynamic> envelope) => DateTime.tryParse('${envelope['issued_at']}')?.toUtc();
 
 RemoteCommandResult _reject(String code, String message) =>
     RemoteCommandResult(CommandOutcome.rejected, code, {'message': message});
@@ -335,10 +344,10 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
-          actorName: '${c.employee['name']}', now: now),
+          actorName: '${c.employee['name']}', now: _writtenAt(envelope)),
       'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
-          actorName: '${c.employee['name']}', manager: false, now: now),
-      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: now),
+          actorName: '${c.employee['name']}', manager: false, now: _writtenAt(envelope)),
+      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: _writtenAt(envelope)),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeGeneric' => FinanceSyncServer.managerWrite(store, {

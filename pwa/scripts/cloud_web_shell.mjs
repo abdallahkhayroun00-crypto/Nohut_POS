@@ -55,6 +55,10 @@ writeFileSync(join(out, '_headers'), `/*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 /sw.js
   Cache-Control: no-cache
+/push-sw.js
+  Cache-Control: no-cache
+/push.js
+  Cache-Control: no-cache
 /flutter_service_worker.js
   Cache-Control: no-cache
 /index.html

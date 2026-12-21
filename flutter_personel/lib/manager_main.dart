@@ -20,6 +20,7 @@ import 'menu_admin_page.dart';
 import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
+import 'duty_card.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
@@ -891,6 +892,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'dashboard':
         final isToday=day==ReportPeriod.day(ReportPeriod.today());
         return [
+        if(api.cloudMode&&api.cloud!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:DutyCard(api:api)),
         CloudOverview(
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
           onNavigate:(id){if(id=='demand'){if(!offline)openDemand();}else{go(id);}},

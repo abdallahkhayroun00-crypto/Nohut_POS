@@ -628,15 +628,33 @@ class PersonelController extends ChangeNotifier {
   /// New feed events waiting to be shown as a pop-up in the open app.
   final List<Json> popups = [];
 
+  int _presenceAge = 0;
+  /// Personel with Varım off are not alerted (owner 2026-12-21). Until the
+  /// server has answered, nothing is held back.
+  Future<bool> _quiet() async {
+    final cloud = api.cloudMode ? api.cloud : null;
+    if (cloud == null) return false;
+    if (cloud.presence.value == null || ++_presenceAge >= 6) {
+      _presenceAge = 0;
+      try { await cloud.syncPresence(); } catch (_) {}
+    }
+    return cloud.presence.value?.on == false;
+  }
+
   /// Pulls the unified feed; the first pull only remembers what exists so an
   /// old backlog never floods the phone. Failures never break the refresh.
   Future<void> _feed({required bool notify, required int generation}) async {
     try {
       final items = await api.notificationFeed();
+      final quiet = await _quiet();
       if (!_current(generation)) return;
+      // The cloud list can catch up on a whole day at once: alert only news.
+      final fresh = DateTime.now().toUtc().subtract(const Duration(hours: 1));
       for (final e in items) {
         final id = '${e['id']}';
-        if (seenFeed.add(id) && notify && e['read'] != true) {
+        final at = DateTime.tryParse('${e['createdAt']}');
+        final old = api.cloudMode && at != null && at.isBefore(fresh);
+        if (seenFeed.add(id) && notify && !quiet && !old && e['read'] != true) {
           unawaited(notifications.feedEvent(e));
           // Owner request 2026-12-18: also a pop-up in the open app (same
           // card as the Windows POS). Not for an order this person sent.

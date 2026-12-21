@@ -28,6 +28,25 @@ class WorkFormat {
     final d = parse(day);
     return '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
   }
+  static String failedTitle(Json f) {
+    final day = '${f['date'] ?? ''}', plan = '${f['action']}'.startsWith('plan');
+    final what = switch ('${f['action']}') {
+      'work_void' => 'Mesai iptali', 'plan_cancel' => 'Vardiya silme', 'plan_copy_week' => 'Vardiya kopyalama',
+      'week_submit' => 'Haftalık gönderim', _ => plan ? 'Vardiya' : 'Mesai'};
+    if (day.isEmpty) return what;
+    final end = '${f['end'] ?? ''}';
+    return '$what ${WorkFormat.day(day)} · ${f['start']}–${end.isEmpty ? '…' : end}';
+  }
+  static String failedWhy(Json f) {
+    final why = '${f['message'] ?? ''}'.trim();
+    if (why.isNotEmpty) return why.endsWith('.') ? why : '$why.';
+    return switch ('${f['state']}') {
+      'expired' => 'Nohut POS uzun süre kapalı kaldı.',
+      'conflict' => 'Kayıt bu arada değişmiş.',
+      _ => 'Nohut POS kabul etmedi.',
+    };
+  }
+
   static bool isOpen(Json x) => x['voided'] != true && x['to'] == null && x['start'] != null;
 
   /// Minutes of an open record so far (Istanbul now − start − break).
@@ -120,9 +139,13 @@ class _WorkPageState extends State<WorkPage> {
     }
   }
 
+  /// Set when Nohut POS has not saved the last write yet; its text replaces
+  /// the "✓ kaydedildi" one, which would not be true.
+  String? _waiting;
+
   void _toast(String text) => ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+      ..showSnackBar(SnackBar(content: Text(text.startsWith('✓') ? _waiting ?? text : text), behavior: SnackBarBehavior.floating));
 
   /// Sends one write. Returns null on success, otherwise the message to show.
   Future<String?> _write(Json body) async {
@@ -134,6 +157,7 @@ class _WorkPageState extends State<WorkPage> {
         HapticFeedback.lightImpact();
         await _load();
         // Cloud: the Nohut POS saves it within seconds; show it then.
+        _waiting = b['queued'] == true ? '${b['message']}' : null;
         if (b['queued'] == true) {
           Future.delayed(const Duration(seconds: 8), () { if (mounted) _load(); });
         }
@@ -315,6 +339,7 @@ class _MesaiTab extends StatelessWidget {
           _Stat('Plan', WorkFormat.hours(w['plannedMinutes']), icon: Icons.calendar_month_outlined),
         ]),
         const SizedBox(height: 16),
+        ...failedWrites(context, w, plans: false),
         for (final d in days) ...[
           for (final x in work.where((x) => x['date'] == d)) _WorkTile(state: state, x: x),
           if (!work.any((x) => x['date'] == d))
@@ -373,6 +398,7 @@ class _WorkTile extends StatelessWidget {
       WorkFormat.isOpen(x)
           ? '${WorkFormat.hours(WorkFormat.liveMinutes(x))} · devam ediyor'
           : WorkFormat.hours(x['minutes']),
+      if (x['waiting'] == true) 'Nohut POS bekleniyor',
       if ('${x['note'] ?? ''}'.isNotEmpty) '${x['note']}',
       if (voided) 'iptal: ${x['voidReason']}',
       if (rows(x['corrections']).isNotEmpty) '${rows(x['corrections']).length} değişiklik',
@@ -488,6 +514,15 @@ class WorkForm {
   }
 }
 
+/// Writes Nohut POS refused, with its reason, until they are written again.
+List<Widget> failedWrites(BuildContext context, Json week, {required bool plans}) => [
+  for (final f in rows(week['failed']).where((f) => '${f['action']}'.startsWith('plan') == plans))
+    Card(color: context.nohut.dangerSoft, margin: const EdgeInsets.only(bottom: 8), child: ListTile(
+      leading: Icon(Icons.error_outline, color: context.nohut.danger),
+      title: Text('${WorkFormat.failedTitle(f)} kaydedilmedi', style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text('${WorkFormat.failedWhy(f)} Tekrar girin.'))),
+];
+
 // ---------------------------------------------------------------- Vardiya
 
 class _VardiyaTab extends StatelessWidget {
@@ -506,13 +541,16 @@ class _VardiyaTab extends StatelessWidget {
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
         NohutSection('Vardiyalarım', action: canPlan ? TextButton.icon(icon: const Icon(Icons.copy_all_outlined),
             label: const Text('Geçen haftayı kopyala'), onPressed: () => _copy(context)) : null),
+        ...failedWrites(context, w, plans: true),
         if (plans.isEmpty) Padding(padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Bu hafta vardiya planınız yok.', style: TextStyle(color: context.nohut.muted))),
         for (final p in plans)
           Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
             title: Text('${WorkFormat.day('${p['date']}')} · ${label(p)}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: '${p['note'] ?? ''}'.isEmpty ? null : Text('${p['note']}'),
-            trailing: '${p['date']}'.compareTo(state.today) >= 0 ? PopupMenuButton<String>(
+            subtitle: p['waiting'] != true && '${p['note'] ?? ''}'.isEmpty ? null : Text([
+              if (p['waiting'] == true) 'Nohut POS bekleniyor',
+              if ('${p['note'] ?? ''}'.isNotEmpty) '${p['note']}'].join(' · ')),
+            trailing: p['locked'] != true && '${p['date']}'.compareTo(state.today) >= 0 ? PopupMenuButton<String>(
               tooltip: 'İşlemler',
               onSelected: (v) => v == 'edit' ? PlanForm.open(context, state, existing: p) : _cancel(context, p),
               itemBuilder: (_) => const [

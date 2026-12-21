@@ -241,6 +241,17 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
   }
 
+  /// New notification history rows for the phones. Returns how many of them
+  /// are queued for push.
+  Future<int> reportNotifications(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_report_notifications', {'p_payload': payload});
+    if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['queued'] is int ? r['queued'] as int : 0;
+  }
+
+  /// Sends the queued app notifications (Web Push). Best effort.
+  Future<void> flushAppPush() => _flush('staff-push', {'token': credentials.token});
+
   /// One provider card for the Platform kartları view (read-only status; never
   /// a store toggle). Arguments are the RPC's named parameters.
   Future<void> reportPlatformState(Map<String, Object?> args) async {
@@ -271,14 +282,17 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '${r is Map ? r['status'] : 'invalid'}';
   }
 
-  Future<void> flushReservationPush() async {
+  Future<void> flushReservationPush() =>
+      _flush('reservation-push', {'action': 'flush', 'token': credentials.token});
+
+  Future<void> _flush(String function, Map<String, Object?> body) async {
     HttpClientRequest? request;
     try {
-      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/reservation-push')).timeout(timeout);
+      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/$function')).timeout(timeout);
       request.followRedirects = false;
       request.headers.set('apikey', credentials.publishableKey);
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({'action': 'flush', 'token': credentials.token}));
+      request.write(jsonEncode(body));
       final response = await request.close().timeout(timeout);
       await response.drain<void>();
     } on TimeoutException {

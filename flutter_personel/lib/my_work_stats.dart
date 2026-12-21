@@ -169,7 +169,7 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
             ])),
           ])),
           const SizedBox(height: 4),
-          Text('Çerçeve: Vardiya · dolu: Mesai. ▲▼ geçen haftanın / ayın aynı günlerine göre.',
+          Text('Çerçeve: Vardiya · dolu: Mesai. Yüzde: geçen haftanın / ayın aynı günlerine göre.',
             style: TextStyle(fontSize: 11, color: nc.muted)),
         ])),
       ),
