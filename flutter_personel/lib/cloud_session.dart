@@ -144,6 +144,13 @@ class CloudSession {
     _access = '';
     accessAt = null;
   }
+  /// Pages BFF: https://host/api/auth/<action>. Supabase Edge Function
+  /// (APK): https://ref.supabase.co/functions/v1/nohut-auth/<action>.
+  Uri authUri(String action) {
+    final prefix = base.path.replaceAll(RegExp(r'/+$'), '');
+    return base.replace(path: prefix.isEmpty ? '/api/auth/$action' : '$prefix/$action');
+  }
+
   Future<bool> hasStoredSession() async => (await store.read(_cookieKey)) != null;
   Future<String> deviceId() async {
     final have = await store.read(_deviceSlot);
@@ -160,7 +167,7 @@ class CloudSession {
       final cookie = await store.read(_cookieKey);
       final response = await _http
           .post(
-            base.replace(path: '/api/auth/$action'),
+            authUri(action),
             headers: {
               'Content-Type': 'application/json',
               if (!browserCookie) 'Origin': base.origin,
@@ -216,7 +223,7 @@ class CloudSession {
     try {
       final response = await _http
           .post(
-            base.replace(path: '/api/auth/check'),
+            authUri('check'),
             headers: {'Content-Type': 'application/json', if (!browserCookie) 'Origin': base.origin},
             body: jsonEncode({'deviceId': await deviceId(), 'client': client, 'username': username.trim().toLowerCase()}),
           )

@@ -33,8 +33,12 @@ class CloudConfig {
     // The one web app is served by both Pages projects; each has its own
     // login server on the same origin, so both roles use this page's origin.
     final web = kIsWeb && Uri.base.scheme == 'https' ? Uri.parse(Uri.base.origin) : null;
+    // The APK signs in through Supabase (Edge Function nohut-auth), not
+    // *.pages.dev: owner 2026-12-21, pages.dev is not reachable from the
+    // phone's network in Turkey without a VPN, supabase.co is.
+    final native = kIsWeb ? null : Uri.parse('${url.replaceAll(RegExp(r'/+$'), '')}/functions/v1/nohut-auth');
     return CloudConfig(
-      base: web ?? Uri.parse(client == 'yonetici' ? yonetici : personel),
+      base: web ?? native ?? Uri.parse(client == 'yonetici' ? yonetici : personel),
       supabase: Uri.parse(url),
       publishableKey: key,
     );
