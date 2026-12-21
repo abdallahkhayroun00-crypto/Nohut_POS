@@ -1,3 +1,4 @@
+import 'cloud_team_week.dart';
 import 'requests_page.dart' show RequestsPage;
 import 'cloud_notifications.dart';
 import 'cloud_overview.dart';
@@ -479,7 +480,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         for(final w in worked)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
           Icon(Icons.timer_outlined,size:17,color:nc.muted),const SizedBox(width:8),
           Expanded(child:Text('${w['name']??''}',overflow:TextOverflow.ellipsis)),
-          Text(WorkFormat.hours(w['minutes']),style:const TextStyle(fontWeight:FontWeight.w600)),
+          Text('${WorkFormat.hours(w['minutes'])}${w['open']==true?' · çalışıyor':''}',style:const TextStyle(fontWeight:FontWeight.w600)),
         ])),
       ],
       const SizedBox(height:4),
@@ -695,6 +696,9 @@ class _OwnerHomeState extends State<OwnerHome> {
           day:day,
           loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}},
         ),
+        const SizedBox(height:12),
+        TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
+          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
         title('Haftalık Maaş Ödemeleri'),
         payrollPanel(),
         title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
@@ -726,11 +730,14 @@ class _OwnerHomeState extends State<OwnerHome> {
         payrollPanel(),
         title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
         teamPanel(),
+        const SizedBox(height:12),
+        TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
+          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
         title('Personel Listesi'),
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),
         if(data!=null&&entries('employees').isEmpty)notice('Personel kaydı yok veya henüz eşitlenmedi.'),
-        notice('Saatlik ücretler ve ekip programı şimdilik yerel Yönetici sayfasında; kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir.'),
+        notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Ayarlar › Personel).'),
       ];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
       // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
