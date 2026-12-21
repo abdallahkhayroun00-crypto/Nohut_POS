@@ -305,7 +305,8 @@ class OwnerApi extends NohutApi {
     if (status != null && status != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     if (op == 'ownerPlatforms') {
       if (r['cards'] is! List) throw const FormatException('Bulut platform verisi alınamadı.');
-      return {'ok': true, 'cards': r['cards'], 'canToggle': false};
+      return {'ok': true, 'cards': r['cards'], 'canToggle': false,
+          'toggleNote': 'Aç / Kapat buluttan yapılmaz: Nohut POS › Platform Yönetimi’nden yapın.'};
     }
     if (r['sales'] == null && op == 'ownerSales' || r['team'] == null && op == 'ownerTeamPerformance') {
       return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};

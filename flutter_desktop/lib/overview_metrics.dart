@@ -132,9 +132,28 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
   }
   // Use the exact same delivered-order invoice base and configured rates
   // as Finans. Monthly manual amounts cannot be allocated to a day.
-  final estimates = untilMinute == null
+  var estimates = untilMinute == null
       ? dashboardDeliveryEstimates(state, day)
       : deliveryNetEstimates(state, include);
+  // A past day with an imported partner report: its orders carry their own
+  // times, so "until the same minute" can still be compared (owner
+  // 2026-12-21: Dün / Geçen hafta % was missing after YS/Migros imports).
+  if (untilMinute != null) {
+    final timed = timedDeclarations(state, day);
+    if (timed.isNotEmpty) {
+      estimates = [
+        for (final p in estimates)
+          if (!timed.containsKey(p.source)) p,
+        for (final e in timed.entries)
+          (() {
+            final hits = e.value.where((r) => r.$1 < untilMinute);
+            return DeliveryNetEstimate(source: e.key, orderCount: hits.length,
+              grossCents: hits.fold(0, (a, r) => a + r.$2),
+              deductionPercent: deliveryDeductionPercent(state, e.key, day: day));
+          })(),
+      ];
+    }
+  }
   for(final p in estimates){
     cents[p.source]=p.grossCents;
     counts[p.source]=p.orderCount;
@@ -150,6 +169,40 @@ DaySales daySales(Json state, String day, {int? untilMinute}) {
     masaBookedCents: booked['Masa'],
     masaRefundCents: refunds['Masa']!,
   );
+}
+
+/// Imported partner reports of [day] whose every delivered order has a valid
+/// HH:MM time and adds up to the declared count and total: source → list of
+/// (minute of day, gross). Manual totals without times are left out.
+Map<String, List<(int, int)>> timedDeclarations(Json state, String day) {
+  final out = <String, List<(int, int)>>{};
+  for (final row in asMaps(state['manualDailyPlatformSales'])) {
+    final source = row['source'];
+    if (row['day'] != day || row['voided'] == true || source is! String ||
+        !manualDailySources.contains(source) || out.containsKey(source)) continue;
+    final rows = <(int, int)>[];
+    var ok = true;
+    for (final o in asMaps(row['importedOrders'])) {
+      if (o['status'] != 'delivered') continue;
+      final m = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch('${o['time'] ?? ''}');
+      final g = o['grossCents'];
+      if (m == null || g is! int || g < 0) { ok = false; break; }
+      rows.add((int.parse(m[1]!) * 60 + int.parse(m[2]!), g));
+    }
+    if (!ok || rows.isEmpty || row['orderCount'] != rows.length ||
+        rows.fold<int>(0, (a, r) => a + r.$2) != row['grossCents']) {
+      continue;
+    }
+    out[source] = rows;
+  }
+  return out;
+}
+
+/// True when [day]'s declarations can be sliced by time (none, or all timed).
+bool declarationsComparable(Json state, String day) {
+  final timed = timedDeclarations(state, day);
+  return asMaps(state['manualDailyPlatformSales']).every((r) =>
+    r['day'] != day || r['voided'] == true || timed.containsKey(r['source']));
 }
 
 /// Sales from the 1st of [day]'s month up to and including [day], counted

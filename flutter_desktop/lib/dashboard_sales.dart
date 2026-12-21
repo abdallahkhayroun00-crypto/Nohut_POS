@@ -143,6 +143,22 @@ class _DashboardSalesState extends State<DashboardSales> {
       overrides.add((source, day));
       final i = _channels.indexWhere((c) => c.name == source);
       final date = DateTime.parse(day);
+      // Imported partner reports carry each order's time: place them in
+      // their real hour so the daily chart shows them (owner 2026-12-21).
+      final timed = <_ChannelSale>[];
+      for (final o in asMaps(row['importedOrders'])) {
+        if (o['status'] != 'delivered') continue;
+        final m = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch('${o['time'] ?? ''}');
+        final g = o['grossCents'];
+        if (m == null || g is! int || g < 0) { timed.clear(); break; }
+        timed.add(_ChannelSale(i, g, DateTime.utc(date.year, date.month, date.day,
+          int.parse(m[1]!), int.parse(m[2]!))));
+      }
+      if (timed.isNotEmpty && count == timed.length &&
+          timed.fold<int>(0, (sum, r) => sum + r.amount) == amount) {
+        found.addAll(timed);
+        continue;
+      }
       found.add(_ChannelSale(i, amount, DateTime.utc(date.year, date.month, date.day),
         count: count is int ? count : 0, manual: true, countKnown: count != null));
     }

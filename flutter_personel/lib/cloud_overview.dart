@@ -20,7 +20,15 @@ class CloudOverview extends StatelessWidget {
     this.platformPanel,
     this.hourly,
     this.recent = const [],
+    this.loadDay,
+    this.day,
   });
+
+  /// Loads another day's cloud projection, for the channel mix's Bu Hafta /
+  /// Bu Ay totals (imported Yemeksepeti / Migros days live on past days).
+  final Future<Json?> Function(String day)? loadDay;
+  /// The selected business day (yyyy-mm-dd); defaults to Istanbul today.
+  final String? day;
 
   final Json? today, yesterday, lastWeek;
   final DateTime? now;
@@ -249,7 +257,8 @@ class CloudOverview extends StatelessWidget {
           children: [
             _Panel(
               title: 'Kanal Dağılımı',
-              child: _ChannelMix(summary: t),
+              child: _ChannelMix(summary: t, loadDay: loadDay,
+                day: day ?? (now ?? DateTime.now()).toUtc().add(const Duration(hours: 3)).toIso8601String().substring(0, 10)),
             ),
             if (hourly != null)
               _Panel(
@@ -619,55 +628,143 @@ class _Panel extends StatelessWidget {
   );
 }
 
-class _ChannelMix extends StatelessWidget {
-  const _ChannelMix({required this.summary});
+enum MixPeriod { day, week, month }
+
+/// Days from the period start up to and including [day] (yyyy-mm-dd).
+List<String> mixDays(String day, MixPeriod period) {
+  final d = DateTime.parse(day);
+  final end = DateTime.utc(d.year, d.month, d.day);
+  final first = switch (period) {
+    MixPeriod.day => end,
+    MixPeriod.week => DateTime.utc(d.year, d.month, d.day - d.weekday + 1),
+    MixPeriod.month => DateTime.utc(d.year, d.month, 1),
+  };
+  return [
+    for (var x = first; !x.isAfter(end); x = DateTime.utc(x.year, x.month, x.day + 1))
+      x.toIso8601String().substring(0, 10),
+  ];
+}
+
+class _ChannelMix extends StatefulWidget {
+  const _ChannelMix({required this.summary, required this.day, this.loadDay});
   final DaySummary summary;
+  final String day;
+  final Future<Json?> Function(String day)? loadDay;
+  @override
+  State<_ChannelMix> createState() => _ChannelMixState();
+}
+
+class _ChannelMixState extends State<_ChannelMix> {
+  MixPeriod period = MixPeriod.day;
+  ({Map<String, int> cents, Map<String, int> count, int total})? sum;
+  bool loading = false;
+  int _gen = 0;
+
+  Future<void> _pick(MixPeriod p) async {
+    setState(() { period = p; sum = null; });
+    if (p == MixPeriod.day || widget.loadDay == null) return;
+    final gen = ++_gen;
+    setState(() => loading = true);
+    try {
+      final days = mixDays(widget.day, p);
+      final rows = await Future.wait([
+        for (final d in days) d == widget.day ? Future<Json?>.value(null) : widget.loadDay!(d)
+            .then<Json?>((v) => v, onError: (_) => null),
+      ]);
+      final cents = <String, int>{}, count = <String, int>{};
+      var total = 0;
+      for (final (i, r) in rows.indexed) {
+        final s = days[i] == widget.day ? widget.summary : DaySummary.of(r);
+        for (final c in CloudOverview.channels) {
+          cents[c] = (cents[c] ?? 0) + (s.cents[c] ?? 0);
+          count[c] = (count[c] ?? 0) + (s.count[c] ?? 0);
+        }
+        total += s.total;
+      }
+      if (mounted && gen == _gen) setState(() => sum = (cents: cents, count: count, total: total));
+    } finally {
+      if (mounted && gen == _gen) setState(() => loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
-    final total = summary.total;
-    if (total == 0) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text('Bu gün için satış kaydı yok.', style: TextStyle(color: nc.muted)),
-      );
-    }
+    final s = period == MixPeriod.day || sum == null
+        ? (cents: widget.summary.cents, count: widget.summary.count, total: widget.summary.total)
+        : sum!;
+    const labels = {MixPeriod.day: 'Gün', MixPeriod.week: 'Bu Hafta', MixPeriod.month: 'Bu Ay'};
+    final total = s.total;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final c in CloudOverview.channels)
+        if (widget.loadDay != null) Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Wrap(spacing: 6, children: [
+            for (final p in MixPeriod.values)
+              ChoiceChip(
+                key: ValueKey('channel-mix-${p.name}'),
+                label: Text(labels[p]!),
+                selected: period == p,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: loading ? null : (_) => _pick(p),
+              ),
+          ]),
+        ),
+        if (loading && period != MixPeriod.day)
+          const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
+        else if (total == 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(period == MixPeriod.day ? 'Bu gün için satış kaydı yok.' : '${labels[period]} satış kaydı yok.',
+              style: TextStyle(color: nc.muted)),
+          )
+        else ...[
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(color: CloudOverview.channelColors[c], shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(c, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                    ),
-                    Text('${summary.count[c] ?? 0} sip. · ', style: TextStyle(color: nc.muted, fontSize: 12.5)),
-                    Text(money(summary.cents[c] ?? 0), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: LinearProgressIndicator(
-                    minHeight: 7,
-                    value: (summary.cents[c] ?? 0) / total,
-                    color: CloudOverview.channelColors[c],
-                    backgroundColor: nc.outline.withValues(alpha: .5),
-                  ),
-                ),
-              ],
-            ),
+            child: Text(money(total), key: const ValueKey('channel-mix-total'),
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: nc.heading)),
           ),
+          for (final c in CloudOverview.channels)
+            Padding(
+              key: ValueKey('channel-mix-row-$c'),
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(color: CloudOverview.channelColors[c], shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(c, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      ),
+                      Text('${s.count[c] ?? 0} sip. · ', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                      Text(money(s.cents[c] ?? 0), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      minHeight: 7,
+                      value: (s.cents[c] ?? 0) / total,
+                      color: CloudOverview.channelColors[c],
+                      backgroundColor: nc.outline.withValues(alpha: .5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (period != MixPeriod.day)
+            Text('Yemeksepeti / Migros: POS\'a aktarılan raporlardan.',
+              style: TextStyle(fontSize: 11.5, color: nc.muted)),
+        ],
       ],
     );
   }

@@ -57,9 +57,9 @@ class OverviewPanel extends StatelessWidget {
     final lastWeek = daySales(state, shiftDay(businessDay, -7),
       untilMinute: minute);
     final comparableYesterday = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -1));
+        declarationsComparable(state, shiftDay(businessDay, -1));
     final comparableWeek = !today.hasManualDaily &&
-        !hasManualDailySales(state, shiftDay(businessDay, -7));
+        declarationsComparable(state, shiftDay(businessDay, -7));
     final net = today.estimatedNetRevenueCents;
     final netAverage = today.estimatedNetAverageCents;
     String moneyOrUnknown(int? value) => value == null ? '—' : formatTry(value);
@@ -198,7 +198,7 @@ class OverviewPanel extends StatelessWidget {
         DashboardSales(state: state, businessDay: businessDay, showSummary: false),
         const SizedBox(height: 16),
         _Grid(minTileWidth: 320, children: [
-          _ChannelMix(sales: today),
+          _ChannelMix(state: state, businessDay: businessDay, today: today),
           _TopProducts(rows: top, peak: peak),
         ]),
         const SizedBox(height: 16),
@@ -607,75 +607,139 @@ class _Panel extends StatelessWidget {
   );
 }
 
-class _ChannelMix extends StatelessWidget {
-  const _ChannelMix({required this.sales});
-  final DaySales sales;
+/// Owner 2026-12-21: imported Yemeksepeti / Migros days must be visible in
+/// Genel Bakış, so the channel mix can show today, this week or this month
+/// (summed day by day exactly like [daySales]).
+enum _MixPeriod { today, week, month }
+
+class _ChannelMix extends StatefulWidget {
+  const _ChannelMix({required this.state, required this.businessDay, required this.today});
+  final Json state;
+  final String businessDay;
+  final DaySales today;
+
+  @override
+  State<_ChannelMix> createState() => _ChannelMixState();
+}
+
+class _ChannelMixState extends State<_ChannelMix> {
+  _MixPeriod period = _MixPeriod.month;
+
+  ({Map<String, int> cents, Map<String, int> orders, Set<String> uncounted}) _sum() {
+    if (period == _MixPeriod.today) {
+      return (cents: widget.today.channelCents, orders: widget.today.channelOrders,
+        uncounted: {for (final p in widget.today.deliveryEstimates) if (!p.orderCountKnown) p.source});
+    }
+    final day = DateTime.parse(widget.businessDay);
+    final first = period == _MixPeriod.week
+        ? DateTime.utc(day.year, day.month, day.day - day.weekday + 1)
+        : DateTime.utc(day.year, day.month, 1);
+    final cents = {for (final c in overviewChannels) c: 0};
+    final orders = {for (final c in overviewChannels) c: 0};
+    final uncounted = <String>{};
+    for (var d = first; !d.isAfter(DateTime.utc(day.year, day.month, day.day));
+        d = DateTime.utc(d.year, d.month, d.day + 1)) {
+      final key = d.toIso8601String().substring(0, 10);
+      final s = key == widget.businessDay ? widget.today : daySales(widget.state, key);
+      for (final c in overviewChannels) {
+        cents[c] = cents[c]! + (s.channelCents[c] ?? 0);
+        orders[c] = orders[c]! + (s.channelOrders[c] ?? 0);
+      }
+      for (final p in s.deliveryEstimates) {
+        if (!p.orderCountKnown) uncounted.add(p.source);
+      }
+    }
+    return (cents: cents, orders: orders, uncounted: uncounted);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final total = sales.revenueCents;
+    final sum = _sum();
+    final total = sum.cents.values.fold<int>(0, (a, b) => a + b);
     final channels = [
       for (final c in overviewChannels)
-        if ((sales.channelOrders[c] ?? 0) > 0 || (sales.channelCents[c] ?? 0) > 0) c,
+        if ((sum.orders[c] ?? 0) > 0 || (sum.cents[c] ?? 0) > 0) c,
     ];
+    const labels = {_MixPeriod.today: 'Bugün', _MixPeriod.week: 'Bu Hafta', _MixPeriod.month: 'Bu Ay'};
     return _Panel(
-      title: 'Kanal Dağılımı · Gel-Al Tahsilat',
-      trailing: Text(formatTry(total), style: const TextStyle(
-        fontWeight: FontWeight.w800, color: NohutBrand.green)),
-      child: total <= 0
-          ? const Text('Bugün henüz satış yok.',
-              style: TextStyle(color: NohutBrand.muted))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    height: 12,
-                    child: Row(children: [
-                      for (final c in channels)
-                        Expanded(
-                          flex: ((sales.channelCents[c]! * 1000) / total)
-                              .round().clamp(1, 1000),
-                          child: Container(color: _channelColors[c]),
-                        ),
-                    ]),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                for (final c in channels)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(children: [
-                      Container(width: 10, height: 10,
-                        decoration: BoxDecoration(
-                          color: _channelColors[c],
-                          borderRadius: BorderRadius.circular(3))),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(c, style: const TextStyle(
-                        fontWeight: FontWeight.w600))),
-                      Text(sales.deliveryEstimates.any((p) => p.source == c && !p.orderCountKnown)
-                        ? 'Adet —' : '${sales.channelOrders[c]} sipariş',
-                        style: const TextStyle(fontSize: 12,
-                          color: NohutBrand.muted)),
-                      SizedBox(
-                        width: 48,
-                        child: Text(
-                          '%${(sales.channelCents[c]! * 100 / total).toStringAsFixed(0)}',
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(fontSize: 12,
-                            color: NohutBrand.muted)),
-                      ),
-                      SizedBox(
-                        width: 96,
-                        child: Text(formatTry(sales.channelCents[c]!),
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ),
-                    ]),
-                  ),
-              ],
+      title: 'Kanal Dağılımı',
+      trailing: Text(formatTry(total), key: const ValueKey('channel-mix-total'),
+        style: const TextStyle(fontWeight: FontWeight.w800, color: NohutBrand.green)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(spacing: 6, children: [
+            for (final p in _MixPeriod.values)
+              InkWell(
+                key: ValueKey('channel-mix-${p.name}'),
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => setState(() => period = p),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+                    color: period == p ? NohutBrand.green : Colors.white,
+                    border: Border.all(color: NohutBrand.green.withValues(alpha: .25))),
+                  child: Text(labels[p]!, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12,
+                    color: period == p ? Colors.white : NohutBrand.green)))),
+          ]),
+          const SizedBox(height: 10),
+          if (total <= 0)
+            Text('${labels[period]} henüz satış yok.',
+              style: const TextStyle(color: NohutBrand.muted))
+          else ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                height: 12,
+                child: Row(children: [
+                  for (final c in channels)
+                    Expanded(
+                      flex: ((sum.cents[c]! * 1000) / total).round().clamp(1, 1000),
+                      child: Container(color: _channelColors[c]),
+                    ),
+                ]),
+              ),
             ),
+            const SizedBox(height: 10),
+            for (final c in channels)
+              Padding(
+                key: ValueKey('channel-mix-row-$c'),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Container(width: 10, height: 10,
+                    decoration: BoxDecoration(
+                      color: _channelColors[c],
+                      borderRadius: BorderRadius.circular(3))),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(c, style: const TextStyle(
+                    fontWeight: FontWeight.w600))),
+                  Text(sum.uncounted.contains(c)
+                    ? 'Adet —' : '${sum.orders[c]} sipariş',
+                    style: const TextStyle(fontSize: 12,
+                      color: NohutBrand.muted)),
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      '%${(sum.cents[c]! * 100 / total).toStringAsFixed(0)}',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 12,
+                        color: NohutBrand.muted)),
+                  ),
+                  SizedBox(
+                    width: 96,
+                    child: Text(formatTry(sum.cents[c]!),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              ),
+            const SizedBox(height: 4),
+            const Text('Masa ve Gel-Al tahsilat, online teslim edilen; '
+              'Yemeksepeti / Migros aktarılan raporlardan.',
+              style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1168,8 +1232,9 @@ class WeekRoster extends StatefulWidget {
 class _WeekRosterState extends State<WeekRoster> {
   int _weeks = 0;
   static const _from = 8 * 60, _to = 26 * 60;
-  // Owner 2026-12-21: two colours: Vardiya (plan) and Mesai (worked).
-  static const _plan = Color(0xff3B6EA8), _worked = NohutBrand.green;
+  // Owner 2026-12-21: two colours: Vardiya (plan, gold) and Mesai (worked, green).
+  static const _plan = NohutBrand.gold, _worked = Color(0xff1F6B4F);
+  static const _label = 64.0, _name = 84.0;
 
   void _move(int by) => setState(() => _weeks = (_weeks + by).clamp(-52, 1));
 
@@ -1181,6 +1246,13 @@ class _WeekRosterState extends State<WeekRoster> {
   }
 
   int _planMinute(String hm) => int.parse(hm.substring(0, 2)) * 60 + int.parse(hm.substring(3));
+
+  int _planLength(Json p) {
+    final a = _planMinute('${p['start']}');
+    var b = _planMinute('${p['end']}');
+    if (b <= a || p['endsNextDay'] == true) b += 1440;
+    return b - a;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1198,22 +1270,48 @@ class _WeekRosterState extends State<WeekRoster> {
       for (final e in people)
         if (plans.any((p) => p['employeeId'] == e['id']) || work.any((w) => w['employeeId'] == e['id'])) e,
     ];
+    int workedOf(Json e) => work.where((w) => w['employeeId'] == e['id'])
+        .fold<int>(0, (a, w) => a + (w['end'] == null
+            ? now.difference(DateTime.parse('${w['start']}')).inMinutes.clamp(0, 1440)
+            : workMinutes(w)));
+    int plannedOf(Json e) => plans.where((p) => p['employeeId'] == e['id'] && p['dayOff'] != true)
+        .fold<int>(0, (a, p) => a + _planLength(p));
+    final teamWorked = rows.fold<int>(0, (a, e) => a + workedOf(e));
+    final teamPlanned = rows.fold<int>(0, (a, e) => a + plannedOf(e));
+    final open = work.where((w) => w['end'] == null).length;
 
-    Widget bar(double width, int a, int b, Color c, String label, {required bool top, Key? key}) {
+    Widget bar(double width, int a, int b, String label, {required bool plan, bool live = false, Key? key}) {
       final x0 = (a.clamp(_from, _to) - _from) / (_to - _from) * width;
       final x1 = (b.clamp(_from, _to) - _from) / (_to - _from) * width;
-      return Positioned(left: x0, width: (x1 - x0).clamp(2.0, width),
-        top: top ? 0 : 15, height: 14,
+      return Positioned(left: x0, width: (x1 - x0).clamp(3.0, width),
+        top: plan ? 1 : 17, height: plan ? 14 : 17,
         child: Container(key: key,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 5),
           alignment: Alignment.centerLeft,
-          decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(5)),
+          decoration: plan
+            ? BoxDecoration(color: _plan.withValues(alpha: .18),
+                border: Border.all(color: _plan, width: 1.2),
+                borderRadius: BorderRadius.circular(7))
+            : BoxDecoration(borderRadius: BorderRadius.circular(8),
+                gradient: LinearGradient(colors: live
+                    ? const [Color(0xff2E8B66), Color(0xff57B88A)]
+                    : const [NohutBrand.green, _worked]),
+                boxShadow: const [BoxShadow(color: Color(0x22123B2D), blurRadius: 4, offset: Offset(0, 2))]),
           child: Text(label, maxLines: 1, overflow: TextOverflow.clip, softWrap: false,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white))));
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+              color: plan ? const Color(0xff7A5B22) : Colors.white))));
     }
+
+    Widget grid({bool today = false}) => Row(children: [
+      for (var h = 0; h < (_to - _from) ~/ 120; h++) Expanded(child: Container(
+        decoration: BoxDecoration(
+          color: h.isEven ? const Color(0x07123B2D) : null,
+          border: const Border(left: BorderSide(color: Color(0xffE9EEEA)))))),
+    ]);
 
     Widget dayLine(String d, int i, double width) {
       final lanes = <Widget>[];
+      final today = d == istanbulDayOfInstant(now);
       for (final e in rows) {
         final ps = plans.where((p) => p['employeeId'] == e['id'] && p['date'] == d && p['dayOff'] != true);
         final ws = work.where((w) => w['employeeId'] == e['id'] &&
@@ -1222,49 +1320,65 @@ class _WeekRosterState extends State<WeekRoster> {
         if (ps.isEmpty && ws.isEmpty && !off) continue;
         // Plan on the upper half, Mesai on the lower half of the person's lane.
         lanes.add(Row(children: [
-          SizedBox(width: 78, child: Text('${e['name']}'.split(' ').first, maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))),
-          Expanded(child: SizedBox(height: 30, child: Stack(clipBehavior: Clip.hardEdge, children: [
-          if (off) const Positioned(left: 0, top: 0, child: Text('İzinli',
-            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _plan))),
-          for (final p in ps) () {
-            final a = _planMinute('${p['start']}');
-            var b = _planMinute('${p['end']}');
-            if (b <= a || p['endsNextDay'] == true) b += 1440;
-            return bar(width - 78, a, b, _plan, 'V ${p['start']}–${p['end']}', top: true);
-          }(),
-          for (final w in ws) () {
-            final st = DateTime.parse('${w['start']}');
-            final en = w['end'] == null ? null : DateTime.parse('${w['end']}');
-            final label = 'M ${hmOf(st)}–${en == null ? '…' : hmOf(en)}';
-            return bar(width - 78, _minuteOf(d, st), _minuteOf(d, en ?? now),
-                en == null ? const Color(0xff2E8B66) : _worked, label,
-                top: false, key: ValueKey('roster-bar-${w['id']}'));
-          }(),
-        ])))]));
-        lanes.add(const SizedBox(height: 3));
+          SizedBox(width: _name, child: Row(children: [
+            nohutAvatar(e, size: 20),
+            const SizedBox(width: 5),
+            Expanded(child: Text('${e['name']}'.split(' ').first, maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: NohutBrand.ink))),
+          ])),
+          Expanded(child: SizedBox(height: 36, child: Stack(clipBehavior: Clip.hardEdge, children: [
+            if (off) Positioned(left: 0, top: 1, child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: _plan.withValues(alpha: .15), borderRadius: BorderRadius.circular(6)),
+              child: const Text('İzinli', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xff7A5B22))))),
+            for (final p in ps) () {
+              final a = _planMinute('${p['start']}');
+              return bar(width - _name, a, a + _planLength(p), 'Vardiya ${p['start']}–${p['end']}', plan: true);
+            }(),
+            for (final w in ws) () {
+              final st = DateTime.parse('${w['start']}');
+              final en = w['end'] == null ? null : DateTime.parse('${w['end']}');
+              final label = 'Mesai ${hmOf(st)}–${en == null ? 'şimdi' : hmOf(en)}';
+              return bar(width - _name, _minuteOf(d, st), _minuteOf(d, en ?? now), label,
+                  plan: false, live: en == null, key: ValueKey('roster-bar-${w['id']}'));
+            }(),
+          ])))]));
       }
-      final today = d == widget.businessDay;
+      final nowX = today ? (_minuteOf(d, now).clamp(_from, _to) - _from) / (_to - _from) * (width - _name) : null;
       return Container(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: _border))),
+        margin: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+        decoration: BoxDecoration(
+          color: today ? const Color(0xffFBF6EA) : (i.isEven ? const Color(0xffFAFBF8) : Colors.white),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: today ? NohutBrand.gold : const Color(0xffEEF1EC))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 72, child: Text('${names[i]} ${dm(d)}',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
-              color: today ? NohutBrand.green : null))),
+          SizedBox(width: _label, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(names[i], style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 14,
+              color: today ? const Color(0xff7A5B22) : NohutBrand.green)),
+            Text(dm(d), style: const TextStyle(fontSize: 10, color: NohutBrand.muted)),
+            if (today) const Text('Bugün', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xff7A5B22))),
+          ])),
           Expanded(child: Stack(children: [
-            Positioned(left: 78, right: 0, top: 0, bottom: 0, child: Row(children: [
-              for (var h = 0; h < (_to - _from) ~/ 120; h++) Expanded(child: Container(
-                decoration: const BoxDecoration(border: Border(left: BorderSide(color: Color(0xffEEF2EF)))))),
-            ])),
+            Positioned(left: _name, right: 0, top: 0, bottom: 0, child: grid()),
             lanes.isEmpty
-              ? const SizedBox(height: 18)
+              ? const SizedBox(height: 22, child: Padding(padding: EdgeInsets.only(left: _name + 6, top: 4),
+                  child: Text('—', style: TextStyle(color: Color(0xffB9C3BC)))))
               : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lanes),
+            if (nowX != null) Positioned(left: _name + nowX - 1, top: 0, bottom: 0,
+              child: Container(width: 2, color: const Color(0xffB54737))),
           ])),
         ]),
       );
     }
+
+    Widget stat(String label, String value, {Key? key}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(value, key: key, style: const TextStyle(color: Colors.white, fontSize: 18,
+          fontFamily: NohutBrand.headingFont)),
+        Text(label, style: const TextStyle(color: Color(0xffD9CBA8), fontSize: 11, fontWeight: FontWeight.w600)),
+      ]);
 
     return GestureDetector(
       key: const ValueKey('overview-week-roster'),
@@ -1274,67 +1388,129 @@ class _WeekRosterState extends State<WeekRoster> {
         if (v < -200) _move(1);
       },
       child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _border)),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: _border),
+          boxShadow: const [BoxShadow(color: Color(0x14123B2D), blurRadius: 18, offset: Offset(0, 6))]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            IconButton(key: const ValueKey('roster-prev'), tooltip: 'Önceki hafta',
-              onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
-            Expanded(child: Text('${dm(days.first)} – ${dm(days.last)}'
-                '${_weeks == 0 ? ' · bu hafta' : ''}',
-              key: const ValueKey('roster-range'), textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w800))),
-            IconButton(key: const ValueKey('roster-next'), tooltip: 'Sonraki hafta',
-              onPressed: _weeks >= 1 ? null : () => _move(1), icon: const Icon(Icons.chevron_right)),
-          ]),
-          if (rows.isEmpty)
-            const Padding(padding: EdgeInsets.all(8),
-              child: Text('Bu hafta Vardiya veya Mesai kaydı yok.', style: TextStyle(color: NohutBrand.muted)))
-          else ...[
-            Wrap(spacing: 8, runSpacing: 6, children: [
-              for (final e in rows) InkWell(
-                key: ValueKey('roster-person-${e['id']}'),
-                borderRadius: BorderRadius.circular(20),
-                onTap: widget.onOpen == null ? null : () => widget.onOpen!(e),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
-                    color: const Color(0xffF5F8F6), border: Border.all(color: _border)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${e['name']} · ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(hours(work.where((w) => w['employeeId'] == e['id'])
-                        .fold<int>(0, (a, w) => a + workMinutes(w))),
-                      key: ValueKey('roster-total-${e['id']}'),
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  ]))),
+          // Branded header: deep Nohut green with gold accents.
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+            decoration: const BoxDecoration(gradient: LinearGradient(
+              colors: [NohutBrand.green, Color(0xff1E5A43)],
+              begin: Alignment.topLeft, end: Alignment.bottomRight)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Container(padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(color: NohutBrand.gold.withValues(alpha: .2),
+                    borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.calendar_view_week_rounded, color: NohutBrand.gold, size: 20)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Vardiya & Mesai', style: TextStyle(color: Colors.white,
+                    fontFamily: NohutBrand.headingFont, fontSize: 18)),
+                  Text('${dm(days.first)} – ${dm(days.last)}${_weeks == 0 ? ' · bu hafta' : ''}',
+                    key: const ValueKey('roster-range'),
+                    style: const TextStyle(color: Color(0xffD9CBA8), fontSize: 12, fontWeight: FontWeight.w700)),
+                ])),
+                IconButton(key: const ValueKey('roster-prev'), tooltip: 'Önceki hafta',
+                  color: Colors.white, onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
+                if (_weeks != 0) TextButton(onPressed: () => setState(() => _weeks = 0),
+                  style: TextButton.styleFrom(foregroundColor: NohutBrand.gold),
+                  child: const Text('Bu hafta')),
+                IconButton(key: const ValueKey('roster-next'), tooltip: 'Sonraki hafta',
+                  color: Colors.white, disabledColor: Colors.white24,
+                  onPressed: _weeks >= 1 ? null : () => _move(1), icon: const Icon(Icons.chevron_right)),
+              ]),
+              const SizedBox(height: 10),
+              Wrap(spacing: 28, runSpacing: 8, children: [
+                stat('Ekip Mesai', hours(teamWorked), key: const ValueKey('roster-team-worked')),
+                stat('Planlanan Vardiya', hours(teamPlanned)),
+                stat('Personel', '${rows.length}'),
+                if (open > 0) stat('Şu an çalışan', '$open'),
+              ]),
             ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              const SizedBox(width: 72 + 78),
-              Expanded(child: Row(children: [
-                for (var h = _from; h < _to; h += 120) Expanded(child: Text(
-                  '${((h ~/ 60) % 24).toString().padLeft(2, '0')}:00',
-                  style: const TextStyle(fontSize: 10, color: NohutBrand.muted))),
-              ])),
-            ]),
-            LayoutBuilder(builder: (context, box) {
-              final width = (box.maxWidth - 72).clamp(120.0, 4000.0);
-              return Column(children: [for (var i = 0; i < 7; i++) dayLine(days[i], i, width)]);
-            }),
-            const SizedBox(height: 6),
-            Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              for (final (c, t) in [(_plan, 'Vardiya (plan)'), (_worked, 'Mesai (çalışılan)')])
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  Container(width: 14, height: 8, decoration: BoxDecoration(color: c,
-                    borderRadius: BorderRadius.circular(3))),
-                  const SizedBox(width: 5),
-                  Text(t, style: const TextStyle(fontSize: 11, color: NohutBrand.muted)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            child: rows.isEmpty
+              ? const Padding(padding: EdgeInsets.all(8),
+                  child: Text('Bu hafta Vardiya veya Mesai kaydı yok.', style: TextStyle(color: NohutBrand.muted)))
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Wrap(spacing: 10, runSpacing: 8, children: [
+                  for (final e in rows) () {
+                    final worked = workedOf(e), planned = plannedOf(e);
+                    final ratio = planned == 0 ? null : (worked / planned).clamp(0.0, 1.0);
+                    return InkWell(
+                      key: ValueKey('roster-person-${e['id']}'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: widget.onOpen == null ? null : () => widget.onOpen!(e),
+                      child: Container(
+                        width: 230,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
+                          color: NohutBrand.cream, border: Border.all(color: const Color(0xffE7E0CC))),
+                        child: Row(children: [
+                          nohutAvatar(e),
+                          const SizedBox(width: 10),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${e['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, color: NohutBrand.ink)),
+                            Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                              Text(hours(worked), key: ValueKey('roster-total-${e['id']}'),
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: NohutBrand.green)),
+                              Text(planned == 0 ? ' Mesai' : ' / ${hours(planned)} plan',
+                                style: const TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                            ]),
+                            if (ratio != null) Padding(padding: const EdgeInsets.only(top: 4),
+                              child: ClipRRect(borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(value: ratio, minHeight: 5,
+                                  color: NohutBrand.green, backgroundColor: _plan.withValues(alpha: .25)))),
+                          ])),
+                          if (widget.onOpen != null) const Icon(Icons.chevron_right, size: 18, color: NohutBrand.muted),
+                        ]),
+                      ));
+                  }(),
                 ]),
-              const Text('Kaydırarak haftalar arasında geçin.',
-                style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
-            ]),
-          ],
+                const SizedBox(height: 12),
+                Row(children: [
+                  const SizedBox(width: _label + _name + 12),
+                  Expanded(child: Row(children: [
+                    for (var h = _from; h < _to; h += 120) Expanded(child: Text(
+                      '${((h ~/ 60) % 24).toString().padLeft(2, '0')}:00',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: NohutBrand.muted))),
+                  ])),
+                ]),
+                LayoutBuilder(builder: (context, box) {
+                  final width = (box.maxWidth - _label - 12).clamp(140.0, 4000.0);
+                  return Column(children: [for (var i = 0; i < 7; i++) dayLine(days[i], i, width)]);
+                }),
+                const SizedBox(height: 10),
+                Wrap(spacing: 16, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(width: 18, height: 10, decoration: BoxDecoration(
+                      color: _plan.withValues(alpha: .18), border: Border.all(color: _plan),
+                      borderRadius: BorderRadius.circular(4))),
+                    const SizedBox(width: 5),
+                    const Text('Vardiya (plan)', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                  ]),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(width: 18, height: 10, decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [NohutBrand.green, _worked]),
+                      borderRadius: BorderRadius.circular(4))),
+                    const SizedBox(width: 5),
+                    const Text('Mesai (çalışılan)', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                  ]),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(width: 2, height: 12, color: const Color(0xffB54737)),
+                    const SizedBox(width: 5),
+                    const Text('Şu an', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                  ]),
+                  const Text('Kaydırarak haftalar arasında geçin.',
+                    style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
+                ]),
+              ]),
+          ),
         ]),
       ),
     );
