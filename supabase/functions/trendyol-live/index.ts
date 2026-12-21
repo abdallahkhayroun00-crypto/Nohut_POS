@@ -44,7 +44,8 @@ Deno.serve(async (req) => {
     if (out.errors?.length) console.warn("trendyol-live", out.errors.join(" "));
     return send(out.status);
   } catch (e) {
-    console.error("trendyol-live", (e as Error).message === "config" ? "config" : "failed");
+    const why = String((e as Error).message);
+    console.error("trendyol-live", why.startsWith("config ") ? why : "failed");
     return send(503);
   }
 });

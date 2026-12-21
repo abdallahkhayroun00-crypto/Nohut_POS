@@ -4,7 +4,8 @@
 
 const HOST = 'https://api.tgoapis.com';
 const DAY = 86_400_000;
-const text = (v, max = 200) => (v == null ? '' : String(v).trim().slice(0, max));
+// Postgres refuses NUL and half an emoji (a cut can leave one).
+const text = (v, max = 200) => (v == null ? '' : String(v).replaceAll('\0', '').trim().slice(0, max).toWellFormed());
 const cents = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
 const iso = (ms) => { const n = Number(ms); return Number.isFinite(n) && n > 0 ? new Date(n).toISOString() : null; };
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
@@ -18,8 +19,13 @@ export function loadConfig(env) {
     user: text(env('NOHUT_TRENDYOL_EXECUTOR_USER')),
     restaurantId: text(env('NOHUT_TRENDYOL_RESTAURANT_ID')).toLowerCase(),
   };
-  if (!/^[0-9]{1,20}$/.test(c.supplierId) || (c.storeId && !/^[0-9]{1,20}$/.test(c.storeId)) ||
-      !c.key || !c.secret || !c.user || !/^[0-9a-f-]{36}$/.test(c.restaurantId)) throw new Error('config');
+  // Names only, so a wrong setting can be found without showing its value.
+  const bad = [
+    /^[0-9]{1,20}$/.test(c.supplierId) ? '' : 'SUPPLIER_ID', /^[0-9]{0,20}$/.test(c.storeId) ? '' : 'STORE_ID',
+    c.key ? '' : 'API_KEY', c.secret ? '' : 'API_SECRET', c.user ? '' : 'EXECUTOR_USER',
+    /^[0-9a-f-]{36}$/.test(c.restaurantId) ? '' : 'RESTAURANT_ID',
+  ].filter(Boolean);
+  if (bad.length) throw new Error(`config ${bad.join(',')}`);
   return c;
 }
 

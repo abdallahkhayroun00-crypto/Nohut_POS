@@ -22,6 +22,11 @@ test('an order keeps what the kitchen needs and no customer identity', () => {
   assert.equal(projectOrder(pkg('1', { testPackage: true })), null);
 });
 
+test('a note cut inside an emoji is still valid text', () => {
+  const note = projectOrder(pkg('1', { customerNote: 'a'.repeat(299) + '😀\0' })).customerNote;
+  assert.ok(note.isWellFormed() && !note.includes('\0'));
+});
+
 test('review scores are tenths of a star, as on the POS', () => {
   const r = projectReview({ reviewId: 7, createdDate: now, rating: { average: 4.5, flavorScore: 5 },
     comment: { text: 'Güzel', restaurantAnswer: { text: 'Sağ olun', status: 'APPROVED' } }, products: [{ name: 'Humus' }] }, '11', '22');
@@ -65,5 +70,5 @@ test('a wrong scheduler key never reaches Trendyol', async () => {
 });
 
 test('missing settings stop the run', () => {
-  assert.throws(() => loadConfig((k) => (k === 'NOHUT_TRENDYOL_API_KEY' ? '' : env[k])), /config/);
+  assert.throws(() => loadConfig((k) => (k === 'NOHUT_TRENDYOL_API_KEY' ? '' : env[k])), /^Error: config API_KEY$/);
 });

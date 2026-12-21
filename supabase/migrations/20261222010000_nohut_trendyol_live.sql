@@ -184,7 +184,7 @@ do $do$
 begin
   if (select count(*) from pg_available_extensions where name in ('pg_cron', 'pg_net')) = 2 then
     create extension if not exists pg_cron;
-    create extension if not exists pg_net;
+    create extension if not exists pg_net with schema extensions;
     execute $fn$
       create function nohut_private.trendyol_live_tick() returns void
       language sql security definer set search_path = '' as $body$
