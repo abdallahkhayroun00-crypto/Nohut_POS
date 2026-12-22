@@ -1,3 +1,8 @@
+22 Aralık 2026 · Bildirimler
+Windows bildirimi sadeleşti: simge, başlık ve en fazla üç kısa satır. Tıklayınca ilgili sayfa açılır.
+Aynı bildirim artık programın içinde, sağ alt köşede de ayrıntılı kart olarak çıkar: geciken sipariş, stok, yazıcı, rapor, senkronizasyon ve güncelleme.
+Açık bir pencere varken kartlar bekler. Önemli olanlar siz kapatana kadar kalır, diğerleri 15 saniye sonra kapanır.
+
 22 Aralık 2026 · Ürünler & Stok
 Yeni bölüm Ürünler & Stok: en çok ve en az satan ürünler Masa, Gel-Al, Trendyol, Yemeksepeti ve Migros birlikte.
 Online ürün adları Nohut ürünlerine bağlanır: program önerir, siz bir kez onaylarsınız.
