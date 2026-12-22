@@ -118,9 +118,9 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
         NohutBar(
           kicker: 'Rezervasyon defteri',
           leading: Row(mainAxisSize: MainAxisSize.min, children: [
-            LedgerStepper(label: _dayLabel(day), prevTip: 'Önceki gün', nextTip: 'Sonraki gün',
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: LedgerStepper(label: _dayLabel(day), prevTip: 'Önceki gün', nextTip: 'Sonraki gün',
               onPrev: () => setState(() => day = day.subtract(const Duration(days: 1))),
-              onNext: () => setState(() => day = day.add(const Duration(days: 1)))),
+              onNext: () => setState(() => day = day.add(const Duration(days: 1)))))),
             if (day != _today) TextButton(onPressed: () => setState(() => day = _today), child: const Text('Bugün')),
           ]),
           actions: [

@@ -1740,9 +1740,9 @@ class _FinancePanelState extends State<FinancePanel> {
         NohutBar(
           kicker: 'Finans & Raporlar · aylık defter',
           leading: Row(mainAxisSize: MainAxisSize.min, children: [
-            LedgerStepper(label: financeMonthLabel(month),
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: LedgerStepper(label: financeMonthLabel(month),
               prevTip: 'Önceki ay', nextTip: 'Sonraki ay',
-              onPrev: () => _shiftMonth(-1), onNext: () => _shiftMonth(1)),
+              onPrev: () => _shiftMonth(-1), onNext: () => _shiftMonth(1)))),
             if (month != thisMonth)
               TextButton(
                 onPressed: () => setState(() {
