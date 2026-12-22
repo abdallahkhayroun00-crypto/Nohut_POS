@@ -32,6 +32,13 @@ const seenBuildKey = 'seenBuild';
 /// Installs by itself unless false (owner 2026-12-22: on by default).
 const autoUpdateKey = 'autoUpdate';
 
+/// Fetches by itself unless false. Fetching and installing are two switches
+/// and two buttons (owner 2026-12-22).
+const autoDownloadKey = 'autoDownload';
+
+/// The build the owner chose to skip; the next one is offered again.
+const skippedUpdateKey = 'skippedUpdate';
+
 /// The last build that started by itself: one that failed is not tried again
 /// and again, the owner's button still works.
 const autoUpdateTriedKey = 'autoUpdateTried';
@@ -134,15 +141,18 @@ Future<PosRelease?> newestPosRelease(PosUpdateSource source, int current) async 
     date: notes.date, notes: notes.items);
 }
 
+enum UpdateChoice { install, download, later, tomorrow, skip }
+
 enum PosUpdatePhase { idle, checking, downloading, copying, starting }
 
 class PosUpdater extends ChangeNotifier {
   PosUpdater({this.current = posBuild, PosUpdateSource? source, Directory? folder,
     required this.copyData, required this.busy, Future<void> Function(File setup)? launch, this.onFound,
-    bool Function()? automatic})
+    bool Function()? automatic, int Function()? skipped, this.onSkip})
     : source = source ?? GithubUpdateSource(),
       folder = folder ?? Directory(paths.join(Directory.systemTemp.path, 'NohutPOS-Update')),
       automatic = automatic ?? (() => false),
+      skipped = skipped ?? (() => 0),
       launch = launch ?? _start;
 
   static const interval = Duration(hours: 1);
@@ -160,8 +170,26 @@ class PosUpdater extends ChangeNotifier {
   /// Called once for each new build.
   final void Function(PosRelease release)? onFound;
 
-  /// The owner's switch: download and install without a button.
+  /// The owner's switch: download without a button.
   final bool Function() automatic;
+  final int Function() skipped;
+  final void Function(int build)? onSkip;
+
+  /// "Not now": nothing starts or asks by itself before this.
+  DateTime? putOffUntil;
+
+  bool get isSkipped => available != null && skipped() == available!.build;
+
+  void choose(UpdateChoice choice) {
+    switch (choice) {
+      case UpdateChoice.install: unawaited(install());
+      case UpdateChoice.download: unawaited(prepare());
+      case UpdateChoice.later: putOffUntil = DateTime.now().add(const Duration(hours: 1));
+      case UpdateChoice.tomorrow: putOffUntil = DateTime.now().add(const Duration(hours: 20));
+      case UpdateChoice.skip: if (available case final r?) onSkip?.call(r.build);
+    }
+    if (!_disposed) notifyListeners();
+  }
 
   PosRelease? available;
 
@@ -212,11 +240,11 @@ class PosUpdater extends ChangeNotifier {
       checkedAt = DateTime.now();
       _set(PosUpdatePhase.idle);
       final r = available;
-      if (r != null && r.build > _announced && !_disposed) {
+      if (r != null && r.build > _announced && !_disposed && !isSkipped) {
         _announced = r.build;
         onFound?.call(r);
       }
-      if (r != null && automatic()) await prepare();
+      if (r != null && !isSkipped && automatic()) await prepare();
     } catch (e) {
       _set(PosUpdatePhase.idle, error: _why(e, 'Güncelleme kontrol edilemedi.'));
     }
@@ -335,35 +363,80 @@ Future<void> copyBeforeUpdate(String databaseFile, int build, void Function(Stri
 const quietBeforeUpdate = Duration(minutes: 5);
 
 bool mayUpdateNow({required PosUpdater updater, required Map? settings, required DateTime now,
-    required DateTime lastTouch, required bool screenFree, DateTime? putOffUntil}) =>
+    required DateTime lastTouch, required bool screenFree}) =>
   settings?[autoUpdateKey] != false && updater.ready && !updater.installing && updater.busy() == null &&
-  settings?[autoUpdateTriedKey] != updater.available!.build && screenFree &&
-  now.difference(lastTouch) >= quietBeforeUpdate && (putOffUntil == null || !now.isBefore(putOffUntil));
+  settings?[autoUpdateTriedKey] != updater.available!.build && !updater.isSkipped && screenFree &&
+  now.difference(lastTouch) >= quietBeforeUpdate && (updater.putOffUntil == null || !now.isBefore(updater.putOffUntil!));
 
-/// Asks, then shows the progress until the program closes.
+const _keeps = 'Program kapanır, güncellenir ve yeniden açılır. Siparişler, ödemeler, personel ve ayarlar yerinde kalır.';
+
+/// Offers the new version, then shows the progress until the program closes.
 Future<void> showPosUpdate(BuildContext context, PosUpdater updater) async {
-  final r = updater.available;
-  if (r == null) return;
+  if (updater.available == null) return;
   if (!updater.installing) {
-    final yes = await askNotice(context, 'Yeni sürüm hazır',
-      'Yüklü sürüm: ${updater.current}\nYeni sürüm: ${r.build}'
-      '${r.date.isEmpty ? '' : '\nTarih: ${r.date}'}\nBoyut: ${(r.bytes / 1048576).round()} MB\n'
-      'Program kapanır, güncellenir ve yeniden açılır. Siparişler, ödemeler, personel ve ayarlar yerinde kalır.',
-      items: r.notes, confirm: 'Şimdi Güncelle', cancel: 'Sonra', kicker: 'GÜNCELLEME',
-      icon: Icons.system_update_alt, confirmKey: const ValueKey('pos-update-confirm'));
-    if (!yes || !context.mounted) return;
-    unawaited(updater.install());
+    final choice = await showDialog<UpdateChoice>(context: context, builder: (_) => _UpdateOffer(updater: updater));
+    if (choice == null) return;
+    updater.choose(choice);
+    if (choice != UpdateChoice.install || !context.mounted) return;
   }
   await showPosUpdateProgress(context, updater);
+}
+
+/// The "…" button: the ways to put a version off.
+class _UpdateMore extends StatelessWidget {
+  const _UpdateMore();
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<UpdateChoice>(key: const ValueKey('update-more'),
+    tooltip: 'Diğer seçenekler', icon: const Icon(Icons.more_horiz, color: NohutBrand.green),
+    onSelected: (c) => Navigator.pop(context, c),
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: UpdateChoice.later, child: Text('1 saat sonra')),
+      PopupMenuItem(value: UpdateChoice.tomorrow, child: Text('Yarın')),
+      PopupMenuItem(key: ValueKey('update-skip'), value: UpdateChoice.skip, child: Text('Bu sürümü atla')),
+    ]);
+}
+
+class _UpdateOffer extends StatelessWidget {
+  const _UpdateOffer({required this.updater});
+  final PosUpdater updater;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) {
+    final r = updater.available!;
+    void pick(UpdateChoice c) => Navigator.pop(context, c);
+    return AlertDialog(
+      title: NoticeTitle(updater.ready ? 'Yeni sürüm kurulmaya hazır' : 'Yeni sürüm var', kicker: 'GÜNCELLEME', icon: Icons.system_update_alt),
+      content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          NoticeDetails('Yüklü sürüm: ${updater.current}\nYeni sürüm: ${r.build}'
+            '${r.date.isEmpty ? '' : '\nTarih: ${r.date}'}\nBoyut: ${(r.bytes / 1048576).round()} MB\n$_keeps', items: r.notes),
+          if (updater.downloading) ...[
+            const SizedBox(height: 14),
+            Text('İndiriliyor · %${(updater.progress * 100).round()}', style: Ledger.small),
+            const SizedBox(height: 6),
+            ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 8, value: updater.progress)),
+          ],
+          if (updater.error case final e?) Padding(padding: const EdgeInsets.only(top: 12), child: NohutNote(e, tone: NoticeTone.danger)),
+        ]))),
+      actions: [
+        const _UpdateMore(),
+        TextButton(key: const ValueKey('update-not-now'), onPressed: () => pick(UpdateChoice.later), child: const Text('Şimdi Değil')),
+        // Stays open: the bar above fills, then the button becomes "Şimdi Kur".
+        if (!updater.ready) OutlinedButton(key: const ValueKey('pos-update-download'),
+          onPressed: updater.downloading ? null : () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
+        FilledButton(key: const ValueKey('pos-update-confirm'), onPressed: () => pick(UpdateChoice.install),
+          child: Text(updater.ready ? 'Şimdi Kur' : 'İndir ve Kur')),
+      ]);
+  });
 }
 
 Future<void> showPosUpdateProgress(BuildContext context, PosUpdater updater) =>
     showDialog<void>(context: context, barrierDismissible: false, builder: (_) => _UpdateProgress(updater: updater));
 
-/// One minute to put it off; true when it may start.
-Future<bool> askAutoUpdate(BuildContext context, PosRelease release, {int seconds = 60}) async =>
-    await showDialog<bool>(context: context, barrierDismissible: false,
-      builder: (_) => _UpdateCountdown(release: release, seconds: seconds)) ?? false;
+/// One minute to put it off, then it installs.
+Future<UpdateChoice> askAutoUpdate(BuildContext context, PosRelease release, {int seconds = 60}) async =>
+    await showDialog<UpdateChoice>(context: context, barrierDismissible: false,
+      builder: (_) => _UpdateCountdown(release: release, seconds: seconds)) ?? UpdateChoice.later;
 
 class _UpdateCountdown extends StatefulWidget {
   const _UpdateCountdown({required this.release, required this.seconds});
@@ -376,7 +449,7 @@ class _UpdateCountdown extends StatefulWidget {
 class _UpdateCountdownState extends State<_UpdateCountdown> {
   late int left = widget.seconds;
   late final Timer _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-    if (left <= 1) { _timer.cancel(); Navigator.pop(context, true); return; }
+    if (left <= 1) { _timer.cancel(); Navigator.pop(context, UpdateChoice.install); return; }
     setState(() => left--);
   });
 
@@ -392,13 +465,14 @@ class _UpdateCountdownState extends State<_UpdateCountdown> {
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(child: UpdateRing(value: left / widget.seconds, label: '$left', note: 'saniye')),
         const SizedBox(height: 16),
-        const Text('Program kapanır, güncellenir ve yeniden açılır. Siparişler, ödemeler, personel ve ayarlar yerinde kalır.', style: Ledger.body),
+        const Text(_keeps, style: Ledger.body),
         const SizedBox(height: 10),
         NoticeDetails('Sürüm ${widget.release.build}', items: widget.release.notes),
       ]))),
     actions: [
-      TextButton(key: const ValueKey('auto-update-later'), onPressed: () => Navigator.pop(context, false), child: const Text('1 Saat Sonra')),
-      FilledButton(key: const ValueKey('auto-update-now'), onPressed: () => Navigator.pop(context, true), child: const Text('Şimdi Güncelle')),
+      const _UpdateMore(),
+      TextButton(key: const ValueKey('auto-update-later'), onPressed: () => Navigator.pop(context, UpdateChoice.later), child: const Text('Şimdi Değil')),
+      FilledButton(key: const ValueKey('auto-update-now'), onPressed: () => Navigator.pop(context, UpdateChoice.install), child: const Text('Şimdi Kur')),
     ]);
 }
 
@@ -473,7 +547,7 @@ class PosUpdateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) =>
-    updater.available == null ? const SizedBox.shrink() : Padding(
+    updater.available == null || updater.isSkipped && !updater.downloading ? const SizedBox.shrink() : Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ActionChip(key: const ValueKey('pos-update-chip'),
         tooltip: updater.downloading ? 'Yeni sürüm indiriliyor, çalışmaya devam edebilirsiniz' : 'Yeni sürümü gör ve kur',
@@ -490,10 +564,10 @@ class PosUpdateChip extends StatelessWidget {
 
 /// The version rows in Ayarlar › Durum.
 class PosUpdateSetting extends StatelessWidget {
-  const PosUpdateSetting({super.key, required this.updater, this.auto = true, this.onAuto});
+  const PosUpdateSetting({super.key, required this.updater, this.auto = true, this.onAuto, this.autoDownload = true, this.onAutoDownload});
   final PosUpdater updater;
-  final bool auto;
-  final ValueChanged<bool>? onAuto;
+  final bool auto, autoDownload;
+  final ValueChanged<bool>? onAuto, onAutoDownload;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) {
@@ -503,28 +577,34 @@ class PosUpdateSetting extends StatelessWidget {
       LedgerLine(label: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), rule: false,
         note: !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
           : updater.downloading ? 'Yeni sürüm indiriliyor: %${(updater.progress * 100).round()}'
-          : r != null ? 'Yeni sürüm hazır: ${r.build}${r.date.isEmpty ? '' : ' · ${r.date}'}'
+          : r != null ? '${updater.isSkipped ? 'Atlanan sürüm' : updater.ready ? 'İndirildi, kurulmaya hazır' : 'Yeni sürüm var'}: ${r.build}${r.date.isEmpty ? '' : ' · ${r.date}'}'
           : at == null ? 'Yeni sürüm saatte bir kendiliğinden aranır.'
           : 'Program güncel · son kontrol ${two(at.hour)}:${two(at.minute)}',
         trailing: Wrap(spacing: 8, children: [
           TextButton(key: const ValueKey('pos-update-notes'), onPressed: () => showPosNotes(context),
             child: const Text('Yenilikler')),
-          if (r != null) FilledButton.icon(key: const ValueKey('pos-update-now'),
-              onPressed: () => showPosUpdate(context, updater),
-              icon: const Icon(Icons.system_update_alt, size: 18), label: const Text('Güncelle'))
+          if (r != null) ...[
+            if (!updater.ready) OutlinedButton(key: const ValueKey('pos-update-download-now'),
+              onPressed: updater.downloading ? null : () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
+            FilledButton.icon(key: const ValueKey('pos-update-now'), onPressed: () => showPosUpdate(context, updater),
+              icon: const Icon(Icons.system_update_alt, size: 18), label: Text(updater.ready ? 'Şimdi Kur' : 'Güncelle')),
+          ]
           else if (updater.enabled) OutlinedButton(key: const ValueKey('pos-update-check'),
               onPressed: updater.phase == PosUpdatePhase.idle ? () => unawaited(updater.check()) : null,
               child: Text(updater.phase == PosUpdatePhase.checking ? 'Bakılıyor…' : 'Şimdi Kontrol Et')),
         ])),
       if (updater.downloading) Padding(padding: const EdgeInsets.only(bottom: 10), child: ClipRRect(
         borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 8, value: updater.progress))),
-      if (onAuto != null) LedgerLine(label: 'Kendiliğinden güncelle', rule: false,
-        note: auto ? 'Açık. Yeni sürüm arkada iner; 5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur.'
-          : 'Kapalı. Yeni sürüm yalnız siz “Güncelle”ye basınca kurulur.',
-        trailing: Switch.adaptive(key: const ValueKey('auto-update'), value: auto, onChanged: (v) {
-          onAuto!(v);
+      if (onAutoDownload != null) LedgerLine(label: 'Kendiliğinden indir', rule: false,
+        note: autoDownload ? 'Açık. Yeni sürüm siz çalışırken arkada iner.' : 'Kapalı. “Şimdi İndir”e basınca iner.',
+        trailing: Switch.adaptive(key: const ValueKey('auto-download'), value: autoDownload, onChanged: (v) {
+          onAutoDownload!(v);
           if (v) unawaited(updater.check());
         })),
+      if (onAuto != null) LedgerLine(label: 'Kendiliğinden kur', rule: false,
+        note: auto ? 'Açık. İnen sürüm, 5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur.'
+          : 'Kapalı. İnen sürüm yalnız “Şimdi Kur”a basınca kurulur.',
+        trailing: Switch.adaptive(key: const ValueKey('auto-update'), value: auto, onChanged: onAuto)),
       if (updater.error case final e?) NohutNote(e, tone: NoticeTone.danger),
     ]);
   });

@@ -537,6 +537,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       backups.startAutomatic();
       if (!nohutTestBuild) {
         _updater.start();
+        _watchingTouch = true;
         GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
         HardwareKeyboard.instance.addHandler(_typed);
         _internet.start();
@@ -712,14 +713,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     busy: () => terminalBusy ? 'Kart ödemesi sürüyor. Bitince yeniden deneyin.'
         : receiptPrinter.busy ? 'Fiş yazdırılıyor. Bitince yeniden deneyin.'
         : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.' : null,
-    automatic: () => (store.read().data['settings'] as Map?)?[autoUpdateKey] != false,
+    automatic: () => (store.read().data['settings'] as Map?)?[autoDownloadKey] != false,
+    skipped: () => (store.read().data['settings'] as Map?)?[skippedUpdateKey] as int? ?? 0,
+    onSkip: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[skippedUpdateKey] = build),
     onFound: (r) => _windowsToast(title: 'Yeni sürüm hazır', body: r.notes.take(3).join('\n'),
         open: 'update', tag: 'update'),
   );
 
   DateTime _lastTouch = DateTime.now();
-  DateTime? _updatePutOff;
-  bool _updateAsking = false;
+  bool _updateAsking = false, _watchingTouch = false;
   void _touched(PointerEvent _) => _lastTouch = DateTime.now();
   bool _typed(KeyEvent _) { _lastTouch = DateTime.now(); return false; }
 
@@ -728,7 +730,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_updateAsking || !mounted) return;
     final settings = store.read().data['settings'] as Map?;
     if (!mayUpdateNow(updater: _updater, settings: settings, now: DateTime.now(), lastTouch: _lastTouch,
-        putOffUntil: _updatePutOff,
         // An open dialog can hold a half-written order; the menu page a draft.
         screenFree: ModalRoute.of(context)?.isCurrent != false && !Navigator.of(context).canPop() && page != 'qr-menu')) {
       return;
@@ -736,11 +737,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _updateAsking = true;
     try {
       final release = _updater.available!;
-      if (!await askAutoUpdate(context, release)) {
-        _updatePutOff = DateTime.now().add(const Duration(hours: 1));
-        return;
-      }
-      if (!mounted) return;
+      final choice = await askAutoUpdate(context, release);
+      if (choice != UpdateChoice.install) _updater.choose(choice);
+      if (choice != UpdateChoice.install || !mounted) return;
       _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[autoUpdateTriedKey] = release.build);
       unawaited(_updater.install());
       await showPosUpdateProgress(context, _updater);
@@ -1079,8 +1078,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _midnightTimer?.cancel();
     _marketPriceTimer?.cancel();
     _staffSlipTimer?.cancel();
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
-    HardwareKeyboard.instance.removeHandler(_typed);
+    if (_watchingTouch) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
+      HardwareKeyboard.instance.removeHandler(_typed);
+    }
     _updater.dispose();
     _internet.dispose();
     _serviceTimer?.cancel();

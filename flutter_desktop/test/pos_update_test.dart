@@ -46,12 +46,14 @@ class FakeSource implements PosUpdateSource {
 
 void main() {
   late Directory dir;
+  var skippedBuild = 0;
   setUp(() => dir = Directory.systemTemp.createTempSync('pos-update'));
   tearDown(() { if (dir.existsSync()) dir.deleteSync(recursive: true); });
 
   PosUpdater updater(FakeSource source, {List<String>? steps, String? Function()? busy, int current = 10}) => PosUpdater(
     current: current, source: source, folder: Directory('${dir.path}/u'), busy: busy ?? () => null,
     copyData: (b) async => steps?.add('copy $b'), launch: (f) async => steps?.add('launch ${f.lengthSync()}'),
+    skipped: () => skippedBuild, onSkip: (b) => skippedBuild = b,
     onFound: (r) => steps?.add('found ${r.build}'));
 
   test('finds the newest complete release of this repository only', () async {
@@ -102,22 +104,27 @@ void main() {
 
   test('by itself: fetched once in the background, installed only in a quiet moment', () async {
     final source = FakeSource([release(12)]), steps = <String>[];
-    var auto = true;
+    var auto = true, skipped = 0;
     final u = PosUpdater(current: 10, source: source, folder: Directory('${dir.path}/u'), busy: () => null,
-      automatic: () => auto, copyData: (b) async => steps.add('copy'), launch: (f) async => steps.add('launch'));
+      automatic: () => auto, skipped: () => skipped, copyData: (b) async => steps.add('copy'), launch: (f) async => steps.add('launch'));
     await u.check();
     await u.check();
     expect((u.ready, u.phase, source.downloads), (true, PosUpdatePhase.idle, 1));
 
     final now = DateTime(2026, 12, 22, 15), quiet = now.subtract(const Duration(minutes: 6));
-    bool may({Map? settings, DateTime? touch, bool free = true, DateTime? off}) => mayUpdateNow(updater: u, settings: settings,
-      now: now, lastTouch: touch ?? quiet, screenFree: free, putOffUntil: off);
+    bool may({Map? settings, DateTime? touch, bool free = true, DateTime? off}) { u.putOffUntil = off; return mayUpdateNow(updater: u, settings: settings,
+      now: now, lastTouch: touch ?? quiet, screenFree: free); }
     expect(may(), isTrue);
     expect(may(settings: {autoUpdateKey: false}), isFalse);
     expect(may(settings: {autoUpdateTriedKey: 12}), isFalse);
     expect(may(touch: now.subtract(const Duration(minutes: 1))), isFalse);
     expect(may(free: false), isFalse);
     expect(may(off: now.add(const Duration(minutes: 20))), isFalse);
+    expect(may(off: now), isTrue);
+    skipped = 12;
+    expect((may(), u.isSkipped), (false, true));
+    skipped = 11; // An older one was skipped.
+    expect(may(), isTrue);
 
     // The file was swapped while it waited: fetched again, never run as it is.
     File('${dir.path}/u/$posSetupName').writeAsStringSync('something else');
@@ -167,8 +174,8 @@ void main() {
     late BuildContext page;
     await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(theme: NohutBrand.theme(), home: Scaffold(
       body: Builder(builder: (c) { page = c; return Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-        PosUpdateChip(updater: u), PosUpdateSetting(updater: u, onAuto: (_) {})])); })))));
-    bool? answer;
+        PosUpdateChip(updater: u), PosUpdateSetting(updater: u, onAuto: (_) {}, onAutoDownload: (_) {})])); })))));
+    UpdateChoice? answer;
     askAutoUpdate(page, u.available!, seconds: 5).then((v) => answer = v);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -177,11 +184,31 @@ void main() {
     await shot('update-countdown');
     await tester.tap(find.byKey(const ValueKey('auto-update-later')));
     await tester.pumpAndSettle();
-    expect(answer, isFalse);
+    expect(answer, UpdateChoice.later);
     askAutoUpdate(page, u.available!, seconds: 3).then((v) => answer = v);
     for (var i = 0; i < 6; i++) { await tester.pump(const Duration(seconds: 1)); }
-    expect(answer, isTrue);
+    expect(answer, UpdateChoice.install);
     await tester.pumpAndSettle();
+
+    // Download only: the window stays, then offers to install.
+    showPosUpdate(page, u);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pos-update-download')));
+    for (var i = 0; i < 40 && !u.ready; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(u.ready, isTrue);
+    expect(find.text('Şimdi Kur'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('update-more')));
+    await tester.pumpAndSettle();
+    await shot('update-offer');
+    await tester.tap(find.byKey(const ValueKey('update-skip')));
+    await tester.pumpAndSettle();
+    expect(skippedBuild, 12);
+    expect(find.byKey(const ValueKey('pos-update-chip')), findsNothing);
+    skippedBuild = 0;
 
     u.progress = .43;
     u.phase = PosUpdatePhase.downloading;
@@ -234,7 +261,7 @@ void main() {
     expect(find.byKey(const ValueKey('pos-update-chip')), findsNothing);
     await tester.runAsync(u.check);
     await tester.pump();
-    expect(find.textContaining('Yeni sürüm hazır: 12'), findsOneWidget);
+    expect(find.textContaining('Yeni sürüm var: 12'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pos-update-chip')));
     await tester.pumpAndSettle();
     expect(find.text('Birinci yenilik'), findsOneWidget);
