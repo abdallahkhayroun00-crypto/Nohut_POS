@@ -345,7 +345,7 @@ class _ManagerFinancePageState extends State<ManagerFinancePage> {
         ]),
         if (data != null) ...[
           Text((offline ? 'Çevrimdışı kopya · ' : 'Windows kaydı · ') +
-            (data['snapshotAt'] ?? '').toString()),
+            _when(data['snapshotAt'])),
           _section('Genel Bakış', [
             _line('Yerel tahsilat', summary['localReceiptsCents']),
             _line('Online bilinen net', summary['onlineKnownNetCents']),
@@ -494,4 +494,11 @@ class _ReportDialogState extends State<_ReportDialog> {
         }
       }, child: const Text('Tek PDF Oluştur')),
     ]);
+}
+
+/// "22.12 19:57" on this phone's clock.
+String _when(Object? iso) {
+  final t = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  String two(int v) => '$v'.padLeft(2, '0');
+  return t == null ? '—' : '${two(t.day)}.${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
 }

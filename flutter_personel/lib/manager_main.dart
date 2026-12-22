@@ -15,6 +15,7 @@ import 'package:nohut_core/management_sections.dart';
 import 'package:nohut_core/report_period.dart';
 
 import 'menu_qr_page.dart';
+import 'models.dart' show menuCategoryLabel;
 import 'money_page.dart';
 import 'orders_ledger_page.dart';
 import 'platform_page.dart';
@@ -696,7 +697,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     leading:CircleAvatar(backgroundColor:Theme.of(context).colorScheme.secondaryContainer,
       foregroundColor:Theme.of(context).colorScheme.onSecondaryContainer,child:Icon(sourceIcon(o),size:20)),
     title:Text(orderName(o),style:const TextStyle(fontWeight:FontWeight.w700)),
-    subtitle:Text([if('${o['status']??o['serviceStatus']??''}'.isNotEmpty)'${o['status']??o['serviceStatus']}',
+    subtitle:Text([if('${o['status']??o['serviceStatus']??''}'.isNotEmpty)o['status']!=null?onlineStatusLabel(o):'${o['serviceStatus']}',
       if('${o['owner']??''}'.isNotEmpty)'${o['owner']}'].join(' · ')),
     trailing:Text(amount(o['totalCents']),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))));
   String orderName(Json o)=>o['source']=='Masa'?'Masa '+o['table'].toString():
@@ -1021,7 +1022,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             Text('${items.length} ürün · ${byCat.length} kategori',key:const ValueKey('cloud-menu-count'),
               style:TextStyle(color:context.nohut.muted)),
             for(final c in byCat.entries)ExpansionTile(key:ValueKey('cloud-menu-cat-${c.key}'),
-              tilePadding:EdgeInsets.zero,title:Text('${c.key} (${c.value.length})',style:const TextStyle(fontWeight:FontWeight.w700)),
+              tilePadding:EdgeInsets.zero,title:Text('${menuCategoryLabel(c.key)} (${c.value.length})',style:const TextStyle(fontWeight:FontWeight.w700)),
               children:[for(final p in c.value)line((p['name']??'').toString(),'',
                 p['price'] is num?money(asCents(p['price'])):'—')]),
           ];

@@ -239,9 +239,9 @@ class _WorkPageState extends State<WorkPage> {
             IconButton(tooltip: 'Yenile', onPressed: loading ? null : _load, icon: const Icon(Icons.sync)),
           ],
           bottom: const TabBar(tabs: [
-            Tab(icon: Icon(Icons.schedule_outlined), child: Text('Mesai')),
-            Tab(icon: Icon(Icons.calendar_month_outlined), child: Text('Vardiya')),
-            Tab(icon: Icon(Icons.payments_outlined), child: Text('Maaş')),
+            Tab(icon: Icon(Icons.schedule_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Mesai', maxLines: 1, softWrap: false))),
+            Tab(icon: Icon(Icons.calendar_month_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Vardiya', maxLines: 1, softWrap: false))),
+            Tab(icon: Icon(Icons.payments_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Maaş', maxLines: 1, softWrap: false))),
           ]),
         ),
         body: data == null

@@ -129,19 +129,26 @@ class LanguageOffer extends StatefulWidget {
 
 class _LanguageOfferState extends State<LanguageOffer> {
   bool _open = false;
+  Timer? _wait;
 
   @override
   void initState() {
     super.initState();
     // Someone who chose on another phone is not asked again.
-    syncAppLang(widget.server).timeout(const Duration(seconds: 4), onTimeout: () {}).whenComplete(() {
-      if (!mounted) return;
-      langChosen.addListener(_ask);
-      _ask();
-    });
+    _wait = Timer(const Duration(seconds: 4), _ready);
+    unawaited(syncAppLang(widget.server).whenComplete(_ready));
   }
   @override
-  void dispose() { langChosen.removeListener(_ask); super.dispose(); }
+  void dispose() { _wait?.cancel(); langChosen.removeListener(_ask); super.dispose(); }
+
+  void _ready() {
+    _wait?.cancel();
+    if (!mounted || _listening) return;
+    _listening = true;
+    langChosen.addListener(_ask);
+    _ask();
+  }
+  bool _listening = false;
 
   void _ask() {
     if (langChosen.value || _open) return;
