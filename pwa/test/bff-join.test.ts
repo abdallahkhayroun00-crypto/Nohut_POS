@@ -1,7 +1,7 @@
 // One-app sign-in (owner 2026-12-18): username + PIN, new people wait for
 // approval on the Nohut POS or a Yönetici phone. Synthetic Supabase only.
 import { describe, expect, it } from 'vitest';
-import { LoginBff, Throttle, pinPassword, weakPin } from '../functions/_lib/bff';
+import { deviceLabel, LoginBff, Throttle, pinPassword, weakPin } from '../functions/_lib/bff';
 
 const ORIGIN = 'https://nohut-personel.pages.dev';
 const DEV = '2b1c9e0a-5d0f-4a4e-9b51-3f2d6a7c8e90';
@@ -100,6 +100,29 @@ function req(action: string, body: Record<string, unknown>, cookie?: string, cli
   return new Request(`${ORIGIN}/api/auth/${action}`, { method: 'POST', headers, body: JSON.stringify({ deviceId: DEV, client, ...body }) });
 }
 const cookieOf = (r: Response) => (r.headers.get('Set-Cookie') ?? '').split(';')[0] ?? '';
+
+describe('deviceLabel: app or website, browser, system and place', () => {
+  const label = (ua: string, sent: unknown, cf?: object, country?: string) => {
+    const r = new Request(`${ORIGIN}/api/auth/join`, { method: 'POST', headers: { 'User-Agent': ua, ...(country ? { 'CF-IPCountry': country } : {}) } });
+    if (cf) Object.defineProperty(r, 'cf', { value: cf });
+    return deviceLabel(r, sent);
+  };
+  const chrome = 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+  it('says what the person uses and where', () => {
+    expect(label(chrome, 'PWA', { country: 'FR', city: 'Paris' })).toBe('PWA · Chrome · Android · Yer: Paris, Fransa');
+    expect(label(iphone, 'Web', { country: 'TR', city: 'Istanbul' })).toBe('Web · Safari · iPhone · Yer: Istanbul, Türkiye');
+    expect(label(chrome.replace('Mobile Safari', 'Mobile Safari/537.36 EdgA/131'), 'Web')).toBe('Web · Edge · Android');
+    expect(label('Dart/3.9 (dart:io)', 'Samsung SM-A546B · Android 14', undefined, 'TR')).toBe('APK · Samsung SM-A546B · Android 14 · Yer: Türkiye');
+    expect(label('Dart/3.9 (dart:io)', 'Android', undefined, 'XX')).toBe('APK · Android');
+  });
+  it('keeps the real place when the phone sends a long or odd text', () => {
+    const l = label('Dart/3.9 (dart:io)', `Yer: Paris, Fransa <b>${'x'.repeat(200)}`, undefined, 'TR');
+    expect(l.length).toBeLessThanOrEqual(60);
+    expect(l.endsWith(' · Yer: Türkiye')).toBe(true);
+    expect(l).not.toContain('<');
+  });
+});
 
 describe('join: username + PIN with approval', () => {
   it('weak PINs follow the database rules', () => {

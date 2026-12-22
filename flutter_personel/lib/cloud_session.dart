@@ -11,6 +11,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
+import 'app_update.dart' show androidPhoneName;
+import 'web_push.dart' show webInstalled;
+
 abstract interface class SessionStore {
   Future<String?> read(String key);
   Future<void> write(String key, String? value);
@@ -125,7 +128,9 @@ class CloudSession {
   /// the browser keeps and sends itself (same origin). Only a marker that a
   /// session exists is stored here; the token never reaches Dart code.
   bool browserCookie = kIsWeb;
-  String get _label => browserCookie ? 'Web' : 'Android';
+  /// What asks for access; the server adds the browser and the place.
+  String? phoneName;
+  String get _label => browserCookie ? (webInstalled() ? 'PWA' : 'Web') : phoneName ?? 'Android';
 
   /// One phone id per username: the database ties a device id to one person,
   /// so two people (or two test accounts) can use the same phone.
@@ -246,8 +251,9 @@ class CloudSession {
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': _label});
 
   /// One app for everyone: a member signs in, a new name waits for approval.
-  Future<AuthOutcome> join(String username, String pin) {
+  Future<AuthOutcome> join(String username, String pin) async {
     deviceUser = username.trim().toLowerCase();
+    if (!browserCookie) phoneName ??= await androidPhoneName();
     return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
   }
 

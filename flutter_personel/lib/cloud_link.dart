@@ -258,9 +258,11 @@ class CloudLink {
     return [for (final x in r['requests'] as List) if (x is Map) Map<String, dynamic>.from(x)];
   }
 
-  Future<String> decideLink(String requestId, {required bool approve, String? role}) async {
+  /// A Yönetici's new phone also returns the one-time code to read out.
+  Future<({String status, String? code})> decideLink(String requestId, {required bool approve, String? role}) async {
     final r = await _rpc('nohut_decide_link', {'p_request_id': requestId, 'p_approve': approve, 'p_role': role});
-    return '${r['status']}';
+    final code = r['code'];
+    return (status: '${r['status']}', code: code is String && RegExp(r'^[0-9]{6}$').hasMatch(code) ? code : null);
   }
   Future<void> ownerLogin(String username, String password, String code, String pin) =>
       _apply(session.ownerLogin(username, password, code, pin), pin);

@@ -53,6 +53,10 @@ class MainActivity : FlutterActivity() {
                                 "alerts" to NohutAlertService.running,
                             )
                         )
+                        // Shown to the person who accepts this phone.
+                        "phone" -> result.success(
+                            "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}"
+                        )
                         "allow" -> {
                             startActivity(NohutUpdate.permissionPage(app))
                             result.success(null)

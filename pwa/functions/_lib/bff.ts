@@ -57,6 +57,36 @@ class BffError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 
+/** Who asks, in words for the approval card (owner 2026-12-22): "PWA ·
+ *  Chrome · Android · Yer: Paris, Fransa". The place comes from the network address
+ *  (Cloudflare), never from the phone; on mobile data it can be another city.
+ *  Room for the place is kept inside the 60 characters the database stores. */
+export function deviceLabel(request: Request, sent: unknown): string {
+  const ua = request.headers.get('User-Agent') ?? '';
+  const own = String(sent ?? '').replace(/Yer:/gi, '').replace(/[^\p{L}\p{N} ·.,_()+-]/gu, '').replace(/\s+/g, ' ').trim();
+  let who: string;
+  if (/^Mozilla\//.test(ua)) {
+    const browser = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /OPR\/|Opera/.test(ua) ? 'Opera'
+      : /Edg(e|A|iOS)?\//.test(ua) ? 'Edge' : /YaBrowser/.test(ua) ? 'Yandex' : /Firefox|FxiOS/.test(ua) ? 'Firefox'
+      : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari|iPhone|iPad/.test(ua) ? 'Safari' : '';
+    const system = /iPhone|iPod/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+      : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+    who = [own === 'PWA' ? 'PWA' : 'Web', browser, system].filter(Boolean).join(' · ');
+  } else {
+    who = own ? `APK · ${own}` : 'APK';
+  }
+  const cf = (request as unknown as { cf?: { country?: unknown; city?: unknown } }).cf;
+  const code = String(cf?.country ?? request.headers.get('CF-IPCountry') ?? '').toUpperCase();
+  const city = String(cf?.city ?? '').replace(/[^\p{L} .'-]/gu, '').trim();
+  let country = '';
+  if (code === 'T1') country = 'Tor';
+  else if (/^[A-Z]{2}$/.test(code) && code !== 'XX') {
+    try { country = new Intl.DisplayNames(['tr'], { type: 'region' }).of(code) ?? code; } catch { country = code; }
+  }
+  const place = [city, country].filter(Boolean).join(', ').slice(0, 28);
+  return place ? `${who.slice(0, 52 - place.length).replace(/[ ·]+$/, '')} · Yer: ${place}` : who.slice(0, 60);
+}
+
 function json(status: number, body: unknown, cookie?: string): Response {
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
@@ -185,6 +215,7 @@ export class LoginBff {
       const client = String(body.client ?? '');
       if (!UUID.test(deviceId) || !CLIENTS.has(client)) throw new BffError(400, 'bad_request');
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+      if (action === 'join' || action === 'join-status') body.label = deviceLabel(request, body.label);
       switch (action) {
         case 'login': return await this.login(body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
