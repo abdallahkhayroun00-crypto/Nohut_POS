@@ -253,7 +253,7 @@ class _OwnerPairState extends State<_OwnerPair> {
                 style:TextStyle(fontWeight:FontWeight.w800,fontSize:16))),
             ]),
             Padding(padding:const EdgeInsets.only(top:6,bottom:14),child:Text(
-              'Windows POS’ta Ayarlar › Yönetim APK Eşleştir’i açın ve QR kodunu okutun. '
+              'Windows POS’ta Personel › Telefon Bağlantısı › Yönetim APK Eşleştir’i açın ve QR kodunu okutun. '
               'Bu kodu yalnızca işletme sahibi oluşturabilir.',
               style:TextStyle(color:nc.muted,fontSize:13,height:1.35))),
             if(scanning) Padding(padding:const EdgeInsets.only(bottom:10),child:SizedBox(height:280,
@@ -981,7 +981,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),
         if(data!=null&&entries('employees').isEmpty)notice('Personel kaydı yok veya henüz eşitlenmedi.'),
-        notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Ayarlar › Personel).'),
+        notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Personel bölümü).'),
       ];
       case 'all-orders':return [OrdersLedger(link:api.cloud,day:ReportPeriod.day(ReportPeriod.today()))];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];

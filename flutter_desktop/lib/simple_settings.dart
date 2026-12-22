@@ -37,11 +37,9 @@ class SimpleSettings extends StatefulWidget {
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
     this.secondaryIntegrationPanel,
-    this.staffPanel,
-    this.wifiPanel,
     this.backupPanel,
     this.cloudPanel,
-    this.accountsPanel,
+    this.pinPanel,
     this.notificationHistory,
   });
   final Json state;
@@ -54,7 +52,7 @@ class SimpleSettings extends StatefulWidget {
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
   final Widget? secondaryIntegrationPanel;
-  final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
+  final Widget? backupPanel, cloudPanel, pinPanel, notificationHistory;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
 }
@@ -128,7 +126,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
         ('Entegrasyonlar', Icons.hub_outlined, 'Platform bağlantıları'),
         ('Yazıcı', Icons.print_outlined,
           (settings['printerName'] ?? 'XP-237B').toString()),
-        ('Güvenlik', Icons.shield_outlined, 'Kullanıcılar & Yetkiler'),
+        ('Güvenlik', Icons.shield_outlined, 'PIN ve erişim'),
         ('Yedekleme', Icons.backup_outlined, 'Şifreli yedek ve geri yükleme'),
       ];
       return Wrap(spacing: 12, runSpacing: 12, children: [
@@ -239,8 +237,6 @@ class _SimpleSettingsState extends State<SimpleSettings> {
   Widget build(BuildContext context) {
     final settings = widget.state['settings'] as Map? ?? {};
     final content = <Widget>[
-        if (tab == 'Personel' && widget.staffPanel != null) widget.staffPanel!,
-        if (tab == 'Bağlantı' && widget.wifiPanel != null) widget.wifiPanel!,
         if (tab == 'Genel') ...[
           section('Hızlı Ayarlar', 'Doğrudan ilgili bölüme gidin.',
             [_quickGrid(settings)]),
@@ -748,12 +744,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
             subtitle: Text('Sipariş kabul edildiğinde (POS, telefon, Trendyol paneli veya otomatik kabul) Masa / Gel-Al fişiyle aynı yazıcıdan ve aynı formatta bir kez otomatik yazdırılır.'),
           ),
         ],
-        if (tab == 'Güvenlik' && widget.accountsPanel != null)
-          section(
-            'Kullanıcılar & Yetkiler',
-            'Bireysel hesaplar, kişiye özel yetkiler, güvenilen cihazlar ve sahip için iki adımlı doğrulama.',
-            [widget.accountsPanel!],
-          ),
+        if (tab == 'Güvenlik' && widget.pinPanel != null) widget.pinPanel!,
         if (tab == 'Güvenlik')
           section(
             'Güvenlik ve erişim',
@@ -839,14 +830,8 @@ class _SimpleSettingsState extends State<SimpleSettings> {
   List<_SettingsPage> get _pages => [
     const _SettingsPage('Genel', 'Genel Bakış', '', Icons.space_dashboard_outlined,
       'Bölümlere hızlı geçiş ve bağlantı durumu.', 'özet durum bağlantı'),
-    if (widget.staffPanel != null)
-      const _SettingsPage('Personel', 'Personel', 'İşletme', Icons.badge_outlined,
-        'Personel profilleri, ücretler ve bordro seçimi.', 'çalışan ücret maaş bordro saatlik'),
-    const _SettingsPage('Güvenlik', 'Kullanıcılar & Güvenlik', 'İşletme', Icons.admin_panel_settings_outlined,
-      'Hesaplar, roller, yetkiler, bağlı cihazlar ve oturumlar.', 'kullanıcı hesap rol yetki şifre pin cihaz oturum giriş'),
-    if (widget.wifiPanel != null)
-      const _SettingsPage('Bağlantı', 'Telefon Bağlantısı', 'İşletme', Icons.phonelink_setup_outlined,
-        'Personel ve Yönetici telefonlarının yerel ağdan bağlanması.', 'wifi ağ qr telefon lan eşleştir'),
+    const _SettingsPage('Güvenlik', 'Güvenlik', 'İşletme', Icons.admin_panel_settings_outlined,
+      'Bu bilgisayarın PIN’i ve erişim önerileri. Personel hesapları Personel bölümündedir.', 'pin şifre güvenlik erişim'),
     const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'Operasyon', Icons.print_outlined,
       'Fiş yazıcısı, kağıt, mod ve test baskısı.', 'xp-237b kağıt fiş logo hizalama esc/pos'),
     const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'Operasyon', Icons.notifications_active_outlined,

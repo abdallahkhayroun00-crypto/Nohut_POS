@@ -20,7 +20,6 @@ import 'open_accounts_ui.dart';
 import 'group_payments.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
-import 'sales_reports.dart';
 import 'overview_metrics.dart';
 import 'overview_panel.dart';
 import 'tables_panel.dart';
@@ -98,6 +97,7 @@ import 'windows_pin_lock.dart';
 import 'cloud_notifications_report.dart';
 import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
+import 'staff_hub.dart';
 import 'staff_profiles.dart';
 import 'staff_stats.dart';
 import 'staff_qr_dialog.dart';
@@ -343,13 +343,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   // Siparişler (owner 2026-12-18); the shared Android list is unchanged.
   static final sections = [
     for (var i=0;i<managementSections.length;i++)
-      if (managementSections[i].$1 != 'payments') ...[
-        (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
+      // Owner 2026-12-22: Raporlar and Finans are one section on Windows.
+      if (!const {'payments', 'reports'}.contains(managementSections[i].$1)) ...[
+        (managementSections[i].$1,
+          managementSections[i].$1 == 'finance' ? Icons.bar_chart_outlined : _sectionIcons[i],
+          managementSections[i].$1 == 'finance' ? 'Finans & Raporlar' : managementSections[i].$2),
         if (managementSections[i].$1 == 'tables')
           ('reservations', Icons.event_seat_outlined, 'Rezervasyonlar'),
         // Owner 2026-12-21: every order of the period in one list + PDF.
-        if (managementSections[i].$1 == 'reports')
+        if (managementSections[i].$1 == 'finance') ...[
           ('all-orders', Icons.receipt_long_outlined, 'Tüm Siparişler'),
+          // Owner 2026-12-22: everything about the staff, out of Ayarlar.
+          ('staff', Icons.groups_2_outlined, 'Personel'),
+        ],
       ],
   ];
 
@@ -1072,6 +1078,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         next = 'tables';
         localView = 'unpaid';
       }
+      if (next == 'reports') next = 'finance';
+      if (page == 'staff' && next != 'staff') _staffTab = 'Ekip';
       page = next;
       if (next == 'online') {
         onlinePlatform = 'Tümü';
@@ -2285,6 +2293,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     ),
                   Expanded(
                     child: SingleChildScrollView(
+                      // Each section opens at its top.
+                      key: ValueKey('page-scroll-$page'),
                       padding: EdgeInsets.symmetric(
                         horizontal: width < 800 ? 12 : 26,
                         vertical: 22,
@@ -2614,18 +2624,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             ));
           },
         );
-      case 'reports':
-        return _reports(db);
       case 'all-orders':
         return OrderLedgerPage(state: db);
       case 'finance':
         return FinancePanel(
           state: db, edit: _edit, onlineWarning: _onlineDataWarning,
+          onOpenPayroll: () => _openStaff('Maaşlar'),
           onOpenMarketTracking: () => setState(() => page = 'market-prices'));
       case 'reservations':
         return _reservationsPage(db);
       case 'market-prices':
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
+      case 'staff':
+        return _staff(db);
       case 'settings':
         return _settings(db);
       default:
@@ -2693,7 +2704,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     await showDialog<void>(context: context, builder: (_) => StaffQrDialog(
       auth: localAuth, employees: asMaps(store.read().data['employees']),
       url: lan.staffUrl, ready: lan.running && lan.available,
-      onOpenAccounts: () => _switch('settings')));
+      onOpenAccounts: () => _openStaff('Hesaplar & Yetkiler')));
     if (mounted) setState(() {});
   }
 
@@ -3909,14 +3920,36 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
-  Widget _staff(Json db) => StaffPanel(state: db, edit: _edit, read: () => store.read().data);
+  String _staffTab = 'Ekip';
+  void _openStaff(String tab) {
+    _staffTab = tab;
+    _switch('staff');
+  }
 
-  Widget _reports(Json db) => SalesReports(
-    key: ValueKey('daily-reports-$businessDay'),
-    state: db,
-    edit: _edit,
-    onlineWarning: _onlineDataWarning,
+  Widget _staff(Json db) => StaffHub(
+    key: ValueKey('staff-hub-$_staffTab'),
+    initialTab: _staffTab,
+    state: db, edit: _edit, read: () => store.read().data,
+    accounts: (employeeId) => AccountsPanel(
+        auth: localAuth, employees: asMaps(db['employees']), employeeId: employeeId,
+        staffCloudInviteIssuer: _staffCloudInviteIssuer,
+        staffCloudInviteInspector: _staffCloudInviteInspector,
+        staffCloudInviteRenewal: _staffCloudInviteRenewal,
+        yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    connection: _wifi(db),
+    saveProfile: _incrementalSync == null ? null : _saveStaffProfile,
   );
+
+  Future<Map<String, dynamic>> _saveStaffProfile(int employeeId, Map<String, Object?> profile, String? expected) async {
+    final credentials = await AgentCredentials.load(WindowsVault(FirstSyncController.agentVaultFile(store.filePath)));
+    if (credentials == null) throw const AgentTransportException('not_linked');
+    final transport = SupabaseAgentTransport(credentials);
+    try {
+      return await transport.saveStaffProfile(employeeId, profile, expected: expected);
+    } finally {
+      transport.close();
+    }
+  }
 
   /// Two equal columns side by side, or stacked when the page is narrow
   /// (e.g. Ayarlar with its side navigation on a 1280 px screen).
@@ -4344,8 +4377,6 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       onlineSound.play(platform, 0).catchError((Object _) {}),
     ),
     onOpenGoogle: () => setState(() => page = 'google'),
-    staffPanel: _staff(db),
-    wifiPanel: _wifi(db),
     backupPanel: BackupPanel(service: backups, restore: restorer),
     cloudPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_incrementalSync != null) IncrementalSyncStatusCard(runtime: _incrementalSync!),
@@ -4353,14 +4384,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       FirstSyncPanel(controller: firstSync, provision: defaultTargetPlatform == TargetPlatform.windows ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null),
     ]),
     notificationHistory: NotificationHistoryPanel(store: store),
-    accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (widget.requirePin) PinChangeCard(lock: windowsPin),
-      AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
-          staffCloudInviteIssuer: _staffCloudInviteIssuer,
-          staffCloudInviteInspector: _staffCloudInviteInspector,
-          staffCloudInviteRenewal: _staffCloudInviteRenewal,
-          yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
-    ]),
+    pinPanel: widget.requirePin ? PinChangeCard(lock: windowsPin) : null,
   );
 
   Widget _notice(String text) => Container(

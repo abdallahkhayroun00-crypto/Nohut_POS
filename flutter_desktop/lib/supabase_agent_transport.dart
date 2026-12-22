@@ -248,6 +248,15 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return r['profiles'] as List;
   }
 
+  /// Saves a person's details from the Personel section. `status`: ok,
+  /// changed (edited on the phone meanwhile), invalid, invalid_iban, no_account.
+  Future<Map<String, dynamic>> saveStaffProfile(int employeeId, Map<String, Object?> profile, {String? expected}) async {
+    final r = await _rpc('nohut_agent_staff_profile_save',
+        {'p_employee_id': employeeId, 'p_profile': profile, 'p_expected': expected});
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return r.cast<String, dynamic>();
+  }
+
   /// New notification history rows for the phones. Returns how many of them
   /// are queued for push.
   Future<int> reportNotifications(Map<String, Object?> payload) async {

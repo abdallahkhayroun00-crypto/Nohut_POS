@@ -1,4 +1,3 @@
-import 'work_import.dart';
 import 'order_reporting.dart';
 import 'receipt_preview.dart';
 
@@ -11,8 +10,6 @@ import 'package:path/path.dart' as path;
 
 import 'brand.dart';
 import 'pos_logic.dart';
-import 'staff_profiles.dart';
-import 'staff_stats.dart';
 import 'pos_store.dart';
 import 'operations.dart';
 import 'payroll.dart' show isPayrollEligible, setPayrollEligible, setEmployeeRate;
@@ -919,182 +916,85 @@ class OrderOperations extends StatelessWidget {
   }
 }
 
-class StaffPanel extends StatelessWidget {
-  const StaffPanel({super.key, required this.state, required this.edit, this.read});
-  final Json state;
-  final EditState edit;
-  /// Current state (dialogs stay open across edits).
-  final Json Function()? read;
-
-  Future<void> change(BuildContext context, [Json? person]) async {
-    // Keep new-employee entry small; full personal information is editable
-    // after creation, preserving the established employee-add workflow.
-    final fields = person == null
-        ? <(String, String)>[
-            ('Ad', ''),
-            ('Yetki', 'Personel'),
-          ]
-        : <(String, String)>[
-            ('Ad', (person['name'] ?? '').toString()),
-            ('Yetki', (person['role'] ?? 'Personel').toString()),
-            ('Telefon (isteğe bağlı)', (person['phone'] ?? '').toString()),
-            ('Görev', (person['jobTitle'] ?? '').toString()),
-            ('İşe Başlama Tarihi', (person['startDate'] ?? '').toString()),
-            ('Notlar', (person['notes'] ?? '').toString()),
-            ('Ücret Türü', (person['payType'] ?? 'Saatlik').toString()),
-            ('Ücret (₺ / saat veya hafta)',
-              person['payRateCents'] is int
-                ? ((person['payRateCents'] as int) / 100).toStringAsFixed(2)
-                : ''),
-            ('Maaş bordrosu', isPayrollEligible(person) ? 'Dahil' : 'Dahil değil'),
-          ];
-    final values = await askFields(
-      context,
-      person == null ? 'Personel Ekle' : 'Personel Bilgilerini Düzenle',
-      fields,
-      choices: {1: ['Personel', 'Yönetici'],
-        if (person != null) 6: ['Saatlik', 'Haftalık Sabit'],
-        if (person != null) 8: ['Dahil', 'Dahil değil']},
-      validate: (v) {
-        if (v[0].trim().isEmpty) return 'Personel adı gerekli';
-        if (v[0].length > 120 ||
-            (v.length > 2 && v[2].length > 40) ||
-            (v.length > 3 && v[3].length > 120) ||
-            (v.length > 4 && v[4].length > 20) ||
-            (v.length > 5 && v[5].length > 1000)) {
-          return 'Alan uzunluğu geçersiz';
-        }
-        if (v.length > 7 && v[7].trim().isNotEmpty) {
-          final amount = double.tryParse(v[7].replaceAll(',', '.'));
-          if (amount == null || !amount.isFinite || amount <= 0 ||
-              amount > 10000000) {
-            return 'Ücret pozitif bir tutar olmalı';
-          }
-        }
-        return null;
-      },
-    );
-    if (values == null) return;
-    edit((state) {
-      saveEmployee(
-        state,
-        person?['id'] as int?,
-        values[0].trim(),
-        values[1],
-        person?['active'] == true || person == null,
-      );
-      // By id: two people may share a name. A new person is the highest id.
-      final people = (state['employees'] as List).cast<Map>();
-      final employee = person == null
-          ? people.reduce((a, b) => (a['id'] as int) > (b['id'] as int) ? a : b)
-          : people.firstWhere((entry) => entry['id'] == person['id']);
-      employee['phone'] = values.length > 2 ? values[2].trim() : '';
-      employee['jobTitle'] = values.length > 3 ? values[3].trim() : '';
-      employee['startDate'] = values.length > 4 ? values[4].trim() : '';
-      employee['notes'] = values.length > 5 ? values[5].trim() : '';
-      if (values.length > 7 && values[7].trim().isNotEmpty) {
-        final rate = (double.parse(values[7].replaceAll(',', '.')) * 100).round();
-        // A changed rate starts today; earlier days keep their own rate.
-        if (rate != employee['payRateCents'] || values[6] != employee['payType']) {
-          setEmployeeRate(state, employeeId: employee['id'] as int, payType: values[6],
-              rateCents: rate, effectiveFrom: dayOf(istanbulNow(DateTime.now())), by: 'Windows');
+/// Adds a person, or edits name, role, phone, notes and wage of [person].
+Future<void> editStaffPerson(BuildContext context, EditState edit, [Json? person]) async {
+  // Keep new-employee entry small; full personal information is editable
+  // after creation, preserving the established employee-add workflow.
+  final fields = person == null
+      ? <(String, String)>[
+          ('Ad', ''),
+          ('Yetki', 'Personel'),
+        ]
+      : <(String, String)>[
+          ('Ad', (person['name'] ?? '').toString()),
+          ('Yetki', (person['role'] ?? 'Personel').toString()),
+          ('Telefon (isteğe bağlı)', (person['phone'] ?? '').toString()),
+          ('Görev', (person['jobTitle'] ?? '').toString()),
+          ('İşe Başlama Tarihi', (person['startDate'] ?? '').toString()),
+          ('Notlar', (person['notes'] ?? '').toString()),
+          ('Ücret Türü', (person['payType'] ?? 'Saatlik').toString()),
+          ('Ücret (₺ / saat veya hafta)',
+            person['payRateCents'] is int
+              ? ((person['payRateCents'] as int) / 100).toStringAsFixed(2)
+              : ''),
+          ('Maaş bordrosu', isPayrollEligible(person) ? 'Dahil' : 'Dahil değil'),
+        ];
+  final values = await askFields(
+    context,
+    person == null ? 'Personel Ekle' : 'Personel Bilgilerini Düzenle',
+    fields,
+    choices: {1: ['Personel', 'Yönetici'],
+      if (person != null) 6: ['Saatlik', 'Haftalık Sabit'],
+      if (person != null) 8: ['Dahil', 'Dahil değil']},
+    validate: (v) {
+      if (v[0].trim().isEmpty) return 'Personel adı gerekli';
+      if (v[0].length > 120 ||
+          (v.length > 2 && v[2].length > 40) ||
+          (v.length > 3 && v[3].length > 120) ||
+          (v.length > 4 && v[4].length > 20) ||
+          (v.length > 5 && v[5].length > 1000)) {
+        return 'Alan uzunluğu geçersiz';
+      }
+      if (v.length > 7 && v[7].trim().isNotEmpty) {
+        final amount = double.tryParse(v[7].replaceAll(',', '.'));
+        if (amount == null || !amount.isFinite || amount <= 0 ||
+            amount > 10000000) {
+          return 'Ücret pozitif bir tutar olmalı';
         }
       }
-      if (values.length > 8) {
-        setPayrollEligible(state, employee['id'] as int, values[8] == 'Dahil');
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      // The Ayarlar page header already reads "Personel".
-      info('Personel profilleri burada yönetilir. Giriş hesapları ve yetkiler Ayarlar › Güvenlik › Kullanıcılar bölümündedir. Maaş bordrosuna dahil olmayanlar (ör. işletme sahibi) maaş ve hatırlatmalarda yer almaz.'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed: () => change(context),
-          icon: const Icon(Icons.person_add_outlined),
-          label: const Text('Personel Ekle'),
-        ),
-      ),
-      const SizedBox(height: 8),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton.icon(
-          key: const ValueKey('team-work-import'),
-          onPressed: () => showDialog<void>(context: context,
-            builder: (_) => TeamWorkImportDialog(state: read?.call() ?? state, edit: edit)),
-          icon: const Icon(Icons.upload_file_outlined),
-          label: const Text('Ekip Mesai Aktar (CSV)'),
-        ),
-      ),
-      const SizedBox(height: 8),
-      for (final person in asMaps(state['employees']))
-        ListTile(
-          onTap: () => change(context, person),
-          leading: nohutAvatar(person, size: 40),
-          title: Text((person['name'] ?? '').toString()),
-          subtitle: Text([
-            (person['role'] ?? 'Personel').toString(),
-            if ((person['jobTitle'] ?? '').toString().isNotEmpty)
-              (person['jobTitle'] ?? '').toString(),
-            if ((person['phone'] ?? '').toString().isNotEmpty)
-              (person['phone'] ?? '').toString(),
-            if (!isPayrollEligible(person)) 'Maaş bordrosuna dahil değil'
-            else if (person['payRateCents'] is int)
-              (person['payType'] ?? 'Saatlik').toString() +
-                ' · ' + formatTry(person['payRateCents'] as int)
-            else 'Saatlik ücret henüz belirlenmedi',
-          ].join(' · ')),
-          trailing: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              OutlinedButton.icon(
-                key: ValueKey('staff-profile-${person['id']}'),
-                onPressed: () => showDialog<void>(context: context, builder: (_) => StaffProfileDialog(
-                    name: '${person['name'] ?? ''}', employeeId: person['id'] as int)),
-                icon: const Icon(Icons.contact_page_outlined, size: 16),
-                label: const Text('Bilgileri · IBAN'),
-              ),
-              OutlinedButton.icon(
-                key: ValueKey('work-import-${person['id']}'),
-                onPressed: () => showDialog<void>(context: context,
-                  builder: (_) => WorkImportDialog(state: state, employee: person, edit: edit)),
-                icon: const Icon(Icons.content_paste_go_outlined, size: 16),
-                label: const Text('Mesai Aktar'),
-              ),
-              OutlinedButton.icon(
-                key: ValueKey('work-records-${person['id']}'),
-                onPressed: () => showDialog<void>(context: context,
-                  builder: (_) => WorkRecordsDialog(read: read ?? () => state,
-                    employee: person, edit: edit)),
-                icon: const Icon(Icons.schedule_outlined, size: 16),
-                label: const Text('Mesai Kayıtları'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => change(context, person),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Düzenle'),
-              ),
-              Switch(
-                value: person['active'] == true,
-                onChanged: (value) => edit((s) => saveEmployee(
-                  s,
-                  person['id'] as int,
-                  (person['name'] ?? '').toString(),
-                  (person['role'] ?? 'Personel').toString(),
-                  value,
-                )),
-              ),
-            ],
-          ),
-        ),
-    ],
+      return null;
+    },
   );
+  if (values == null) return;
+  edit((state) {
+    saveEmployee(
+      state,
+      person?['id'] as int?,
+      values[0].trim(),
+      values[1],
+      person?['active'] == true || person == null,
+    );
+    // By id: two people may share a name. A new person is the highest id.
+    final people = (state['employees'] as List).cast<Map>();
+    final employee = person == null
+        ? people.reduce((a, b) => (a['id'] as int) > (b['id'] as int) ? a : b)
+        : people.firstWhere((entry) => entry['id'] == person['id']);
+    employee['phone'] = values.length > 2 ? values[2].trim() : '';
+    employee['jobTitle'] = values.length > 3 ? values[3].trim() : '';
+    employee['startDate'] = values.length > 4 ? values[4].trim() : '';
+    employee['notes'] = values.length > 5 ? values[5].trim() : '';
+    if (values.length > 7 && values[7].trim().isNotEmpty) {
+      final rate = (double.parse(values[7].replaceAll(',', '.')) * 100).round();
+      // A changed rate starts today; earlier days keep their own rate.
+      if (rate != employee['payRateCents'] || values[6] != employee['payType']) {
+        setEmployeeRate(state, employeeId: employee['id'] as int, payType: values[6],
+            rateCents: rate, effectiveFrom: dayOf(istanbulNow(DateTime.now())), by: 'Windows');
+      }
+    }
+    if (values.length > 8) {
+      setPayrollEligible(state, employee['id'] as int, values[8] == 'Dahil');
+    }
+  });
 }
 
 class ReportsPanel extends StatefulWidget {

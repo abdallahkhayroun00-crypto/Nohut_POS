@@ -68,7 +68,7 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
       error = false;
     } on LocalAuthException catch (e) {
       message = e.code == 'owner_first'
-          ? 'Bu bilgisayarda önce işletme sahibi hesabı açılmalı: Ayarlar › Kullanıcılar.'
+          ? 'Bu bilgisayarda önce işletme sahibi hesabı açılmalı: Personel › Hesaplar & Yetkiler.'
           : e.message.isNotEmpty ? e.message : 'PIN kaydedilemedi (${e.code}).';
       error = true;
     }
@@ -105,7 +105,7 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
       const Text('Personel, Nohut uygulamasındaki PIN’iyle de girebilir (internet varken).',
         style: TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
       const Divider(height: 24),
-      if (staff.isEmpty) const Text('Kayıtlı personel yok. Ayarlar › Personel’den ekleyin.'),
+      if (staff.isEmpty) const Text('Kayıtlı personel yok. Personel bölümünden ekleyin.'),
       for (final e in staff) Builder(builder: (context) {
         final a = _account(e['id']);
         final manager = a != null && (a['isOwner'] == true || a['role'] != 'Personel');
@@ -119,7 +119,7 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
                   : a['activation'] != null ? '${a['username']} · PIN henüz belirlenmedi' : '${a['username']}',
                 style: TextStyle(fontSize: 12.5, color: a == null ? const Color(0xff8A6516) : NohutBrand.muted)),
             ])),
-            if (manager) const Tooltip(message: 'Yönetici PIN’i Ayarlar › Kullanıcılar’dan değişir.',
+            if (manager) const Tooltip(message: 'Yönetici PIN’i Personel › Hesaplar & Yetkiler’den değişir.',
               child: Text('Yönetici', style: TextStyle(color: NohutBrand.muted)))
             else if (a?['active'] != false)
               OutlinedButton(key: ValueKey('staff-qr-give-${e['id']}'), onPressed: () => _givePin(e, a),

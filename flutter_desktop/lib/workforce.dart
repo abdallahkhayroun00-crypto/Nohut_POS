@@ -128,9 +128,16 @@ Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
     required String actorName, bool manager = false, DateTime? now}) {
   final requestId = payload['requestId'];
   if (requestId is! String) throw const FormatException('İstek kimliği gerekli');
+  return store.command('wf_$requestId', payload, (s) =>
+      changePlan(s, payload, actorId: actorId, actorName: actorName, manager: manager, now: now));
+}
+
+/// The same change on a state in memory (Personel section on Windows).
+Json changePlan(Json s, Json payload, {required int? actorId,
+    required String actorName, bool manager = false, DateTime? now}) {
+  final requestId = payload['requestId'];
   final clock = (now ?? DateTime.now()).toUtc();
   final today = dayOf(istanbulNow(clock));
-  return store.command('wf_$requestId', payload, (s) {
     final targetId = payload['employeeId'] ?? actorId;
     if (targetId == null) throw const FormatException('Hesabınız bir personele bağlı değil');
     if (targetId != actorId && !manager) throw const FormatException('Yalnızca kendi vardiyanızı düzenleyebilirsiniz');
@@ -235,7 +242,6 @@ Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
       default:
         throw const FormatException('Vardiya işlemi geçersiz');
     }
-  });
 }
 
 /// Shared schedule: names and times only, never wages or notes of others.
@@ -267,8 +273,15 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
     required String actorName, DateTime? now}) {
   final requestId = payload['requestId'];
   if (requestId is! String) throw const FormatException('İstek kimliği gerekli');
+  return store.command('wf_$requestId', payload, (s) =>
+      changeWork(s, payload, actorId: actorId, actorName: actorName, now: now));
+}
+
+/// The same change on a state in memory (Personel section on Windows).
+Json changeWork(Json s, Json payload, {required int? actorId,
+    required String actorName, DateTime? now}) {
+  final requestId = payload['requestId'];
   final clock = (now ?? DateTime.now()).toUtc();
-  return store.command('wf_$requestId', payload, (s) {
     if (actorId == null) throw const FormatException('Hesabınız bir personele bağlı değil');
     final emp = _employee(s, actorId);
     final shifts = (s['shifts'] ??= <dynamic>[]) as List;
@@ -345,7 +358,6 @@ Json applyWorkCommand(PosStore store, Json payload, {required int? actorId,
       default:
         throw const FormatException('Mesai işlemi geçersiz');
     }
-  });
 }
 
 // ------------------------------------------------------- Weekly submission

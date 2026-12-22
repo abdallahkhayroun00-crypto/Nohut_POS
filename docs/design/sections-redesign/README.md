@@ -82,5 +82,18 @@ The owner asked on 2026-12-19 for each section's logic to be read before its des
 
 **What changed:** such tables showed "0,00 ₺". The plan tile and the open-order card now show the paid amount, and the status still says Ödendi.
 
+## 6. Finans & Raporlar (one section, 2026-12-22)
+
+- Logic: sales, minus the month's costs, leaves what is kept. The page opens with that line and a bar of where the money went; nothing is recalculated for the page.
+- Tabs: Özet, Satış Raporu, Günlük Malzeme, Sabit Giderler, Diğer Giderler. A line in Özet opens its own list; wages open Personel › Maaşlar.
+- "Kalan" stays out of the bar while a commission rate is missing.
+
+## 7. Personel (new section, 2026-12-22)
+
+- Everything about a person is here, not in Ayarlar or Finans: photo, Mesai, Vardiya, Maaş, details, account and phone access.
+- The week arrows reach old weeks. Their hours, plans and payments can be corrected; a correction asks for a reason and is audited.
+- Changes use the same rules as the phones (workforce.dart) and are tried on a copy first, so an error shows in the form.
+- Details (phone, IBAN, birthday, photo link) are saved in the cloud with the value that was read. If the person changed them meanwhile, nothing is overwritten.
+
 ## Checked, no change needed now
 Genel Bakış, Online Siparişler, Finans, Raporlar, Geri Bildirimler, Google İşletme Profili, Market Fiyat Takibi, Ayarlar. Finans, Raporlar, Geri Bildirimler and Google were redesigned and accepted in PR #138. Rendered with data by `test/visual/all_sections_data_render_test.dart`.

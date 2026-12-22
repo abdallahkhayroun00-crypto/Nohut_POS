@@ -10,10 +10,8 @@ import 'finance_logic.dart';
 import 'finance_pdf.dart';
 import 'market_prices.dart';
 import 'operations_ui.dart' show askFields, EditState;
-import 'payroll.dart' show payrollWeek;
-import 'workforce.dart' show istanbulDayOfInstant;
 import 'order_reporting.dart';
-import 'staff_stats.dart';
+import 'sales_reports.dart';
 import 'pos_logic.dart';
 
 /// Owner-facing operational finance UI. This is a local management estimate,
@@ -21,26 +19,27 @@ import 'pos_logic.dart';
 class FinancePanel extends StatefulWidget {
   const FinancePanel({
     super.key, required this.state, required this.edit, this.onlineWarning,
-    this.onOpenMarketTracking,
+    this.onOpenMarketTracking, this.onOpenPayroll, this.initialTab = 'Özet',
   });
   final Json state;
   final EditState edit;
   final String? onlineWarning;
   final VoidCallback? onOpenMarketTracking;
+  /// Wages live in Personel › Maaşlar; Finans shows their total and links.
+  final VoidCallback? onOpenPayroll;
+  final String initialTab;
 
   @override
   State<FinancePanel> createState() => _FinancePanelState();
 }
 
 class _FinancePanelState extends State<FinancePanel> {
-  String tab = 'Genel Bakış';
+  late String tab = widget.initialTab;
   String month = _today().substring(0, 7);
   String day = _today();
-  String week = weekStartOf(_today());
   bool _pdfBusy = false;
 
   static String _today() => istanbulDay(DateTime.now().toUtc());
-  static String _try(double value) => value.toStringAsFixed(2);
   static String _tl(int cents) => (cents / 100).toStringAsFixed(2);
   static String _quantity(int milli) {
     var text = (milli / 1000).toStringAsFixed(3);
@@ -84,11 +83,6 @@ class _FinancePanelState extends State<FinancePanel> {
   void _shiftDay(int delta) {
     final d = DateTime.parse(day).add(Duration(days: delta));
     setState(() => day = d.toIso8601String().substring(0, 10));
-  }
-
-  void _shiftWeek(int delta) {
-    final d = DateTime.parse(week).add(Duration(days: delta * 7));
-    setState(() => week = d.toIso8601String().substring(0, 10));
   }
 
   Future<void> _exportPdfReport() async {
@@ -1226,259 +1220,6 @@ class _FinancePanelState extends State<FinancePanel> {
     ));
   }
 
-  Future<void> _payrollForm([Json? current]) async {
-    final people = asMaps(widget.state['employees']);
-    if (people.isEmpty) {
-      _error('Ayarlar › Personel üzerinden çalışan ekleyin.');
-      return;
-    }
-    int selected = current?['employeeId'] is int ?
-      current!['employeeId'] as int : people.first['id'] as int;
-    final hours = TextEditingController(text: current == null ?
-      '0' : _try((current['workedMinutes'] as int) / 60));
-    final bonus = TextEditingController(text: current == null ?
-      '0' : _tl(current['bonusCents'] as int));
-    final advance = TextEditingController(text: current == null ?
-      '0' : _tl(current['advanceCents'] as int));
-    bool paid = current?['paid'] == true;
-    String? error;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, changeDialog) {
-          final employee = people.where((p) => p['id'] == selected).first;
-          final payType = (employee['payType'] ?? '').toString();
-          final rate = employee['payRateCents'];
-          final configured = rate is int && rate > 0 &&
-            ['Saatlik', 'Haftalık Sabit'].contains(payType);
-          final hourly = payType == 'Saatlik';
-          return AlertDialog(
-            title: Text('Haftalık Maaş · ' + week),
-            content: SizedBox(
-              width: 470,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    DropdownButtonFormField<int>(
-                      initialValue: selected,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Personel (Ayarlar bağlantısı)'),
-                      items: [
-                        for (final p in people)
-                          DropdownMenuItem(
-                            value: p['id'] as int,
-                            child: Text((p['name'] ?? '').toString())),
-                      ],
-                      onChanged: current != null ? null : (v) =>
-                        changeDialog(() => selected = v ?? selected),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(configured ?
-                      payType + ' · ' + formatTry(rate) :
-                      'Önce Ayarlar › Personel › Düzenle: Ücret girin.',
-                      style: TextStyle(
-                        color: configured ? NohutBrand.green : Colors.red,
-                        fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 12),
-                    if (hourly) ...[
-                      TextField(controller: hours,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
-                        decoration: const InputDecoration(
-                          labelText: 'Haftalık çalışma saati')),
-                      const SizedBox(height: 10),
-                    ],
-                    TextField(controller: bonus,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Prim / Ek ödeme (₺)')),
-                    const SizedBox(height: 10),
-                    TextField(controller: advance,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Önceden verilen avans (₺)',
-                        helperText: 'Avans giderden tekrar düşülmez; '
-                          'yalnızca kalan ödeme tutarını azaltır.')),
-                    const SizedBox(height: 10),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: paid,
-                      title: const Text('Maaş ödendi'),
-                      subtitle: const Text(
-                        'Yalnızca kayıt; banka/kasadan para çekmez.'),
-                      onChanged: current?['paid'] == true ? null : (v) =>
-                        changeDialog(() => paid = v ?? false),
-                    ),
-                    if (error != null)
-                      Text(error!, style: const TextStyle(color: Colors.red)),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Vazgeç')),
-              FilledButton(
-                key: const ValueKey('finance-payroll-save'),
-                onPressed: !configured ? null : () {
-                  try {
-                    final minutes = hourly ?
-                      (_decimal(hours.text, allowZero: true) * 60).round() : 0;
-                    final ok = widget.edit((state) => saveWeeklyPayroll(state,
-                      employeeId: selected,
-                      weekStart: week,
-                      workedMinutes: minutes,
-                      bonusCents: _price(bonus.text, allowZero: true),
-                      advanceCents: _price(advance.text, allowZero: true),
-                      paid: paid));
-                    if (ok) Navigator.pop(dialogContext);
-                  } on FormatException catch (e) {
-                    changeDialog(() => error = e.message);
-                  }
-                },
-                child: const Text('Kaydet'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    hours.dispose(); bonus.dispose(); advance.dispose();
-  }
-
-  /// Payroll ledger (same math as the phones: payrollWeek): earned, paid,
-  /// remaining and status per person for the selected week.
-  static Color _payStatusColor(String status) => switch (status) {
-    'Ödendi' => Ledger.credit,
-    'Kısmen Ödendi' => Ledger.amber,
-    'Ödenmedi' => Ledger.debit,
-    _ => Ledger.muted,
-  };
-
-  Widget _ledger(List<Json> rows) {
-    if (rows.isEmpty) return const SizedBox.shrink();
-    String money(Object? c) => c is int ? formatTry(c) : '—';
-    return LedgerTable(
-      key: const ValueKey('payroll-ledger'),
-      columns: const [
-        LedgerColumn('Maaş Defteri · Personel', flex: 3),
-        LedgerColumn('Saat', flex: 1, end: true),
-        LedgerColumn('Kazanılan', flex: 2, end: true),
-        LedgerColumn('Ödenen', flex: 2, end: true),
-        LedgerColumn('Kalan', flex: 2, end: true),
-        LedgerColumn('Durum', flex: 2),
-      ],
-      rows: [
-        for (final r in rows) [
-          Row(children: [StaffFace('${r['name']}', size: 26), Expanded(child: ledgerCell('${r['name']}', strong: true))]),
-          ledgerCell(r['minutes'] is int && (r['minutes'] as int) > 0
-            ? _quantity((r['minutes'] as int) * 1000 ~/ 60) + ' sa' : '—',
-            figure: true),
-          ledgerCell(money(r['earnedCents']), figure: true),
-          ledgerCell(money(r['paidCents']), figure: true),
-          ledgerCell(money(r['remainingCents']), figure: true,
-            color: (r['remainingCents'] is int && (r['remainingCents'] as int) > 0)
-              ? Ledger.debit : null),
-          LedgerStatus('${r['financialStatus']}',
-            _payStatusColor('${r['financialStatus']}')),
-        ],
-      ],
-    );
-  }
-
-  Widget _payroll() {
-    final list = financeRows(widget.state, 'weeklyPayroll')
-      .where((p) => p['weekStart'] == week)
-      .toList();
-    final rows = payrollWeek(widget.state, week, today: istanbulDayOfInstant(DateTime.now()));
-    final ledgerEarned = rows
-      .where((r) => r['legacy'] != true && r['earnedCents'] is int)
-      .fold<int>(0, (v, r) => v + (r['earnedCents'] as int));
-    final total = list.fold<int>(0, (v, p) => v + (p['grossCents'] as int)) + ledgerEarned;
-    final paid = rows.fold<int>(0, (v, r) =>
-      v + (r['paidCents'] is int ? r['paidCents'] as int : 0));
-    final remaining = rows.fold<int>(0, (v, r) =>
-      v + (r['remainingCents'] is int ? r['remainingCents'] as int : 0));
-    final unknown = rows.where((r) => r['financialStatus'] == 'Ücret belirlenmedi').length;
-    final end = weekEndOf(week);
-    return LedgerSheet(child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _heading('Haftalık Personel Maaşları', kicker: 'Haftalık defter',
-          action: FilledButton.icon(
-            key: const ValueKey('finance-new-payroll'),
-            onPressed: () => _payrollForm(),
-            icon: const Icon(Icons.add),
-            label: const Text('Haftalık Maaş Ekle'))),
-        Row(children: [
-          LedgerStepper(label: week + ' – ' + end, size: 19,
-            prevTip: 'Önceki hafta', nextTip: 'Sonraki hafta',
-            onPrev: () => _shiftWeek(-1), onNext: () => _shiftWeek(1)),
-        ]),
-        const SizedBox(height: 16),
-        LedgerFigures([
-          LedgerFigure('Haftalık hak ediş', formatTry(total),
-            foot: unknown > 0 ? '$unknown kişide ücret belirlenmedi' : null),
-          LedgerFigure('Ödenen', formatTry(paid), color: Ledger.credit),
-          LedgerFigure('Kalan', formatTry(remaining),
-            color: remaining > 0 ? Ledger.debit : Ledger.ink),
-        ]),
-        const SizedBox(height: 22),
-        _ledger(rows),
-        if (list.isEmpty && rows.isEmpty)
-          LedgerTable(columns: const [LedgerColumn('Maaş Defteri')], rows: const [],
-            empty: 'Bu hafta için maaş kaydı yok.'),
-        if (list.isNotEmpty) ...[
-          const SizedBox(height: 22),
-          const Text('ELLE GİRİLEN HAFTALIK KAYITLAR', style: Ledger.caps),
-          const SizedBox(height: 4),
-        ],
-        for (final p in list)
-          LedgerLine(
-            leading: StaffFace('${p['employeeName'] ?? ''}', size: 30, gap: 0),
-            label: (p['employeeName'] ?? '').toString(),
-            note: (p['payType'] ?? '').toString() +
-              ' · ' + formatTry(p['rateCents'] as int) +
-              (p['payType'] == 'Saatlik' ?
-                ' × ' + _quantity((p['workedMinutes'] as int) * 1000 ~/ 60) +
-                  ' saat' : '') +
-              ' · Prim: ' + formatTry(p['bonusCents'] as int) +
-              ' · Avans: ' + formatTry(p['advanceCents'] as int) +
-              ' · Kalan ödeme: ' + formatTry(p['payableCents'] as int) +
-              (p['paid'] == true ? ' · Ödendi' : ' · Ödenmedi'),
-            amount: formatTry(p['grossCents'] as int),
-            trailing: p['paid'] == true ? const SizedBox(width: 40) :
-              PopupMenuButton<String>(
-                tooltip: 'Maaş işlemleri',
-                onSelected: (action) {
-                  if (action == 'edit') {
-                    _payrollForm(p);
-                  } else {
-                    widget.edit((s) => markWeeklyPayrollPaid(
-                      s, p['employeeId'] as int, week));
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Düzenle')),
-                  PopupMenuItem(value: 'paid',
-                    child: Text('Ödendi Olarak İşaretle')),
-                ],
-              ),
-          ),
-        const SizedBox(height: 18),
-        _notice('Maaş oranları Ayarlar › Personel kaydından gelir. '
-          'Saatler otomatik tahmin edilmez. Haftalık gider, '
-          'haftanın bittiği ayda bir kez sayılır. SGK ayrı aylık giderdir.'),
-      ],
-    ));
-  }
-
   Future<void> _fixedForm([Json? old]) async {
     final answers = await askFields(context,
       old == null ? 'Aylık Sabit Gider Ekle' : 'Sabit Gider Düzenle',
@@ -1825,28 +1566,15 @@ class _FinancePanelState extends State<FinancePanel> {
     final platforms = financePlatformFigures(widget.state, month);
     final total = report.totalExpensesCents;
     final estimate = report.estimateCents;
-    final breakdown = <(String, int)>[
-      ('Günlük Malzeme', report.materialsCents),
-      ('Haftalık Maaşlar', report.payrollCents),
-      ('Aylık Sabit Giderler', report.fixedCents),
-      ('Diğer Giderler', report.otherCents),
+    void open(String name) => setState(() => tab = name);
+    final breakdown = <(String, int, VoidCallback?)>[
+      ('Günlük Malzeme', report.materialsCents, () => open('Günlük Malzeme')),
+      ('Haftalık Maaşlar', report.payrollCents, widget.onOpenPayroll),
+      ('Aylık Sabit Giderler', report.fixedCents, () => open('Sabit Giderler')),
+      ('Diğer Giderler', report.otherCents, () => open('Diğer Giderler')),
     ];
     final estimateColor = estimate == null ? Ledger.muted
       : estimate < 0 ? Ledger.debit : Ledger.credit;
-    final figures = LedgerSheet(child: LedgerFigures([
-      LedgerFigure('Yerel Tahsilat (Masa / Gel-Al)',
-        formatTry(report.localReceiptsCents), foot: 'Gerçek ödemeler'),
-      LedgerFigure('Online Tahmini Net', formatTry(report.onlineKnownNetCents),
-        foot: report.missingOnlineRate
-          ? formatTry(report.onlineUnpricedGrossCents) + ' brüt oransız'
-          : 'Platform kesintisi sonrası'),
-      LedgerFigure('Toplam Gider', formatTry(total), color: Ledger.debit,
-        foot: 'Malzeme · maaş · sabit · diğer'),
-      LedgerFigure('Tahmini Faaliyet Farkı',
-        estimate == null ? '—' : formatTry(estimate),
-        color: estimateColor, emphasis: true,
-        foot: estimate == null ? 'Komisyon oranı eksik' : 'Yasal kâr değildir'),
-    ]));
     final statement = LedgerSheet(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
       child: Column(
@@ -1864,9 +1592,13 @@ class _FinancePanelState extends State<FinancePanel> {
           const SizedBox(height: 14),
           _group('Gider'),
           for (final item in breakdown)
-            LedgerLine(indent: 14, label: item.$1,
-              share: total > 0 ? item.$2 / total : 0,
-              amount: formatTry(item.$2)),
+            InkWell(
+              key: ValueKey('finance-line-${item.$1}'),
+              onTap: item.$3,
+              child: LedgerLine(indent: 14, label: item.$1,
+                share: total > 0 ? item.$2 / total : 0,
+                amount: formatTry(item.$2),
+                trailing: const Icon(Icons.chevron_right, size: 17, color: Ledger.muted))),
           LedgerLine(label: 'Toplam gider', strong: true, rule: false,
             amount: formatTry(total), amountColor: Ledger.debit),
           const SizedBox(height: 8),
@@ -1905,7 +1637,7 @@ class _FinancePanelState extends State<FinancePanel> {
           _notice('Bazı online siparişlerin komisyon oranı bilinmiyor: ' +
             formatTry(report.onlineUnpricedGrossCents) +
             ' brüt. Tahmini faaliyet farkı bilinçli olarak gizlendi. '
-            'Raporlar › Genel Bakış üzerinden oranları girin.',
+            'Satış Raporu › Genel Bakış üzerinden oranları girin.',
             color: Ledger.debit, title: 'Komisyon oranı eksik'),
           const SizedBox(height: 16),
         ],
@@ -1927,8 +1659,6 @@ class _FinancePanelState extends State<FinancePanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        figures,
-        const SizedBox(height: 18),
         LayoutBuilder(builder: (context, box) => box.maxWidth >= 980
           ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(flex: 7, child: statement),
@@ -1944,9 +1674,91 @@ class _FinancePanelState extends State<FinancePanel> {
   }
 
   static const _tabs = [
-    'Genel Bakış', 'Günlük Malzeme',
-    'Haftalık Maaşlar', 'Sabit Giderler', 'Diğer Giderler',
+    'Özet', 'Satış Raporu', 'Günlük Malzeme', 'Sabit Giderler', 'Diğer Giderler',
   ];
+
+  /// Where the money went, in the order the page explains it. Checked with
+  /// the colour-blind validator; every part also has its name and amount.
+  static const _parts = [
+    ('Malzeme', Color(0xffA8432A)), ('Maaşlar', Color(0xffD9A02E)),
+    ('Sabit gider', Color(0xff2A6295)), ('Diğer gider', Color(0xffCF7BA8)),
+    ('Kalan', Color(0xff1E7A4C)),
+  ];
+
+  /// The whole section in one line: Satış − Gider = Kalan, then every 100 ₺
+  /// of sales split into what it paid for. Stays on top of every tab.
+  Widget _flow() {
+    final r = financeMonthSummary(widget.state, month);
+    final online = financePlatformFigures(widget.state, month)
+        .fold<int>(0, (n, p) => n + (p.netCents ?? 0));
+    final income = r.knownIncomeCents, spent = r.totalExpensesCents;
+    final left = r.estimateCents;
+    Widget term(String key, String label, String value, String foot,
+        {Color color = Ledger.ink, double size = 30, VoidCallback? onTap}) => InkWell(
+      key: ValueKey('finance-flow-$key'),
+      onTap: onTap,
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: Ledger.caps),
+          const SizedBox(height: 7),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(value, style: Ledger.figure(size, color: color))),
+          const SizedBox(height: 5),
+          Text(foot, style: Ledger.small, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ])));
+    Widget sign(String text) => SizedBox(width: 54, child: Padding(padding: const EdgeInsets.only(bottom: 20),
+      child: Text(text, textAlign: TextAlign.center, style: Ledger.title(32).copyWith(color: Ledger.kicker))));
+    final sales = term('sales', 'SATIŞ', formatTry(income),
+      'Masa / Gel-Al ${formatTry(r.localReceiptsCents)} · Online net ${formatTry(online)}',
+      onTap: () => setState(() => tab = 'Satış Raporu'));
+    final cost = term('cost', 'GİDER', formatTry(spent),
+      'Malzeme · maaş · sabit · diğer', color: Ledger.debit,
+      onTap: () => setState(() => tab = 'Özet'));
+    final rest = term('left', 'KALAN (TAHMİNİ)', left == null ? '—' : formatTry(left),
+      left == null ? 'Komisyon oranı eksik; oranı girince hesaplanır'
+        : left < 0 ? 'Bu ay gider satıştan fazla' : 'Yasal kâr değildir',
+      size: 36, color: left == null ? Ledger.muted : left < 0 ? Ledger.debit : Ledger.credit,
+      onTap: () => setState(() => tab = 'Özet'));
+    final amounts = [r.materialsCents, r.payrollCents, r.fixedCents, r.otherCents,
+      left != null && left > 0 ? left : 0];
+    final whole = amounts.fold<int>(0, (a, b) => a + b);
+    String share(int cents) => income <= 0 ? '' : ' · ${(cents * 100 / income).toStringAsFixed(1).replaceAll('.', ',')} ₺';
+    return LedgerSheet(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      LayoutBuilder(builder: (context, box) => box.maxWidth >= 760
+        ? Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(flex: 5, child: sales), sign('−'),
+            Expanded(flex: 4, child: cost), sign('='),
+            Expanded(flex: 5, child: rest),
+          ])
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            sales, const Divider(), cost, const Divider(), rest])),
+      if (whole > 0) ...[
+        const SizedBox(height: 18),
+        Text(income <= 0 ? 'Bu ay satış yok; giderlerin dağılımı'
+          : left == null ? 'Komisyon oranı eksik; şimdilik yalnız giderlerin dağılımı'
+          : income >= spent ? 'Satışın her 100 ₺’si nereye gitti'
+          : 'Giderlerin dağılımı · satış, giderin %${(income * 100 / spent).round()} kadarını karşılıyor',
+          style: Ledger.small),
+        const SizedBox(height: 8),
+        SizedBox(height: 14, child: Row(children: [
+          for (final (i, cents) in amounts.indexed)
+            if (cents > 0) Expanded(flex: (cents * 1000 / whole).ceil(), child: Tooltip(
+              message: '${_parts[i].$1}: ${formatTry(cents)}',
+              child: Container(margin: const EdgeInsets.only(right: 2), color: _parts[i].$2))),
+        ])),
+        const SizedBox(height: 9),
+        Wrap(spacing: 22, runSpacing: 6, children: [
+          for (final (i, cents) in amounts.indexed)
+            if (cents > 0) Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 9, height: 9, color: _parts[i].$2),
+              const SizedBox(width: 7),
+              Text('${_parts[i].$1}${left != null && income >= spent ? share(cents) : ' · ${formatTry(cents)}'}',
+                style: Ledger.small.copyWith(color: Ledger.ink)),
+            ]),
+        ]),
+      ],
+    ]));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1962,8 +1774,7 @@ class _FinancePanelState extends State<FinancePanel> {
               children: [
                 const Padding(
                   padding: EdgeInsets.only(left: 6),
-                  child: Text('FİNANS DEFTERİ · GÜNLÜK ALIMLAR · HAFTALIK '
-                    'MAAŞLAR · AYLIK GİDERLER', style: Ledger.caps,
+                  child: Text('FİNANS & RAPORLAR · AYLIK DEFTER', style: Ledger.caps,
                     maxLines: 1, overflow: TextOverflow.ellipsis)),
                 const SizedBox(height: 2),
                 Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1995,13 +1806,17 @@ class _FinancePanelState extends State<FinancePanel> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        _flow(),
+        const SizedBox(height: 10),
         LedgerTabs(tabs: _tabs, selected: tab, keyPrefix: 'finance-tab-',
           onSelect: (name) => setState(() => tab = name)),
         const SizedBox(height: 20),
-        if (tab == 'Genel Bakış') _overview(),
+        if (tab == 'Özet') _overview(),
+        if (tab == 'Satış Raporu') SalesReports(
+          key: ValueKey('finance-sales-$month'), month: month,
+          state: widget.state, edit: widget.edit, onlineWarning: widget.onlineWarning),
         if (tab == 'Günlük Malzeme') _materials(),
-        if (tab == 'Haftalık Maaşlar') _payroll(),
         if (tab == 'Sabit Giderler') _fixed(),
         if (tab == 'Diğer Giderler') _other(),
       ],

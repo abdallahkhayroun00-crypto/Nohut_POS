@@ -19,7 +19,8 @@ void main() {
       await helpers.click(t, 'Ödeme Bekleyen');
       expect(find.text('Kasayı Aç'), findsNothing);
       expect(find.text('Kasayı Kapat'), findsNothing);
-      await helpers.click(t, 'Raporlar');
+      await helpers.click(t, 'Finans & Raporlar');
+      await helpers.click(t, 'Satış Raporu');
       for (final tab in [
         'Satışlar',
         'Ürünler',
@@ -50,7 +51,7 @@ void main() {
         'Yazıcı & Fiş',
         'Entegrasyonlar',
         'Yedekleme & Geri Yükleme',
-        'Kullanıcılar & Güvenlik',
+        'Güvenlik',
         'Genel Bakış',
       ]) {
         await helpers.click(t, tab);

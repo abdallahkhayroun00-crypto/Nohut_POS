@@ -15,17 +15,15 @@ const sections = <(String, String)>[
   ('google', 'Google İşletme Profili'),
   ('qr-menu', 'QR Menü Yönetimi'),
   ('acik-hesap', 'Açık Hesaplar'),
-  ('raporlar', 'Raporlar'),
-  ('finans', 'Finans'),
+  ('finans', 'Finans & Raporlar'),
+  ('personel', 'Personel'),
   ('market', 'Market Fiyat Takibi'),
   ('ayarlar', 'Ayarlar'),
 ];
 
 /// Ayarlar pages, reached from its own navigation.
 const settingsPages = <(String, String)>[
-  ('personel', 'Personel'),
-  ('kullanicilar', 'Kullanıcılar & Güvenlik'),
-  ('telefon', 'Telefon Bağlantısı'),
+  ('guvenlik', 'Güvenlik'),
   ('yazici', 'Yazıcı & Fiş'),
   ('bildirim', 'Bildirimler & Sesler'),
   ('entegrasyon', 'Entegrasyonlar'),
@@ -84,19 +82,18 @@ void main() {
     });
   }
 
-  // Windows Mesai and Maaş live in Finans, as tabs.
   for (final (name, size) in [
     ('1536', const Size(1536, 864)),
     ('1280', const Size(1280, 720)),
   ]) {
     testWidgets('every Finans tab renders at $name', (t) async {
       await mount(t, size);
-      await t.tap(find.text('Finans').first);
+      await t.tap(find.text('Finans & Raporlar').first);
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 250));
       }
       for (final (key, label) in const [
-        ('maas', 'Haftalık Maaşlar'),
+        ('satis', 'Satış Raporu'),
         ('malzeme', 'Günlük Malzeme'),
         ('sabit', 'Sabit Giderler'),
         ('diger', 'Diğer Giderler'),
