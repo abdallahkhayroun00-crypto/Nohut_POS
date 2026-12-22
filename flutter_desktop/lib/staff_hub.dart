@@ -8,6 +8,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'daily_tasks.dart';
 import 'package:flutter/services.dart';
 import 'package:nohut_core/photo_crop.dart';
 import 'package:nohut_core/work_stats.dart';
@@ -747,7 +748,7 @@ class _StaffHubState extends State<StaffHub> {
       ),
       const SizedBox(height: 8),
       LedgerTabs(keyPrefix: 'staff-tab-', selected: tab, tabs: [
-        'Ekip', 'Haftalık Çizelge', 'Maaşlar',
+        'Ekip', 'Haftalık Çizelge', 'Maaşlar', 'Görevler',
         if (widget.accounts != null) 'Hesaplar & Yetkiler',
         if (widget.connection != null) 'Telefon Bağlantısı',
       ], onSelect: (t) => setState(() => tab = t)),
@@ -761,6 +762,7 @@ class _StaffHubState extends State<StaffHub> {
       ],
       if (tab == 'Maaşlar') PayrollPanel(state: widget.state, edit: widget.edit, week: week, onPay: (id) => setState(() {
         person = id; personTab = 'Maaş'; tab = 'Ekip'; })),
+      if (tab == 'Görevler') DailyTasksPanel(state: widget.state, edit: widget.edit, now: widget.now),
       if (tab == 'Hesaplar & Yetkiler') widget.accounts!(null),
       if (tab == 'Telefon Bağlantısı') widget.connection!,
     ]);

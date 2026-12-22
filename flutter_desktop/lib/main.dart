@@ -71,6 +71,9 @@ import 'service_watch.dart';
 import 'pos_logic.dart';
 import 'campaign_menu.dart';
 import 'pos_store.dart';
+import 'products_section.dart';
+import 'sold_out_today.dart';
+import 'stock.dart';
 import 'pos_update.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
@@ -376,6 +379,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ('all-orders', Icons.receipt_long_outlined, 'Tüm Siparişler'),
           // Owner 2026-12-22: everything about the staff, out of Ayarlar.
           ('staff', Icons.groups_2_outlined, 'Personel'),
+          // Owner 2026-12-22: best sellers of every channel, weak products, stock.
+          ('products', Icons.inventory_2_outlined, 'Ürünler & Stok'),
         ],
       ],
   ];
@@ -518,6 +523,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       if (_runsServices) _warnWaiting();
+      if (_runsServices) _warnStock();
       if (_runsServices && _updater.ready) _autoUpdate();
       setState(() {});
     });
@@ -820,6 +826,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final WindowsToasts _toasts = WindowsToasts(onOpen: (category) {
     if (!mounted || Navigator.of(context).canPop()) return; // An open window stays.
     if (category == 'google') { _switch('google'); return; }
+    if (category == 'stock') { _openStock(); return; }
     if (category == 'update') { _updater.show(true); return; }
     if (notificationCategories.containsKey(category)) _openNotification(category);
   });
@@ -1277,6 +1284,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       }
       if (next == 'reports') next = 'finance';
       if (page == 'staff' && next != 'staff') _staffTab = 'Ekip';
+      _productsTab = 'En Çok Satan';
       _financeTab = 'Özet';
       _settingsTab = 'Genel';
       page = next;
@@ -1430,6 +1438,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final request = await showDialog<OrderRequest>(
       context: context,
       builder: (ctx) => _OrderComposer(
+        soldOut: soldOutToday(store.read().data),
+        onSoldOut: !_authoritative ? null : (context) async {
+          final data = store.read().data;
+          await showSoldOutToday(context, products: orderingProducts({...data, 'qrCampaigns': const []}),
+            selected: soldOutToday(data), change: (id, out) => _edit((s) => setSoldOutToday(s, id, out)));
+          return soldOutToday(store.read().data);
+        },
         products: menu,
         customers: savedCustomers(store.read().data),
         employees: asMaps(store.read().data['employees'])
@@ -2451,6 +2466,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     ),
                   ),
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
+                  if (_low.isNotEmpty && !_lowHidden && page != 'products') Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                    child: NohutNote([for (final i in _low.take(6)) '${i.name}: ${stockAmount(i.left, i.unit)}'].join(' · '),
+                      key: const ValueKey('low-stock-note'), title: _low.length == 1 ? 'Malzeme azaldı' : '${_low.length} malzeme azaldı',
+                      tone: NoticeTone.warning, actions: [
+                        TextButton(onPressed: () => setState(() => _lowHidden = true), child: const Text('Gizle')),
+                        FilledButton(onPressed: _openStock, child: const Text('Stoku Aç')),
+                      ])),
                   ServiceWatchBanner(items: _watch.visible(data, DateTime.now()),
                     onOpen: _openWatched,
                     onHide: (i) => setState(() => _watch.hide(i)),
@@ -2597,12 +2620,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ),
         ),
         Expanded(
-          child: ListView(
+          child: LayoutBuilder(builder: (context, box) {
+            // Every section stays in sight, also on a low screen.
+            final each = (box.maxHeight / sections.length).clamp(37.0, 52.0), gap = each < 46 ? 1.0 : 4.0;
+            return ListView(
             padding: const EdgeInsets.symmetric(horizontal: 9),
             children: [
               for (final item in sections)
                 Padding(
-                  padding: EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height < 800 ? 1 : 4),
+                  padding: EdgeInsets.only(bottom: gap),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -2611,7 +2637,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         horizontal: condensed ? 15 : 12,
                       ),
                       dense: true,
-                      minTileHeight: MediaQuery.sizeOf(context).height < 800 ? 44 : 48,
+                      minTileHeight: each - gap,
                       minVerticalPadding: 4,
                       hoverColor: const Color(0x223EB879),
                       minLeadingWidth: 24,
@@ -2629,6 +2655,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           ? null
                           : Text(
                               item.$3,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: page == item.$1
@@ -2653,7 +2681,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   ),
                 ),
             ],
-          ),
+          ); }),
         ),
         if (!condensed && MediaQuery.sizeOf(context).height >= 800)
           const Padding(
@@ -2803,6 +2831,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
       case 'staff':
         return _staff(db);
+      case 'products':
+        return ProductsSection(key: ValueKey('products-$_productsTab'), initialTab: _productsTab, state: db, edit: _edit);
       case 'settings':
         return _settings(db);
       default:
@@ -4028,6 +4058,31 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     'backup' => _openSettings('Yedekleme'),
     _ => _switch('tables'),
   };
+
+  String _productsTab = 'En Çok Satan';
+  void _openStock() {
+    _switch('products');
+    setState(() => _productsTab = 'Stok');
+  }
+
+  /// Ingredients at or below their warning amount, looked at every few
+  /// minutes; each one is told once until it is filled up again.
+  List<StockItem> _low = const [];
+  final _lowTold = <int>{};
+  DateTime? _stockAt;
+  bool _lowHidden = false;
+  void _warnStock() {
+    final now = DateTime.now(), data = store.read().data;
+    if (data['stock'] == null || _stockAt != null && now.difference(_stockAt!) < const Duration(minutes: 3)) return;
+    _stockAt = now;
+    _low = lowStock(data);
+    _lowTold.retainWhere((id) => _low.any((i) => i.id == id));
+    final fresh = [for (final i in _low) if (_lowTold.add(i.id)) i];
+    if (fresh.isEmpty) return;
+    _lowHidden = false;
+    _windowsToast(title: fresh.length == 1 ? '${fresh.first.name} azaldı' : '${fresh.length} malzeme azaldı',
+      body: [for (final i in fresh.take(5)) '${i.name}: ${stockAmount(i.left, i.unit)} kaldı'].join('\n'), open: 'stock', tag: 'stock');
+  }
 
   String _financeTab = 'Özet';
   void _openFinance(String tab) {

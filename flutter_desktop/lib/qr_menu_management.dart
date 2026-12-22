@@ -19,6 +19,7 @@ import 'pos_store.dart';
 import 'qr_menu_draft.dart';
 import 'qr_menu_reader.dart';
 import 'qr_menu_sync.dart';
+import 'bulk_price.dart';
 import 'qr_menu_preview.dart';
 import 'qr_image_crops.dart';
 import 'qr_publish_transport.dart';
@@ -578,6 +579,20 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     rows[index]=copyJson(original);
     updated();
   }
+  /// Many prices at once, into the draft (owner 2026-12-22).
+  Future<void> bulkPrice()async{
+    final rows=(menu?['products'] as List?)?.whereType<Map>().toList()??const [];
+    final next=await askBulkPrice(context,
+      products:[for(final p in rows)if(p['id']!=null)
+        (id:p['id'] as Object,name:tr(Map<String,dynamic>.from(p),'name'),category:'${p['category']}',price:p['price'] as num?)],
+      categories:[for(final c in asMaps(menu?['categories']))if(c['id']!='all')('${c['id']}',tr(c,'name'))]);
+    if(next==null||next.isEmpty||!mounted||!canEdit)return;
+    for(final p in (menu!['products'] as List).whereType<Map>()){
+      if(next[p['id']] case final price?)p['price']=price;
+    }
+    updated();
+  }
+
   void updated(){
     if(!mounted)return;
     setState((){});
@@ -1565,13 +1580,17 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
             final add=FilledButton.tonalIcon(key:const ValueKey('qr-new-product'),
               onPressed:canEdit?()=>productEditor():null,
               icon:const Icon(Icons.add),label:const Text('Yeni Ürün'));
-            return c.maxWidth<640
+            final bulk=OutlinedButton.icon(key:const ValueKey('qr-bulk-price'),
+              onPressed:canEdit?bulkPrice:null,
+              icon:const Icon(Icons.price_change_outlined,size:18),label:const Text('Toplu Fiyat'));
+            return c.maxWidth<820
               ?Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 searchBox,const SizedBox(height:8),
-                Row(children:[Expanded(child:filter),add]),
+                Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,
+                  children:[filter,bulk,add]),
               ])
               :Row(children:[Expanded(child:searchBox),const SizedBox(width:12),
-                filter,const SizedBox(width:12),add]);
+                filter,const SizedBox(width:12),bulk,const SizedBox(width:8),add]);
           }),
           const SizedBox(height:10),
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[

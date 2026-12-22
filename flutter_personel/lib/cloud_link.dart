@@ -356,8 +356,8 @@ class CloudLink {
     // catalogue; owner 2026-12-22 "kampanyalar not shown").
     final known = {for (final p in s['localMenu'] as List) if (p is Map) p['id']}, now = DateTime.now().toUtc();
     s['localMenu'] = bestSellersFirst([
-      for (final p in s['localMenu'] as List) if (p is Map) Map<String, dynamic>.from(p),
-      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now)) p], _bestSellers);
+      for (final p in s['localMenu'] as List) if (p is Map && _onSale(p)) Map<String, dynamic>.from(p),
+      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now) && _onSale(p)) p], _bestSellers);
     // What is in each dish: from Nohut POS, the cloud menu has names only.
     for (final p in s['localMenu'] as List) {
       final text = _descriptions['${p['id']}'];
@@ -386,6 +386,10 @@ class CloudLink {
   final _posLists = <String, List<Json>>{};
   final _posReported = <String>{};
   List<int> _bestSellers = const [];
+  /// "Bugün tükendi" in Nohut POS: hidden here until tomorrow.
+  Set<int> _soldOut = const {};
+  bool _onSale(Map p) => !_soldOut.contains(p['id']) &&
+      !(p['components'] is List && (p['components'] as List).any((c) => c is Map && _soldOut.contains(c['productId'])));
   Map _descriptions = const {};
   final _posListAt = <String, DateTime>{};
 
@@ -400,6 +404,7 @@ class CloudLink {
         final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
         if (kind == 'ordering_menu' && r['payload'] is Map) {
           _bestSellers = _ids((r['payload'] as Map)['popular']);
+          _soldOut = _ids((r['payload'] as Map)['soldOut']).toSet();
           if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
         }
         r['status'] == 'ok' ? _posReported.add(kind) : _posReported.remove(kind);

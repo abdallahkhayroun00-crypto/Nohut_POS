@@ -12,7 +12,7 @@ import 'package:nohut_falafel_desktop/order_reporting.dart';
 
 void main() {
   testWidgets(
-    'fourteen branded destinations include reservations, finance, staff, QR management, platforms, orders and reviews',
+    'fifteen branded destinations include reservations, finance, staff, products, QR management, platforms, orders and reviews',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('nohut-brand-');
       final file = '${dir.path}/db';
@@ -79,7 +79,7 @@ void main() {
               w.key is ValueKey<String> &&
               (w.key as ValueKey<String>).value.startsWith('navigation-'),
         ),
-        findsNWidgets(14),
+        findsNWidgets(15),
       );
       expect(find.byKey(const ValueKey('navigation-reservations')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-all-orders')), findsOneWidget);
