@@ -51,7 +51,7 @@ void main() {
   tearDown(() { if (dir.existsSync()) dir.deleteSync(recursive: true); });
 
   PosUpdater updater(FakeSource source, {List<String>? steps, String? Function()? busy, int current = 10}) => PosUpdater(
-    current: current, source: source, folder: Directory('${dir.path}/u'), busy: busy ?? () => null,
+    current: current, source: source, folder: Directory('${dir.path}/u'), busy: busy ?? () => null, pause: const Duration(milliseconds: 5),
     copyData: (b) async => steps?.add('copy $b'), launch: (f) async => steps?.add('launch ${f.lengthSync()}'),
     skipped: () => skippedBuild, onSkip: (b) => skippedBuild = b,
     onFound: (r) => steps?.add('found ${r.build}'));
@@ -86,10 +86,22 @@ void main() {
     expect(File('${dir.path}/u/$posSetupName').existsSync(), isFalse);
 
     final source = FakeSource([release(12)]);
-    final busy = updater(source, steps: steps, busy: () => 'Fiş yazdırılıyor.');
+    // A slip is printing: it waits, then goes on; "not now" ends the wait.
+    String? work = 'Fiş yazdırılıyor.';
+    final waits = <String>[];
+    final busy = updater(source, steps: waits, busy: () => work);
     await busy.check();
-    expect(await busy.install(), isFalse);
-    expect(source.downloads, 0);
+    final going = busy.install();
+    while (busy.phase != PosUpdatePhase.waiting) { await Future<void>.delayed(const Duration(milliseconds: 5)); }
+    expect(waits, ['found 12']);
+    busy.choose(UpdateChoice.later);
+    expect(await going, isFalse);
+    expect(busy.phase, PosUpdatePhase.idle);
+    final again = busy.install();
+    while (busy.phase != PosUpdatePhase.waiting) { await Future<void>.delayed(const Duration(milliseconds: 5)); }
+    work = null;
+    expect(await again, isTrue);
+    expect(waits.last, startsWith('launch'));
 
     final offline = updater(FakeSource([], fail: const SocketException('x')));
     await offline.check();
@@ -172,57 +184,70 @@ void main() {
     final u = updater(FakeSource([release(12)]));
     await tester.runAsync(u.check);
     late BuildContext page;
-    await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(theme: NohutBrand.theme(), home: Scaffold(
+    var worked = 0;
+    await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(debugShowCheckedModeBanner: false, theme: NohutBrand.theme(), home: Scaffold(
+      floatingActionButton: PosUpdateCard(updater: u),
       body: Builder(builder: (c) { page = c; return Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-        PosUpdateChip(updater: u), PosUpdateSetting(updater: u, onAuto: (_) {}, onAutoDownload: (_) {})])); })))));
-    UpdateChoice? answer;
-    askAutoUpdate(page, u.available!, seconds: 5).then((v) => answer = v);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('4'), findsOneWidget);
-    await shot('update-countdown');
-    await tester.tap(find.byKey(const ValueKey('auto-update-later')));
+        PosUpdateChip(updater: u), PosUpdateSetting(updater: u, onAuto: (_) {}, onAutoDownload: (_) {}),
+        FilledButton(onPressed: () => worked++, child: const Text('Sipariş'))])); })))));
+    Finder key(String k) => find.byKey(ValueKey(k));
+    expect(key('pos-update-card'), findsNothing);
+    await tester.tap(key('pos-update-chip'));
     await tester.pumpAndSettle();
-    expect(answer, UpdateChoice.later);
-    askAutoUpdate(page, u.available!, seconds: 3).then((v) => answer = v);
-    for (var i = 0; i < 6; i++) { await tester.pump(const Duration(seconds: 1)); }
-    expect(answer, UpdateChoice.install);
-    await tester.pumpAndSettle();
+    await shot('update-offer');
+    // The page behind it still works.
+    await tester.tap(find.text('Sipariş'));
+    expect(worked, 1);
 
-    // Download only: the window stays, then offers to install.
-    showPosUpdate(page, u);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('pos-update-download')));
+    await tester.tap(key('pos-update-download'));
     for (var i = 0; i < 40 && !u.ready; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    expect(u.ready, isTrue);
-    expect(find.text('Şimdi Kur'), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey('update-more')));
+    expect(key('pos-update-install'), findsOneWidget);
+    await tester.tap(key('pos-update-hide'));
     await tester.pumpAndSettle();
-    await shot('update-offer');
-    await tester.tap(find.byKey(const ValueKey('update-skip')));
+    expect(key('pos-update-card'), findsNothing);
+
+    // The countdown: put off by work, by the button; at zero it installs.
+    final started = <int>[];
+    u.startCountdown(started.add, seconds: 5);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('4'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot('update-countdown');
+    u.stopCountdown(close: true);
+    await tester.pump(const Duration(seconds: 6));
+    expect((started.isEmpty, u.putOffUntil), (true, null));
+    u.startCountdown(started.add, seconds: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(key('update-not-now'));
+    await tester.pump(const Duration(seconds: 6));
+    expect((started.isEmpty, u.putOffUntil != null, u.open), (true, true, false));
+
+    u..progress = .43..phase = PosUpdatePhase.waiting..show(true);
+    await tester.pump(const Duration(milliseconds: 300));
+    u.phase = PosUpdatePhase.idle;
+    await tester.tap(key('update-more'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('update-skip'));
     await tester.pumpAndSettle();
     expect(skippedBuild, 12);
-    expect(find.byKey(const ValueKey('pos-update-chip')), findsNothing);
+    expect(key('pos-update-chip'), findsNothing);
     skippedBuild = 0;
 
-    u.progress = .43;
-    u.phase = PosUpdatePhase.downloading;
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    u.notifyListeners();
-    showPosUpdateProgress(page, u);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('İndiriliyor %43'), findsOneWidget);
-    expect(find.byKey(const ValueKey('update-ring-label')), findsOneWidget);
+    final d = updater(FakeSource([release(12)]));
+    await tester.runAsync(d.check);
+    d..phase = PosUpdatePhase.downloading..progress = .43..open = true;
+    await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(debugShowCheckedModeBanner: false, theme: NohutBrand.theme(), home: Scaffold(
+      floatingActionButton: PosUpdateCard(updater: d),
+      body: Builder(builder: (c) { page = c; return Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+        PosUpdateChip(updater: d), PosUpdateSetting(updater: d, onAuto: (_) {}, onAutoDownload: (_) {})])); })))));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('%43'), findsOneWidget);
     await shot('update-progress');
-    Navigator.of(page).pop();
-    u.phase = PosUpdatePhase.idle;
-    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.runAsync(() async { showPosNotes(page); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pump();
@@ -253,7 +278,7 @@ void main() {
     expect(PosUpdater.setupArguments, contains('/POSUPDATE=1'));
   });
 
-  testWidgets('chip, question, progress and failure', (tester) async {
+  testWidgets('chip, version row and failure', (tester) async {
     final steps = <String>[];
     final u = updater(FakeSource([release(12)], sha: 'a' * 64), steps: steps);
     await tester.pumpWidget(MaterialApp(theme: NohutBrand.theme(), home: Scaffold(body: Column(children: [
@@ -262,18 +287,9 @@ void main() {
     await tester.runAsync(u.check);
     await tester.pump();
     expect(find.textContaining('Yeni sürüm var: 12'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('pos-update-chip')));
-    await tester.pumpAndSettle();
-    expect(find.text('Birinci yenilik'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('pos-update-confirm')));
-    for (var i = 0; i < 40 && u.error == null; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('pos-update-error')), findsOneWidget);
-    await tester.tap(find.text('Kapat'));
-    await tester.pumpAndSettle();
+    await tester.runAsync(u.install);
+    await tester.pump();
+    expect(find.textContaining('bozuk'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

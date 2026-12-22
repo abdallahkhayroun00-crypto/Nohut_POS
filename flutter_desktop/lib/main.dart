@@ -525,7 +525,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       if (_runsServices) _warnWaiting();
-      if (_runsServices && _updater.ready) unawaited(_autoUpdate());
+      if (_runsServices && _updater.ready) _autoUpdate();
       setState(() {});
     });
     seenNotices.addAll(
@@ -712,7 +712,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     copyData: (build) => copyBeforeUpdate(store.filePath, build, store.backup),
     busy: () => terminalBusy ? 'Kart ödemesi sürüyor. Bitince yeniden deneyin.'
         : receiptPrinter.busy ? 'Fiş yazdırılıyor. Bitince yeniden deneyin.'
-        : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.' : null,
+        : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.'
+        // An open window can hold a half-written order.
+        : mounted && Navigator.of(context).canPop() ? 'Açık bir pencere var.' : null,
     automatic: () => (store.read().data['settings'] as Map?)?[autoDownloadKey] != false,
     skipped: () => (store.read().data['settings'] as Map?)?[skippedUpdateKey] as int? ?? 0,
     onSkip: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[skippedUpdateKey] = build),
@@ -721,31 +723,29 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   );
 
   DateTime _lastTouch = DateTime.now();
-  bool _updateAsking = false, _watchingTouch = false;
-  void _touched(PointerEvent _) => _lastTouch = DateTime.now();
-  bool _typed(KeyEvent _) { _lastTouch = DateTime.now(); return false; }
+  bool _watchingTouch = false, _touchedCard = false;
+  void _touched(PointerEvent e) {
+    _lastTouch = DateTime.now();
+    if (e is! PointerDownEvent) return;
+    if (!_touchedCard) _updater.stopCountdown(close: true);
+    _touchedCard = false;
+  }
+  bool _typed(KeyEvent _) {
+    _lastTouch = DateTime.now();
+    _updater.stopCountdown(close: true);
+    return false;
+  }
 
   /// Installs a fetched version when nobody is using the POS.
-  Future<void> _autoUpdate() async {
-    if (_updateAsking || !mounted) return;
-    final settings = store.read().data['settings'] as Map?;
-    if (!mayUpdateNow(updater: _updater, settings: settings, now: DateTime.now(), lastTouch: _lastTouch,
-        // An open dialog can hold a half-written order; the menu page a draft.
-        screenFree: ModalRoute.of(context)?.isCurrent != false && !Navigator.of(context).canPop() && page != 'qr-menu')) {
+  void _autoUpdate() {
+    if (!mayUpdateNow(updater: _updater, settings: store.read().data['settings'] as Map?, now: DateTime.now(),
+        lastTouch: _lastTouch,
+        // The menu page can hold a draft.
+        screenFree: ModalRoute.of(context)?.isCurrent != false && page != 'qr-menu')) {
       return;
     }
-    _updateAsking = true;
-    try {
-      final release = _updater.available!;
-      final choice = await askAutoUpdate(context, release);
-      if (choice != UpdateChoice.install) _updater.choose(choice);
-      if (choice != UpdateChoice.install || !mounted) return;
-      _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[autoUpdateTriedKey] = release.build);
-      unawaited(_updater.install());
-      await showPosUpdateProgress(context, _updater);
-    } finally {
-      _updateAsking = false;
-    }
+    _updater.startCountdown((build) => _edit((s) =>
+        (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[autoUpdateTriedKey] = build));
   }
 
   /// After an update: what is new, once.
@@ -827,7 +827,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final WindowsToasts _toasts = WindowsToasts(onOpen: (category) {
     if (!mounted || Navigator.of(context).canPop()) return; // An open window stays.
     if (category == 'google') { _switch('google'); return; }
-    if (category == 'update') { _openSettings('Genel'); return; }
+    if (category == 'update') { _updater.show(true); return; }
     if (notificationCategories.containsKey(category)) _openNotification(category);
   });
 
@@ -2339,6 +2339,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       final condensed = width < 1050;
       return Scaffold(
         drawer: condensed ? Drawer(child: _sidebar(false)) : null,
+        floatingActionButton: PosUpdateCard(updater: _updater, onTouch: () => _touchedCard = true),
         body: Row(
           children: [
             if (!condensed) SizedBox(width: 248, child: _sidebar(false)),

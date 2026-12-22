@@ -1,5 +1,5 @@
 22 Aralık 2026
-Program kendi içinden güncellenir: indirme ve kurma ayrı ayrı kendiliğinden veya düğmeyle olur. “Şimdi Değil” ve “Bu sürümü atla” da var. Ayarlar › Durum.
+Program kendi içinden güncellenir: indirme ve kurma ayrı ayrı kendiliğinden veya düğmeyle olur. Köşedeki küçük kartta görünür, işinizi bölmez. Ayarlar › Durum.
 Üst çubuktaki yıldızlı düğme programa eklenen yenilikleri gösterir.
 Müşteri fişlerinin altında Google yorum kodu: Masa, Gel-Al, online ve açık hesap. Ayarlar › Yazıcı & Fiş’ten kapatılır.
 Hesap fişi Türkçe, İngilizce veya Arapça yazdırılır. Dil, yazdırmadan önce seçilir; mutfak fişi Türkçe kalır.
