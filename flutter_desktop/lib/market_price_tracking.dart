@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 
 import 'brand.dart';
 import 'nohut_ui.dart';
+import 'market_price_line.dart';
 import 'market_prices.dart';
 import 'market_refresh_schedule.dart' as clock_schedule;
 import 'market_watch_transfer.dart';
@@ -773,6 +774,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
               )),
             ]),
           ),
+          PriceLine(points: marketPriceHistory(widget.state, '${item['key']}')),
           Container(
             color: NohutBrand.fill,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

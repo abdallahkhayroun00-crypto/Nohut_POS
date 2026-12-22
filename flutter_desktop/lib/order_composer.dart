@@ -14,7 +14,12 @@ class _OrderComposer extends StatefulWidget {
     this.onSubmit,
     this.refreshProducts,
     this.refreshTables,
+    this.soldOut = const {},
+    this.onSoldOut,
   });
+  /// Sold out for today only, and the window that changes it.
+  final Set<int> soldOut;
+  final Future<Set<int>> Function(BuildContext context)? onSoldOut;
   final List<Product> products;
   final List<Json> employees;
   final List<Json> customers;
@@ -41,6 +46,8 @@ class _OrderComposerState extends State<_OrderComposer> {
   int nextLine = 0;
   String? saveError;
   late List<Product> products;
+  late Set<int> soldOut = widget.soldOut;
+  bool out(Product p) => isSoldOut(soldOut, p.campaignData ?? {'id': p.id});
   late Map<int, Json> tableOrders;
   @override
   void initState() {
@@ -381,6 +388,16 @@ class _OrderComposerState extends State<_OrderComposer> {
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Özel Ürün Ekle'),
             ),
+            if (widget.onSoldOut case final change?) ...[
+              const SizedBox(width: 4),
+              Badge(isLabelVisible: soldOut.isNotEmpty, label: Text('${soldOut.length}'), backgroundColor: NohutBrand.danger,
+                child: IconButton(key: const ValueKey('composer-sold-out'), tooltip: 'Bugün tükenenler',
+                  icon: const Icon(Icons.event_busy_outlined, color: NohutBrand.green),
+                  onPressed: () async {
+                    final next = await change(context);
+                    if (mounted) setState(() => soldOut = next);
+                  })),
+            ],
           ],
         ),
         const SizedBox(height: 10),
@@ -438,7 +455,7 @@ class _OrderComposerState extends State<_OrderComposer> {
 
   Widget productTile(Product p) {
     final count = inCart(p);
-    final available = p.price != null;
+    final gone = out(p), available = p.price != null && !gone;
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
@@ -505,11 +522,11 @@ class _OrderComposerState extends State<_OrderComposer> {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            available ? formatTry(cents(p.price)) : 'Fiyat yok',
+                            gone ? 'Bugün tükendi' : available ? formatTry(cents(p.price)) : 'Fiyat yok',
                             style: TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 14.5,
                               color: available
-                                  ? NohutBrand.ink : NohutBrand.muted),
+                                  ? NohutBrand.ink : gone ? NohutBrand.danger : NohutBrand.muted),
                           ),
                         ),
                         if (count > 0)
