@@ -76,9 +76,9 @@ void main() {
     expect(find.text('Falafel Dürüm'), findsOneWidget);
   });
 
-  testWidgets('native Android tablet uses NavigationRail instead of bottom navigation',
+  testWidgets('native Android tablet held upright uses NavigationRail instead of bottom navigation',
       (tester) async {
-    tester.view.physicalSize = const Size(1000, 950);
+    tester.view.physicalSize = const Size(800, 1280);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
       tester.view.resetPhysicalSize();

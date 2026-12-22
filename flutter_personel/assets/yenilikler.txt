@@ -6,6 +6,7 @@ Tarayıcıda sayfayı yenileyince PIN tekrar sorulmaz; sekme kapanınca sorulur.
 Açık tema artık varsayılan; Ayarlar › Görünüm’den değiştirebilirsiniz.
 Android uygulaması güncellemeyi yalnızca Wi-Fi’de kendiliğinden indirir; mobil veride boyutu gösterir, kararı siz verirsiniz.
 İnen güncelleme silinmez, yarım kalan indirme kaldığı yerden sürer.
+Bilgisayarda ve yatay tablette menü yerinde kalır; her sayfa yanında açılır.
 
 22 Aralık 2026 · Diller
 Uygulama Türkçe, İngilizce, Fransızca ve Arapça: dilinizi Ayarlar’dan seçin.

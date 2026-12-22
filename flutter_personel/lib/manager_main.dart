@@ -335,6 +335,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   @override
   void initState(){
     super.initState();
+    DeskMenu.lend(this,widget.controller,(open)=>deskMenu());
     widget.controller.addListener(_checkPopups);
     unawaited(refresh());
     unawaited(loadNotifications());
@@ -351,7 +352,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   LiveSync? live;
   @override
-  void dispose(){widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();super.dispose();}
+  void dispose(){DeskMenu.takeBack(this);widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();super.dispose();}
   bool _popupOpen=false;
   /// New booking / online order / review: the same centred card as on Windows.
   void _checkPopups(){
@@ -633,11 +634,12 @@ class _OwnerHomeState extends State<OwnerHome> {
     onLogout:api.cloudMode?confirmLogout:null,
     groups:[for(final (label,ids) in _groups)(label,[
       for(final id in ids)
-        if(id=='staff')(id:id,icon:Icons.badge_outlined,label:'Personel',badge:0,onTap:()=>go(id))
-        else if(id=='all-orders')(id:id,icon:Icons.receipt_long_outlined,label:sectionLabel(id),badge:0,onTap:()=>go(id))
+        if(id=='staff')(id:id,icon:Icons.badge_outlined,label:'Personel',badge:0,onTap:()=>pick(id))
+        else if(id=='all-orders')(id:id,icon:Icons.receipt_long_outlined,label:sectionLabel(id),badge:0,onTap:()=>pick(id))
         else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
-          (id:id,icon:icons[managementSections.indexWhere((x)=>x.$1==id)],label:sectionLabel(id),badge:0,onTap:()=>go(id)),
+          (id:id,icon:icons[managementSections.indexWhere((x)=>x.$1==id)],label:sectionLabel(id),badge:0,onTap:()=>pick(id)),
     ])]);
+  void pick(String id){DeskMenu.home(context);go(id);}
   Widget menu(bool drawer){
     final nc=context.nohut,scheme=Theme.of(context).colorScheme;
     Widget item(String id,String label,IconData icon){
@@ -1219,9 +1221,9 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   @override
   Widget build(BuildContext context){
-    final wide=MediaQuery.sizeOf(context).width>=900;
-    final barIndex=_bar.indexWhere((b)=>b.$1==section);
     final desk=isDesk(context);
+    final wide=desk||MediaQuery.sizeOf(context).width>=900;
+    final barIndex=_bar.indexWhere((b)=>b.$1==section);
     final actions=<Widget>[if(api.cloudMode)IconButton(tooltip:'Bildirimler',onPressed:(){setState(()=>section='notifications');unawaited(loadNotifications());},icon:Badge(label:Text('${noticeFeed?.unreadCount??0}'),isLabelVisible:(noticeFeed?.unreadCount??0)>0,child:const Icon(Icons.notifications_outlined))),
           IconButton(tooltip:'Yenile',onPressed:loading?null:()async{
           await widget.controller.refresh();await refresh();await loadNotifications();

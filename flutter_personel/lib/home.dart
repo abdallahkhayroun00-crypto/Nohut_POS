@@ -72,6 +72,7 @@ class _StaffHomeState extends State<StaffHome> {
   @override
   void initState() {
     super.initState();
+    if (!widget.ownerMode) DeskMenu.lend(this, c, (open) => _menu?.call(open) ?? const SizedBox.shrink());
     selectedStaff = int.tryParse(c.api.employeeId ?? '');
     // §24.3: Personel opens on Ana Sayfa. Owner mode keeps Masalar.
     if (!widget.ownerMode) tab = _home;
@@ -96,10 +97,9 @@ class _StaffHomeState extends State<StaffHome> {
       if (action == 'open') {
         final cat = '${e['category']}';
         if (cat == 'reservation') {
-          Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff)));
+          DeskMenu.open(context, 'reservations', ReservationsPage(c: c, staffId: () => _actingStaff));
         } else if (cat == 'review' && _cloud && !widget.ownerMode) {
-          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api)));
+          DeskMenu.open(context, 'reviews', ReviewsPage(api: c.api));
         } else if (cat.startsWith('order')) {
           setState(() => tab = 3);
         }
@@ -115,6 +115,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   @override
   void dispose() {
+    DeskMenu.takeBack(this);
     c.removeListener(_checkPopups);
     name.dispose();
     phone.dispose();
@@ -337,8 +338,10 @@ class _StaffHomeState extends State<StaffHome> {
     }
   }
 
-  void _openWork([int initialTab = 0]) => Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => WorkPage(api: c.api, initialTab: initialTab)));
+  void _openWork([int initialTab = 0]) => DeskMenu.open(context, 'work-$initialTab', WorkPage(key: UniqueKey(), api: c.api, initialTab: initialTab));
+
+  /// The menu as the shell last drew it, lent to the pages opened over it.
+  Widget Function(String? open)? _menu;
 
   /// PIN for this phone. Windows checks the password and the PIN rules.
   Future<void> _changePin() async {
@@ -1615,12 +1618,11 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   /// Side menu on a computer: the tabs, and one tap to one's own work.
-  Widget _sideBar(List<(int, NavigationDestination)> nav, int shown, void Function(int) go) {
-    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  Widget _sideBar(List<(int, NavigationDestination)> nav, int shown, void Function(int) go, [String? open]) {
     SideItem tabItem(int i, IconData icon, {int badge = 0}) =>
-        (id: 'tab-${nav[i].$1}', icon: icon, label: nav[i].$2.label, badge: badge, onTap: () => go(i));
+        (id: 'tab-${nav[i].$1}', icon: icon, label: nav[i].$2.label, badge: badge, onTap: () { DeskMenu.home(context); go(i); });
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
-    return DeskSideBar(selected: 'tab-$shown', person: _signedInLabel(), online: c.online,
+    return DeskSideBar(selected: open ?? 'tab-$shown', person: _signedInLabel(), online: c.online,
       status: c.online ? (_cloud ? 'Bulut bağlı' : 'Laptop bağlı') : 'Bağlantı bekleniyor',
       onLogout: c.api.signedIn ? _logout : null,
       groups: [
@@ -1628,14 +1630,14 @@ class _StaffHomeState extends State<StaffHome> {
           tabItem(0, Icons.home_outlined), tabItem(1, Icons.table_restaurant_outlined),
           tabItem(2, Icons.shopping_cart_outlined, badge: count), tabItem(3, Icons.receipt_long_outlined),
           if (canWork) (id: 'reservations', icon: Icons.event_seat_outlined, label: 'Rezervasyonlar', badge: 0,
-            onTap: () => push(ReservationsPage(c: c, staffId: () => _actingStaff))),
-          if (_cloud) (id: 'reviews', icon: Icons.star_outline, label: 'Geri Bildirimler', badge: 0, onTap: () => push(ReviewsPage(api: c.api))),
+            onTap: () => DeskMenu.open(context, 'reservations', ReservationsPage(c: c, staffId: () => _actingStaff))),
+          if (_cloud) (id: 'reviews', icon: Icons.star_outline, label: 'Geri Bildirimler', badge: 0, onTap: () => DeskMenu.open(context, 'reviews', ReviewsPage(api: c.api))),
         ]),
         if (canWork) ('Çalışmam', [
           (id: 'work-0', icon: Icons.timer_outlined, label: 'Mesailerim', badge: 0, onTap: () => _openWork(0)),
           (id: 'work-1', icon: Icons.calendar_month_outlined, label: 'Vardiyalarım', badge: 0, onTap: () => _openWork(1)),
           (id: 'work-2', icon: Icons.payments_outlined, label: 'Maaş & Avans', badge: 0, onTap: () => _openWork(2)),
-          (id: 'performance', icon: Icons.insights_outlined, label: 'Performansım', badge: 0, onTap: () => push(PerformancePage(api: c.api))),
+          (id: 'performance', icon: Icons.insights_outlined, label: 'Performansım', badge: 0, onTap: () => DeskMenu.open(context, 'performance', PerformancePage(api: c.api))),
         ]),
         ('Hesabım', [tabItem(4, Icons.settings_outlined)]),
       ]);
@@ -1659,11 +1661,12 @@ class _StaffHomeState extends State<StaffHome> {
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
         final height = MediaQuery.sizeOf(context).height;
-        final wide = width >= 720 && height >= 600;
-        final contentWidth = isDesk(context) ? width - (widget.ownerMode ? 96 : 248) : wide ? width - 96 : width;
+        final wide = width >= 720 && height >= 600 || isDesk(context);
+        final contentWidth = isDesk(context) ? width - (widget.ownerMode ? 96 : menuWidth(width)) : wide ? width - 96 : width;
         final desk = isDesk(context);
         // Dishes left, order right: like the order screen of the Nohut POS.
         final ordering = desk && (tab == 1 || tab == 2);
+        final cartWidth = width < 1180 ? 340.0 : 410.0;
         final hasDrafts = !widget.ownerMode && c.api.serverId != null;
         final selected = c.employees.any((e) => e['id'] == selectedStaff)
             ? selectedStaff : null;
@@ -1698,9 +1701,9 @@ class _StaffHomeState extends State<StaffHome> {
           _home when !widget.ownerMode => _homePage(),
           0 => _tablePage(contentWidth),
           1 || 2 when ordering => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(child: _menuPage(contentWidth - 410)),
-            Container(width: 410, decoration: BoxDecoration(color: context.nohut.card,
-              border: BorderDirectional(start: BorderSide(color: context.nohut.outline))), child: _cartPage(410)),
+            Expanded(child: _menuPage(contentWidth - cartWidth)),
+            Container(width: cartWidth, decoration: BoxDecoration(color: context.nohut.card,
+              border: BorderDirectional(start: BorderSide(color: context.nohut.outline))), child: _cartPage(cartWidth)),
           ]),
           1 => _menuPage(contentWidth),
           2 => _cartPage(contentWidth),
@@ -1710,7 +1713,7 @@ class _StaffHomeState extends State<StaffHome> {
             store: ExpenseDraftStore.forServer(c.api.serverId!)),
           _ => _settingsPage(hasDrafts: hasDrafts),
         };
-        final side = desk && !widget.ownerMode;
+        final side = isDesk(context) && !widget.ownerMode;
         final page = Scaffold(
           appBar: AppBar(
             toolbarHeight: height < 500 ? 56 : side ? 72 : 64,
@@ -1731,8 +1734,7 @@ class _StaffHomeState extends State<StaffHome> {
                   onSelected: (v) async {
                     if (v == 'work') _openWork();
                     if (v == 'performance') {
-                      Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => PerformancePage(api: c.api)));
+                      DeskMenu.open(context, 'performance', PerformancePage(api: c.api));
                     }
                     if (v == 'logout') await _logout();
                   },
@@ -1840,6 +1842,7 @@ class _StaffHomeState extends State<StaffHome> {
             destinations: destinations,
           ))),
         );
+        _menu = (open) => _sideBar(nav, shown, go, open);
         return side ? Row(children: [_sideBar(nav, shown, go), Expanded(child: page)]) : page;
       },
     );

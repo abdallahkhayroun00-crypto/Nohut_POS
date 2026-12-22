@@ -88,7 +88,8 @@ class ReservationsPage extends StatelessWidget {
             label: const Text('Yeni Rezervasyon'),
           ),
           body: days.isEmpty && invalidCount == 0
-              ? const Center(child: Text('Yakında rezervasyon yok.'))
+              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: SizedBox(width: 420,
+                  child: NohutEmpty(icon: Icons.event_seat_outlined, message: 'Yakında rezervasyon yok.'))))
               : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
                   if (invalidCount > 0)
                     Padding(

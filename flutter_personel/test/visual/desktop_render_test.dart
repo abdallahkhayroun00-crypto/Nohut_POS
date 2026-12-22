@@ -3,6 +3,7 @@
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/desk.dart';
 import 'package:nohut_personel/main.dart';
 import 'package:nohut_personel/manager_main.dart' show NohutOwnerApp;
 import 'package:nohut_personel/tr.dart';
@@ -54,6 +55,59 @@ void main() {
     }
     await t.pumpWidget(const SizedBox());
   });
+
+  // Owner 2026-12-22: the menu stays when a page opens, on a computer and on a
+  // tablet held sideways; upright it keeps its own layout.
+  const screens = {'pc': Size(1536, 864), 'tab': Size(1280, 800), 'small': Size(1024, 768)};
+  for (final MapEntry(key: name, value: size) in screens.entries) {
+    testWidgets('a page opens beside the menu · $name', (t) async {
+      final link = SyntheticCloud().link('personel')..pollEvery = Duration.zero;
+      await t.runAsync(() => link.login('test-personel', '48263'));
+      for (final s in const ['reservations', 'reviews', 'work-0', 'work-1', 'work-2', 'performance']) {
+        await renderScreen(t, 'desk-$name-$s', NohutPersonelApp(key: ValueKey(s), cloud: link), size: size, ratio: 1, before: (t) async {
+          await settle(t);
+          await t.ensureVisible(find.byKey(ValueKey('side-$s')));
+          await t.tap(find.byKey(ValueKey('side-$s')));
+          await settle(t);
+        });
+        final bar = t.widget<DeskSideBar>(find.byType(DeskSideBar));
+        expect(bar.selected, s);
+        expect(t.getSize(find.byType(DeskSideBar)).width, menuWidth(size.width));
+      }
+      // From one page to the next, then to a section of the shell.
+      await t.tap(find.byKey(const ValueKey('side-reviews')));
+      await settle(t);
+      expect(t.widget<DeskSideBar>(find.byType(DeskSideBar)).selected, 'reviews');
+      await t.tap(find.byKey(const ValueKey('side-tab-0')));
+      await settle(t);
+      expect(t.widget<DeskSideBar>(find.byType(DeskSideBar)).selected, 'tab-0');
+      expect(find.byType(BackButton), findsNothing);
+      await renderScreen(t, 'desk-$name-order', NohutPersonelApp(key: const ValueKey('order'), cloud: link), size: size, ratio: 1, before: (t) async {
+        await settle(t);
+        await t.tap(find.byKey(const ValueKey('side-tab-2')));
+        await settle(t);
+      });
+      await renderScreen(t, 'desk-$name-home', NohutPersonelApp(key: const ValueKey('home'), cloud: link), size: size, ratio: 1, before: settle);
+      final boss = SyntheticCloud().link('yonetici')..pollEvery = Duration.zero;
+      await t.runAsync(() => boss.login('test-yonetici', '48263'));
+      for (final (section, open) in const [('settings', 'settings-requests'), ('finance', 'owner-payroll')]) {
+        await renderScreen(t, 'desk-$name-y-$section', NohutOwnerApp(key: ValueKey(section), cloud: boss), size: size, ratio: 1, before: (t) async {
+          await settle(t);
+          await t.ensureVisible(find.byKey(ValueKey('owner-nav-$section')));
+          await t.tap(find.byKey(ValueKey('owner-nav-$section')));
+          await settle(t);
+          await t.tap(find.byKey(ValueKey(open)));
+          await settle(t);
+        });
+        expect(t.widget<DeskSideBar>(find.byType(DeskSideBar)).selected, section);
+      }
+      await renderScreen(t, 'desk-$name-y-home', NohutOwnerApp(key: const ValueKey('yh'), cloud: boss), size: size, ratio: 1, before: settle);
+      await t.tap(find.byKey(const ValueKey('owner-nav-tables')));
+      await settle(t);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('sign-in, a small laptop and an opened page', (t) async {
     const small = Size(1280, 620);

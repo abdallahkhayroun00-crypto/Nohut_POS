@@ -1,6 +1,6 @@
-/// The app on a computer (owner 2026-12-22): the PWA in Chrome gets the look
-/// of the Nohut POS, a dark green menu at the side and pages in columns.
-/// Phones and tablets keep their own layout.
+/// The app on a computer or a tablet (owner 2026-12-22): the look of the Nohut
+/// POS, a dark green menu that stays at the side and pages in columns. Phones,
+/// and tablets held upright, keep their layout.
 library;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -8,11 +8,15 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'tr.dart';
 import 'style.dart';
 
-/// Wide enough for the side menu and two columns.
+/// Wide enough for the side menu that stays: a computer, or a tablet held
+/// sideways (owner: "in tablet just horizontal").
 bool isDesk(BuildContext context) {
   final s = MediaQuery.sizeOf(context);
-  return s.width >= 1080 && s.height >= 520;
+  return s.width >= 960 && s.height >= 520 && (s.width > s.height || s.width >= 1080);
 }
+
+/// Width of the side menu for a window [w] wide.
+double menuWidth(double w) => w >= 1180 ? 248 : 216;
 
 /// The browser runs on a computer: "bu bilgisayar", not "bu telefon".
 final bool onComputer = kIsWeb && const {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform);
@@ -35,9 +39,10 @@ class DeskSideBar extends StatelessWidget {
   Widget build(BuildContext context) {
     const soft = Color(0xffb4cebc), gold = Color(0xffF5D69B);
     final count = groups.fold<int>(0, (n, g) => n + g.$2.length);
+    final width = menuWidth(MediaQuery.sizeOf(context).width);
     return Material(
       color: NohutStyle.green,
-      child: SafeArea(child: SizedBox(width: 248, child: Column(children: [
+      child: SafeArea(right: false, child: SizedBox(width: width, child: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 8), child: Row(children: [
           Container(
             padding: const EdgeInsets.all(4),
@@ -168,18 +173,72 @@ class DeskActions extends StatelessWidget {
   }
 }
 
-/// A page opened over the shell with this name keeps the whole window.
-const fullWindow = RouteSettings(name: 'full-window');
+/// Where a page belongs on a computer. An argument, not a route name: a name
+/// would end up in the address bar of the browser.
+class DeskPlace {
+  const DeskPlace(this.id);
+  /// The entry of the side menu that is lit.
+  final String id;
+}
 
-/// On a computer a page opened over the shell is a readable sheet in the
-/// middle, not lines across the whole monitor.
+/// A page opened over the shell with these settings keeps the whole window.
+const fullWindow = RouteSettings(arguments: DeskPlace('full-window'));
+
+/// The side menu stays when a page opens (owner 2026-12-22): the shell lends
+/// it here, and every page opened over the shell is drawn beside it.
+class DeskMenu {
+  static final _shells = <Object, (Widget Function(String? open), Listenable)>{};
+  /// The lit entry when the open page itself moved on, e.g. to another tab.
+  static final moved = ValueNotifier<String?>(null);
+
+  static void lend(Object shell, Listenable changes, Widget Function(String? open) menu) => _shells[shell] = (menu, changes);
+  static void takeBack(Object shell) => _shells.remove(shell);
+
+  /// Opens [page] from the menu. On a computer it replaces the open one, so
+  /// "back" always leads home and pages do not pile up.
+  static Future<void> open(BuildContext context, String id, Widget page) {
+    moved.value = null;
+    final route = MaterialPageRoute<void>(settings: RouteSettings(arguments: DeskPlace(id)), builder: (_) => page);
+    return isDesk(context) ? Navigator.of(context).pushAndRemoveUntil(route, (r) => r.isFirst) : Navigator.of(context).push(route);
+  }
+
+  /// Back to the shell itself before it shows another section.
+  static void home(BuildContext context) => Navigator.of(context).popUntil((r) => r.isFirst);
+}
+
+/// On a computer a page opened over the shell fills the space beside the menu.
 class DeskPages extends PageTransitionsTheme {
   const DeskPages();
+
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
       Animation<double> secondaryAnimation, Widget child) {
-    final inside = route.isFirst || route.settings.name == fullWindow.name || !isDesk(context) ? child : _sheet(context, child);
-    return super.buildTransitions(route, context, animation, secondaryAnimation, inside);
+    final at = route.settings.arguments;
+    final place = at is DeskPlace ? at.id : null;
+    if (route.isFirst || place == 'full-window' || !isDesk(context)) {
+      return super.buildTransitions(route, context, animation, secondaryAnimation, child);
+    }
+    final shell = DeskMenu._shells.values.lastOrNull;
+    if (shell == null) return super.buildTransitions(route, context, animation, secondaryAnimation, _sheet(context, child));
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(width: menuWidth(MediaQuery.sizeOf(context).width), child: ListenableBuilder(listenable: Listenable.merge([shell.$2, DeskMenu.moved]),
+        builder: (context, _) => shell.$1(DeskMenu.moved.value ?? place))),
+      Expanded(child: ClipRect(child: super.buildTransitions(route, context, animation, secondaryAnimation, _beside(context, child)))),
+    ]);
+  }
+
+  static Widget _beside(BuildContext context, Widget child) {
+    final media = MediaQuery.of(context), nc = context.nohut, theme = Theme.of(context);
+    final room = media.size.width - menuWidth(media.size.width);
+    final width = room > deskPage ? deskPage : room;
+    // The same white bar on top as the sections of the shell.
+    return Theme(
+      data: theme.copyWith(appBarTheme: theme.appBarTheme.copyWith(toolbarHeight: 72, backgroundColor: nc.card,
+        titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(fontSize: 25),
+        shape: Border(bottom: BorderSide(color: nc.outline)))),
+      child: ColoredBox(color: nc.background, child: Align(alignment: Alignment.topCenter, child: SizedBox(width: width,
+        child: MediaQuery(data: media.copyWith(size: Size(width, media.size.height)), child: child)))),
+    );
   }
 
   static Widget _sheet(BuildContext context, Widget child) {

@@ -97,8 +97,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       key: const ValueKey('home-performance'),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => PerformancePage(api: widget.api))),
+        onTap: () => DeskMenu.open(context, 'performance', PerformancePage(api: widget.api)),
         child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12), child: Row(children: [
           Container(width: 36, height: 36,
             decoration: BoxDecoration(color: Theme.of(context).colorScheme.secondaryContainer,
