@@ -65,6 +65,13 @@ class ReceiptSettings extends StatelessWidget {
     if (v != null) _set((cfg) => cfg['receiptTopLeadMm'] = double.parse(v.first.replaceAll(',', '.')));
   }
 
+  Future<void> _reviewLink(BuildContext context, Map settings) async {
+    final v = await askFields(context, 'Kodun bağlantısı', [
+      ('Bağlantı (boş bırakırsanız Google Haritalar sayfanız)', '${settings['receiptReviewUrl'] ?? ''}'),
+    ], validate: (v) => v.first.trim().isEmpty || isReviewLink(v.first.trim()) ? null : 'Bağlantı https:// ile başlamalı');
+    if (v != null) _set((cfg) => cfg['receiptReviewUrl'] = v.first.trim());
+  }
+
   Future<void> _dimensions(BuildContext context, Map settings) async {
     final v = await askFields(context, 'Kağıt ve Logo Ölçüleri', [
       ('Kağıt genişliği (mm)', '${settings['paperWidthMm'] ?? 57}'),
@@ -173,6 +180,15 @@ class ReceiptSettings extends StatelessWidget {
               'fazla boşluk çıkarsa azaltın.',
           trailing: TextButton(key: const ValueKey('receipt-top-lead'),
             onPressed: () => _topLead(context, settings), child: const Text('Değiştir'))),
+        LedgerLine(label: 'Google yorum kodu', rule: false,
+          note: settings['receiptReviewQr'] == false ? 'Kapalı. Fişin altında kod çıkmaz.'
+              : 'Masa, Gel-Al ve online fişlerin altında çıkar. Müşteri okutunca Google’daki sayfanız açılır.',
+          trailing: Switch.adaptive(key: const ValueKey('receipt-review-qr'), value: settings['receiptReviewQr'] != false,
+            onChanged: (v) => _set((cfg) => cfg['receiptReviewQr'] = v))),
+        if (settings['receiptReviewQr'] != false) LedgerLine(label: 'Kodun bağlantısı', rule: false, indent: 16,
+          note: isReviewLink('${settings['receiptReviewUrl'] ?? ''}') ? '${settings['receiptReviewUrl']}' : 'Nohut Falafel · Google Haritalar',
+          trailing: TextButton(key: const ValueKey('receipt-review-link'),
+            onPressed: () => _reviewLink(context, settings), child: const Text('Değiştir'))),
       ])));
     final preview = LedgerSheet(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       LedgerHead(title: 'Önizleme', size: 19, subtitle: 'Örnek hesap · ${mm('paperWidthMm', 57)} mm'),

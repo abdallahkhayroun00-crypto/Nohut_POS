@@ -260,6 +260,16 @@ bool tgoAcceptedSinceLastSync(Json? prior, Json fresh, DateTime now,
   return created != null && now.toUtc().difference(created.toUtc()) <= recent;
 }
 
+/// True when the answer holds a package the POS does not know yet, or one that
+/// changed since: then a full sync is worth it.
+bool tgoHasNews(Iterable<Json> known, Iterable<Json> fresh) {
+  final seen = {for (final o in known) tgoOrderKey(o): o};
+  return fresh.any((o) {
+    final prior = seen[tgoOrderKey(o)];
+    return prior == null || prior['status'] != o['status'] || prior['modifiedAt'] != o['modifiedAt'];
+  });
+}
+
 bool tgoKitchenActive(Json order) =>
     order['testPackage'] != true &&
     const ['Created', 'Picking', 'Invoiced'].contains(order['status']);
@@ -446,7 +456,12 @@ class TrendyolGoReadonly extends ChangeNotifier {
   final PosStore store;
   final TgoWindowsVault vault;
   TgoCredentials? credentials;
-  Timer? _timer;
+  Timer? _timer, _lookTimer;
+  bool _looking = false;
+  DateTime? _lookAfter;
+  /// Trendyol's clock minus this PC's. Orders newer than the PC clock would
+  /// otherwise stay invisible until the PC catches up.
+  Duration _clockGap = Duration.zero;
   bool syncing = false, _closed = false;
   String status = liveSyncEnabled ? 'Bağlı değil' : pausedStatus;
   String lastSync = '', error = '';
@@ -477,6 +492,51 @@ class TrendyolGoReadonly extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (credentials?.valid == true) unawaited(sync());
     });
+    // A new order must be seen within seconds; this only looks and writes
+    // nothing until there is news.
+    _lookTimer = Timer.periodic(const Duration(seconds: 10), (_) => unawaited(_look()));
+  }
+
+  void _readClock(HttpClientResponse res) {
+    try {
+      final date = res.headers.date;
+      if (date != null) _clockGap = date.difference(DateTime.now().toUtc());
+    } catch (_) {} // an unreadable date header changes nothing
+  }
+
+  Future<void> _look() async {
+    final c = credentials;
+    if (_closed || _looking || syncing || writing || c?.valid != true || !localTransportAllowed) return;
+    if (_lookAfter != null && DateTime.now().isBefore(_lookAfter!)) return;
+    _looking = true;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final end = DateTime.now().toUtc().add(_clockGap);
+      final req = await _authorizedGet(client, Uri.https('api.tgoapis.com',
+        '/integrator/order/meal/suppliers/${c!.supplierId}/packages', {
+          'page': '0', 'size': '50',
+          'packageModificationStartDate': '${end.subtract(const Duration(minutes: 30)).millisecondsSinceEpoch}',
+          'packageModificationEndDate': '${end.millisecondsSinceEpoch}',
+        }), c);
+      final res = await req.close().timeout(const Duration(seconds: 9));
+      _readClock(res);
+      // Asked to slow down, or a problem: the sync every minute goes on and
+      // is the one that reports it.
+      if (res.statusCode != 200) {
+        _lookAfter = DateTime.now().add(const Duration(minutes: 5));
+        return;
+      }
+      final result = jsonDecode(await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 9)));
+      final rows = result is Map && result['content'] is List ? result['content'] as List : const [];
+      final fresh = [for (final raw in rows) if (raw is Map) normalizeTgoPackage(Json.from(raw))];
+      if (_closed || fresh.isEmpty) return;
+      if (tgoHasNews(tgoOrders(store.read().data), fresh)) await sync();
+    } catch (_) {
+      // No internet for a moment: the next look tries again.
+    } finally {
+      client.close(force: true);
+      _looking = false;
+    }
   }
 
   Future<void> save(TgoCredentials c) async {
@@ -815,11 +875,12 @@ class TrendyolGoReadonly extends ChangeNotifier {
               'page': '$page',
               'size': '50',
               'packageModificationStartDate': '${start.millisecondsSinceEpoch}',
-              'packageModificationEndDate': '${end.millisecondsSinceEpoch}',
+              'packageModificationEndDate': '${end.add(_clockGap).millisecondsSinceEpoch}',
             },
           );
           final req = await _authorizedGet(client, uri, c);
           final res = await req.close().timeout(const Duration(seconds: 20));
+          _readClock(res);
           if (res.statusCode != 200) {
             throw FormatException('Trendyol API HTTP ${res.statusCode}');
           }
@@ -944,6 +1005,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _timer?.cancel();
+    _lookTimer?.cancel();
     super.dispose();
   }
 }

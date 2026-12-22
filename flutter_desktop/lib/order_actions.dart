@@ -154,6 +154,7 @@ void queuePaymentReceipt(
   required String requestId,
   String? receipt,
   bool allowUnpaid = false,
+  String? language,
 }) {
   requireLocal(order);
   if (!allowUnpaid && orderPaidCents(order) <= 0)
@@ -177,6 +178,7 @@ void queuePaymentReceipt(
     'createdAt': utcNow(),
     'created': nowTime(),
     'text': receipt ?? billText(order),
+    'language': ?language,
   });
 }
 

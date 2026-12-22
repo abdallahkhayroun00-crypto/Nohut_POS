@@ -21,9 +21,11 @@ import 'payroll_reminders.dart';
 import 'platform_net.dart' show deliveryDeductionPercent;
 import 'pos_logic.dart';
 import 'pos_store.dart';
+import 'pos_update.dart';
 import 'qr_menu_sync.dart';
 import 'qr_publisher_settings.dart';
 import 'receipt_settings.dart';
+import 'service_watch.dart';
 import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
@@ -68,6 +70,8 @@ class SimpleSettings extends StatefulWidget {
     this.onTestStaffSound,
     this.toasts,
     this.autostart,
+    this.updater,
+    this.onCheckAll,
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
     this.secondaryIntegrationPanel,
@@ -93,6 +97,9 @@ class SimpleSettings extends StatefulWidget {
   final VoidCallback? onTestStaffSound;
   final WindowsToasts? toasts;
   final WindowsAutostart? autostart;
+  final PosUpdater? updater;
+  /// Ayarlar › Durum: "Her Şeyi Dene".
+  final VoidCallback? onCheckAll;
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
   final Widget? secondaryIntegrationPanel;
@@ -201,7 +208,10 @@ class _SimpleSettingsState extends State<SimpleSettings> {
               const SizedBox(width: 6),
               const Icon(Icons.chevron_right, size: 18, color: Ledger.muted),
             ]))),
-    ], subtitle: 'Bu bilgisayar ve bağlantıları. Satıra dokununca ayarı açılır.');
+    ], subtitle: 'Bu bilgisayar ve bağlantıları. Satıra dokununca ayarı açılır.',
+      trailing: widget.onCheckAll == null ? null : FilledButton.icon(key: const ValueKey('check-all'),
+        onPressed: widget.onCheckAll, icon: const Icon(Icons.fact_check_outlined, size: 18),
+        label: const Text('Her Şeyi Dene')));
   }
 
   // ---- Bildirimler & Sesler
@@ -253,6 +263,9 @@ class _SimpleSettingsState extends State<SimpleSettings> {
             icon: const Icon(Icons.volume_up_outlined, size: 18), label: const Text('Online sipariş')),
         ]),
       ], subtitle: 'Ses düzeyi Windows’un ses ayarından değişir.'),
+      _sheet('Bekleme süreleri', [
+        ServiceWatchSettings(state: widget.state, save: _set),
+      ], subtitle: 'Geciken siparişler ve uzun süre açık kalan masalar.'),
       _sheet('Gün Sonu Raporu', [DailyReportSettings(state: widget.state, edit: widget.edit)],
         subtitle: 'Kapanış saatinde Yönetici telefonuna günün özeti gider.'),
       _sheet('Mesai ve maaş hatırlatmaları', [
@@ -353,11 +366,11 @@ class _SimpleSettingsState extends State<SimpleSettings> {
 
   List<_SettingsPage> get _pages => [
     const _SettingsPage('Genel', 'Durum', '', Icons.fact_check_outlined,
-      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç ekran boyutu zoom küçült büyüt yakınlaştır'),
+      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç ekran boyutu zoom küçült büyüt yakınlaştır güncelleme sürüm yenilikler dene test kontrol'),
     const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'RESTORAN', Icons.print_outlined,
       'xp-237b kağıt fiş logo hizalama esc/pos test böl parça'),
     const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'RESTORAN', Icons.notifications_active_outlined,
-      'ses alarm uyarı bildirim yorum gün sonu kapanış saat tatil maaş ödeme günü mesai hatırlatma'),
+      'ses alarm uyarı bildirim geciken bekleme süre masa renk turuncu kırmızı yorum gün sonu kapanış saat tatil maaş ödeme günü mesai hatırlatma'),
     const _SettingsPage('Entegrasyonlar', 'Entegrasyonlar', 'RESTORAN', Icons.hub_outlined,
       'trendyol yemeksepeti migros google api qr yayın kesinti komisyon oran'),
     if (widget.pinPanel != null)
@@ -403,6 +416,13 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           if (widget.autostart case final autostart?) ...[
             const Divider(height: 1, color: Ledger.rule),
             WindowsAutostartSetting(autostart: autostart),
+          ],
+          if (widget.updater case final updater?) ...[
+            const Divider(height: 1, color: Ledger.rule),
+            PosUpdateSetting(updater: updater, auto: (widget.state['settings'] as Map?)?[autoUpdateKey] != false,
+              onAuto: (v) => _set(autoUpdateKey, v),
+              autoDownload: (widget.state['settings'] as Map?)?[autoDownloadKey] != false,
+              onAutoDownload: (v) => _set(autoDownloadKey, v)),
           ],
         ]),
       ],

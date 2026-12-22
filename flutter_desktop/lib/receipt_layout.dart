@@ -5,8 +5,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart' show QrCode, QrErrorCorrectLevel, QrImage;
 
 import 'brand.dart';
+import 'receipt_language.dart';
 
 /// One offline artwork is used by preview, Windows and ESC/POS.
 class ReceiptArtwork {
@@ -82,6 +84,24 @@ final _total = RegExp(r'^(Toplam|Net tahsilat|Ödenen|Kalan) (-?[\d.,]+ ₺)$');
 final _amountRow = RegExp(r'^(.*\S) (-?[\d.,]+ ₺)$');
 final _deliveryInfo = RegExp(r'^(Kurye|Tel|Adres): (.+)$');
 
+/// Nohut Falafel on Google Maps, the owner's own share link (2026-12-22).
+const googleReviewUrl = 'https://maps.app.goo.gl/q3GJZfhSuJXXo8o87';
+
+/// The address in the code under every slip (owner 2026-12-22), or null when
+/// it is switched off. Slips for the staff and cancelled orders have none.
+String? receiptReviewLink(Map? settings, String text) {
+  if (settings == null || settings['receiptReviewQr'] == false) return null;
+  final title = receiptTitle(readReceiptLanguage(text).$2);
+  if (title == staffSlipTitle || title == staffTeamSlipTitle || text.contains('\n!! İPTAL')) return null;
+  final own = '${settings['receiptReviewUrl'] ?? ''}'.trim();
+  return isReviewLink(own) ? own : googleReviewUrl;
+}
+
+bool isReviewLink(String value) {
+  final u = Uri.tryParse(value);
+  return u != null && u.scheme == 'https' && u.host.contains('.') && value.length <= 300;
+}
+
 String? _cachedKey;
 Future<ReceiptArtwork>? _cachedArtwork;
 Future<ReceiptArtwork> renderReceipt(String text, {Map? settings}) {
@@ -94,6 +114,7 @@ Future<ReceiptArtwork> renderReceipt(String text, {Map? settings}) {
     cfg.offset,
     cfg.logo,
     cfg.side,
+    receiptReviewLink(settings, text),
   ]);
   if (key != _cachedKey || _cachedArtwork == null) {
     _cachedKey = key;
@@ -102,8 +123,19 @@ Future<ReceiptArtwork> renderReceipt(String text, {Map? settings}) {
   return _cachedArtwork!;
 }
 
-Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
+Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
   final cfg = ReceiptDimensions(settings);
+  final (language, text) = readReceiptLanguage(marked);
+  final rtl = language == ReceiptLanguage.ar;
+  final direction = rtl ? TextDirection.rtl : TextDirection.ltr;
+  // Numbers and prices keep their order inside Arabic lines.
+  String t(String value) {
+    final word = receiptWord(value, language);
+    return !rtl ? word : word.replaceAllMapped(
+      RegExp(r'[-#%]?\d[\d.,:/-]*(?: ₺)?'), (m) => '\u2066${m[0]}\u2069');
+  }
+  TextAlign side_(TextAlign align) => !rtl ? align : switch (align) {
+    TextAlign.left => TextAlign.right, TextAlign.right => TextAlign.left, _ => align };
   final logoData = await rootBundle.load(
     'assets/printing/nohut-receipt-logo.png',
   );
@@ -128,17 +160,18 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
     TextAlign align = TextAlign.left,
   }) => TextPainter(
     text: TextSpan(
-      text: value,
+      text: t(value),
       style: TextStyle(
         color: Colors.black,
         fontFamily: heading ? NohutBrand.headingFont : NohutBrand.bodyFont,
+        fontFamilyFallback: const ['Segoe UI', 'Tahoma'],
         fontSize: size,
         fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
         height: 1.16,
       ),
     ),
-    textDirection: TextDirection.ltr,
-    textAlign: align,
+    textDirection: direction,
+    textAlign: side_(align),
   )..layout(minWidth: width, maxWidth: width);
   void line(
     String value, {
@@ -185,24 +218,26 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
       style: TextStyle(
         color: color,
         fontFamily: heading ? NohutBrand.headingFont : NohutBrand.bodyFont,
+        fontFamilyFallback: const ['Segoe UI', 'Tahoma'],
         fontSize: size,
         height: 1.16,
       ),
       children: [
         for (final (value, bold) in parts)
           TextSpan(
-            text: value,
+            text: t(value),
             style: TextStyle(
               fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
             ),
           ),
       ],
     ),
-    textDirection: TextDirection.ltr,
-    textAlign: align,
+    textDirection: direction,
+    textAlign: side_(align),
   )..layout(minWidth: width, maxWidth: width);
+  // Arabic slips are the mirror image: names on the right, prices left.
   double put(TextPainter p, double x) {
-    p.paint(drawing, Offset(x, y));
+    p.paint(drawing, Offset(rtl ? w - x - p.width : x, y));
     final h = p.height;
     p.dispose();
     return h;
@@ -421,6 +456,49 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
   line(title == staffSlipTitle || title == staffTeamSlipTitle ? 'Emeğinize sağlık!' : 'Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
   line('Nohut Falafel', size: 22, align: TextAlign.center);
   line('MALİ FİŞ DEĞİLDİR', size: 17, align: TextAlign.center);
+  if (receiptReviewLink(settings, marked) case final link?) {
+    final code = QrImage(QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M));
+    // Whole printer dots per square, or a phone cannot read it. Four empty
+    // squares stay around it inside the frame.
+    final dot = (w / (code.moduleCount + 8)).floor().clamp(3, 10);
+    final size = (code.moduleCount * dot).toDouble(), left = ((w - size) / 2).roundToDouble();
+    // Stands out on the slip (owner 2026-12-22): a black head with stars, the
+    // invitation in large letters and a frame around the code.
+    y = (y + 16).roundToDouble();
+    final top = y;
+    final head = rich([('Bizi Google’da değerlendirin', false)], w - 24, size: 33, heading: true,
+        align: TextAlign.center, color: Colors.white);
+    final band = (head.height + 62).roundToDouble();
+    drawing.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(0, top, w, band),
+        topLeft: const Radius.circular(12), topRight: const Radius.circular(12)), ink);
+    final star = Paint()..color = Colors.white;
+    for (var i = 0; i < 5; i++) {
+      final cx = w / 2 + (i - 2) * 38, cy = top + 28;
+      final path = Path();
+      for (var k = 0; k < 10; k++) {
+        final r = k.isEven ? 16.0 : 6.6, a = -math.pi / 2 + k * math.pi / 5;
+        final px = cx + r * math.cos(a), py = cy + r * math.sin(a);
+        k == 0 ? path.moveTo(px, py) : path.lineTo(px, py);
+      }
+      drawing.drawPath(path..close(), star);
+    }
+    y = top + 50;
+    put(head, 12);
+    y = (top + band + 4 * dot).roundToDouble();
+    final square = Paint()..color = Colors.black..isAntiAlias = false;
+    for (var row = 0; row < code.moduleCount; row++) {
+      for (var col = 0; col < code.moduleCount; col++) {
+        if (code.isDark(row, col)) {
+          drawing.drawRect(Rect.fromLTWH(left + col * dot, y + row * dot, dot.toDouble(), dot.toDouble()), square);
+        }
+      }
+    }
+    y += size + 4 * dot - 12;
+    y += put(rich([('Kamerayla okutun, bir dakika sürer', true)], w - 16, size: 21, align: TextAlign.center), 8) + 12;
+    drawing.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(1.5, top + 1.5, w - 1.5, y), const Radius.circular(12)),
+        Paint()..color = Colors.black..style = PaintingStyle.stroke..strokeWidth = 3);
+    y += 4;
+  }
   y += gap;
   final picture = recorder.endRecording();
   final finalRecorder = ui.PictureRecorder(),

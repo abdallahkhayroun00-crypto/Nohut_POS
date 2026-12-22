@@ -18,6 +18,7 @@ import 'workforce.dart' show dayOf, istanbulNow;
 import 'platform_workflows.dart';
 import 'qr_menu_preview.dart';
 import 'qr_menu_sync.dart';
+import 'slip_dialog.dart';
 import 'notice.dart';
 
 typedef EditState = bool Function(void Function(Json) change);
@@ -427,10 +428,13 @@ class OrderOperations extends StatelessWidget {
     required this.edit,
     this.printerName = '',
     this.printSettings,
+    this.state = const {},
   });
   final Json order;
   final String printerName;
   final Map? printSettings;
+  /// Whole state: menu names for a slip in another language.
+  final Json state;
   final EditState edit;
   @override
   Widget build(BuildContext context) {
@@ -500,12 +504,11 @@ class OrderOperations extends StatelessWidget {
             icon: const Icon(Icons.print_outlined, size: 18),
             onPressed: () async {
               try {
-                final printer = printerName;
-                await windowsPrint(
-                  billText(o),
-                  printer,
-                  settings: printSettings,
-                );
+                final slip = await askSlip(context, title: 'Hesap Özeti · #${displayOrderNumber(o)}',
+                  note: 'Ödenen hesap yeniden yazdırılır. Mali fiş değildir.', text: billText(o),
+                  state: {...state, 'settings': printSettings});
+                if (slip == null) return;
+                await windowsPrint(slip, printerName, settings: printSettings);
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(

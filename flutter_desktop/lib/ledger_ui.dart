@@ -32,6 +32,9 @@ abstract final class Ledger {
       fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700,
       color: kicker);
 
+  static const body = TextStyle(fontFamily: NohutBrand.bodyFont,
+      fontSize: 14, color: ink, height: 1.4);
+
   static const small = TextStyle(fontFamily: NohutBrand.bodyFont,
       fontSize: 12.5, color: muted, height: 1.35);
 
