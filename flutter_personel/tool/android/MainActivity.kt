@@ -40,6 +40,33 @@ class MainActivity : FlutterActivity() {
                     result.error("lock", e.javaClass.simpleName, null)
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/update")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "status" -> result.success(
+                            mapOf(
+                                "allowed" to NohutUpdate.allowed(app),
+                                "silent" to NohutUpdate.silent(app),
+                                "working" to NohutUpdate.working,
+                                "problem" to NohutUpdate.problem,
+                                "alerts" to NohutAlertService.running,
+                            )
+                        )
+                        "allow" -> {
+                            startActivity(NohutUpdate.permissionPage(app))
+                            result.success(null)
+                        }
+                        "install" -> {
+                            NohutUpdate.install(app, call.arguments as String)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("update", e.javaClass.simpleName, null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/alerts")
             .setMethodCallHandler { call, result ->
                 try {

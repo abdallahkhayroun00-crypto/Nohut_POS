@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'app_prefs.dart';
+import 'app_update.dart';
 import 'cloud_link.dart';
 import 'cloud_session.dart' show authMessage, lastCloudFailure;
 import 'main.dart' show NohutPersonelApp;
@@ -373,13 +374,13 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       final home = widget.home;
       if (home != null) return home(role, l, signedOut);
       return Stack(textDirection: TextDirection.ltr, children: [
-        WithPhoneAlerts(
+        WithAppUpdate(child: WithPhoneAlerts(
           key: ValueKey('alerts-$role'),
           link: l,
           always: role == 'yonetici',
           child: role == 'yonetici'
               ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
-              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut)),
+              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut))),
         if (covered)
           Positioned.fill(child: NohutMaterialApp(title: 'Nohut', home: UnlockPage(key: const ValueKey('cover'),
               username: l.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser,

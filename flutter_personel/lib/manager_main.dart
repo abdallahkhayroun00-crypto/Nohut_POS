@@ -35,6 +35,7 @@ import 'pos_api.dart';
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
+import 'app_update.dart';
 import 'phone_alerts.dart';
 import 'open_accounts.dart';
 import 'web_sign_in.dart' show WebLogin;
@@ -1145,6 +1146,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         if(api.cloudMode)AlertSettings(link:api.cloud),
         title('Görünüm'),
         const Card(child:ThemePicker()),
+        if(api.cloudMode)const AppUpdateSettings(),
         title('Bağlantı'),
         Card(child:Column(children:[
           if(api.cloudMode)...[
