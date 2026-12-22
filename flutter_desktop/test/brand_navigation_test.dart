@@ -196,7 +196,7 @@ void main() {
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
       }
-      expect(find.text('Windows · Fiş görseli'), findsOneWidget);
+      expect(find.byKey(const ValueKey('receipt-transport-windows')), findsOneWidget);
       expect(find.byKey(const ValueKey('printer-test')), findsOneWidget);
     },
   );

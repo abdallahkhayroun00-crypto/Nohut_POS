@@ -1,3 +1,12 @@
+23 Aralık 2026, 01:10 · Yazıcı & Fiş
+Ayarlar › Yazıcı & Fiş yenilendi: her ölçünün yanında − ve + düğmesi var.
+Oklarla fişi yukarı, aşağı, sağa ve sola kaydırın; ortadaki düğme ortalar.
+Canlı önizleme: kısa fiş, uzun fiş veya son siparişiniz, milimetre cetveliyle. Uzun fişin parçaları da görünür.
+
+23 Aralık 2026, 01:06 · Giriş ekranı
+Giriş ekranı yenilendi: büyük rakam düğmeleri, saat ve tarih.
+PIN’in dördüncü rakamından sonra program kendiliğinden açılır; klavye de çalışır.
+
 23 Aralık 2026, 00:20 · Türkçe ve Arapça
 Yenilikler penceresi iki dilde: solda Türkçe, sağda Arapça.
 Her güncellemenin tarihi ve saati yazar.

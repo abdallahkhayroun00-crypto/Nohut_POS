@@ -6,9 +6,9 @@
 // The PIN is never in the repository. On the first start the owner sets it on
 // the PC (enter + confirm). Only a salted PBKDF2 verifier is stored in the
 // local `auth_settings` table; wrong tries are counted persistently.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +16,9 @@ import 'package:flutter/services.dart';
 
 import 'local_accounts.dart';
 import 'brand.dart';
+import 'ledger_ui.dart';
 import 'nohut_ui.dart';
+import 'pos_update.dart' show posBuild;
 import 'notice.dart' show NoticeTone;
 
 enum PinResult { ok, wrong, locked }
@@ -119,7 +121,8 @@ class WindowsPinLock {
   }
 }
 
-/// Shows the PIN screen until the right PIN is entered, then [child].
+/// Number buttons instead of a text field, and no confirm button: the fourth
+/// digit opens the POS (owner 2026-12-23). Shows the PIN screen until the right PIN is entered, then [child].
 class WindowsPinGate extends StatefulWidget {
   const WindowsPinGate({super.key, required this.lock, required this.child});
   final WindowsPinLock lock;
@@ -145,112 +148,186 @@ class _PinScreen extends StatefulWidget {
 }
 
 class _PinScreenState extends State<_PinScreen> {
-  final pin = TextEditingController(), again = TextEditingController();
+  static const _length = 4;
+  static const _months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  static const _days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+  final _focus = FocusNode();
+  late final Timer _tick;
+  String pin = '';
+  /// The new PIN from the first step, while it is asked a second time.
+  String? first;
   String? message;
   bool busy = false;
   bool get creating => !widget.lock.isSet;
+  Duration get _wait => widget.lock.lockedFor;
+  bool get _locked => _wait > Duration.zero;
 
-  Future<void> _submit() async {
-    if (busy) return;
-    setState(() { busy = true; message = null; });
-    try {
-      if (creating) {
-        if (pin.text != again.text) {
-          message = 'İki PIN aynı değil.';
-        } else {
-          await widget.lock.setInitial(pin.text);
-          widget.onUnlocked();
-          return;
-        }
-      } else {
-        switch (await widget.lock.verify(pin.text)) {
-          case PinResult.ok:
-            widget.onUnlocked();
-            return;
-          case PinResult.wrong:
-            message = 'PIN yanlış.';
-          case PinResult.locked:
-            message = 'Çok fazla hatalı deneme. ${widget.lock.lockedFor.inSeconds + 1} sn sonra tekrar deneyin.';
-        }
-      }
-    } on FormatException catch (e) {
-      message = e.message;
-    }
-    if (!mounted) return;
-    pin.clear();
-    again.clear();
-    setState(() => busy = false);
+  @override
+  void initState() {
+    super.initState();
+    // The clock, and the seconds left after too many wrong tries.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
   }
-
-  Widget _field(TextEditingController c, String label, Key key, {bool submit = false}) => SizedBox(
-        width: 260,
-        child: TextField(
-          key: key, controller: c, obscureText: true, autofocus: key == const ValueKey('pin-entry'),
-          keyboardType: TextInputType.number, textAlign: TextAlign.center,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-          style: const TextStyle(fontSize: 26, letterSpacing: 10, fontWeight: FontWeight.w700),
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-          onSubmitted: (_) { if (submit) _submit(); },
-        ),
-      );
 
   @override
   void dispose() {
-    pin.dispose();
-    again.dispose();
+    _tick.cancel();
+    _focus.dispose();
     super.dispose();
   }
 
+  void _digit(String d) {
+    if (busy || _locked || pin.length >= _length) return;
+    setState(() { pin += d; message = null; });
+    if (pin.length == _length) unawaited(_submit());
+  }
+
+  void _delete() {
+    if (busy || pin.isEmpty) return;
+    setState(() => pin = pin.substring(0, pin.length - 1));
+  }
+
+  Future<void> _submit() async {
+    final entered = pin;
+    setState(() => busy = true);
+    try {
+      if (!creating) {
+        switch (await widget.lock.verify(entered)) {
+          case PinResult.ok:
+            if (mounted) widget.onUnlocked();
+            return;
+          case PinResult.wrong:
+            message = 'PIN yanlış. Yeniden deneyin.';
+          case PinResult.locked:
+            message = null;
+        }
+      } else if (first == null) {
+        if (WindowsPinLock.weak(entered)) throw const FormatException('Aynı rakamlardan oluşan PIN seçilemez.');
+        first = entered;
+      } else if (first != entered) {
+        first = null;
+        message = 'İki PIN aynı değil. Baştan seçin.';
+      } else {
+        await widget.lock.setInitial(entered);
+        if (mounted) widget.onUnlocked();
+        return;
+      }
+    } on FormatException catch (e) {
+      first = null;
+      message = e.message;
+    }
+    if (mounted) setState(() { busy = false; pin = ''; });
+  }
+
+  /// The keyboard and its number block work like the buttons.
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.backspace) {
+      _delete();
+      return KeyEventResult.handled;
+    }
+    final c = e.character ?? '';
+    if (e is! KeyDownEvent || !RegExp(r'^[0-9]$').hasMatch(c)) return KeyEventResult.ignored;
+    _digit(c);
+    return KeyEventResult.handled;
+  }
+
+  static String _two(int n) => '$n'.padLeft(2, '0');
+
+  /// Left: the brand, the time and the day, on plain Nohut green.
+  Widget _brand(DateTime now, bool low) => ColoredBox(color: NohutBrand.green, child: ClipRect(child: Stack(children: [
+    Positioned(right: -170, bottom: -170, child: Opacity(opacity: .07, child: Image.asset('assets/brand/nohut-logo.webp',
+      width: 560, height: 560, color: NohutBrand.cream, excludeFromSemantics: true))),
+    Positioned.fill(child: Padding(padding: EdgeInsets.all(low ? 32 : 52), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(width: 64, height: 64, padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(color: NohutBrand.cream, shape: BoxShape.circle),
+          child: Image.asset('assets/brand/nohut-logo.webp', semanticLabel: 'Nohut Falafel')),
+        const SizedBox(width: 16),
+        const Expanded(child: Text('Nohut Falafel', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24, color: NohutBrand.cream))),
+      ]),
+      const Spacer(),
+      Text('${_two(now.hour)}:${_two(now.minute)}', key: const ValueKey('pin-clock'), style: TextStyle(
+        fontFamily: NohutBrand.headingFont, fontSize: low ? 84 : 124, height: 1, color: NohutBrand.cream)),
+      const SizedBox(height: 18),
+      const SizedBox(width: 120, child: LedgerDoubleRule(color: NohutBrand.gold)),
+      const SizedBox(height: 18),
+      Text('${now.day} ${_months[now.month - 1]} ${now.year}, ${_days[now.weekday - 1]}',
+        style: const TextStyle(fontSize: 20, color: NohutBrand.cream)),
+      const Spacer(),
+      Text(posBuild > 0 ? 'NOHUT POS · SÜRÜM $posBuild' : 'NOHUT POS', style: Ledger.caps.copyWith(color: NohutBrand.gold)),
+    ]))),
+  ])));
+
+  Widget _button(String key, double height, {String? digit, VoidCallback? onTap}) => Expanded(child: Padding(
+    padding: const EdgeInsets.all(5),
+    child: SizedBox(height: height, child: Material(
+      color: digit == null ? Colors.transparent : NohutBrand.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NohutBrand.controlRadius),
+        side: digit == null ? BorderSide.none : const BorderSide(color: Ledger.rule)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey(key), canRequestFocus: false, onTap: onTap,
+        child: Center(child: digit != null
+          ? Text(digit, style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 28, color: onTap == null ? NohutBrand.faint : NohutBrand.green))
+          : Icon(Icons.backspace_outlined, size: 25, semanticLabel: 'Sil', color: onTap == null ? NohutBrand.faint : NohutBrand.green))),
+    ))));
+
+  Widget _pad(DateTime now, {required bool low, required bool logo}) {
+    final locked = _locked, seconds = _wait.inSeconds + 1, open = !locked && !busy;
+    final note = locked
+        ? 'Çok fazla hatalı deneme. ${seconds >= 60 ? '${seconds ~/ 60} dk ${seconds % 60} sn' : '$seconds sn'} sonra deneyin.'
+        : message;
+    final greeting = switch (now.hour) { >= 5 && < 12 => 'Günaydın', >= 12 && < 18 => 'İyi günler', >= 18 && < 23 => 'İyi akşamlar', _ => 'İyi geceler' };
+    final (title, text) = creating
+        ? first == null ? ('PIN oluşturun', 'Bu bilgisayar için 4 rakam seçin.') : ('PIN’i tekrar girin', 'Aynı 4 rakamı bir kez daha girin.')
+        : (greeting, 'Kasayı açmak için PIN’inizi girin.');
+    Widget digit(String d) => _button('pin-$d', low ? 54 : 68, digit: d, onTap: open ? () => _digit(d) : null);
+    return Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: SizedBox(width: 340, child: Column(
+      mainAxisSize: MainAxisSize.min, children: [
+        if (logo) ...[
+          Image.asset('assets/brand/nohut-logo.webp', width: 76, height: 76, semanticLabel: 'Nohut Falafel'),
+          const SizedBox(height: 14),
+        ],
+        Text(title, textAlign: TextAlign.center, style: Ledger.title(32)),
+        const SizedBox(height: 6),
+        Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: NohutBrand.muted)),
+        SizedBox(height: low ? 18 : 28),
+        Semantics(label: 'PIN: ${pin.length} / $_length hane', child: Row(key: const ValueKey('pin-dots'), mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < _length; i++) AnimatedContainer(duration: const Duration(milliseconds: 110),
+            width: 18, height: 18, margin: const EdgeInsets.symmetric(horizontal: 11),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: i < pin.length ? NohutBrand.green : Colors.transparent,
+              border: Border.all(width: 2, color: note != null ? NohutBrand.danger : i < pin.length ? NohutBrand.green : NohutBrand.faint))),
+        ])),
+        // Always the same height: the buttons never move under a finger.
+        SizedBox(height: low ? 40 : 52, child: Center(child: busy
+          ? const SizedBox(width: 120, child: LinearProgressIndicator(minHeight: 2))
+          : note == null ? null : Semantics(liveRegion: true, child: Text(note, key: const ValueKey('pin-message'),
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w600, color: NohutBrand.danger))))),
+        for (final row in const ['123', '456', '789']) Row(children: [for (final d in row.split('')) digit(d)]),
+        Row(children: [
+          const Expanded(child: SizedBox()),
+          digit('0'),
+          _button('pin-delete', low ? 54 : 68, onTap: open && pin.isNotEmpty ? _delete : null),
+        ]),
+        if (first != null) TextButton(key: const ValueKey('pin-restart'), onPressed: busy ? null : () => setState(() { first = null; pin = ''; }),
+          child: const Text('Baştan seç')),
+      ]))));
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xff0A2C21), Color(0xff174B39), Color(0xff27654E)]),
-      ),
-      child: Center(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Container(
-          width: 404,
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
-          decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(26),
-            boxShadow: const [BoxShadow(color: Color(0x40051B14), blurRadius: 36, offset: Offset(0,16))],
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Image.asset('assets/brand/nohut-logo.webp', width: 76, height: 76,
-              semanticLabel: 'Nohut Falafel'),
-            const SizedBox(height: 14),
-            Text(creating ? 'PIN oluşturun' : 'Nohut POS',
-              style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 6),
-            Text(creating ? 'Bu bilgisayar için 4 haneli bir PIN belirleyin.' : '4 haneli PIN’inizi girin.',
-              textAlign: TextAlign.center, style: const TextStyle(color: NohutBrand.muted)),
-            const SizedBox(height: 24),
-            _field(pin, creating ? 'Yeni PIN' : 'PIN', const ValueKey('pin-entry'), submit: !creating),
-            if (creating) ...[
-              const SizedBox(height: 14),
-              _field(again, 'PIN tekrar', const ValueKey('pin-confirm'), submit: true),
-            ],
-            if (message != null)
-              Container(
-                margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: NohutBrand.dangerSoft, borderRadius: BorderRadius.circular(10)),
-                child: Semantics(liveRegion: true, child: Text(message!, key: const ValueKey('pin-message'),
-                  textAlign: TextAlign.center, style: const TextStyle(color: NohutBrand.danger))),
-              ),
-            const SizedBox(height: 18),
-            SizedBox(width: 260, height: 48, child: FilledButton.icon(
-              key: const ValueKey('pin-submit'), onPressed: busy ? null : _submit,
-              icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.lock_open_outlined, size: 19),
-              label: Text(creating ? 'PIN’i Kaydet' : 'Giriş Yap'),
-            )),
-          ]),
-        ),
-      )),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return Scaffold(backgroundColor: NohutBrand.cream, body: Focus(focusNode: _focus, autofocus: true, onKeyEvent: _key,
+      child: LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 860, low = box.maxHeight < 660;
+        final pad = _pad(now, low: low, logo: !wide);
+        return Listener(onPointerDown: (_) => _focus.requestFocus(), child: !wide ? pad : Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(flex: 5, child: _brand(now, low)),
+            Expanded(flex: 6, child: pad),
+          ]));
+      })));
+  }
 }
 
 /// Ayarlar › Güvenlik › PIN Değiştir.
