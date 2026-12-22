@@ -55,15 +55,6 @@ begin
   res := public.nohut_trendyol_live_store(r1, null,
     rev || jsonb_build_array(jsonb_build_object('key', 'trendyol_go:1:2:b', 'reviewId', 'b', 'createdAt', now(), 'average', 20, 'comment', 'Soğuk')), null);
   if (res->>'queued')::int <> 2 then raise exception 'a new review alerts: %', res; end if;
-  -- Accepted by itself before the first read: still a new order. Cancelled or
-  -- finished ones are not.
-  res := public.nohut_trendyol_live_store(r1, ord || jsonb_build_array(
-    jsonb_build_object('packageId', 'p3', 'orderNumber', '902', 'status', 'Picking', 'createdAt', now(), 'totalCents', 100),
-    jsonb_build_object('packageId', 'p4', 'orderNumber', '903', 'status', 'Cancelled', 'createdAt', now(), 'totalCents', 100)), null, null);
-  if (res->>'queued')::int <> 3 then raise exception 'an order accepted at once must alert: %', res; end if;
-  reset role;
-  delete from nohut_private.app_push_outbox where notification_id = 'tgo:p3:new';
-  set local role service_role;
   res := public.nohut_trendyol_push_claim(r1);
   if jsonb_array_length(res->'messages') <> 2 then raise exception 'yönetici gets both: %', res; end if;
   if not exists (select 1 from jsonb_array_elements(res->'messages') m where m->>'id' = 'tgo:p1:new' and m->>'body' like '%Toplam %₺ · %') then
@@ -92,6 +83,14 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', staff, 'session_id', s2, 'aal', 'aal1')::text, true);
   if public.nohut_trendyol_live_view(d2, 'personel', 1, 'orders')->>'status' <> 'ok' then raise exception 'personel reads orders'; end if;
   if public.nohut_trendyol_live_view(d2, 'personel', 1, 'reviews')->>'status' <> 'forbidden' then raise exception 'reviews need reviews.view'; end if;
+  reset role;
+  -- Accepted by itself before the first read: still a new order. A cancelled
+  -- one is not.
+  set local role service_role;
+  res := public.nohut_trendyol_live_store(r1, ord || jsonb_build_array(
+    jsonb_build_object('packageId', 'p3', 'orderNumber', '902', 'status', 'Picking', 'createdAt', now(), 'totalCents', 100),
+    jsonb_build_object('packageId', 'p4', 'orderNumber', '903', 'status', 'Cancelled', 'createdAt', now(), 'totalCents', 100)), null, null);
+  if (res->>'queued')::int <> 1 then raise exception 'an order accepted at once must alert, once: %', res; end if;
   reset role;
   if has_function_privilege('authenticated', 'public.nohut_trendyol_live_store(uuid,jsonb,jsonb,text)', 'execute')
     or has_function_privilege('anon', 'public.nohut_trendyol_live_begin(text,uuid)', 'execute') then
