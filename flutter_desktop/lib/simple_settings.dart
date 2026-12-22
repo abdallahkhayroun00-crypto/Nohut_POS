@@ -28,6 +28,7 @@ import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 import 'trendyol_saved_config.dart';
+import 'windows_autostart.dart';
 import 'windows_toast_settings.dart';
 import 'windows_toasts.dart';
 import 'windows_vault.dart';
@@ -65,6 +66,7 @@ class SimpleSettings extends StatefulWidget {
     this.onTestOnlineSound,
     this.onTestStaffSound,
     this.toasts,
+    this.autostart,
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
     this.secondaryIntegrationPanel,
@@ -89,6 +91,7 @@ class SimpleSettings extends StatefulWidget {
   final ValueChanged<String>? onTestOnlineSound;
   final VoidCallback? onTestStaffSound;
   final WindowsToasts? toasts;
+  final WindowsAutostart? autostart;
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
   final Widget? secondaryIntegrationPanel;
@@ -349,7 +352,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
 
   List<_SettingsPage> get _pages => [
     const _SettingsPage('Genel', 'Durum', '', Icons.fact_check_outlined,
-      'özet durum bağlantı sorun genel'),
+      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç'),
     const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'RESTORAN', Icons.print_outlined,
       'xp-237b kağıt fiş logo hizalama esc/pos test böl parça'),
     const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'RESTORAN', Icons.notifications_active_outlined,
@@ -392,7 +395,12 @@ class _SimpleSettingsState extends State<SimpleSettings> {
             children: [SelectableText(widget.store.filePath)]),
         ], subtitle: 'Yedekler şifrelidir; kurtarma anahtarı sizdedir. Hiçbir yedek kendiliğinden silinmez.'),
       ],
-      _ => <Widget>[_statusPage()],
+      _ => <Widget>[
+        _statusPage(),
+        if (widget.autostart case final autostart?) _sheet('Bu bilgisayar', [
+          WindowsAutostartSetting(autostart: autostart),
+        ]),
+      ],
     };
     return LayoutBuilder(builder: (context, box) {
       final body = Column(key: ValueKey('settings-page-${page.id}'),

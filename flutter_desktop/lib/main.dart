@@ -1,4 +1,4 @@
-import 'dart:io' show File;
+import 'dart:io' show Directory, Platform, File;
 import 'package:path/path.dart' as paths;
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
@@ -90,6 +90,7 @@ import 'incremental_sync_runtime.dart';
 import 'cloud_device_approval.dart';
 import 'remote_commands.dart' show RemoteCommandWorker;
 import 'supabase_agent_transport.dart';
+import 'windows_autostart.dart';
 import 'windows_toasts.dart';
 import 'windows_vault.dart';
 import 'incremental_sync_status.dart';
@@ -120,6 +121,10 @@ const emerald = NohutBrand.success;
 
 void main([List<String> arguments = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
+  // Windows starts it in System32; the shortcut starts it in its own folder.
+  if (arguments.contains(WindowsAutostart.argument)) {
+    try { Directory.current = File(Platform.resolvedExecutable).parent; } catch (_) { /* keep */ }
+  }
   if (isRemoteWindowsLaunch(arguments)) {
     final api = nohutTestBuild ? null : configuredRemoteWindowsOwner();
     runApp(RemoteWindowsApp(auth: api, authenticatedBuilder: api == null ? null :
@@ -681,6 +686,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       _cloudPhoneBusy = false;
     }
   }
+
+  late final WindowsAutostart _autostart = WindowsAutostart();
 
   /// Notifications of Windows itself; a click opens the page of the event.
   late final WindowsToasts _toasts = WindowsToasts(onOpen: (category) {
@@ -4405,6 +4412,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     ),
     onTestStaffSound: queueStaffPhoneOrderSoundTwice,
     toasts: _toasts,
+    autostart: Platform.isWindows && !nohutTestBuild ? _autostart : null,
     onOpenGoogle: () => _switch('google'),
     onOpen: _switch,
     onOpenRates: () => _openFinance('Satış Raporu'),

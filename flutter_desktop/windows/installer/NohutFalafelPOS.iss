@@ -218,6 +218,8 @@ var
   I: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  // "Windows açılınca POS'u aç" (Ayarlar) must not outlive the program.
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NohutFalafelPOS');
   if not LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText) then Exit;
   Pid := StrToIntDef(Trim(String(PidText)), 0);
   if Pid <= 0 then Exit;
