@@ -281,7 +281,7 @@ void main() {
       await copyBeforeUpdate('${dir.path}/pos.sqlite3', i, (to) => File(to).writeAsStringSync('$i'),
         now: DateTime.utc(2026, 12, i));
     }
-    final names = Directory('${dir.path}/guncelleme-oncesi').listSync().map((f) => f.path.split('/').last).toList()..sort();
+    final names = Directory('${dir.path}/guncelleme-oncesi').listSync().map((f) => f.path.split(RegExp(r'[\\/]')).last).toList()..sort();
     expect(names.length, 4);
     expect(names.first, 'benim.sqlite3');
     expect(names[1], contains('surum3'));
