@@ -17,6 +17,7 @@ import 'event_alert.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
 import 'open_accounts.dart';
+import 'app_update.dart';
 import 'phone_alerts.dart';
 import 'pos_api.dart';
 import 'profile_pages.dart' show MyPhoto;
@@ -1497,6 +1498,7 @@ class _StaffHomeState extends State<StaffHome> {
       ],
       const NohutSection('Görünüm'),
       const Card(child: ThemePicker()),
+      if (!widget.ownerMode && _cloud) const AppUpdateSettings(),
       if (!widget.ownerMode && !_cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: Column(children: [

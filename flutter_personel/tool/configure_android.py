@@ -43,6 +43,9 @@ permissions = (
     '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n'
     '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
     '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n'
+    # Owner 2026-12-22: the app fetches and installs its own new version.
+    '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
+    '    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />\n'
     '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n'
 )
 raw = raw.replace("<application", permissions + "    <application", 1)
@@ -63,6 +66,13 @@ raw = raw.replace("</application>", '''    <service
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Restaurant order alerts for signed-in staff" />
         </service>
+        <receiver
+            android:name="com.nohutfalafel.nohut_personel.NohutUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>''', 1)
 # The status bar shows only the shape of an icon: a full-colour app icon is a
 # plain white square there. This is a bowl with steam, in one colour.
