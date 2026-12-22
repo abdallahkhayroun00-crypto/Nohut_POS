@@ -51,6 +51,20 @@ class ReceiptSettings extends StatelessWidget {
     if (v != null) _set((cfg) => cfg['receiptMaxPartMm'] = double.parse(v.first.replaceAll(',', '.')));
   }
 
+  Future<void> _topLead(BuildContext context, Map settings) async {
+    final v = await askFields(context, 'Uzun fişte üst boşluk', [
+      ('Logodan önceki boşluk (mm)',
+        '${settings['receiptTopLeadMm'] ?? ReceiptSplit.defaultTopLeadMm.round()}'),
+    ], validate: (v) {
+      final mm = double.tryParse(v.first.replaceAll(',', '.'));
+      if (mm == null || !mm.isFinite || mm < 0 || mm > ReceiptSplit.maxTopLeadMm) {
+        return 'Üst boşluk 0–30 mm olmalı';
+      }
+      return null;
+    });
+    if (v != null) _set((cfg) => cfg['receiptTopLeadMm'] = double.parse(v.first.replaceAll(',', '.')));
+  }
+
   Future<void> _dimensions(BuildContext context, Map settings) async {
     final v = await askFields(context, 'Kağıt ve Logo Ölçüleri', [
       ('Kağıt genişliği (mm)', '${settings['paperWidthMm'] ?? 57}'),
@@ -154,6 +168,11 @@ class ReceiptSettings extends StatelessWidget {
           note: 'En fazla ${mm('receiptMaxPartMm', ReceiptSplit.defaultMaxPartMm)} mm',
           trailing: TextButton(key: const ValueKey('receipt-part-length'),
             onPressed: () => _partLength(context, settings), child: const Text('Değiştir'))),
+        if (split && !escpos) LedgerLine(label: 'Uzun fişte üst boşluk', rule: false, indent: 16,
+          note: '${mm('receiptTopLeadMm', ReceiptSplit.defaultTopLeadMm)} mm · Logo üstten kesilirse artırın, '
+              'fazla boşluk çıkarsa azaltın.',
+          trailing: TextButton(key: const ValueKey('receipt-top-lead'),
+            onPressed: () => _topLead(context, settings), child: const Text('Değiştir'))),
       ])));
     final preview = LedgerSheet(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       LedgerHead(title: 'Önizleme', size: 19, subtitle: 'Örnek hesap · ${mm('paperWidthMm', 57)} mm'),

@@ -52,6 +52,9 @@ class ReceiptDimensions {
   int get dots => (width * 8).round();
 }
 
+/// Titles of the slips for staff, not guests (staff_slip.dart).
+const staffSlipTitle = 'MESAİ FİŞİ', staffTeamSlipTitle = 'EKİP ÖZETİ';
+
 List<String> receiptBody(String text) => text.split('\n').where((line) {
   final normal = line
       .toUpperCase()
@@ -274,6 +277,7 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
             plainItem != null ||
             detail ||
             raw == '---' ||
+            raw.contains('\t') ||
             raw.startsWith('Not:'))) {
       header = false;
       rule();
@@ -281,6 +285,10 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
     if (header) {
       if (raw.startsWith('!! ')) {
         banner(raw.substring(3));
+      } else if (raw.startsWith('@')) {
+        // Staff slip: whose hours these are.
+        y += put(rich([(raw.substring(1), false)], w, size: 34, heading: true,
+            align: TextAlign.center), 0) + 6;
       } else if (first && raw.startsWith('#')) {
         final split = raw.indexOf(' · ');
         final number = split < 0 ? raw : raw.substring(0, split);
@@ -320,6 +328,22 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
       banner(raw.substring(3));
     } else if (raw == '---') {
       dashed();
+    } else if (raw.contains('\t')) {
+      // Staff slip rows: label / value or day / hours / duration. "*" is
+      // bold, "=" the large total.
+      final big = raw.startsWith('='), strong = big || raw.startsWith('*');
+      final cells = (strong ? raw.substring(1) : raw).split('\t');
+      if (big) rule();
+      final size = big ? 32.0 : strong ? 24.0 : 21.0;
+      final shares = cells.length == 3 ? const [.27, .37, .36] : big ? const [.42, .58] : const [.55, .45];
+      var x = 0.0, h = 0.0;
+      for (var i = 0; i < cells.length && i < shares.length; i++) {
+        final cell = rich([(cells[i], strong)], w * shares[i], size: size,
+            align: i == 0 || i < cells.length - 1 ? TextAlign.left : TextAlign.right);
+        h = math.max(h, put(cell, x));
+        x += w * shares[i];
+      }
+      y += h + (big ? 8 : 5);
     } else if (priced != null) {
       y += 6;
       final qty = rich([('${priced[1]}×', true)], 44, size: 25),
@@ -393,7 +417,8 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
       throw const FormatException('Fiş çok uzun; daha kısa hesap dökümü seçin');
   }
   rule();
-  line('Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
+  final title = receiptTitle(text);
+  line(title == staffSlipTitle || title == staffTeamSlipTitle ? 'Emeğinize sağlık!' : 'Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
   line('Nohut Falafel', size: 22, align: TextAlign.center);
   line('MALİ FİŞ DEĞİLDİR', size: 17, align: TextAlign.center);
   y += gap;
@@ -467,7 +492,12 @@ class ReceiptSplit {
   ReceiptSplit(Map? settings)
     : enabled = settings?['receiptSplitLong'] != false,
       maxPartMm = (settings?['receiptMaxPartMm'] as num? ?? defaultMaxPartMm)
-          .toDouble() {
+          .toDouble(),
+      topLeadMm = settings?['receiptTransport'] == 'escpos' ? 0
+          : (settings?['receiptTopLeadMm'] as num? ?? defaultTopLeadMm).toDouble() {
+    if (!topLeadMm.isFinite || topLeadMm < 0 || topLeadMm > maxTopLeadMm) {
+      throw const FormatException('Üst boşluk 0–30 mm olmalı');
+    }
     if (!maxPartMm.isFinite || maxPartMm < minMm || maxPartMm > maxMm) {
       throw const FormatException(
         'Fiş parça uzunluğu 80–1000 mm olmalı',
@@ -475,8 +505,14 @@ class ReceiptSplit {
     }
   }
   static const double defaultMaxPartMm = 200, minMm = 80, maxMm = 1000;
+  /// The first [topLeadMm] of a split slip never reach the paper: on the
+  /// owner's photo of 2026-12-22 (XP-237B, Windows driver) the 4 mm margin and
+  /// about 10 mm of the logo are missing while short slips are whole. That much
+  /// blank paper goes before the logo of a split slip, and only there.
+  static const double defaultTopLeadMm = 14, maxTopLeadMm = 30;
   final bool enabled;
-  final double maxPartMm;
+  final double maxPartMm, topLeadMm;
+  int get topLeadDots => (topLeadMm * 8).round();
   int get maxDots => (maxPartMm * 8).floor();
 }
 
@@ -492,13 +528,15 @@ bool _blankRow(ReceiptArtwork art, int y) {
 }
 
 /// Row ranges `[start, end)` of [art] for each part. Pure, for tests.
-List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots) {
+/// [leadDots] is the blank start of the first part when there is more than one.
+List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots, {int leadDots = 0}) {
   final cuts = <(int, int)>[];
+  if (art.height <= maxDots) return [(0, art.height)];
   final edge = gapDots;
   var start = 0;
   while (true) {
-    final header = start == 0 ? 0 : edge;
-    if (art.height - start + header <= maxDots) {
+    final header = start == 0 ? leadDots : edge;
+    if (start > 0 && art.height - start + header <= maxDots) {
       cuts.add((start, art.height));
       return cuts;
     }
@@ -528,7 +566,7 @@ Future<List<ReceiptArtwork>> splitReceipt(
   final split = ReceiptSplit(settings);
   if (!split.enabled || art.height <= split.maxDots) return [art];
   final gap = (ReceiptDimensions(settings).margin * 8).round();
-  final cuts = receiptCuts(art, split.maxDots, gap);
+  final cuts = receiptCuts(art, split.maxDots, gap, leadDots: split.topLeadDots);
   if (cuts.length == 1) return [art];
   final codec = await ui.instantiateImageCodec(art.png);
   final source = (await codec.getNextFrame()).image;
@@ -539,7 +577,7 @@ Future<List<ReceiptArtwork>> splitReceipt(
       final first = i == 0, last = i == cuts.length - 1;
       final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
       final height =
-          (first ? 0 : gap) +
+          (first ? split.topLeadDots : gap) +
           (bottom - top) +
           (last ? 0 : gap);
       canvas.drawRect(
@@ -547,7 +585,12 @@ Future<List<ReceiptArtwork>> splitReceipt(
         Paint()..color = Colors.white,
       );
       // No "Devam 1/2" lines (owner 2026-12-22): the parts follow each other.
-      final y = first ? 0.0 : gap.toDouble();
+      final y = (first ? split.topLeadDots : gap).toDouble();
+      // A tiny mark on the first row, so a driver that skips blank rows at the
+      // top of a page still feeds the lead.
+      if (first && split.topLeadDots > 0) {
+        canvas.drawRect(Rect.fromLTWH(art.width / 2 - 4, 0, 8, 2), Paint()..color = Colors.black);
+      }
       canvas.drawImageRect(
         source,
         Rect.fromLTWH(0, top.toDouble(), art.width.toDouble(),
