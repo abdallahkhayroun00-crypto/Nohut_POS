@@ -1,9 +1,14 @@
-22 Aralık 2026 · Bildirimler
+23 Aralık 2026, 00:20 · Türkçe ve Arapça
+Yenilikler penceresi iki dilde: solda Türkçe, sağda Arapça.
+Her güncellemenin tarihi ve saati yazar.
+Kasa yalnızca kendisinde bir şey değişince güncelleme ister; telefon uygulamasının güncellemeleri artık burada görünmez.
+
+22 Aralık 2026, 19:50 · Bildirimler
 Windows bildirimi sadeleşti: simge, başlık ve en fazla üç kısa satır. Tıklayınca ilgili sayfa açılır.
 Aynı bildirim artık programın içinde, sağ alt köşede de ayrıntılı kart olarak çıkar: geciken sipariş, stok, yazıcı, rapor, senkronizasyon ve güncelleme.
 Açık bir pencere varken kartlar bekler. Önemli olanlar siz kapatana kadar kalır, diğerleri 15 saniye sonra kapanır.
 
-22 Aralık 2026 · Ürünler & Stok
+22 Aralık 2026, 18:13 · Ürünler & Stok
 Yeni bölüm Ürünler & Stok: en çok ve en az satan ürünler Masa, Gel-Al, Trendyol, Yemeksepeti ve Migros birlikte.
 Online ürün adları Nohut ürünlerine bağlanır: program önerir, siz bir kez onaylarsınız.
 Stok: malzeme ve tarif yazınca her siparişten sonra kendiliğinden düşer, azalınca uyarır.
@@ -12,7 +17,7 @@ Sipariş ekranında “Bugün tükenenler”: ürün bugün satılmaz, yarın ke
 Personel › Görevler: açılış ve kapanış işleri, kim ne zaman yaptı.
 Market fiyatlarında her ürünün fiyat çizgisi.
 
-22 Aralık 2026 · yeni özellikler
+22 Aralık 2026, 17:51 · yeni özellikler
 Program kendi içinden güncellenir: indirme ve kurma ayrı ayrı kendiliğinden veya düğmeyle olur. Köşedeki küçük kartta görünür, işinizi bölmez. Ayarlar › Durum.
 Üst çubuktaki yıldızlı düğme programa eklenen yenilikleri gösterir.
 Müşteri fişlerinin altında Google yorum kodu: Masa, Gel-Al, online ve açık hesap. Ayarlar › Yazıcı & Fiş’ten kapatılır.
@@ -23,14 +28,14 @@ Uzun süren masa 60 dakikada turuncu, 90 dakikada kırmızı olur. Süreler Ayar
 Ayarlar › Durum’da “Her Şeyi Dene”: yazıcı, ses, internet, Trendyol, bulut ve yedek tek tuşla denenir.
 Yeni Trendyol Go siparişi yaklaşık 10 saniyede görünür; önce 1 dakikayı bulabiliyordu.
 
-22 Aralık 2026 · önceki sürüm
+22 Aralık 2026, 14:51 · önceki sürüm
 Bütün bölümler, pencereler ve kurulum sayfaları aynı Nohut tasarımında.
 Bildirimler Windows’ta da çıkar; Trendyol ve Yemeksepeti siparişi de Migros sesiyle haber verir.
 Ayarlar › Durum: Windows açılınca POS’u aç ve ekran boyutu (%60 – %130).
 Personelin saat ve maaş fişi: her pazartesi kendiliğinden, istediğiniz zaman tek tuşla.
 Uzun fişlerde logonun üstünde boşluk bırakılır.
 
-22 Aralık 2026 · gece sürümü
+22 Aralık 2026, 07:35 · gece sürümü
 Finans ve Raporlar tek bölümde; yeni Personel bölümü: fotoğraf, Mesai, Vardiya, maaş ve bilgiler.
 Kampanyalar, indirim ve yarım porsiyon sipariş alırken seçilir.
 Dürüm için çıkarılacak malzemeler ve acı seçimi.

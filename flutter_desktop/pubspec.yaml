@@ -32,6 +32,7 @@ flutter:
   assets:
     - assets/menu.json
     - assets/yenilikler.txt
+    - assets/yenilikler.ar.txt
     - assets/reservasyon/
     - assets/staff.html
     - assets/yonetici.html
@@ -50,4 +51,13 @@ flutter:
     - family: Bree Serif
       fonts:
         - asset: assets/brand/fonts/BreeSerif-Regular.ttf
+    # Arabic, as in the phone app (SIL OFL, licences beside them).
+    - family: Marhey
+      fonts:
+        - asset: assets/brand/fonts/Marhey-600.ttf
+    - family: Tajawal
+      fonts:
+        - asset: assets/brand/fonts/Tajawal-500.ttf
+        - asset: assets/brand/fonts/Tajawal-700.ttf
+          weight: 700
 
