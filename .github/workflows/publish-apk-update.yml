@@ -1,0 +1,47 @@
+name: Publish APK update
+
+# Every tested APK of `main` becomes a release the Android app can install
+# from inside (flutter_personel/lib/app_update.dart). Nothing is built here.
+on:
+  workflow_run:
+    workflows: ['Build Nohut Android APK (one cloud app, Personel + Yönetici)']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-apk-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ github.event.workflow_run.run_number }}
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nohut-Android-APK
+          path: apk
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Check and publish
+        run: |
+          cd apk
+          if [ ! -f nohut-apk-update.json ]; then
+            echo "::warning::Not signed with the permanent key; not published."; exit 0
+          fi
+          mv app-release.apk Nohut.apk
+          jq -e --argjson b "$BUILD" --arg r "$REVISION" --arg s "$(sha256sum Nohut.apk | cut -d' ' -f1)" \
+            '.build == $b and .revision == $r and .sha256 == $s' nohut-apk-update.json
+          jq -r .notes nohut-apk-update.json > notes.md
+          gh release create "apk-build-$BUILD" --target "$REVISION" --title "Nohut Android · sürüm $BUILD" \
+            --latest=false --notes-file notes.md Nohut.apk nohut-apk-update.json

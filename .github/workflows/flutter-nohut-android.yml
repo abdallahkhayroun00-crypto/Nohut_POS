@@ -124,15 +124,28 @@ jobs:
         # Maven Central can answer HTTP 429; retry with growing backoff.
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --target lib/app_main.dart --dart-define=NOHUT_SUPABASE_URL="$NOHUT_SUPABASE_URL" --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY="$NOHUT_SUPABASE_PUBLISHABLE_KEY"; then exit 0; fi
+            if flutter build apk --release --target lib/app_main.dart --build-number="$GITHUB_RUN_NUMBER" --dart-define=NOHUT_BUILD="$GITHUB_RUN_NUMBER" --dart-define=NOHUT_SUPABASE_URL="$NOHUT_SUPABASE_URL" --dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY="$NOHUT_SUPABASE_PUBLISHABLE_KEY"; then exit 0; fi
             echo "Build attempt $attempt failed; retrying after $((attempt * 60)) s"
             sleep $((attempt * 60))
           done
           exit 1
+      - name: Describe the APK for updates inside the app
+        # Only a build with the permanent key may ever replace an installed
+        # app; without this file publish-apk-update.yml publishes nothing.
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        working-directory: flutter_personel
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          jq -n --argjson build "$GITHUB_RUN_NUMBER" --arg revision "$GITHUB_SHA" \
+            --arg sha256 "$(sha256sum "$apk" | cut -d' ' -f1)" --argjson bytes "$(stat -c %s "$apk")" \
+            --rawfile notes assets/yenilikler.txt '$ARGS.named' > build/app/outputs/flutter-apk/nohut-apk-update.json
+          cat build/app/outputs/flutter-apk/nohut-apk-update.json
       - name: Upload installable Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Nohut-Android-APK
-          path: flutter_personel/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            flutter_personel/build/app/outputs/flutter-apk/app-release.apk
+            flutter_personel/build/app/outputs/flutter-apk/nohut-apk-update.json
           retention-days: 14
           if-no-files-found: error
