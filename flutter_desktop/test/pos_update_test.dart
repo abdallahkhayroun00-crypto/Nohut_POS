@@ -176,6 +176,12 @@ void main() {
     final boundary = GlobalKey();
     Future<void> shot(String name) async {
       if (out == null) return;
+      debugDisableShadows = false;
+      (boundary.currentContext!.findRenderObject()!).markNeedsPaint();
+      void again(RenderObject o) { o.markNeedsPaint(); o.visitChildren(again); }
+      again(boundary.currentContext!.findRenderObject()!);
+      await tester.pump();
+      debugDisableShadows = true;
       await tester.runAsync(() async {
         final image = await (boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
         File('$out/$name.png').writeAsBytesSync((await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());

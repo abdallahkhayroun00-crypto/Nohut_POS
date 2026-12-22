@@ -19,7 +19,7 @@ import 'package:path/path.dart' as paths;
 import 'brand.dart';
 import 'ledger_ui.dart';
 import 'notice.dart';
-import 'nohut_ui.dart' show NohutNote;
+import 'nohut_ui.dart' show NohutChip;
 
 /// Set by CI (the run number, also the last part of the Setup version). Zero
 /// on a developer's machine: such a program never updates itself.
@@ -552,41 +552,39 @@ class PosUpdateSetting extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) {
     final r = updater.available, at = updater.checkedAt;
     String two(int n) => '$n'.padLeft(2, '0');
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      LedgerLine(label: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), rule: false,
-        note: !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
-          : updater.downloading ? 'Yeni sürüm indiriliyor: %${(updater.progress * 100).round()}'
-          : r != null ? '${updater.isSkipped ? 'Atlanan sürüm' : updater.ready ? 'İndirildi, kurulmaya hazır' : 'Yeni sürüm var'}: ${r.build}${r.date.isEmpty ? '' : ' · ${r.date}'}'
-          : at == null ? 'Yeni sürüm saatte bir kendiliğinden aranır.'
-          : 'Program güncel · son kontrol ${two(at.hour)}:${two(at.minute)}',
-        trailing: Wrap(spacing: 8, children: [
-          TextButton(key: const ValueKey('pos-update-notes'), onPressed: () => showPosNotes(context),
-            child: const Text('Yenilikler')),
-          if (r != null) ...[
-            if (!updater.ready) OutlinedButton(key: const ValueKey('pos-update-download-now'),
-              onPressed: updater.downloading ? null : () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
-            if (updater.ready) FilledButton.icon(key: const ValueKey('pos-update-now'),
-              onPressed: updater.installing ? null : () => updater.choose(UpdateChoice.install),
-              icon: const Icon(Icons.system_update_alt, size: 18), label: const Text('Şimdi Kur')),
-          ]
-          else if (updater.enabled) OutlinedButton(key: const ValueKey('pos-update-check'),
-              onPressed: updater.phase == PosUpdatePhase.idle ? () => unawaited(updater.check()) : null,
-              child: Text(updater.phase == PosUpdatePhase.checking ? 'Bakılıyor…' : 'Şimdi Kontrol Et')),
+    final note = !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
+      : updater.downloading ? 'Yeni sürüm iniyor · %${(updater.progress * 100).round()}'
+      : r != null ? '${updater.isSkipped ? 'Atlanan sürüm' : updater.ready ? 'Kurulmaya hazır' : 'Yeni sürüm var'}: ${r.build}'
+      : at == null ? 'Yeni sürüm saatte bir aranır' : 'Güncel · ${two(at.hour)}:${two(at.minute)}';
+    Widget link(String key, String text, VoidCallback? press) => TextButton(key: ValueKey(key), onPressed: press,
+      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)), child: Text(text));
+    // One low row: everything else is in the corner card.
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Wrap(spacing: 14, runSpacing: 4, alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text.rich(TextSpan(children: [
+          TextSpan(text: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), style: Ledger.body),
+          TextSpan(text: '  $note', style: Ledger.small),
         ])),
-      if (updater.downloading) Padding(padding: const EdgeInsets.only(bottom: 10), child: ClipRRect(
-        borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 8, value: updater.progress))),
-      if (onAutoDownload != null) LedgerLine(label: 'Kendiliğinden indir', rule: false,
-        note: autoDownload ? 'Açık. Yeni sürüm siz çalışırken arkada iner.' : 'Kapalı. “Şimdi İndir”e basınca iner.',
-        trailing: Switch.adaptive(key: const ValueKey('auto-download'), value: autoDownload, onChanged: (v) {
-          onAutoDownload!(v);
-          if (v) unawaited(updater.check());
-        })),
-      if (onAuto != null) LedgerLine(label: 'Kendiliğinden kur', rule: false,
-        note: auto ? 'Açık. İnen sürüm, 5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur. İşiniz bölünmez.'
-          : 'Kapalı. İnen sürüm yalnız “Şimdi Kur”a basınca kurulur.',
-        trailing: Switch.adaptive(key: const ValueKey('auto-update'), value: auto, onChanged: onAuto)),
-      if (updater.error case final e?) NohutNote(e, tone: NoticeTone.danger),
-    ]);
+        Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (onAutoDownload != null) Tooltip(message: 'Yeni sürüm siz çalışırken arkada iner', child: NohutChip(key: const ValueKey('auto-download'),
+            label: 'Otomatik indir', icon: autoDownload ? Icons.check : Icons.close, selected: autoDownload, onTap: () {
+              onAutoDownload!(!autoDownload);
+              if (!autoDownload) unawaited(updater.check());
+            })),
+          if (onAuto != null) Tooltip(message: '5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur', child: NohutChip(key: const ValueKey('auto-update'),
+            label: 'Otomatik kur', icon: auto ? Icons.check : Icons.close, selected: auto, onTap: () => onAuto!(!auto))),
+          link('pos-update-notes', 'Yenilikler', () => showPosNotes(context)),
+          if (r == null && updater.enabled) link('pos-update-check', updater.phase == PosUpdatePhase.checking ? 'Bakılıyor…' : 'Kontrol Et',
+            updater.phase == PosUpdatePhase.idle ? () => unawaited(updater.check()) : null),
+          if (r != null && !updater.ready) link('pos-update-download-now', 'Şimdi İndir',
+            updater.downloading ? null : () => updater.choose(UpdateChoice.download)),
+          if (r != null && updater.ready) link('pos-update-now', 'Şimdi Kur',
+            updater.installing ? null : () => updater.choose(UpdateChoice.install)),
+        ]),
+      ]),
+      if (updater.error case final e?) Padding(padding: const EdgeInsets.only(top: 4),
+        child: Text(e, style: Ledger.small.copyWith(color: NohutBrand.danger))),
+    ]));
   });
 }
 
