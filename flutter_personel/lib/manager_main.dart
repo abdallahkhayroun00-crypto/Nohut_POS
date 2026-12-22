@@ -326,7 +326,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   OwnerApi get api=>widget.api;
   ExpenseDraftStore get finance=>api.finance!;
   /// Who is signed in: the cloud username, else the paired owner's name.
-  String get whoName=>api.sessionUser??api.ownerName??'İşletme sahibi';
+  String get whoName=>(api.cloud?.shownName??'').isNotEmpty?api.cloud!.shownName:api.sessionUser??api.ownerName??'İşletme sahibi';
   /// Platform Yönetimi: the Windows cards over the owner channel.
   late final PlatformSource platforms=OwnerPlatformSource(api.request);
   @override
@@ -1142,7 +1142,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         title('Hesabım'),
         if(api.cloudMode)AccountCard(link:api.cloud!,name:whoName,onChanged:(){if(mounted)setState((){});widget.controller.refresh();})
         else Card(child:tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir')),
-        if(api.cloudMode)const AlertSettings(),
+        if(api.cloudMode)AlertSettings(link:api.cloud),
         title('Görünüm'),
         const Card(child:ThemePicker()),
         title('Bağlantı'),
@@ -1208,9 +1208,7 @@ class _OwnerHomeState extends State<OwnerHome> {
               const PopupMenuItem(value:'settings',child:ListTile(leading:Icon(Icons.settings_outlined),title:Text('Ayarlar'),contentPadding:EdgeInsets.zero)),
               const PopupMenuItem(value:'logout',key:ValueKey('owner-menu-logout'),child:ListTile(leading:Icon(Icons.logout),title:Text('Çıkış Yap'),contentPadding:EdgeInsets.zero)),
             ],
-            child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:CircleAvatar(radius:17,
-              backgroundColor:NohutStyle.green,foregroundColor:Colors.white,
-              child:Text(whoName.characters.first.toUpperCase(),style:const TextStyle(fontWeight:FontWeight.w800))))),
+            child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:MyPhoto(link:api.cloud,name:whoName))),
         ]),
       drawer:wide?null:Drawer(child:menu(true)),
       body:Row(children:[

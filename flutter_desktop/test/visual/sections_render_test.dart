@@ -23,12 +23,9 @@ const sections = <(String, String)>[
 
 /// Ayarlar pages, reached from its own navigation.
 const settingsPages = <(String, String)>[
-  ('guvenlik', 'Güvenlik'),
-  ('yazici', 'Yazıcı & Fiş'),
-  ('bildirim', 'Bildirimler & Sesler'),
-  ('entegrasyon', 'Entegrasyonlar'),
-  ('bulut', 'Bulut & Senkronizasyon'),
-  ('yedek', 'Yedekleme & Geri Yükleme'),
+  ('durum', 'Genel'), ('yazici', 'Yazıcı'), ('bildirim', 'Bildirimler'), ('entegrasyon', 'Entegrasyonlar'),
+  // Güvenlik exists only when the app asks for the Windows PIN.
+  ('bulut', 'Bulut'), ('yedek', 'Yedekleme'),
 ];
 
 /// Unmount and let page timers (polling, debounce) run out so none is left
@@ -68,13 +65,14 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 250));
       }
-      for (final (key, label) in settingsPages) {
-        // The same label appears in the quick tiles; the nav entry is first.
-        await t.ensureVisible(find.text(label).first);
-        await t.tap(find.text(label).first);
+      for (final (key, id) in settingsPages) {
+        final label = 'Ayarlar › $id', nav = find.byKey(ValueKey('settings-nav-$id'));
+        await t.ensureVisible(nav);
+        await t.tap(nav);
         for (var i = 0; i < 6; i++) {
           await t.pump(const Duration(milliseconds: 250));
         }
+        expect(find.byKey(ValueKey('settings-page-$id')), findsOneWidget);
         expect(t.takeException(), isNull, reason: '$label at $name');
         await shot(t, 'ayarlar-$name-$key');
       }

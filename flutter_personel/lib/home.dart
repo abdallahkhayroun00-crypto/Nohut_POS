@@ -10,6 +10,7 @@ import 'performance_page.dart';
 import 'personel_dashboard.dart';
 import 'activation_page.dart';
 import 'staff_expense_page.dart';
+import 'custom_product.dart';
 import 'customer_pages.dart';
 import 'dish_options_view.dart';
 import 'event_alert.dart';
@@ -18,6 +19,7 @@ import 'models.dart';
 import 'open_accounts.dart';
 import 'phone_alerts.dart';
 import 'pos_api.dart';
+import 'profile_pages.dart' show MyPhoto;
 import 'reservations_page.dart';
 import 'style.dart';
 import 'tables_board.dart';
@@ -136,6 +138,17 @@ class _StaffHomeState extends State<StaffHome> {
       duration: const Duration(milliseconds: 700),
       content: Text('${product['name']} · sepete eklendi'),
     ));
+  }
+
+  int _customId = 0;
+
+  /// "Özel Ürün" as on Nohut POS: own name and price, only for this order.
+  Future<void> _addCustom() async {
+    final v = await showModalBottomSheet<CartEntry>(context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (_) => CustomProductSheet(id: _customId - 1));
+    if (v == null || !mounted) return;
+    setState(() { _customId--; _dirty(); cart.add(v); });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(milliseconds: 700), content: Text('${v.name} · sepete eklendi')));
   }
 
   /// "−" on a product card: one less of the latest plain line of it.
@@ -395,8 +408,9 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   String _signedInLabel() {
-    final id = c.api.sessionEmployeeId;
-    final name = c.employees.where((e) => e['id'] == id).map((e) => '${e['name']}').firstOrNull;
+    final id = c.api.sessionEmployeeId, own = c.api.cloud?.shownName ?? '';
+    if (own.isNotEmpty) return own;
+    final name = c.employees.where((e) => (e['localId'] ?? e['id']) == id).map((e) => '${e['name']}').firstOrNull;
     return name ?? c.api.sessionUser ?? 'Hesabım';
   }
 
@@ -476,6 +490,32 @@ class _StaffHomeState extends State<StaffHome> {
   /// the picker (the server ignores it whenever a session exists).
   int? get _actingStaff => c.api.signedIn ? c.api.sessionEmployeeId : selectedStaff;
 
+  /// Gel-Al without a chosen account while people have an open one (owner
+  /// 2026-12-22): add it to that person, or not. False: back to the cart.
+  Future<bool> _askAccount() async {
+    final typed = name.text.trim(), key = accountNameKey(typed);
+    final accounts = [for (final a in c.accounts) if (a.named) a];
+    if (source != 'Gel-Al' || joinAccount != null || accounts.isEmpty) return true;
+    if (typed.isNotEmpty && !accounts.any((a) => accountNameKey(a.name) == key)) return true;
+    final pick = await showModalBottomSheet<Object>(context: context, isScrollControlled: true, showDragHandle: true, builder: (ctx) => SafeArea(
+      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .8), child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Açık hesaba eklensin mi?', style: Theme.of(ctx).textTheme.headlineSmall),
+          Text(typed.isEmpty ? 'Kişiye dokunun ya da normal Gel-Al olarak gönderin.' : '$typed adında açık bir hesap var.',
+              style: TextStyle(color: ctx.nohut.muted)),
+          const SizedBox(height: 10),
+          Flexible(child: ListView(shrinkWrap: true, children: [
+            for (final a in accounts) if (typed.isEmpty || accountNameKey(a.name) == key) OpenAccountRow(account: a, onTap: () => Navigator.pop(ctx, a)),
+          ])),
+          const SizedBox(height: 8),
+          OutlinedButton(key: const ValueKey('account-none'), onPressed: () => Navigator.pop(ctx, 'none'),
+              child: Text(typed.isEmpty ? 'Hayır, normal Gel-Al' : 'Hayır, yeni hesap: $typed')),
+        ])))));
+    if (pick == null || !mounted) return false;
+    if (pick is OpenAccount) setState(() { joinAccount = pick; name.clear(); _dirty(); });
+    return true;
+  }
+
   Future<void> _send() async {
     if (!_pendingCloudOrder && source == 'Rezervasyon') return _sendReservation();
     if (sending || (!_pendingCloudOrder && cart.isEmpty)) return;
@@ -493,6 +533,8 @@ class _StaffHomeState extends State<StaffHome> {
       _message(_cloud ? 'İnternet bağlantısı yok. Sipariş sepeti korundu.' : 'Laptop bağlantısı kesildi. Sipariş sepeti korundu.');
       return;
     }
+    if (_pendingRequest == null && !await _askAccount()) return;
+    if (!mounted || sending) return;
     _pendingRequest ??= {
       'requestId': requestId(),
       'expectedRevision': c.revision,
@@ -511,7 +553,7 @@ class _StaffHomeState extends State<StaffHome> {
           if (!_cloud && joinAccount == null) 'phone': phone.text.trim(),
           'time': pickupTime.text.trim(),
         },
-      'lines': cart.map((x) => x.asOrderLine()).toList(),
+      'lines': cart.map((x) => x.asOrderLine(cloud: _cloud)).toList(),
     };
     setState(() { sending = true; if (_cloud) _pendingCloudOrder = true; });
     try {
@@ -528,7 +570,7 @@ class _StaffHomeState extends State<StaffHome> {
         _pendingCloudOrder = false;
         tab = 3;
       });
-      _message('Sipariş #$number laptopa kaydedildi ✓');
+      _message('Sipariş #$number kaydedildi ✓');
     } catch (e) {
       if (!mounted) return;
       if (_cloud && !('$e'.contains('order_pending'))) {
@@ -597,7 +639,7 @@ class _StaffHomeState extends State<StaffHome> {
           onPressed: () => setState(() { joinAccount = null; _dirty(); }))));
     }
     final typed = accountNameKey(name.text);
-    final matches = [for (final a in c.accounts) if (typed.isEmpty || accountNameKey(a.name).contains(typed)) a].take(6);
+    final matches = [for (final a in c.accounts) if (a.named) if (typed.isEmpty || accountNameKey(a.name).contains(typed)) a].take(6);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(key: const ValueKey('cart-customer'), controller: name, maxLength: 80,
         textCapitalization: TextCapitalization.words,
@@ -1016,7 +1058,9 @@ class _StaffHomeState extends State<StaffHome> {
       return text.contains(query.toLowerCase()) &&
           (category == 'Tümü' || group == category);
     }).toList();
-    final categories = ['Tümü', ...menuCategoriesOf(c.products)];
+    final found = menuCategoriesOf(c.products);
+    // Always there, so a missing campaign list is explained, not silent.
+    final categories = ['Tümü', if (!found.contains('campaign')) 'campaign', ...found];
     final columns = width >= 1100 ? 4 : width >= 750 ? 3 :
         width >= 480 ? 2 : 1;
     return ListView(children: [
@@ -1051,7 +1095,10 @@ class _StaffHomeState extends State<StaffHome> {
               isDense: true),
             onChanged: (s) => setState(() => query = s),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(key: const ValueKey('custom-product'), onPressed: _addCustom,
+              icon: const Icon(Icons.post_add), label: const Text('Özel Ürün Ekle')),
+          const SizedBox(height: 8),
           SizedBox(height: 48, child: ListView(
             scrollDirection: Axis.horizontal,
             children: [for (final group in categories)
@@ -1065,8 +1112,10 @@ class _StaffHomeState extends State<StaffHome> {
         ]),
       ),
       if (items.isEmpty)
-        const Padding(padding: EdgeInsets.all(16),
-          child: Center(child: Text('Ürün bulunamadı.')))
+        Padding(padding: const EdgeInsets.all(16), child: category == 'campaign' && query.isEmpty
+          ? const Card(child: NohutEmpty(icon: Icons.local_offer_outlined, message: 'Şu an satışta kampanya yok. '
+              'Kampanyalar Nohut POS’taki listeden gelir; tarihi geçen veya kapalı olan burada görünmez.'))
+          : const Center(child: Text('Ürün bulunamadı.')))
       else GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -1385,7 +1434,7 @@ class _StaffHomeState extends State<StaffHome> {
   Widget _settingsPage({required bool hasDrafts}) {
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', 'Android yerel uygulama'),
+      _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', c.api.signedIn ? _signedInLabel() : 'Ayarlar ve hesabınız'),
       if (!widget.ownerMode && canWork) ...[
         const NohutSection('Çalışmam'),
         Card(child: Column(children: [
@@ -1444,7 +1493,7 @@ class _StaffHomeState extends State<StaffHome> {
           leading: Icon(Icons.logout, color: context.nohut.danger),
           title: Text('Çıkış Yap', style: TextStyle(color: context.nohut.danger, fontWeight: FontWeight.w700)),
           onTap: _logout)),
-        const AlertSettings(),
+        AlertSettings(link: c.api.cloud),
       ],
       const NohutSection('Görünüm'),
       const Card(child: ThemePicker()),
@@ -1562,7 +1611,7 @@ class _StaffHomeState extends State<StaffHome> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: c,
+      animation: Listenable.merge([c, c.api.cloud?.card]),
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
         final height = MediaQuery.sizeOf(context).height;
@@ -1640,7 +1689,7 @@ class _StaffHomeState extends State<StaffHome> {
                     const PopupMenuItem(value: 'logout', child: Text('Çıkış Yap')),
                   ],
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: CircleAvatar(radius: 18,
+                    child: c.api.cloud != null ? MyPhoto(link: c.api.cloud!, name: _signedInLabel()) : CircleAvatar(radius: 18,
                       backgroundColor: Theme.of(context).colorScheme.primary,
                       child: Text(_initial(), style: TextStyle(fontFamily: 'Bree', fontSize: 16,
                         color: Theme.of(context).colorScheme.onPrimary)))),

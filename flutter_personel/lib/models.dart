@@ -16,6 +16,10 @@ class CartEntry {
   CartEntry(this.product, {this.qty = 1, this.note = '', this.removed = const [], List<Json>? parts})
       : parts = parts ?? [for (final p in rows(product['components'])) {...p, 'note': '', 'removed': <String>[]}];
 
+  /// A product that is not on the menu, as "Özel Ürün" on Nohut POS.
+  factory CartEntry.custom(int id, String name, int cents, {int qty = 1, String note = ''}) =>
+      CartEntry({'id': id, 'name': name, 'price': cents / 100, 'custom': true}, qty: qty, note: note);
+
   final Json product;
   int qty;
   String note;
@@ -24,6 +28,7 @@ class CartEntry {
   /// The products of a campaign, each with its own note and removals.
   final List<Json> parts;
 
+  bool get custom => product['custom'] == true;
   int get productId => product['id'] as int;
   String get name => '${product['name'] ?? 'Ürün'}';
   int get baseCents => asCents(product['price']);
@@ -38,10 +43,11 @@ class CartEntry {
   /// Older menu copies have no slots: then the menu is sent as it is.
   bool get partsEditable => parts.isNotEmpty && parts.every((p) => p['slot'] is int && p['productId'] is int);
 
-  Json asOrderLine() => {
-    'productId': productId,
+  /// The cloud takes the price of an Özel Ürün in kuruş, the restaurant Wi-Fi in TL.
+  Json asOrderLine({bool cloud = false}) => {
+    if (custom) ...{'customItem': true, 'name': name, if (cloud) 'unitPriceCents': baseCents else 'price': baseCents / 100}
+    else ...{'productId': productId, 'expectedPriceCents': baseCents},
     'qty': qty,
-    'expectedPriceCents': baseCents,
     'note': note,
     'removed': removed,
     if (adjustmentCents != 0) 'adjustmentCents': adjustmentCents,

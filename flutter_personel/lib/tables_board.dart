@@ -16,7 +16,7 @@ int boardMinutes(Json o, DateTime now) {
   return m < 0 ? 0 : m;
 }
 
-String boardDuration(int m) => m < 60 ? '$m dk' : '${m ~/ 60} sa ${(m % 60).toString().padLeft(2, '0')} dk';
+String boardDuration(int m) => m >= 2880 ? '${m ~/ 1440} gün' : m < 60 ? '$m dk' : '${m ~/ 60} sa ${(m % 60).toString().padLeft(2, '0')} dk';
 
 int boardDue(Json o) {
   final due = o['dueCents'];
@@ -113,8 +113,9 @@ class OpenOrderLists extends StatelessWidget {
       head('Bekleyen Gel-Al', gelAl.length),
       if (gelAl.isEmpty) _empty(context, 'Bekleyen Gel-Al yok.'),
       for (final o in gelAl) OpenOrderRow(order: o, now: now, onTap: () => onTap(o)),
-      if (accounts.isNotEmpty) ...[
+      if (accounts.isNotEmpty || onAccount != null) ...[
         head('Açık Hesaplar', accounts.length),
+        if (accounts.isEmpty) _empty(context, 'İsimli açık hesap yok. Gel-Al siparişine isim yazınca burada durur.'),
         for (final a in accounts) OpenAccountRow(account: a, onTap: () => onAccount?.call(a)),
       ],
     ]);

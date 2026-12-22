@@ -50,8 +50,6 @@ class _DutyCardState extends State<DutyCard> {
     cloud.presence.addListener(_changed);
     _tick = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_load()));
     unawaited(_load());
-    // Every sign-in is a new session: link this browser to it again.
-    if (pushState == 'granted') unawaited(_linkPush(quiet: true));
   }
 
   @override
@@ -247,13 +245,7 @@ class _DutyCardState extends State<DutyCard> {
     TextStyle text(double size, FontWeight w, Color c) =>
         TextStyle(fontFamily: 'Barlow', fontSize: size, fontWeight: w, color: c, height: 1.2);
 
-    final pushRow = switch (pushState) {
-      'default' => (Icons.notifications_off_outlined, 'Bu telefonda bildirimler kapalı.', true),
-      'install' => (Icons.ios_share, 'Bildirim için: Paylaş › Ana Ekrana Ekle, sonra Nohut’u oradan açın.', false),
-      'denied' => (Icons.notifications_off_outlined, 'Bildirimlere izin verilmemiş. Telefon ayarlarından Nohut bildirimlerini açın.', false),
-      _ => null,
-    };
-    if (!_hasShift && pushRow == null) return const SizedBox.shrink();
+    if (!_hasShift) return const SizedBox.shrink();
 
     return Material(
       key: const ValueKey('duty-card'),
@@ -293,17 +285,6 @@ class _DutyCardState extends State<DutyCard> {
             subtitle: Text(p.on ? 'Sipariş bildirimleri size geliyor' : 'Bildirim gelmez',
                 style: text(13, FontWeight.w500, nc.muted)),
           ),
-        ],
-        if (pushRow != null) ...[
-          if (_hasShift) Divider(height: 1, color: nc.outline),
-          Padding(padding: const EdgeInsets.fromLTRB(14, 6, 8, 6), child: Row(children: [
-            Icon(pushRow.$1, size: 20, color: nc.warning),
-            const SizedBox(width: 10),
-            Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(pushRow.$2, style: text(13.5, FontWeight.w500, nc.ink)))),
-            if (pushRow.$3) TextButton(key: const ValueKey('duty-push'), onPressed: pushBusy ? null : _enablePush,
-                child: const Text('Aç')),
-          ])),
         ],
       ]),
     );

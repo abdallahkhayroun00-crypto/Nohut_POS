@@ -1,9 +1,12 @@
 // Browser half of phone notifications; called from lib/web_push_web.dart.
 window.nohutPush = {
   // unsupported | install (iPhone, not on the home screen) | default | denied | granted
-  state() {
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+  ios() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  },
+  state() {
+    const ios = this.ios();
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     if (ios && !standalone) return 'install';
     if (!isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
@@ -31,5 +34,11 @@ window.nohutPush = {
     }
     sub = sub || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: raw});
     return JSON.stringify(sub.toJSON());
+  },
+  // Shows one on this phone, the same way a real one is shown.
+  async test(title, body) {
+    const reg = await navigator.serviceWorker.getRegistration('/push/');
+    if (!reg) throw new Error('worker');
+    await reg.showNotification(title, {body, tag: 'nohut-test', icon: '/icons/Icon-192.png', badge: '/icons/Icon-192.png', lang: 'tr', renotify: true});
   },
 };

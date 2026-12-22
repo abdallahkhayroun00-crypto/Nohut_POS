@@ -181,7 +181,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
       if (widget.cloudStatus case final s?)
         ('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, s, () => _go('Bulut')),
       ('backup', 'Yedek', Icons.backup_outlined, backupStatus(settings, DateTime.now()), () => _go('Yedekleme')),
-      ('qr', 'QR menü', Icons.qr_code_2_outlined, _qr, () => widget.onOpen?.call('menu')),
+      ('qr', 'QR menü', Icons.qr_code_2_outlined, _qr, () => widget.onOpen?.call('qr-menu')),
       if (widget.googleStatus case final s?)
         ('google', 'Google İşletme Profili', Icons.storefront_outlined, s, widget.onOpenGoogle),
     ];

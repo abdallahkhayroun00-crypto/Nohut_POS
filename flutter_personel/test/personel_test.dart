@@ -124,6 +124,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: StaffHome(controller: c, onUnpair: () {})));
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Siparişler')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('#TG-1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('#TG-1'));
     await tester.pumpAndSettle();
     expect(find.text('2 × Falafel'), findsOneWidget);
@@ -143,6 +145,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.platform.last['action'], 'ready');
     // Fiş Yazdır on a local order.
+    await tester.ensureVisible(find.byKey(const ValueKey('board-order-9')).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('print-order')));
@@ -151,6 +155,8 @@ void main() {
     expect(api.actions.single['orderId'], 9);
     expect(api.actions.single['expectedRevision'], isNotNull,
         reason: 'the laptop rejects an action without the revision the phone saw');
+    await tester.ensureVisible(find.byKey(const ValueKey('board-order-9')).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deliver-order')));

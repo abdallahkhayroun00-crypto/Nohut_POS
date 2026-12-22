@@ -56,5 +56,5 @@ String? posSilence(CloudNotificationFeed? feed, {DateTime? now}) {
   final at = feed?.syncedAt;
   if (at == null || (now ?? DateTime.now()).toUtc().difference(at.toUtc()).inMinutes < 60) return null;
   return 'Nohut POS’tan son bilgi ${agoLabel(at, now: now)}. Bilgisayar kapalıysa bu normaldir; '
-      'açıksa Ayarlar › Bulut & Senkronizasyon’a bakın.';
+      'açıksa Nohut POS’taki Ayarlar’dan bulut bağlantısına bakın.';
 }

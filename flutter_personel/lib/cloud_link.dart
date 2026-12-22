@@ -195,10 +195,13 @@ class CloudLink {
   String shownName = '';
   String? photo;
   static const _cardKey = 'card';
+  /// Changes with the name or photo, so every header draws the new one.
+  final card = ValueNotifier<int>(0);
   Future<void> rememberCard(Object? mine) async {
     if (mine is! Map) return;
     shownName = '${mine['name'] ?? ''}'.trim();
     photo = mine['photoUrl'] as String?;
+    card.value++;
     await _storeRef.write(_cardKey, jsonEncode({'name': shownName, 'photoUrl': photo}));
   }
 
@@ -284,9 +287,11 @@ class CloudLink {
     info = null;
     shownName = '';
     photo = null;
+    card.value++;
     await _storeRef.write(_cardKey, null);
     presence.value = null;
     _posLists.clear();
+    _posReported.clear();
     _posListAt.clear();
     _bestSellers = const [];
     _liveOrders = const [];
@@ -346,6 +351,7 @@ class CloudLink {
     }
     s['trendyolGoOrders'] = results[1];
     s['openAccounts'] = results[3];
+    s['openAccountsReported'] = _posReported.contains('open_accounts');
     // Campaigns, internal products and Ek Lavaş (the cloud menu has only the
     // catalogue; owner 2026-12-22 "kampanyalar not shown").
     final known = {for (final p in s['localMenu'] as List) if (p is Map) p['id']}, now = DateTime.now().toUtc();
@@ -378,6 +384,7 @@ class CloudLink {
   }
 
   final _posLists = <String, List<Json>>{};
+  final _posReported = <String>{};
   List<int> _bestSellers = const [];
   Map _descriptions = const {};
   final _posListAt = <String, DateTime>{};
@@ -395,6 +402,7 @@ class CloudLink {
           _bestSellers = _ids((r['payload'] as Map)['popular']);
           if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
         }
+        r['status'] == 'ok' ? _posReported.add(kind) : _posReported.remove(kind);
         _posLists[kind] = [if (r['status'] == 'ok' && list is List) for (final x in list) if (x is Map) Map<String, dynamic>.from(x)];
       } catch (_) {}
     }

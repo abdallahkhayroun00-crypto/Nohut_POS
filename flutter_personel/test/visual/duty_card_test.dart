@@ -11,6 +11,7 @@ import 'package:nohut_personel/cloud_link.dart' show CloudConfig, CloudLink;
 import 'package:nohut_personel/cloud_session.dart';
 import 'package:nohut_personel/duty_card.dart';
 import 'package:nohut_personel/personel_dashboard.dart';
+import 'package:nohut_personel/phone_alerts.dart';
 import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
 
@@ -203,24 +204,51 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Yönetici has no Varım switch; notifications are linked from the tap', (t) async {
-    final pos = FakePos(management: true);
+  testWidgets('Yönetici has no Varım switch', (t) async {
+    final api = (await t.runAsync(FakePos(management: true).api))!;
+    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: Scaffold(body: DutyCard(api: api))));
+    await settle(t);
+    expect(k('duty-varim'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Browser notifications: asked again, checked, linked and tried (owner 2026-12-22)', (t) async {
+    final pos = FakePos();
     final api = (await t.runAsync(pos.api))!;
     var state = 'default';
     final asked = <String>[];
-    await renderScreen(t, 'duty-6-yonetici', MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme,
-        home: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter,
-            child: DutyCard(api: api, pushState: () => state,
-                pushAsk: () async { asked.add('ask'); return state = 'granted'; },
-                pushSubscribe: (key) async { asked.add(key);
-                  return jsonEncode({'endpoint': 'https://web.push.apple.com/x', 'keys': {'p256dh': 'k', 'auth': 'a'}}); })))),
-    ), size: const Size(390, 260));
-    expect(k('duty-varim'), findsNothing);
-    await t.tap(k('duty-push'));
-    await t.pumpAndSettle();
+    final web = WebAlerts(available: true, state: () => state, ios: () => true,
+        ask: () async { asked.add('ask'); return state = 'granted'; },
+        subscribe: (key) async { asked.add(key);
+          return jsonEncode({'endpoint': 'https://web.push.apple.com/x', 'keys': {'p256dh': 'k', 'auth': 'a'}}); },
+        test: (title, body) async => asked.add(title));
+    Widget app() => MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, home: WithPhoneAlerts(key: UniqueKey(), always: false, link: api.cloud!, web: web,
+        child: Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [AlertSettings(key: UniqueKey(), link: api.cloud, web: web)]))));
+    // Never answered: the bar and Ayarlar both ask.
+    await renderScreen(t, 'web-alerts-1-ask', app(), size: const Size(390, 420));
+    expect(find.text('Aç'), findsOneWidget);
+    await t.tap(k('web-alerts-enable'));
+    await settle(t);
     expect(asked, ['ask', 'PUBLIC']);
     expect(pos.subs.single, containsPair('p_endpoint', 'https://web.push.apple.com/x'));
-    expect(k('duty-push'), findsNothing);
+    expect(find.text('Açık. Uygulama kapalıyken de gelir.'), findsOneWidget);
+    await t.tap(k('alerts-test'));
+    await settle(t);
+    expect(asked.last, 'Deneme bildirimi');
+    // Refused by mistake: iPhone never asks twice, so the way is shown.
+    state = 'denied';
+    await renderScreen(t, 'web-alerts-2-denied', app(), size: const Size(390, 520));
+    expect(k('web-alerts-enable'), findsNothing);
+    await t.tap(find.text('Nasıl?'));
+    await settle(t);
+    expect(find.byKey(const ValueKey('alerts-steps')), findsOneWidget);
+    // Back from the phone settings: seen without a restart.
+    state = 'granted';
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(find.text('Nasıl?'), findsNothing);
+    expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
 

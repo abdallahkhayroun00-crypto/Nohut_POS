@@ -88,8 +88,8 @@ String look(WidgetTester t) {
   return b.toString();
 }
 
-const sections = ['dashboard', 'tables', 'reservations', 'online', 'platform', 'reviews', 'google', 'menu',
-  'accounts', 'finance', 'all-orders', 'staff', 'market-prices', 'settings'];
+const sections = ['dashboard', 'tables', 'reservations', 'online', 'platform', 'reviews', 'google', 'qr-menu',
+  'open-accounts', 'finance', 'all-orders', 'staff', 'market-prices', 'settings'];
 
 void main() {
   late Directory dir;

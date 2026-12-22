@@ -8,13 +8,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/cloud_overview.dart';
+import 'package:nohut_personel/home.dart' show StaffHome;
 import 'package:nohut_personel/main.dart';
 import 'package:nohut_personel/manager_main.dart';
 import 'package:nohut_personel/menu_qr_page.dart';
 import 'package:nohut_personel/money_page.dart';
 import 'package:nohut_personel/profile_pages.dart';
 import 'package:nohut_personel/style.dart';
-import 'package:nohut_personel/work_page.dart' show WorkFormat;
+import 'package:nohut_personel/work_page.dart' show WorkFormat, WorkPage;
 
 import '../walkthrough/synthetic_cloud.dart';
 import 'render_harness.dart';
@@ -161,7 +162,11 @@ void main() {
     await settle(t);
     expect(find.text('Ne aldığınızı yazın.'), findsOneWidget);
     await t.enterText(find.byKey(const ValueKey('claim-what')), 'Limon');
+    await t.ensureVisible(find.byKey(const ValueKey('claim-shop-Diğer')));
+    await t.tap(find.byKey(const ValueKey('claim-shop-Diğer')));
+    await settle(t);
     await t.enterText(find.byKey(const ValueKey('claim-place')), 'Pazar');
+    await capture(t, 'dec22-dukkan-icin');
     await t.tap(find.byKey(const ValueKey('claim-save')));
     await settle(t);
     expect(cloud.claims.single, allOf(containsPair('amountCents', 25050), containsPair('kind', 'masraf'), containsPair('place', 'Pazar')));
@@ -178,6 +183,106 @@ void main() {
     await t.tap(find.byKey(const ValueKey('received-save')));
     await settle(t);
     expect(cloud.commands.single['p_action'], 'pay_received');
+  });
+
+  testWidgets('Avans ve alacak: a shop from the list, every row corrected, "Geri Al" undone, no "Avans iste"', (t) async {
+    const id = '22222222-2222-4222-8222-222222222201';
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2600);
+    expect(find.textContaining('Avans iste'), findsNothing);
+    await capture(t, 'dec22-avans-alacak');
+    await t.tap(find.byKey(const ValueKey('claim-edit-$id')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('claim-amount')), '122,50');
+    await t.tap(find.byKey(const ValueKey('claim-shop-Hakmar')));
+    await t.tap(find.byKey(const ValueKey('day-yesterday')));
+    await settle(t);
+    await capture(t, 'dec22-kayit-duzelt');
+    await t.tap(find.byKey(const ValueKey('claim-save')));
+    await settle(t);
+    expect(cloud.edits[id], allOf(containsPair('amountCents', 12250), containsPair('place', 'Hakmar'), containsPair('date', cloud.day(-1))));
+    await t.tap(find.byKey(const ValueKey('claim-cancel-$id')));
+    await settle(t);
+    if (find.text('Geri al').evaluate().isNotEmpty) { await t.tap(find.text('Geri al').last); await settle(t); }
+    expect(cloud.decided[id], 'cancelled');
+  });
+
+  testWidgets('A row taken back by mistake comes back; an advance is corrected', (t) async {
+    const id = '22222222-2222-4222-8222-222222222201';
+    late SyntheticCloud cloud;
+    cloud = await open(t, 'personel', (c, link) { c.decided[id] = 'cancelled'; return MoneyPage(link: link); }, height: 2600);
+    await t.tap(find.byKey(const ValueKey('claim-reopen-$id')));
+    await settle(t);
+    expect(cloud.edits[id]!['state'], 'open');
+    await t.tap(find.byKey(const ValueKey('received-a1')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('received-amount')), '900');
+    await t.tap(find.byKey(const ValueKey('received-save')));
+    await settle(t);
+    expect(cloud.commands.single['p_payload'], allOf(containsPair('replaces', 'a1'), containsPair('amountCents', 90000), containsPair('kind', 'Avans')));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Yönetici dashboard: who, what, where, when and how much', (t) async {
+    await open(t, 'yonetici', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link, team: true)]))));
+    expect(find.text('Test Personel · Domates ve limon'), findsOneWidget);
+    expect(find.textContaining('Pazar'), findsOneWidget);
+    expect(find.byKey(const ValueKey('money-advance-a1')), findsOneWidget);
+    await capture(t, 'dec22-yonetici-avans-karti');
+  });
+
+  testWidgets('Sipariş: Özel Ürün, and Gel-Al asks for an open account', (t) async {
+    final cloud = await open(t, 'personel', (c, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 1400);
+    expect(find.byType(MyPhoto), findsOneWidget, reason: 'the photo, not a letter, at the top');
+    await t.ensureVisible(find.text('Sipariş Al'));
+    await t.tap(find.text('Sipariş Al'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('custom-product')));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('custom-save')));
+    await settle(t);
+    expect(find.text('Ürünün adını yazın.'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('custom-name')), 'Özel tabak');
+    await t.enterText(find.byKey(const ValueKey('custom-price')), '120,50');
+    await t.tap(find.byKey(const ValueKey('custom-plus')));
+    await settle(t);
+    await capture(t, 'dec22-ozel-urun');
+    await t.tap(find.byKey(const ValueKey('custom-save')));
+    await settle(t);
+    await capture(t, 'dec22-urunler');
+    ScaffoldMessenger.of(t.element(find.byType(StaffHome))).clearSnackBars();
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('go-cart')));
+    await settle(t);
+    expect(find.textContaining('Özel tabak'), findsWidgets);
+    await t.tap(find.text('Gel-Al').last);
+    await settle(t);
+    await t.ensureVisible(find.text('Siparişi Gönder'));
+    await t.tap(find.text('Siparişi Gönder'));
+    await settle(t);
+    expect(find.text('Açık hesaba eklensin mi?'), findsOneWidget);
+    expect(cloud.commands, isEmpty);
+    await capture(t, 'dec22-gelal-hesap');
+    await t.tap(find.text('Örnek Esnaf').last);
+    await settle(t, 14);
+    final sent = cloud.commands.single['p_payload'] as Map;
+    expect(sent['customer'], containsPair('accountOrderId', 42));
+    expect((sent['lines'] as List).single, allOf(containsPair('customItem', true), containsPair('unitPriceCents', 12050), containsPair('qty', 2)));
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Mesai Ekle does not cover the weekly send button', (t) async {
+    await open(t, 'personel', (_, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 760);
+    final api = t.widget<StaffHome>(find.byType(StaffHome)).controller.api;
+    await t.pumpWidget(RepaintBoundary(key: _shot, child: MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false,
+        theme: NohutStyle.theme, home: WorkPage(api: api))));
+    await settle(t);
+    final send = find.byKey(const ValueKey('week-send'));
+    await t.scrollUntilVisible(send, 200, scrollable: find.byType(Scrollable).last);
+    await settle(t);
+    await capture(t, 'dec22-mesai');
+    expect(t.getRect(send).overlaps(t.getRect(find.byKey(const ValueKey('add-work')))), isFalse);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('An advance pressed by both sides uses one command id', (t) async {

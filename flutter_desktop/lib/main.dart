@@ -2204,7 +2204,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       border: Border(bottom: BorderSide(color: Color(0xffD5E2D9))),
                       boxShadow: [BoxShadow(color: Color(0x08123B2D), blurRadius: 12)],
                     ),
-                    height: 80,
+                    // Grows with the Windows text size.
+                    height: MediaQuery.textScalerOf(context).scale(80).clamp(80, 160),
                     padding: const EdgeInsets.symmetric(horizontal: 27),
                     child: Row(
                       children: [
@@ -3941,7 +3942,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     'order.platform' => _switch('online'),
     'reservation' => _switch('reservations'),
     'review' => _switch('reviews'),
-    'menu.availability' => _switch('menu'),
+    'menu.availability' => _switch('qr-menu'),
     'shift' || 'personal' => _openStaff('Haftalık Çizelge'),
     'payroll' => _openStaff('Maaşlar'),
     'security' => _openStaff('Hesaplar & Yetkiler'),

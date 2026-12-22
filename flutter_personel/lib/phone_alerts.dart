@@ -13,6 +13,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'cloud_link.dart';
 import 'pos_api.dart' show StaffNotifications;
 import 'style.dart';
+import 'web_push.dart' as push;
 
 typedef AlertStatus = ({bool allowed, bool battery, String maker});
 
@@ -68,10 +69,49 @@ class PhoneAlerts {
     'realme', 'vivo', 'oneplus', 'tecno', 'infinix'].any(maker.contains);
 }
 
+/// Notifications of the browser app (iPhone and Android), owner 2026-12-22:
+/// the state is checked every time the app is opened, asked again from the
+/// bar or Ayarlar, and this browser is linked to the signed-in session.
+class WebAlerts {
+  WebAlerts({this.available = kIsWeb, this.state = push.webPushState, this.ask = push.webPushAsk,
+    this.subscribe = push.webPushSubscribe, this.test = push.webPushTest, this.ios = push.webPushIos});
+  static final instance = WebAlerts();
+  final bool available;
+  final String Function() state;
+  final Future<String> Function() ask;
+  final Future<String> Function(String key) subscribe;
+  final Future<void> Function(String title, String body) test;
+  final bool Function() ios;
+
+  Future<bool> connect(CloudLink link) async {
+    try {
+      await link.savePush(await subscribe(await link.pushKey()));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Straight from a tap (iPhone rule). True: notifications will arrive.
+  Future<bool> enable(CloudLink link) async => await ask() == 'granted' && await connect(link);
+
+  /// What only the person can do now; null when a tap on "Aç" is enough.
+  String? steps() => switch (state()) {
+    'install' => 'iPhone bildirimi yalnız ana ekrandaki uygulamaya verir: Paylaş › Ana Ekrana Ekle, sonra Nohut’u oradan açın.',
+    'denied' when ios() => 'İzin daha önce reddedilmiş; iPhone ikinci kez sormaz. iPhone Ayarlar › Bildirimler › Nohut › '
+        '“Bildirimlere İzin Ver”i açın, sonra buraya dönün.',
+    'denied' => 'İzin daha önce reddedilmiş; tarayıcı ikinci kez sormaz. Nohut simgesine basılı tutun › Uygulama bilgileri › '
+        'Bildirimler’i açın (tarayıcıda: adres çubuğundaki simge › İzinler › Bildirimler), sonra buraya dönün.',
+    'unsupported' => 'Bu tarayıcı bildirim göndermeyi desteklemiyor.',
+    _ => null,
+  };
+}
+
 /// The signed-in app with a bar on top while a permission is missing.
 class WithPhoneAlerts extends StatefulWidget {
-  const WithPhoneAlerts({super.key, required this.link, required this.always, required this.child, this.alerts});
+  const WithPhoneAlerts({super.key, required this.link, required this.always, required this.child, this.alerts, this.web});
   final CloudLink link;
+  final WebAlerts? web;
   /// Yönetici: alerted all the time. Personel: while Varım is on.
   final bool always;
   final Widget child;
@@ -82,13 +122,22 @@ class WithPhoneAlerts extends StatefulWidget {
 
 class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingObserver {
   PhoneAlerts get alerts => widget.alerts ?? PhoneAlerts.instance;
+  WebAlerts get web => widget.web ?? WebAlerts.instance;
   AlertStatus? _status;
-  bool _later = false;
+  String _webState = 'granted';
+  bool _later = false, _steps = false;
   bool? _running;
 
   @override
   void initState() {
     super.initState();
+    if (web.available) {
+      WidgetsBinding.instance.addObserver(this);
+      _webState = web.state();
+      // Every sign-in is a new session: link this browser to it again.
+      if (_webState == 'granted') unawaited(web.connect(widget.link));
+      return;
+    }
     if (!alerts.available) return;
     WidgetsBinding.instance.addObserver(this);
     widget.link.presence.addListener(_service);
@@ -97,7 +146,9 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
 
   @override
   void dispose() {
-    if (alerts.available) {
+    if (web.available) {
+      WidgetsBinding.instance.removeObserver(this);
+    } else if (alerts.available) {
       WidgetsBinding.instance.removeObserver(this);
       widget.link.presence.removeListener(_service);
       unawaited(alerts.keepRunning(false)); // Çıkış
@@ -111,6 +162,12 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
   }
 
   Future<void> _check() async {
+    if (web.available) {
+      final now = web.state();
+      if (now == _webState) return;
+      if (now == 'granted') unawaited(web.connect(widget.link));
+      return setState(() => _webState = now);
+    }
     final s = await alerts.status();
     if (!mounted) return;
     setState(() => _status = s);
@@ -127,8 +184,8 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final s = _status;
-    final bar = s != null && !_later && !(s.allowed && s.battery);
+    final s = web.available ? (allowed: false, battery: true, maker: '') : _status;
+    final bar = s != null && !_later && (web.available ? const {'default', 'denied', 'install'}.contains(_webState) : !(s.allowed && s.battery));
     final colors = NohutStyle.theme.colorScheme;
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -142,7 +199,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-                child: Row(children: [
+                child: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [
                   Icon(s.allowed ? Icons.battery_alert_outlined : Icons.notifications_off_outlined, color: colors.onPrimaryContainer),
                   const SizedBox(width: 10),
                   Expanded(child: Text(
@@ -152,9 +209,21 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
                   TextButton(key: const ValueKey('alerts-later'),
                       onPressed: () => setState(() => _later = true), child: const Text('Sonra')),
                   FilledButton(key: const ValueKey('alerts-allow'), onPressed: () async {
+                    if (web.available) {
+                      final steps = web.steps();
+                      if (steps == null) {
+                        await web.enable(widget.link);
+                      } else {
+                        setState(() => _steps = !_steps);
+                      }
+                      return _check();
+                    }
                     s.allowed ? await alerts.allowBattery() : await alerts.allow();
                     await _check();
-                  }, child: Text(s.allowed ? 'İzin ver' : 'Aç')),
+                  }, child: Text(web.available && web.steps() != null ? 'Nasıl?' : s.allowed ? 'İzin ver' : 'Aç')),
+                ]),
+                if (_steps && web.available) Padding(padding: const EdgeInsets.fromLTRB(2, 0, 8, 6), child: Text(web.steps() ?? '',
+                    key: const ValueKey('alerts-steps'), style: TextStyle(color: colors.onPrimaryContainer, height: 1.35))),
                 ]),
               ),
             ),
@@ -166,9 +235,11 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
   }
 }
 
-/// Ayarlar › Bildirimler of the APK.
+/// Ayarlar › Bildirimler: is it on, turn it on, try it. APK and browser app.
 class AlertSettings extends StatefulWidget {
-  const AlertSettings({super.key, this.alerts});
+  const AlertSettings({super.key, this.link, this.alerts, this.web});
+  final CloudLink? link;
+  final WebAlerts? web;
   final PhoneAlerts? alerts;
   @override
   State<AlertSettings> createState() => _AlertSettingsState();
@@ -176,7 +247,12 @@ class AlertSettings extends StatefulWidget {
 
 class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserver {
   PhoneAlerts get alerts => widget.alerts ?? PhoneAlerts.instance;
+  WebAlerts get web => widget.web ?? WebAlerts.instance;
   AlertStatus? _status;
+  String _webState = 'unsupported';
+  /// The server knows this browser. Null: being checked.
+  bool? _linked;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -197,12 +273,65 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
   }
 
   Future<void> _load() async {
+    if (web.available) {
+      setState(() { _webState = web.state(); if (_webState == 'granted') _linked = null; });
+      if (_webState != 'granted' || widget.link == null) return;
+      final ok = await web.connect(widget.link!);
+      if (mounted) setState(() => _linked = ok);
+      return;
+    }
     final s = await alerts.status();
     if (mounted) setState(() => _status = s);
   }
 
+  Future<void> _enableWeb() async {
+    setState(() => _busy = true);
+    try {
+      await web.ask();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
+  Future<void> _testWeb() async {
+    var ok = true;
+    try {
+      await web.test('Deneme bildirimi', 'Bildirimler bu telefona geliyor.');
+    } catch (_) {
+      ok = false;
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Deneme bildirimi gönderildi.' : 'Gönderilemedi. “Tekrar kontrol et”e dokunun.')));
+  }
+
+  Widget _webCard(BuildContext context) {
+    final granted = _webState == 'granted', steps = web.steps();
+    final on = granted && _linked == true;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const NohutSection('Bildirimler'),
+      Card(child: Column(children: [
+        ListTile(key: const ValueKey('web-alerts-state'),
+          leading: Icon(on ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+          title: const Text('Bu telefonda bildirimler'),
+          subtitle: Text(on ? 'Açık. Uygulama kapalıyken de gelir.'
+              : !granted ? steps ?? 'Kapalı. “Bildirimleri aç”a dokunun, sonra izin verin.'
+              : _linked == null ? 'Kontrol ediliyor…' : 'İzin var ama sunucuya bağlanamadı. Tekrar kontrol edin.'),
+          trailing: NohutPill(on ? 'Açık' : granted && _linked == null ? '…' : 'Kapalı', tone: on ? NohutTone.success : NohutTone.danger)),
+        if (!granted && steps == null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: SizedBox(width: double.infinity,
+          child: FilledButton.icon(key: const ValueKey('web-alerts-enable'), onPressed: _busy ? null : _enableWeb,
+              icon: const Icon(Icons.notifications_active_outlined), label: const Text('Bildirimleri aç')))),
+        const Divider(height: 1),
+        ListTile(key: const ValueKey('web-alerts-check'), leading: const Icon(Icons.refresh), title: const Text('Tekrar kontrol et'), onTap: _load),
+        const Divider(height: 1),
+        ListTile(key: const ValueKey('alerts-test'), leading: const Icon(Icons.campaign_outlined),
+          title: const Text('Deneme bildirimi gönder'), enabled: granted, onTap: granted ? _testWeb : null),
+      ])),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (web.available) return _webCard(context);
     final s = _status;
     if (s == null) return const SizedBox.shrink();
     Widget row(String key, IconData icon, String title, bool ok, Future<void> Function() open) => ListTile(
@@ -226,6 +355,8 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
             subtitle: const Text('Bu telefonda “Otomatik başlatma” iznini de açın.'),
             trailing: const Icon(Icons.chevron_right), onTap: alerts.openAppSettings),
         ],
+        const Divider(height: 1),
+        ListTile(key: const ValueKey('alerts-check'), leading: const Icon(Icons.refresh), title: const Text('Tekrar kontrol et'), onTap: _load),
         const Divider(height: 1),
         ListTile(key: const ValueKey('alerts-test'), leading: const Icon(Icons.campaign_outlined),
           title: const Text('Deneme bildirimi gönder'), onTap: s.allowed ? alerts.test : null),
