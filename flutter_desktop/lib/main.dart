@@ -69,6 +69,7 @@ import 'printer_management.dart' show enumerateWindowsPrinters;
 import 'receipt_settings.dart' show unclearPrintJobs;
 import 'service_watch.dart';
 import 'pos_logic.dart';
+import 'pos_notices.dart';
 import 'campaign_menu.dart';
 import 'pos_store.dart';
 import 'products_section.dart';
@@ -493,7 +494,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (!mounted) return;
         final event = googleReviewEvent(count);
         _queueEvent(event);
-        _windowsToast(title: event.title, body: event.subtitle, open: 'google', tag: 'google-reviews');
+        _windowsToast(title: event.title, body: event.subtitle, open: 'google', tag: 'google-reviews', inside: false);
       },
     );
     if (_runsServices) {
@@ -717,8 +718,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     automatic: () => (store.read().data['settings'] as Map?)?[autoDownloadKey] != false,
     skipped: () => (store.read().data['settings'] as Map?)?[skippedUpdateKey] as int? ?? 0,
     onSkip: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[skippedUpdateKey] = build),
-    onFound: (r) => _windowsToast(title: 'Yeni sürüm hazır', body: r.notes.take(3).join('\n'),
-        open: 'update', tag: 'update'),
+    onFound: (r) {
+      // The card in the corner is its pop-up inside the POS.
+      _updater.show(true);
+      _windowsToast(title: 'Yeni sürüm var', open: 'update', tag: 'update', inside: false,
+        body: (store.read().data['settings'] as Map?)?[autoDownloadKey] != false
+            ? 'Arkada iniyor, çalışmaya devam edebilirsiniz.' : 'Görmek için tıklayın.');
+    },
   );
 
   DateTime _lastTouch = DateTime.now();
@@ -823,13 +829,17 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   /// Notifications of Windows itself; a click opens the page of the event.
-  late final WindowsToasts _toasts = WindowsToasts(onOpen: (category) {
+  late final PosNotices _notices = PosNotices(free: () =>
+      mounted && !Navigator.of(context).canPop() && ModalRoute.of(context)?.isCurrent != false);
+  late final WindowsToasts _toasts = WindowsToasts(onOpen: _openNotice, onNotice: _notices.add);
+
+  void _openNotice(String category) {
     if (!mounted || Navigator.of(context).canPop()) return; // An open window stays.
     if (category == 'google') { _switch('google'); return; }
     if (category == 'stock') { _openStock(); return; }
     if (category == 'update') { _updater.show(true); return; }
     if (notificationCategories.containsKey(category)) _openNotification(category);
-  });
+  }
 
   void _recordNotifications() {
     try {
@@ -861,7 +871,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   String? _toastedProblem;
 
   void _windowsToast({required String title, String body = '', String open = '', String tag = '',
-      bool urgent = false, bool silent = true}) {
+      bool urgent = false, bool silent = true, bool inside = true}) {
+    if (inside) _notices.add(PosNotice(id: tag.isEmpty ? title : tag, title: title, body: body, open: open, urgent: urgent));
     if (nohutTestBuild || !windowsToastsOn(store.read().data)) return;
     unawaited(_toasts.show(title: title, body: body, open: open, tag: tag, urgent: urgent, silent: silent));
   }
@@ -870,7 +881,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _linkDialogOpen = true;
     _linkSeen.add(request.id);
     _windowsToast(title: 'Yeni cihaz onay bekliyor', body: deviceRequestDetails(request),
-      open: 'device', tag: 'device-${request.id}', urgent: true);
+      open: 'device', tag: 'device-${request.id}', urgent: true, inside: false);
     try {
       if (store.read().data['settings']?['soundAlerts'] != false) queueStaffPhoneOrderSoundTwice();
       final employees = {
@@ -1093,6 +1104,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       HardwareKeyboard.instance.removeHandler(_typed);
     }
     _updater.dispose();
+    _notices.dispose();
     _internet.dispose();
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
@@ -2367,7 +2379,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       final condensed = width < 1050;
       return Scaffold(
         drawer: condensed ? Drawer(child: _sidebar(false)) : null,
-        floatingActionButton: PosUpdateCard(updater: _updater, onTouch: () => _touchedCard = true),
+        floatingActionButton: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          PosNoticeStack(notices: _notices, onOpen: _openNotice),
+          PosUpdateCard(updater: _updater, onTouch: () => _touchedCard = true),
+        ]),
         body: Row(
           children: [
             if (!condensed) SizedBox(width: 248, child: _sidebar(false)),
