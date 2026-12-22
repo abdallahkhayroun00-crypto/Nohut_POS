@@ -1642,22 +1642,32 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _showNextStaffPopup();
     });
+    // An idle screen draws nothing by itself; without this the pop-up would
+    // wait for the next touch.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// A payment, order or other dialog is open: try again shortly.
+  void _retryPopup() {
+    if (_eventRetry) return;
+    _eventRetry = true;
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      _eventRetry = false;
+      if (mounted) _scheduleStaffPopup();
+    });
   }
 
   void _showNextStaffPopup() {
-    if (!mounted || _staffPopupOpen || _marketPopupOpen || orderModalOpen) return;
+    if (!mounted || _staffPopupOpen) return;
+    if (_marketPopupOpen || orderModalOpen) {
+      if (_eventPopupQueue.isNotEmpty) _retryPopup();
+      return;
+    }
     if (_staffPopupQueue.isEmpty) {
       if (_eventPopupQueue.isEmpty) return;
       final route = ModalRoute.of(context);
       if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
-        // A payment, order or other dialog is open: try again shortly.
-        if (!_eventRetry) {
-          _eventRetry = true;
-          Future<void>.delayed(const Duration(seconds: 3), () {
-            _eventRetry = false;
-            _scheduleStaffPopup();
-          });
-        }
+        _retryPopup();
         return;
       }
       final event = _eventPopupQueue.removeFirst();
