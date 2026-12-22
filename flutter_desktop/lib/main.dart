@@ -40,7 +40,8 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'receipt_printer.dart';
-import 'receipt_preview.dart';
+import 'receipt_language.dart';
+import 'slip_dialog.dart';
 import 'qr_menu_sync.dart';
 import 'qr_menu_remote.dart';
 import 'qr_publisher_client.dart';
@@ -61,9 +62,15 @@ import 'nohut_ui.dart';
 import 'payment_dialog.dart';
 import 'floor_plan.dart';
 import 'lan_server.dart';
+import 'internet_state.dart';
+import 'pos_check.dart';
+import 'printer_management.dart' show enumerateWindowsPrinters;
+import 'receipt_settings.dart' show unclearPrintJobs;
+import 'service_watch.dart';
 import 'pos_logic.dart';
 import 'campaign_menu.dart';
 import 'pos_store.dart';
+import 'pos_update.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
 import 'backup_container.dart';
@@ -515,7 +522,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       });
     }
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (_runsServices) _warnWaiting();
+      setState(() {});
     });
     seenNotices.addAll(
       asMaps(store.read().data['staffNotices']).map((n) => '${n['id']}'),
@@ -525,6 +534,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
       if (!nohutTestBuild) {
+        _updater.start();
+        _internet.start();
+        _welcomeNewBuild();
         // The first minute lets hours written on the phones arrive.
         _staffSlipTimer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_autoStaffSlips()));
         try {
@@ -691,11 +703,95 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   late final WindowsAutostart _autostart = WindowsAutostart();
+  late final PosUpdater _updater = PosUpdater(
+    copyData: (build) => copyBeforeUpdate(store.filePath, build, store.backup),
+    busy: () => terminalBusy ? 'Kart ödemesi sürüyor. Bitince yeniden deneyin.'
+        : receiptPrinter.busy ? 'Fiş yazdırılıyor. Bitince yeniden deneyin.'
+        : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.' : null,
+    onFound: (r) => _windowsToast(title: 'Yeni sürüm hazır', body: r.notes.take(3).join('\n'),
+        open: 'update', tag: 'update'),
+  );
+
+  /// After an update: what is new, once.
+  void _welcomeNewBuild() {
+    if (posBuild == 0) return;
+    final seen = (store.read().data['settings'] as Map?)?[seenBuildKey];
+    if (seen == posBuild) return;
+    _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[seenBuildKey] = posBuild);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(showPosNotes(context, updated: true)); });
+  }
+
+  final _watch = ServiceWatch();
+  final _internet = InternetState();
+
+  /// Late orders ring once each; a table that is open too long only shows.
+  void _warnWaiting() {
+    final data = store.read().data, items = _watch.fresh(store.read().data, DateTime.now());
+    if (items.isEmpty) return;
+    final late = items.where((i) => !i.table);
+    if (late.isNotEmpty && data['settings']?['soundAlerts'] != false) {
+      unawaited(onlineSound.play('Geciken', 2).catchError((Object _) {}));
+    }
+    for (final i in items) {
+      _windowsToast(title: i.table ? '${i.title} uzun süredir açık' : '${i.title} gecikti',
+        body: '${durationLabel(i.minutes)}${i.table ? ' açık' : ' bekliyor'}',
+        open: i.online ? 'order.platform' : 'order.table', tag: i.key.hashCode.toUnsigned(32).toRadixString(16), urgent: !i.table);
+    }
+  }
+
+  void _openWatched(WatchItem i) {
+    if (i.online) { _switch('online'); return; }
+    _showOrder(i.order['id'] as int);
+  }
+
+  void _checkAll() {
+    Map cfg() => store.read().data['settings'] as Map? ?? const {};
+    unawaited(showPosCheck(context, [
+      PosCheck('printer', 'Fiş yazıcısı', Icons.print_outlined, open: () => _openSettings('Yazıcı'), () async {
+        final name = '${cfg()['printerName'] ?? ''}'.trim();
+        final unclear = unclearPrintJobs(store.read().data).length;
+        final found = await enumerateWindowsPrinters();
+        if (name.isEmpty) return (ok: false, text: 'Yazıcı seçilmedi. Ayarlar’dan seçin.');
+        final p = found.where((p) => p.name == name).firstOrNull;
+        if (p == null) return (ok: false, text: '$name bulunamadı. Kabloyu ve açık olduğunu kontrol edin.');
+        if (p.offline) return (ok: false, text: '$name çevrimdışı. Açık olduğunu ve kabloyu kontrol edin.');
+        await windowsPrint('NOHUT FALAFEL · TEST FİŞİ\nTürkçe: ğ ı İ ş ç ö ü\nBu bir sipariş değildir.', name, settings: cfg());
+        return unclear > 0 ? (ok: false, text: 'Test fişi gönderildi, ama $unclear eski fişin çıkıp çıkmadığı belli değil')
+            : (ok: true, text: '$name · test fişi gönderildi, kağıda bakın');
+      }),
+      PosCheck('sound', 'Ses', Icons.volume_up_outlined, open: () => _openSettings('Bildirimler'), () async {
+        if (cfg()['onlineOrderSound'] == false || cfg()['soundAlerts'] == false) {
+          return (ok: false, text: 'Sipariş sesi Ayarlar’da kapalı');
+        }
+        await onlineSound.play('Trendyol Go', 0);
+        return (ok: true, text: 'Sipariş sesi çalındı. Duymadıysanız Windows’un ses düzeyine bakın.');
+      }),
+      PosCheck('internet', 'İnternet', Icons.language, () async => await _internet.check()
+          ? (ok: true, text: 'Bağlantı var') : (ok: false, text: 'İnternet yok. Modemi ve kabloyu kontrol edin.')),
+      PosCheck('trendyol', 'Trendyol Go', Icons.delivery_dining_outlined, open: () => _openSettings('Entegrasyonlar'), () async {
+        if (!tgo.localTransportAllowed || tgo.credentials?.valid != true) return (ok: null, text: tgo.status);
+        await tgo.sync();
+        for (var i = 0; tgo.syncing && i < 60; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        return tgo.error.isEmpty ? (ok: true, text: 'Siparişler okunuyor') : (ok: false, text: tgo.error);
+      }),
+      PosCheck('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, open: () => _openSettings('Bulut'), () async {
+        await _incrementalSync?.tick();
+        return _cloudStatus;
+      }),
+      PosCheck('backup', 'Yedek', Icons.backup_outlined, open: () => _openSettings('Yedekleme'),
+        () async => backupStatus(cfg(), DateTime.now())),
+      PosCheck('phones', 'Restoran içi bağlantı', Icons.wifi_tethering, () async => lan.running
+          ? (ok: true, text: 'Telefonlar aynı Wi-Fi’dan bağlanabilir') : (ok: false, text: 'Kapalı. Programı kapatıp açın.')),
+    ]));
+  }
 
   /// Notifications of Windows itself; a click opens the page of the event.
   late final WindowsToasts _toasts = WindowsToasts(onOpen: (category) {
     if (!mounted || Navigator.of(context).canPop()) return; // An open window stays.
     if (category == 'google') { _switch('google'); return; }
+    if (category == 'update') { _openSettings('Genel'); return; }
     if (notificationCategories.containsKey(category)) _openNotification(category);
   });
 
@@ -946,6 +1042,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _midnightTimer?.cancel();
     _marketPriceTimer?.cancel();
     _staffSlipTimer?.cancel();
+    _updater.dispose();
+    _internet.dispose();
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
@@ -2121,42 +2219,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Future<void> _printBillBeforePayment(Json order) async {
     if (isPlatform(order) ||
         !['Masa', 'Gel-Al'].contains(order['source'])) return;
-    final settings = store.read().data['settings'] as Map?;
-    final selectedPrinter =
-        (settings?['printerName'] ?? '').toString().trim();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Ödeme Öncesi Hesap Fişi · #'+
-          displayOrderNumber(order).toString()),
-        content: SizedBox(
-          width: 330,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bu belge sadece hesap özetidir. '
-                'Ödeme almaz, siparişi kapatmaz, mali fiş yerine geçmez.',
-                style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
-              const SizedBox(height: 11),
-              ReceiptPreview(order: order, settings: settings),
-            ]),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton.icon(
-            onPressed: selectedPrinter.isEmpty ? null :
-                () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.print_outlined, size: 18),
-            label: const Text('Ön Fiş Yazdır')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final state = store.read().data, settings = state['settings'] as Map?;
+    final slip = await askSlip(context, title: 'Ödeme Öncesi Hesap Fişi · #${displayOrderNumber(order)}',
+      note: 'Bu belge sadece hesap özetidir. Ödeme almaz, siparişi kapatmaz, mali fiş yerine geçmez.',
+      text: billText(order), state: state, confirm: 'Ön Fiş Yazdır');
+    if (slip == null || !mounted) return;
     try {
-      await windowsPrint(billText(order), selectedPrinter, settings: settings);
+      await windowsPrint(slip, '${settings?['printerName'] ?? ''}'.trim(), settings: settings);
       _notify('Hesap özeti yazıcıya gönderildi. Ödeme kaydedilmedi.');
     } catch (e) {
       _notify('Ön fiş yazdırılamadı: $e', error: true);
@@ -2166,40 +2235,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   /// Açık Hesaplar › Tümünün Fişini Yazdır: one NON-fiscal slip with every
   /// unpaid order of the customer (different days included). Prints only.
   Future<void> _printAccountStatement(PickupAccount account) async {
-    final settings = store.read().data['settings'] as Map?;
-    final selectedPrinter = (settings?['printerName'] ?? '').toString().trim();
-    final text = accountStatementText(account);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Toplu Hesap Fişi · ' + account.name),
-        content: SizedBox(
-          width: 330,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(account.orders.length.toString() + ' ödenmemiş sipariş tek fişte. '
-                'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
-                style: const TextStyle(color: NohutBrand.muted, fontSize: 12)),
-              const SizedBox(height: 11),
-              ReceiptPreview(text: text, settings: settings),
-            ]),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton.icon(
-            key: const ValueKey('account-print-confirm'),
-            onPressed: selectedPrinter.isEmpty ? null : () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.print_outlined, size: 18),
-            label: Text(selectedPrinter.isEmpty ? 'Yazıcı seçilmedi' : 'Yazdır')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final state = store.read().data, settings = state['settings'] as Map?;
+    final slip = await askSlip(context, title: 'Toplu Hesap Fişi · ${account.name}',
+      note: '${account.orders.length} ödenmemiş sipariş tek fişte. '
+        'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
+      text: accountStatementText(account), state: state, confirmKey: const ValueKey('account-print-confirm'));
+    if (slip == null || !mounted) return;
     try {
-      await windowsPrint(text, selectedPrinter, settings: settings);
+      await windowsPrint(slip, '${settings?['printerName'] ?? ''}'.trim(), settings: settings);
       _notify('Toplu hesap fişi yazıcıya gönderildi. Ödeme kaydedilmedi.');
     } catch (e) {
       _notify('Toplu hesap fişi yazdırılamadı: $e', error: true);
@@ -2208,19 +2251,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   Future<void> _offerReceipt(int orderId, {String? receipt}) async {
     if (!mounted) return;
-    final print = await confirmAction(
-      context,
-      'Fiş yazdırılsın mı?',
-      'Bu ödeme için hesap özeti yazdırabilirsiniz. Mali fiş ödeme cihazından alınır.',
-      confirm: 'Evet · Yazdır',
-    );
-    if (print)
+    final language = await askPaymentSlip(context);
+    if (language != null)
       _edit(
         (data) => queuePaymentReceipt(
           data,
           mutableOrder(data, orderId)!,
           requestId: 'pc_${DateTime.now().microsecondsSinceEpoch}',
           receipt: receipt,
+          language: language == ReceiptLanguage.tr ? null : language.name,
         ),
       );
   }
@@ -2314,6 +2353,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ],
                           ),
                         ),
+                        PosUpdateChip(updater: _updater),
+                        InternetChip(internet: _internet, runtime: _incrementalSync,
+                          onDetails: () => _openSettings('Bulut')),
                         IconButton(
                           tooltip: 'Hızlı geçiş',
                           onPressed: _findSection,
@@ -2349,6 +2391,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     ),
                   ),
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
+                  ServiceWatchBanner(items: _watch.visible(data, DateTime.now()),
+                    onOpen: _openWatched,
+                    onHide: (i) => setState(() => _watch.hide(i)),
+                    onDelivered: (i) {
+                      if (_edit((s) => markPickupDelivered(mutableOrder(s, i.order['id'] as int)!))) {
+                        _notify('${i.title}: Teslim Edildi');
+                      }
+                    }),
                   if (latestNotice != null)
                     MaterialBanner(
                       backgroundColor: NohutBrand.successSoft,
@@ -3319,6 +3369,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           decoration: panel(),
           child: OrderOperations(
             printSettings: store.read().data['settings'] as Map?,
+            state: store.read().data,
             order: o,
             edit: _edit,
             printerName:
@@ -4416,6 +4467,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     onTestStaffSound: queueStaffPhoneOrderSoundTwice,
     toasts: _toasts,
     autostart: Platform.isWindows && !nohutTestBuild ? _autostart : null,
+    updater: _runsServices && !nohutTestBuild ? _updater : null,
+    onCheckAll: _runsServices ? _checkAll : null,
     onOpenGoogle: () => _switch('google'),
     onOpen: _switch,
     onOpenRates: () => _openFinance('Satış Raporu'),

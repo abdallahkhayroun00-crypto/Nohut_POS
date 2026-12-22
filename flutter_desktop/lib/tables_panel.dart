@@ -7,6 +7,7 @@ import 'ledger_ui.dart';
 import 'nohut_ui.dart';
 import 'floor_plan.dart';
 import 'order_reporting.dart';
+import 'service_watch.dart';
 import 'staff_stats.dart';
 import 'pos_logic.dart';
 
@@ -128,6 +129,7 @@ class OpenOrdersPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tables = openLocalOrders(state, 'Masa');
     final pickups = openLocalOrders(state, 'Gel-Al');
+    final limits = WatchLimits.of(state);
     Widget section(String title, int count) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
       child: Row(children: [
@@ -172,6 +174,7 @@ class OpenOrdersPanel extends StatelessWidget {
                 for (final o in tables)
                   _OpenOrderCard(
                     order: o,
+                    limits: limits,
                     title: 'Masa ${o['table']}',
                     now: now,
                     onOpen: () => onOpenTable(o['table'] as int),
@@ -190,6 +193,7 @@ class OpenOrdersPanel extends StatelessWidget {
                 for (final o in pickups)
                   _OpenOrderCard(
                     order: o,
+                    limits: limits,
                     title: () {
                       final name = o['customer'] is Map
                           ? '${(o['customer'] as Map)['name'] ?? ''}'.trim() : '';
@@ -215,7 +219,9 @@ class _OpenOrderCard extends StatelessWidget {
     required this.now,
     required this.onOpen,
     required this.onPrint,
+    required this.limits,
   });
+  final WatchLimits limits;
   final Json order;
   final String title;
   final DateTime now;
@@ -224,7 +230,8 @@ class _OpenOrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final minutes = openMinutes(order, now);
-    final long = minutes >= 90;
+    final heat = order['source'] == 'Masa' && orderDueCents(order) > 0 ? tableHeat(limits, minutes) : 0;
+    final timeInk = heat == 2 ? NohutBrand.danger : heat == 1 ? NohutBrand.warning : NohutBrand.muted;
     final due = orderDueCents(order);
     return Material(
       color: Colors.white,
@@ -236,7 +243,7 @@ class _OpenOrderCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _border)),
+            border: Border.all(color: heat == 2 ? NohutBrand.danger : heat == 1 ? NohutBrand.warning : _border)),
           child: Row(
             children: [
               Expanded(
@@ -250,11 +257,11 @@ class _OpenOrderCard extends StatelessWidget {
                           fontSize: 14.5))),
                       const SizedBox(width: 8),
                       Icon(Icons.timer_outlined, size: 13,
-                        color: long ? NohutBrand.danger : NohutBrand.muted),
+                        color: timeInk),
                       const SizedBox(width: 2),
                       Text(durationLabel(minutes), style: TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w700,
-                        color: long ? NohutBrand.danger : NohutBrand.muted)),
+                        color: timeInk)),
                     ]),
                     const SizedBox(height: 2),
                     Text(itemsSummary(order), maxLines: 1,

@@ -1,0 +1,8 @@
+22 Aralık 2026
+Program artık kendi içinden güncellenir: Ayarlar › Durum › Program sürümü.
+Müşteri fişlerinin altında Google yorum kodu: Masa, Gel-Al, online ve açık hesap. Ayarlar › Yazıcı & Fiş’ten kapatılır.
+Hesap fişi Türkçe, İngilizce veya Arapça yazdırılır. Dil, yazdırmadan önce seçilir; mutfak fişi Türkçe kalır.
+Geciken sipariş kırmızı uyarı verir ve bir kez ses çalar: Masa ve Gel-Al 20, Trendyol Go 25 dakika.
+Uzun süren masa 60 dakikada turuncu, 90 dakikada kırmızı olur. Süreler Ayarlar › Bildirimler & Sesler’de değişir.
+Üst çubukta internet durumu ve buluta gönderilmeyi bekleyen kayıt sayısı görünür.
+Ayarlar › Durum’da “Her Şeyi Dene”: yazıcı, ses, internet, Trendyol, bulut ve yedek tek tuşla denenir.

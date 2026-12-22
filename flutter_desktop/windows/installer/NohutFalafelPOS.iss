@@ -102,6 +102,9 @@ Name: "{userprograms}\{#AppTitle} - Uzak Bilgisayar"; Filename: "{app}\{#AppExe}
 ; Setup runs no scripts. POS starts (or, after an upgrade, replaces) the
 ; local QR publisher itself when it opens; QR Menü Yönetimi shows any fix.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
+; "Şimdi Güncelle" inside the POS closes it, runs this Setup silently and
+; expects the new program to open by itself.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: StartedByPos
 
 [Registry]
 ; POS registers its name and logo for Windows notifications when it runs.
@@ -186,6 +189,11 @@ begin
   WizardForm.WelcomeLabel1.Font.Color := NohutGreen;
   WizardForm.FinishedHeadingLabel.Font.Color := NohutGreen;
   WizardForm.PageNameLabel.Font.Color := NohutGreen;
+end;
+
+function StartedByPos(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:POSUPDATE|0}') = '1');
 end;
 
 function InitializeSetup(): Boolean;

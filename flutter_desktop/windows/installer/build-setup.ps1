@@ -113,4 +113,23 @@ if ((Test-Path -LiteralPath $installedExe) -or (Test-Path -LiteralPath $desktopL
     (Get-FileHash -LiteralPath $database).Hash -ne $dbHash) {
     throw 'Uninstall did not remove the app and shortcuts while preserving its database.'
 }
+
+# "Şimdi Güncelle" inside the POS: the same Setup, silent, must open the POS again.
+Remove-Item -LiteralPath $database -Force
+$updateDir = Join-Path $test.FullName 'Updated POS'
+$processName = [IO.Path]::GetFileNameWithoutExtension($exeName)
+$update = Start-Process -FilePath $setup -PassThru -WindowStyle Hidden -ArgumentList @('/SILENT', '/SUPPRESSMSGBOXES',
+    '/NORESTART', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', '/LANG=turkish', '/POSUPDATE=1', "/DIR=`"$updateDir`"")
+if (-not $update.WaitForExit(180000) -or $update.ExitCode -ne 0) { throw 'The update from inside the POS failed.' }
+$opened = $null
+for ($i = 0; $i -lt 30 -and -not $opened; $i++) {
+    Start-Sleep -Seconds 1
+    $opened = Get-Process -Name $processName -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq (Join-Path $updateDir $exeName) }
+}
+if (-not $opened) { throw 'The POS did not open again after its update.' }
+$opened | Stop-Process -Force
+Start-Sleep -Seconds 2
+$uninstall = Get-ChildItem -LiteralPath $updateDir -Filter 'unins*.exe' -File
+Invoke-Setup $uninstall.FullName @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 Write-Host 'Verified first installation, desktop and Start shortcuts, in-place upgrade, downgrade protection, and data preservation on uninstall.'

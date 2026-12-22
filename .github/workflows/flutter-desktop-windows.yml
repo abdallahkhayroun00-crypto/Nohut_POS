@@ -117,7 +117,13 @@ jobs:
         env:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-        run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+          # Rises with every build, so a newer Setup is always recognised. When
+          # release.yml calls this file the number is its own: keep pubspec's.
+          NOHUT_BUILD: ${{ github.workflow == 'Build Flutter Windows POS' && github.run_number || '0' }}
+        run: |
+          $number = if ($env:NOHUT_BUILD -ne '0') { @("--build-number=$env:NOHUT_BUILD", "--dart-define=NOHUT_BUILD=$env:NOHUT_BUILD") } else { @() }
+          flutter build windows --release @number "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
       - name: Build the restaurant browser app (Personel + Yönetim in one, /app/)
         working-directory: flutter_personel
         shell: pwsh

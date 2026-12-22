@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'operations.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
+import 'receipt_language.dart';
 import 'receipt_layout.dart';
 import 'trendyol_go_readonly.dart';
 import 'test_build.dart';
@@ -28,6 +29,7 @@ class ReceiptPrinter {
   final PosStore store;
   final PrintTransport transport;
   bool _busy = false, _disposed = false;
+  bool get busy => _busy;
   Timer? _timer;
 
   void start() {
@@ -132,7 +134,7 @@ class ReceiptPrinter {
       if (job == null) return;
       final id = job['orderId'], batch = job['batchId'];
       final text = job['kind'] == 'paymentReceipt'
-          ? job['text'] as String
+          ? receiptInLanguage(job['text'] as String, ReceiptLanguage.of(job['language']), next)
           : receiptText(next, Map<String, dynamic>.from(job));
       job['state'] = 'Gönderiliyor';
       job['attempts'] = (job['attempts'] as int? ?? 0) + 1;
