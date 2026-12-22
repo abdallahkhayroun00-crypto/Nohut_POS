@@ -57,6 +57,7 @@ class MainActivity : FlutterActivity() {
                         "phone" -> result.success(
                             "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}"
                         )
+                        "wifi" -> result.success(NohutUpdate.onWifi(app))
                         "allow" -> {
                             startActivity(NohutUpdate.permissionPage(app))
                             result.success(null)

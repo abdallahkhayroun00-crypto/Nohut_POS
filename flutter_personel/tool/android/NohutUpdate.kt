@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -45,6 +47,20 @@ object NohutUpdate {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /**
+     * Wi-Fi or cable, not a hotspot that counts its data. Android marks every
+     * VPN as counted, so with a VPN only the network under it is asked.
+     */
+    fun onWifi(context: Context): Boolean {
+        val net = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val now = net.getNetworkCapabilities(net.activeNetwork ?: return false) ?: return false
+        if (now.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
+        if (!now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !now.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        ) return false
+        return now.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || !net.isActiveNetworkMetered
     }
 
     fun permissionPage(context: Context): Intent =
