@@ -1,3 +1,5 @@
+# publish-apk-update.yml starts after this workflow and finds it by the first
+# words of its name: keep "Build Nohut Android APK" at the start.
 name: Build Nohut Android APK (one cloud app, Personel + Yönetici)
 
 on:
