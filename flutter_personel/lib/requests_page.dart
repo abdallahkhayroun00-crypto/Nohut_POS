@@ -10,8 +10,8 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'style.dart';
 
@@ -181,7 +181,7 @@ class _RequestsPageState extends State<RequestsPage> {
               key: ValueKey('request-role-$id'),
               initialValue: const ['Personel', 'Müdür'].contains(role) ? role : 'Personel',
               decoration: const InputDecoration(labelText: 'Yetki', isDense: true),
-              items: [for (final x in const ['Personel', 'Müdür']) DropdownMenuItem(value: x, child: Text(x))],
+              items: [for (final x in const ['Personel', 'Müdür']) DropdownMenuItem(value: x, child: Text(x == 'Personel' ? 'Personel¦kişi' : x))],
               onChanged: working ? null : (v) => setState(() => roles[id] = v ?? role),
             ),
           const SizedBox(height: 10),

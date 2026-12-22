@@ -1,8 +1,8 @@
 // Performansım (spec §24.3): the signed-in person's own orders, sales and
 // hours for today, this week or this month, read from Windows
 // `/api/work/performance`. The server decides whose numbers they are.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'online_share.dart';
 import 'pos_api.dart';
 import 'style.dart';

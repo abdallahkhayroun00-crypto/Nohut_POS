@@ -95,7 +95,7 @@ class FakeCloud {
         client: role, store: Mem(), http: client(role));
 }
 
-Widget homeStub(String role, CloudLink link, VoidCallback out) => MaterialApp(
+Widget homeStub(String role, CloudLink link, VoidCallback out) => LangApp(
     home: Scaffold(body: Center(child: Text('HOME $role ${link.info?.username}', key: const ValueKey('home-stub')))));
 
 final shot = GlobalKey();
@@ -109,7 +109,9 @@ Future<void> start(WidgetTester t, Widget app) async {
   await t.pumpAndSettle();
 }
 
-Future<void> snap(WidgetTester t, String name) async {
+Future<void> snap(WidgetTester t, String name) => inEveryLanguage(t, (suffix) => _save(t, '$name$suffix'));
+
+Future<void> _save(WidgetTester t, String name) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   final shadows = debugDisableShadows;
@@ -219,7 +221,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('5 haneli rakam'), findsOneWidget);
 
-    await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.darkTheme, home: UnlockPage(username: 'test-personel', role: 'personel',
+    await renderScreen(t, 'app-5-pin-ile-ac', LangApp(theme: NohutStyle.darkTheme, home: UnlockPage(username: 'test-personel', role: 'personel',
         unlock: (_) async {}, onOtherUser: () async {}, quick: () async => null)));
     expect(find.text('test-personel'), findsOneWidget);
     expect(find.text('Başka kullanıcıyla gir'), findsOneWidget);

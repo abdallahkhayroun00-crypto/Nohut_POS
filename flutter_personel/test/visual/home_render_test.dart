@@ -32,7 +32,7 @@ NohutApi api(String name) {
 Widget app(String name, {double scale = 1, bool online = true}) {
   final c = PersonelController(api(name), StaffNotifications())..state = staffController().state..online = online;
   c.state['orders'] = [{'id': 1, 'source': 'Masa', 'table': 2}, {'id': 2, 'source': 'Gel-Al'}];
-  return MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+  return LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
       builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
       home: StaffHome(controller: c, onUnpair: () {}));
 }

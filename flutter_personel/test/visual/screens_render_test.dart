@@ -101,14 +101,14 @@ void main() {
     final m = mode == Brightness.light ? 'light' : 'dark';
     for (var tab = 0; tab < 3; tab++) {
       testWidgets('work tab $tab $m', (t) async {
-        await renderScreen(t, 'work-$tab-$m', MaterialApp(debugShowCheckedModeBanner: false,
+        await renderScreen(t, 'work-$tab-$m', LangApp(debugShowCheckedModeBanner: false,
             theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
             home: WorkPage(api: workApi(), initialTab: tab)), brightness: mode);
         expect(t.takeException(), isNull);
       });
     }
     testWidgets('staff home $m', (t) async {
-      await renderScreen(t, 'staff-home-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'staff-home-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: StaffHome(controller: staffController(), onUnpair: () {})), brightness: mode);
       expect(t.takeException(), isNull);
@@ -119,7 +119,7 @@ void main() {
         ..state = staffController().state
         ..online = true;
       c.state['orders'] = [{'id': 1, 'source': 'Masa', 'table': 2}, {'id': 2, 'source': 'Gel-Al'}];
-      await renderScreen(t, 'staff-home-signed-in-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'staff-home-signed-in-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: StaffHome(controller: c, onUnpair: () {})), brightness: mode);
       expect(find.text('Mesai Ekle'), findsOneWidget);
@@ -135,7 +135,7 @@ void main() {
         {'id': 7, 'name': 'Test Personel A', 'role': 'Kasa', 'active': true},
         {'id': 8, 'name': 'Test Personel B', 'role': 'Mutfak', 'active': true},
       ];
-      await renderScreen(t, 'owner-staff-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-staff-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode, before: (t) async {
@@ -155,7 +155,7 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
     testWidgets('staff Daha Fazla $m', (t) async {
-      await renderScreen(t, 'staff-more-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'staff-more-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: StaffHome(controller: staffController(), onUnpair: () {})),
           brightness: mode, before: (t) async {
@@ -167,7 +167,7 @@ void main() {
     });
     testWidgets('owner Finans $m', (t) async {
       final api = FakeOwnerApi();
-      await renderScreen(t, 'owner-finance-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-finance-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode, before: (t) async {
@@ -179,7 +179,7 @@ void main() {
     });
     testWidgets('owner Ayarlar $m', (t) async {
       final api = FakeOwnerApi();
-      await renderScreen(t, 'owner-settings-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-settings-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode, before: (t) async {
@@ -198,7 +198,7 @@ void main() {
     for (final section in ['payments', 'open-accounts']) {
       testWidgets('owner $section $m', (t) async {
         final api = FakeOwnerApi();
-        await renderScreen(t, 'owner-$section-$m', MaterialApp(debugShowCheckedModeBanner: false,
+        await renderScreen(t, 'owner-$section-$m', LangApp(debugShowCheckedModeBanner: false,
             theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
             home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
             brightness: mode, before: (t) async {
@@ -216,7 +216,7 @@ void main() {
     }
     testWidgets('owner dashboard $m', (t) async {
       final api = FakeOwnerApi();
-      await renderScreen(t, 'owner-dashboard-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-dashboard-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode);
@@ -235,7 +235,7 @@ void main() {
       await t.pumpWidget(const SizedBox()); // stop the 30 s refresh timer
     });
     testWidgets('owner payroll $m', (t) async {
-      await renderScreen(t, 'owner-payroll-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-payroll-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerPayrollPage(request: (_) async => payrollReply(paid: 80000))), brightness: mode);
       expect(t.takeException(), isNull);
@@ -247,7 +247,7 @@ void main() {
     testWidgets('staff home signed in $label', (t) async {
       final api = workApi()..sessionInfo = {'session': {'status': 'ok', 'employeeId': 7, 'username': 'personela'}};
       final c = PersonelController(api, StaffNotifications())..state = staffController().state..online = true;
-      await renderScreen(t, 'staff-home-$label', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'staff-home-$label', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
           home: StaffHome(controller: c, onUnpair: () {})), size: size);
@@ -255,7 +255,7 @@ void main() {
     });
     testWidgets('owner dashboard $label', (t) async {
       final api = FakeOwnerApi();
-      await renderScreen(t, 'owner-dashboard-$label', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-dashboard-$label', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})), size: size);

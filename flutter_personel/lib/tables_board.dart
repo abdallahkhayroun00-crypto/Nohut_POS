@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'models.dart';
 import 'open_accounts.dart';
 import 'pos_api.dart' show Json, money;
@@ -153,7 +153,7 @@ class OpenOrderRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
           child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [

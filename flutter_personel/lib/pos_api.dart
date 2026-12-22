@@ -16,6 +16,7 @@ import 'cloud_work.dart' show cloudWork;
 import 'event_alert.dart' show AlertBody;
 import 'expense_drafts.dart';
 import 'open_accounts.dart';
+import 'tr.dart' show tr;
 
 typedef Json = Map<String, dynamic>;
 
@@ -512,7 +513,7 @@ class StaffNotifications {
   /// A unified feed event (payroll, print error, daily report, platform order…).
   Future<void> feedEvent(Json event) async {
     if (!initialized) return;
-    final title = '${event['title']}', body = AlertBody.parse('${event['body'] ?? ''}');
+    final title = tr('${event['title']}'), body = AlertBody.parse('${event['body'] ?? ''}');
     final order = '${event['category']}'.startsWith('order');
     try {
       _logo ??= ByteArrayAndroidBitmap((await rootBundle.load('assets/nohut-logo.webp')).buffer.asUint8List());
@@ -522,8 +523,8 @@ class StaffNotifications {
         '${event['id']}'.hashCode & 0x7fffffff,
         title, body.summary.isEmpty ? null : body.summary,
         NotificationDetails(android: AndroidNotificationDetails(
-          order ? 'nohut_orders_v2' : 'nohut_events_v2', order ? 'Yeni siparişler' : 'Bildirimler',
-          channelDescription: order ? 'Masa, Gel-Al ve online siparişler' : 'Yorum, Mesai, rezervasyon ve uyarılar',
+          order ? 'nohut_orders_v2' : 'nohut_events_v2', tr(order ? 'Yeni siparişler' : 'Bildirimler'),
+          channelDescription: tr(order ? 'Masa, Gel-Al ve online siparişler' : 'Yorum, Mesai, rezervasyon ve uyarılar'),
           importance: order ? Importance.max : Importance.high, priority: order ? Priority.max : Priority.high,
           // Nohut's own look: green, logo, every product under each other.
           color: const Color(0xff12382B), largeIcon: _logo, subText: 'Nohut Falafel',
@@ -541,9 +542,9 @@ class StaffNotifications {
   Future<void> newStaffOrder(Json notice) async {
     if (!initialized) return;
     final title = notice['action'] == 'Ek sipariş'
-        ? 'Nohut · Ek sipariş' : 'Nohut · Yeni sipariş';
+        ? 'Nohut · ${tr('Ek sipariş')}' : 'Nohut · ${tr('Yeni sipariş')}';
     final place = notice['table'] == null
-        ? 'Gel-Al' : 'Masa ${notice['table']}';
+        ? tr('Gel-Al') : tr('Masa ${notice['table']}');
     try {
       await plugin.show(
         (DateTime.now().millisecondsSinceEpoch ~/ 1000) % 100000,

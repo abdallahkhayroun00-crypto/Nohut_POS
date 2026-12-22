@@ -12,11 +12,11 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'tr.dart';
 import 'app_prefs.dart' show appTheme;
 import 'style.dart';
 
@@ -332,7 +332,7 @@ class _WithAppUpdateState extends State<WithAppUpdate> with WidgetsBindingObserv
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.ltr, child: Column(children: [
+  Widget build(BuildContext context) => Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: Column(children: [
     Expanded(key: const ValueKey('update-app'), child: ListenableBuilder(listenable: u, child: widget.child,
       builder: (context, child) => MediaQuery.removePadding(context: context, removeBottom: u.offers, child: child!))),
     ListenableBuilder(listenable: u, builder: (context, _) => u.offers
@@ -363,7 +363,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       : u.downloading ? 'Çalışmaya devam edebilirsiniz' : 'Bir dakikadan kısa sürer. Girişiniz korunur.');
     return Material(key: const ValueKey('app-update-card'), color: c.card,
       shape: Border(top: BorderSide(color: c.outline)), child: SafeArea(top: false, child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             SizedBox.square(dimension: 42, child: Stack(fit: StackFit.expand, children: [
@@ -382,7 +382,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
           ]),
           if (_more && !u.installing) ...[
             const SizedBox(height: 8),
-            for (final n in r.news.items) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('•  $n', style: const TextStyle(fontSize: 13.5))),
+            for (final n in r.news.items) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('•  ${tr(n)}', style: const TextStyle(fontSize: 13.5))),
             Wrap(alignment: WrapAlignment.end, children: [
               TextButton(key: const ValueKey('app-update-tomorrow'), onPressed: () => u.later(const Duration(hours: 20)), child: const Text('Yarın')),
               TextButton(key: const ValueKey('app-update-skip'), onPressed: u.skip, child: const Text('Bu sürümü atla')),
@@ -441,7 +441,7 @@ class AppUpdateSettings extends StatelessWidget {
           for (final n in news) ...[
             Text(n.date, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 6),
-            for (final i in n.items) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('•  $i')),
+            for (final i in n.items) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('•  ${tr(i)}')),
             const SizedBox(height: 10),
           ],
         ]))));

@@ -5,9 +5,9 @@
 /// (nohut_core work_stats). Only the session's own weeks are read.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:nohut_core/work_stats.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -147,11 +147,11 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
                 ]),
               ]),
               const SizedBox(height: 6),
-              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
+              FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
                 WorkFormat.hours(t.minutes), key: ValueKey('$key-hours'),
                 style: TextStyle(fontSize: 23, height: 1.1, fontWeight: FontWeight.w800, color: nc.heading))),
               if (showMoney) Padding(padding: const EdgeInsets.only(top: 3), child: FittedBox(
-                fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
+                fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(
                   t.cents == null ? 'Ücret —' : money(t.cents!), key: ValueKey('$key-money'),
                   style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: nc.success)))),
             ])))));
@@ -210,7 +210,7 @@ class _MyWorkStatsCardState extends State<MyWorkStatsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text(showMoney ? 'Saat ve Kazanç' : 'Çalışma Saatleri',
-                style: TextStyle(fontFamily: 'Bree', fontSize: 19, color: nc.heading))),
+                style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 19, color: nc.heading))),
             IconButton(tooltip: 'Maaş & Avans', onPressed: widget.onOpen, icon: const Icon(Icons.chevron_right)),
           ]),
           Row(children: [

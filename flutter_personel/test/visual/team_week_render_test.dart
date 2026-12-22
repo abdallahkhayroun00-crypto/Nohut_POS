@@ -40,7 +40,7 @@ void main() {
   setUpAll(loadNohutFonts);
   for (final mode in [Brightness.light, Brightness.dark]) {
     testWidgets('team week card ${mode.name}', (t) async {
-      await renderScreen(t, 'cloud-team-week-${mode.name}', MaterialApp(
+      await renderScreen(t, 'cloud-team-week-${mode.name}', LangApp(
         debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
         home: Scaffold(body: ListView(padding: const EdgeInsets.all(12), children: [
           TeamWeekCard(overview: current, day: '2026-12-22', onOpenPayroll: () {},
@@ -58,7 +58,7 @@ void main() {
 
   testWidgets('previous week loads through loadDay', (t) async {
     final asked = <String>[];
-    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: Scaffold(body: ListView(children: [
+    await t.pumpWidget(LangApp(theme: NohutStyle.theme, home: Scaffold(body: ListView(children: [
       TeamWeekCard(overview: current, day: '2026-12-22', loadDay: (d) async {
         asked.add(d);
         return week('2026-12-14', []);

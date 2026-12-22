@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:nohut_core/finance_wire.dart';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nohut_core/nohut_core.dart';
 
+import 'tr.dart';
 import 'manager_finance.dart';
 import 'pos_api.dart' show NohutApi;
 

@@ -14,6 +14,7 @@ dependencies:
   qr_flutter: ^4.1.0
   flutter_localizations:
     sdk: flutter
+  intl: any # the version flutter_localizations needs
   http: ^1.5.0
   crypto: ^3.0.6
   share_plus: ^13.3.1
@@ -48,3 +49,13 @@ flutter:
     - family: Bree
       fonts:
         - asset: assets/BreeSerif-Regular.ttf
+    # Arabic letters (SIL OFL, licences in assets/): Marhey beside Bree,
+    # Tajawal beside Barlow.
+    - family: Marhey
+      fonts:
+        - asset: assets/Marhey-600.ttf
+    - family: Tajawal
+      fonts:
+        - asset: assets/Tajawal-500.ttf
+        - asset: assets/Tajawal-700.ttf
+          weight: 700

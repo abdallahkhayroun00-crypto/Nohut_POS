@@ -1,8 +1,8 @@
 // Hızlı Gider for Personel (§24.8, G1). Only with the explicit
 // `expenses.quick_add` grant. Staff add a purchase and see their own entries
 // of the last 30 days; editing and voiding stay with the Yönetici.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'expense_drafts.dart' show QuickExpenseDialog;
 import 'pos_api.dart';
 import 'style.dart';

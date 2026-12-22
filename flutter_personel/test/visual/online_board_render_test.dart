@@ -37,7 +37,7 @@ void main() {
     ('tablet', const Size(1280, 900), Brightness.light),
   ]) {
     testWidgets('online board $name', (t) async {
-      await renderScreen(t, 'cloud-online-$name', MaterialApp(
+      await renderScreen(t, 'cloud-online-$name', LangApp(
         debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
         home: Scaffold(appBar: AppBar(title: const Text('Online Siparişler')),
           body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -51,7 +51,7 @@ void main() {
   }
 
   testWidgets('a Trendyol order opens with its items while the POS is closed', (t) async {
-    await renderScreen(t, 'cloud-trendyol-detail', MaterialApp(
+    await renderScreen(t, 'cloud-trendyol-detail', LangApp(
       debugShowCheckedModeBanner: false, theme: NohutStyle.theme,
       home: Scaffold(body: Builder(builder: (c) => Center(child: TextButton(child: const Text('Aç'),
         onPressed: () => showPlatformOrder(c, {'source': 'Trendyol Go', 'orderNumber': '900112', 'status': 'Created',

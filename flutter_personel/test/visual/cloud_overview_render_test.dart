@@ -73,7 +73,7 @@ void main() {
       await renderScreen(
         t,
         'cloud-genel-bakis-$name',
-        MaterialApp(
+        LangApp(
           debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme,
           darkTheme: NohutStyle.darkTheme,
@@ -105,7 +105,7 @@ void main() {
 
   testWidgets('channel mix sums Bu Hafta / Bu Ay with imported platform days', (t) async {
     final asked = <String>[];
-    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: Scaffold(body: ListView(children: [
+    await t.pumpWidget(LangApp(theme: NohutStyle.theme, home: Scaffold(body: ListView(children: [
       CloudOverview(today: today, now: DateTime.utc(2026, 12, 19, 9), day: '2026-12-19',
         onNavigate: (_) {},
         loadDay: (d) async {

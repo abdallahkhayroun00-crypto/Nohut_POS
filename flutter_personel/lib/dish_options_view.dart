@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 
+import 'tr.dart';
 import 'models.dart';
 import 'pos_api.dart' show money;
 import 'style.dart';
@@ -116,7 +116,7 @@ Future<List<CartEntry>?> editMenuLine(BuildContext context, CartEntry line, {req
       return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(line.qty > 1 ? '${line.name} · ${line.qty} adet' : line.name, textAlign: TextAlign.center,
-            style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
+            style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 24)),
           const SizedBox(height: 10),
           if (each) Padding(padding: const EdgeInsets.only(bottom: 10), child: Wrap(spacing: 8, runSpacing: 6, children: [
             for (var i = 0; i < m.menus.length; i++) ChoiceChip(key: ValueKey('unit-$i'), showCheckmark: false,

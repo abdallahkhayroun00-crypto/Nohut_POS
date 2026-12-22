@@ -5,8 +5,10 @@
 /// also after "Geri Al" by mistake; the day of the row decides the order.
 library;
 
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'owner_payroll.dart' show parseTl;
 import 'pos_api.dart' show money, rows;
@@ -35,6 +37,12 @@ List<Json> receivedNow(Object? payments, Object? received) {
     for (final p in rows(payments)) if (p['requestId'] == null || !replaced.contains(p['requestId'])) p,
   ]..sort((a, b) => '${b['paidOn']}'.compareTo('${a['paidOn']}'));
 }
+
+/// "Aldım" of [week] that Nohut POS has not saved yet: not in its balance.
+/// A saved row (a correction, or confirmed) is already counted by the POS.
+int waitingFor(Json? data, String week) => rows(data?['received']).fold(0, (n, p) =>
+    p['weekStart'] == week && p['void'] != true && p['replaces'] == null && const {'pending', 'processing'}.contains(p['state'])
+        ? n + _i(p['amountCents']) : n);
 
 /// Advances received in the month of [today]: total and the last day.
 ({int cents, String? last}) advancesOf(List<Json> payments, String today) {
@@ -92,7 +100,7 @@ class _MoneyCardState extends State<MoneyCard> {
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
             child: Text(d == null ? '—' : money(cents), key: ValueKey(key),
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: cents > 0 ? nc.heading : nc.ink))),
         Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: nc.muted, fontSize: 12)),
@@ -111,7 +119,7 @@ class _MoneyCardState extends State<MoneyCard> {
     return Card(
       key: const ValueKey('home-money'),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 14), child: Column(
+      child: InkWell(onTap: _open, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Icon(Icons.swap_horiz_rounded, color: nc.heading),
@@ -148,9 +156,12 @@ class _MoneyCardState extends State<MoneyCard> {
 }
 
 class MoneyPage extends StatefulWidget {
-  const MoneyPage({super.key, required this.link, this.team = false});
+  const MoneyPage({super.key, required this.link, this.team = false, this.payWeek, this.payPart = false});
   final CloudLink link;
   final bool team;
+  /// Opens "Maaşımı aldım" for this week at once; [payPart] = only a part.
+  final String? payWeek;
+  final bool payPart;
   @override
   State<MoneyPage> createState() => _MoneyPageState();
 }
@@ -163,8 +174,31 @@ class _MoneyPageState extends State<MoneyPage> {
   /// A refused command keeps its answer; the next try needs a new id.
   final _retry = <String, String>{};
 
+  /// What the shop still owes per week, newest week first (owner 2026-12-22).
+  List<({String week, int cents, bool overdue})> balance = const [];
+
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load().then((_) {
+      if (mounted && data != null && widget.payWeek != null) _gotPaid('Ödeme', week: widget.payWeek, part: widget.payPart);
+    });
+  }
+
+  /// This week and the four before it, minus what waits for Nohut POS.
+  Future<void> _loadBalance() async {
+    final monday = WorkFormat.mondayOf(today);
+    final weeks = await Future.wait([for (var i = 0; i < 5; i++) () async {
+      final w = WorkFormat.addDays(monday, -7 * i);
+      try {
+        final r = await widget.link.read('nohut_workforce_own_week', {'p_week_start': w});
+        final pay = r['week'] is Map ? (r['week'] as Map)['pay'] : null;
+        if (pay is! Map || pay['remainingCents'] is! int) return null;
+        return (week: w, cents: (pay['remainingCents'] as int) - waitingFor(data, w), overdue: pay['overdue'] == true);
+      } catch (_) { return null; }
+    }()]);
+    if (mounted) setState(() => balance = [for (final w in weeks) if (w != null && w.cents > 0) w]);
+  }
 
   String get today => '${data?['today'] ?? ''}';
 
@@ -173,6 +207,7 @@ class _MoneyPageState extends State<MoneyPage> {
     try {
       final r = await loadMoney(widget.link);
       if (mounted) setState(() => data = r);
+      if (mounted && r['linked'] == true && !widget.team) unawaited(_loadBalance());
     } catch (e) {
       if (mounted) setState(() => error = e is FormatException ? e.message : 'Bağlantı kurulamadı.');
     } finally {
@@ -307,8 +342,9 @@ class _MoneyPageState extends State<MoneyPage> {
   }
 
   /// "Aldım" for salary or an advance; [old] corrects an earlier one.
-  Future<void> _gotPaid(String kind, [Json? old]) async {
-    final v = await _sheet(_ReceivedSheet(link: widget.link, today: today, kind: kind, old: old));
+  Future<void> _gotPaid(String kind, {Json? old, String? week, bool part = false}) async {
+    final v = await _sheet(_ReceivedSheet(link: widget.link, today: today, kind: kind, old: old, week: week, part: part,
+        waiting: (w) => waitingFor(data, w)));
     if (v == null || !mounted) return;
     final delete = v.remove('delete') == true;
     if (delete) {
@@ -420,7 +456,7 @@ class _MoneyPageState extends State<MoneyPage> {
     final edit = !boss && !busy && canEdit && p['void'] != true && p['requestId'] != null && state != 'processing' && state != 'confirmed';
     return Card(child: ListTile(
       key: p['requestId'] == null ? null : ValueKey('received-${p['requestId']}'),
-      onTap: edit ? () => _gotPaid('${p['kind'] ?? 'Ödeme'}', p) : null,
+      onTap: edit ? () => _gotPaid('${p['kind'] ?? 'Ödeme'}', old: p) : null,
       leading: Icon(p['method'] == 'Nakit' ? Icons.payments_outlined : Icons.account_balance_outlined, color: nc.heading),
       title: Text([if (boss) '${p['name'] ?? 'Personel'}', kindText(p['kind']), methodText(p['method'])].join(' · '),
           style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -429,7 +465,7 @@ class _MoneyPageState extends State<MoneyPage> {
         ?wait].join('\n')),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Text(money(_i(p['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-        if (edit) Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.heading)),
+        if (edit) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.heading)),
       ]),
     ));
   }
@@ -449,6 +485,36 @@ class _MoneyPageState extends State<MoneyPage> {
       out.add(row(x));
     }
     return out;
+  }
+
+  /// "21 – 27 Ara": without the days, so it fits beside the buttons.
+  String _weekShort(String week) {
+    String day(String d) => WorkFormat.day(d).split(' ').skip(1).join(' ');
+    final a = day(week).split(' '), b = day(WorkFormat.addDays(week, 6));
+    return a.last == b.split(' ').last ? '${a.first} – $b' : '${a.join(' ')} – $b';
+  }
+
+  Widget _balanceCard() {
+    final nc = context.nohut;
+    return Card(key: const ValueKey('money-balance'), child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Kalan maaşım', style: TextStyle(color: nc.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+        Text(money(balance.fold(0, (n, w) => n + w.cents)), key: const ValueKey('money-balance-total'),
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: nc.heading)),
+        const SizedBox(height: 6),
+        for (final w in balance) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_weekShort(w.week), style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(money(w.cents), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            if (w.overdue) Text('Ödeme günü geçti.', style: TextStyle(color: nc.danger, fontSize: 12.5)),
+          ])),
+          OutlinedButton(key: ValueKey('balance-part-${w.week}'), onPressed: busy ? null : () => _gotPaid('Ödeme', week: w.week, part: true),
+              child: const Text('Kısmi aldım')),
+          const SizedBox(width: 8),
+          FilledButton(key: ValueKey('balance-all-${w.week}'), onPressed: busy ? null : () => _gotPaid('Ödeme', week: w.week),
+              child: const Text('Aldım')),
+        ])),
+      ])));
   }
 
   @override
@@ -488,9 +554,10 @@ class _MoneyPageState extends State<MoneyPage> {
             style: TextStyle(color: nc.muted, fontSize: 12.5, height: 1.35))),
         ] else if (d != null && !linked) empty('Hesabınız bir personel kaydına bağlı değil. Yönetici’ye söyleyin.')
         else if (d != null) ...[
+          if (balance.isNotEmpty) _balanceCard(),
           action('money-expense', Icons.shopping_basket_outlined, 'Dükkan için ödedim', 'Tarih, tutar, ne ve nereden', _claim),
           action('money-got-advance', Icons.payments_outlined, 'Avans aldım', 'Aldığınız avansı yazın', () => _gotPaid('Avans')),
-          action('money-got', Icons.check_circle_outline, 'Maaşımı aldım', 'Tutar ve nasıl aldığınız', () => _gotPaid('Ödeme')),
+          action('money-got', Icons.check_circle_outline, 'Maaşımı aldım', 'Tamamı veya bir kısmı', () => _gotPaid('Ödeme')),
           const NohutSection('Dükkandan alacağım'),
           if (mine.isEmpty) empty('Henüz kayıt yok.'),
           ..._byDay(mine, 'date', (c) => _claimCard(c, boss: false)),
@@ -593,7 +660,7 @@ class _DayPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final yesterday = WorkFormat.addDays(today, -1), other = day != today && day != yesterday;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text.rich(TextSpan(text: '$label  ', children: [TextSpan(text: WorkFormat.day(day),
+      Text.rich(TextSpan(text: '${tr(label)}  ', children: [TextSpan(text: tr(WorkFormat.day(day)),
           style: TextStyle(color: context.nohut.heading, fontWeight: FontWeight.w800))]), key: const ValueKey('day-chosen'),
           style: TextStyle(color: context.nohut.muted, fontSize: 13, fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
@@ -612,9 +679,12 @@ class _DayPicker extends StatelessWidget {
 }
 
 class _ReceivedSheet extends StatefulWidget {
-  const _ReceivedSheet({required this.link, required this.today, required this.kind, this.old});
+  const _ReceivedSheet({required this.link, required this.today, required this.kind, required this.waiting, this.old, this.week, this.part = false});
   final CloudLink link;
   final String today, kind;
+  final String? week;
+  final bool part;
+  final int Function(String week) waiting;
   /// The earlier "aldım" to correct.
   final Json? old;
   @override
@@ -623,7 +693,7 @@ class _ReceivedSheet extends StatefulWidget {
 
 class _ReceivedSheetState extends State<_ReceivedSheet> {
   Json? get old => widget.old;
-  late String week = '${old?['weekStart'] ?? WorkFormat.addDays(WorkFormat.mondayOf(widget.today), -7)}';
+  late String week = '${old?['weekStart'] ?? widget.week ?? WorkFormat.addDays(WorkFormat.mondayOf(widget.today), -7)}';
   late String day = '${old?['paidOn'] ?? widget.today}';
   late final amount = TextEditingController(text: old == null ? '' : _plain(_i(old!['amountCents'])));
   late String kind = widget.kind;
@@ -633,9 +703,17 @@ class _ReceivedSheetState extends State<_ReceivedSheet> {
   bool get salary => kind != 'Avans';
   int? remaining, paid;
   bool loading = false;
+  late bool part = widget.part;
 
   @override
-  void initState() { super.initState(); if (salary) _week(week); }
+  void initState() { super.initState(); amount.addListener(_typed); if (salary) _week(week); }
+  void _typed() => setState(() => error = null);
+
+  void _part(bool on) => setState(() {
+    part = on;
+    error = null;
+    amount.text = on || (remaining ?? 0) <= 0 ? '' : _plain(remaining!);
+  });
   @override
   void dispose() { amount.dispose(); super.dispose(); }
 
@@ -647,9 +725,10 @@ class _ReceivedSheetState extends State<_ReceivedSheet> {
       final pay = r['week'] is Map ? (r['week'] as Map)['pay'] : null;
       if (!mounted || week != w) return;
       setState(() {
-        remaining = pay is Map && pay['remainingCents'] is int ? pay['remainingCents'] as int : null;
+        remaining = pay is Map && pay['remainingCents'] is int
+            ? (pay['remainingCents'] as int) - (old == null ? widget.waiting(w) : 0) : null;
         paid = pay is Map && pay['paidCents'] is int ? pay['paidCents'] as int : null;
-        if (salary && old == null) amount.text = (remaining ?? 0) > 0 ? _plain(remaining!) : '';
+        if (salary && old == null) amount.text = !part && (remaining ?? 0) > 0 ? _plain(remaining!) : '';
       });
     } catch (_) {/* the amount can still be typed */} finally {
       if (mounted && week == w) setState(() => loading = false);
@@ -659,15 +738,19 @@ class _ReceivedSheetState extends State<_ReceivedSheet> {
   void _save() {
     final cents = parseTl(amount.text);
     if (cents == null || cents <= 0 || cents > 10000000) return setState(() => error = 'Tutarı girin (ör. 1.250,00).');
+    if (salary && old == null && part && (remaining ?? 0) > 0 && cents >= remaining!) {
+      return setState(() => error = 'Kısmi tutar kalandan (${money(remaining!)}) az olmalı.');
+    }
     if (method == null) return setState(() => error = 'Nakit mi, IBAN mı seçin.');
     Navigator.pop(context, <String, dynamic>{'weekStart': salary ? week : WorkFormat.mondayOf(day), 'paidOn': day, 'method': method,
-      'kind': kind, 'amountCents': cents, if (salary && old == null && paid != null) 'expectedPaidCents': paid});
+      'kind': kind, 'amountCents': cents, if (salary && old == null && paid != null) 'expectedPaidCents': paid! + widget.waiting(week)});
   }
 
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final thisWeek = WorkFormat.mondayOf(widget.today);
+    final typed = parseTl(amount.text) ?? 0;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -688,10 +771,19 @@ class _ReceivedSheetState extends State<_ReceivedSheet> {
           IconButton(tooltip: 'Sonraki hafta', onPressed: week.compareTo(thisWeek) >= 0 ? null : () => _week(WorkFormat.addDays(week, 7)),
               icon: const Icon(Icons.chevron_right)),
         ]),
+        if (salary && old == null) ...[
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(key: const ValueKey('received-part'), showSelectedIcon: false, segments: const [
+            ButtonSegment(value: false, label: Text('Tamamını aldım')), ButtonSegment(value: true, label: Text('Kısmi aldım')),
+          ], selected: {part}, onSelectionChanged: (s) => _part(s.first)),
+        ],
         const SizedBox(height: 8),
         TextField(key: const ValueKey('received-amount'), controller: amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'Aldığım tutar', suffixText: '₺')),
+        if (salary && old == null && typed > 0 && remaining != null && typed <= remaining!) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Text('Bundan sonra kalan ${money(remaining! - typed)}', key: const ValueKey('received-after'),
+                style: TextStyle(color: nc.heading, fontWeight: FontWeight.w700))),
         const SizedBox(height: 10),
         SegmentedButton<String>(key: const ValueKey('received-method'), emptySelectionAllowed: true, showSelectedIcon: false, segments: const [
           ButtonSegment(value: 'Nakit', icon: Icon(Icons.payments_outlined), label: Text('Nakit')),

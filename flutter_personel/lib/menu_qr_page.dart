@@ -1,9 +1,9 @@
 /// The public QR menu, full screen, to show to a guest (owner 2026-12-22).
 library;
 
-import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'tr.dart';
 import 'profile_pages.dart' show copyText;
 import 'style.dart';
 
@@ -28,7 +28,7 @@ class MenuQrPage extends StatelessWidget {
           ClipOval(child: Image.asset('assets/nohut-logo.webp', width: 84, height: 84, fit: BoxFit.cover,
               errorBuilder: (_, _, _) => const SizedBox(height: 84))),
           const SizedBox(height: 10),
-          const Text('Menümüz', style: TextStyle(fontFamily: 'Bree', fontSize: 28, color: NohutStyle.green)),
+          const Text('Menümüz', style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 28, color: NohutStyle.green)),
           const Text('Kameranızla okutun · Scan for the menu', textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: Color(0xff5B6B62))),
           const SizedBox(height: 14),

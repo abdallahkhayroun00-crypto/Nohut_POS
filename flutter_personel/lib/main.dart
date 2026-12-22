@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'app_prefs.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'home.dart';
@@ -14,6 +15,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   useBrowserStorageIfNeeded();
   unawaited(loadAppTheme());
+  unawaited(loadAppLang());
   runApp(const NohutPersonelApp());
 }
 
@@ -71,7 +73,7 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
   }
 
   @override
-  Widget build(BuildContext context) => NohutMaterialApp(
+  Widget build(BuildContext context) => NohutMaterialApp(languageServer: widget.cloud?.appLanguage,
     title: 'Nohut Personel',
     home: !initialized
         ? const Scaffold(body: Center(child: CircularProgressIndicator()))

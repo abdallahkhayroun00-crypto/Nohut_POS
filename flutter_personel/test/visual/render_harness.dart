@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/app_locale.dart';
+import 'package:nohut_personel/tr.dart' show AppLang, appLang, redrawAll;
 
 Future<void> loadNohutFonts() async {
   Future<void> family(String name, List<String> files) async {
@@ -19,9 +21,44 @@ Future<void> loadNohutFonts() async {
   }
   await family('Barlow', ['assets/Barlow-Regular.ttf', 'assets/Barlow-SemiBold.ttf', 'assets/Barlow-Bold.ttf']);
   await family('Bree', ['assets/BreeSerif-Regular.ttf']);
+  await family('Marhey', ['assets/Marhey-600.ttf']);
+  await family('Tajawal', ['assets/Tajawal-500.ttf', 'assets/Tajawal-700.ttf']);
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter';
   final icons = '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
   if (File(icons).existsSync()) await family('MaterialIcons', [icons]);
+}
+
+/// A [MaterialApp] of a test that follows the language of the app.
+class LangApp extends MaterialApp {
+  const LangApp({super.key, super.debugShowCheckedModeBanner = false, super.theme, super.darkTheme, super.themeMode, super.home, super.navigatorKey, super.builder});
+  @override
+  Locale get locale => localeOf(appLang.value);
+  @override
+  Iterable<Locale> get supportedLocales => appLocales;
+  @override
+  Iterable<LocalizationsDelegate<dynamic>> get localizationsDelegates => appLocalizations;
+}
+
+/// Draws the screen as it is now in all four languages: a text that is too
+/// long or a layout that breaks from right to left fails the test. [save]
+/// gets '' for Turkish and '-en', '-fr', '-ar' for the others.
+Future<void> inEveryLanguage(WidgetTester t, Future<void> Function(String suffix) save) async {
+  if (appLang.value != AppLang.tr) return save('-${appLang.value.name}');
+  try {
+    for (final l in AppLang.values) {
+      appLang.value = l;
+      redrawAll();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(t.takeException(), isNull, reason: 'language ${l.name}');
+      await save(l == AppLang.tr ? '' : '-${l.name}');
+    }
+  } finally {
+    appLang.value = AppLang.tr;
+    redrawAll();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+  }
 }
 
 /// Pumps [child] at a phone size and, if requested, saves a PNG.
@@ -51,6 +88,10 @@ Future<void> _render(WidgetTester t, String name, Widget child,
   await t.pumpWidget(RepaintBoundary(key: key, child: child));
   await t.pumpAndSettle();
   if (before != null) await before(t);
+  await inEveryLanguage(t, (suffix) => _save(t, key, '$name$suffix', ratio));
+}
+
+Future<void> _save(WidgetTester t, GlobalKey key, String name, double ratio) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   await t.runAsync(() async {
@@ -73,7 +114,9 @@ Future<void> _render(WidgetTester t, String name, Widget child,
 final shotKey = GlobalKey();
 
 /// Saves the screen under [shotKey] as it is now (only with NOHUT_RENDER_DIR).
-Future<void> shot(WidgetTester t, String name) async {
+Future<void> shot(WidgetTester t, String name) => inEveryLanguage(t, (suffix) => _shot(t, '$name$suffix'));
+
+Future<void> _shot(WidgetTester t, String name) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   await t.runAsync(() async {

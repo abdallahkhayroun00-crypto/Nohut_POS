@@ -2,10 +2,11 @@
 /// (owner 2026-12-22), and Turkish system texts (date and time pickers).
 library;
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'tr.dart';
+import 'app_lang.dart';
+import 'app_locale.dart';
 import 'style.dart';
 
 final appTheme = ValueNotifier<ThemeMode>(ThemeMode.system);
@@ -27,24 +28,26 @@ Future<void> setAppTheme(ThemeMode mode) async {
 }
 
 class NohutMaterialApp extends StatelessWidget {
-  const NohutMaterialApp({super.key, required this.title, required this.home});
+  const NohutMaterialApp({super.key, required this.title, required this.home, this.languageServer});
+  /// Asks for the language once (the signed-in apps).
+  /// Set once a person is signed in: the choice is saved for them.
+  final LangServer? languageServer;
   final String title;
   final Widget home;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
-    valueListenable: appTheme,
-    builder: (context, mode, _) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([appTheme, appLang]),
+    builder: (context, _) => MaterialApp(
       title: title,
       debugShowCheckedModeBanner: false,
       theme: NohutStyle.theme,
       darkTheme: NohutStyle.darkTheme,
-      themeMode: mode,
-      locale: const Locale('tr'),
-      supportedLocales: const [Locale('tr')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
-      home: home,
+      themeMode: appTheme.value,
+      locale: localeOf(appLang.value),
+      supportedLocales: appLocales,
+      localizationsDelegates: appLocalizations,
+      home: switch (languageServer) { final s? => LanguageOffer(server: s, child: home), _ => home },
     ),
   );
 }
@@ -61,7 +64,7 @@ class ThemePicker extends StatelessWidget {
         key: const ValueKey('theme-picker'),
         showSelectedIcon: false,
         segments: const [
-          ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Açık')),
+          ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Açık¦tema')),
           ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('Koyu')),
           ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.phone_android), label: Text('Sistem')),
         ],

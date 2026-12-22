@@ -1,7 +1,7 @@
 // Satış Analizi (Yönetici): daily collections, best sellers and online
 // totals from Windows `ownerSales`, the same rows as Windows Raporlar.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -146,7 +146,7 @@ class _SalesPageState extends State<SalesPage> {
                       Text(money(_i(p['grossCents'])), style: const TextStyle(fontWeight: FontWeight.w800)),
                     ]),
                     const SizedBox(height: 6),
-                    Padding(padding: const EdgeInsets.only(left: 22), child: ClipRRect(
+                    Padding(padding: const EdgeInsetsDirectional.only(start: 22), child: ClipRRect(
                       borderRadius: BorderRadius.circular(3),
                       child: LinearProgressIndicator(value: _i(p['grossCents']) / topMax, minHeight: 5,
                         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest))),

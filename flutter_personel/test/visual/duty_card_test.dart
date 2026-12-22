@@ -105,7 +105,7 @@ class FakePos {
   }
 }
 
-Widget page(NohutApi api) => MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+Widget page(NohutApi api) => LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
     home: Scaffold(appBar: AppBar(title: const Text('Ana Sayfa')), body: PersonelDashboard(api: api, name: 'Deniz', busyTables: 2,
         openPickups: 1, openOrders: 3, onTables: () {}, onNewOrder: () {}, onOrders: () {}, onWork: (_) {}, onLogin: () {})));
 
@@ -206,7 +206,7 @@ void main() {
 
   testWidgets('Yönetici has no Varım switch', (t) async {
     final api = (await t.runAsync(FakePos(management: true).api))!;
-    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: Scaffold(body: DutyCard(api: api))));
+    await t.pumpWidget(LangApp(theme: NohutStyle.theme, home: Scaffold(body: DutyCard(api: api))));
     await settle(t);
     expect(k('duty-varim'), findsNothing);
     await t.pumpWidget(const SizedBox());
@@ -222,7 +222,7 @@ void main() {
         subscribe: (key) async { asked.add(key);
           return jsonEncode({'endpoint': 'https://web.push.apple.com/x', 'keys': {'p256dh': 'k', 'auth': 'a'}}); },
         test: (title, body) async => asked.add(title));
-    Widget app() => MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, home: WithPhoneAlerts(key: UniqueKey(), always: false, link: api.cloud!, web: web,
+    Widget app() => LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, home: WithPhoneAlerts(key: UniqueKey(), always: false, link: api.cloud!, web: web,
         child: Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [AlertSettings(key: UniqueKey(), link: api.cloud, web: web)]))));
     // Never answered: the bar and Ayarlar both ask.
     await renderScreen(t, 'web-alerts-1-ask', app(), size: const Size(390, 420));

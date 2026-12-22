@@ -6,8 +6,8 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
 import 'style.dart';
@@ -254,7 +254,7 @@ class _DutyCardState extends State<DutyCard> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: open ? nc.success : nc.outline, width: open ? 1.5 : 1)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (_hasShift) Padding(padding: const EdgeInsets.fromLTRB(14, 12, 12, 12), child: Row(children: [
+        if (_hasShift) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12), child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(!loaded ? 'Mesai' : open ? 'Mesaidesiniz' : 'Mesai başlamadı',
                 style: text(16, FontWeight.w700, open ? nc.success : nc.heading)),
@@ -275,7 +275,7 @@ class _DutyCardState extends State<DutyCard> {
           Divider(height: 1, color: nc.outline),
           SwitchListTile(
             key: const ValueKey('duty-varim'), dense: true,
-            contentPadding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 0, 8, 0),
             value: p.on,
             onChanged: busy ? null : (v) {
               if (v && pushState == 'default') unawaited(_enablePush());

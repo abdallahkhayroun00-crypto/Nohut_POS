@@ -5,8 +5,8 @@
 /// large enough to tap; very small tables get a minimum touch size.
 library;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'models.dart';
 import 'pos_api.dart' show Json, money;
 import 'style.dart';
@@ -107,7 +107,7 @@ class FloorPlanView extends StatelessWidget {
           Icon(Icons.chair_outlined, size: 20, color: nc.heading),
           const SizedBox(width: 8),
           Expanded(child: Text('Restoran Yerleşimi',
-            style: TextStyle(fontFamily: 'Bree', fontSize: 17, color: nc.heading))),
+            style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 17, color: nc.heading))),
         ]),
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [

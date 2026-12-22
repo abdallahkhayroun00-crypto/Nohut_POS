@@ -431,6 +431,10 @@ class CloudLink {
     presence.value = (always: r['always'] == true, on: r['on'] == true);
   }
 
+  /// The language of this person's notifications; [lang] saves it.
+  Future<String?> appLanguage([String? lang]) async =>
+      (await read('nohut_app_language', {'p_lang': lang}))['lang'] as String?;
+
   Future<String> pushKey() async {
     final key = (await read('nohut_app_push_key', {}))['key'];
     if (key is! String || key.isEmpty) throw const FormatException('Bildirim anahtarı alınamadı.');

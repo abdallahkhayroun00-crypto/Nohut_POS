@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'app_prefs.dart';
 import 'app_update.dart';
 import 'cloud_link.dart';
@@ -27,6 +28,7 @@ import 'web_sign_in.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(loadAppTheme());
+  unawaited(loadAppLang());
   runApp(const NohutCloudApp());
 }
 
@@ -373,7 +375,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     if (gate == CloudGate.home && l != null) {
       final home = widget.home;
       if (home != null) return home(role, l, signedOut);
-      return Stack(textDirection: TextDirection.ltr, children: [
+      return Stack(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, children: [
         WithAppUpdate(child: WithPhoneAlerts(
           key: ValueKey('alerts-$role'),
           link: l,
@@ -468,7 +470,7 @@ class _Message extends StatelessWidget {
       );
 }
 
-String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : 'Personel';
+String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : tr('Personel¦kişi');
 
 /// "Onay bekleniyor": the POS (or a Yönetici phone) shows this request now.
 class PendingApprovalPage extends StatefulWidget {
@@ -640,7 +642,7 @@ class _UnlockPageState extends State<UnlockPage> {
       const SizedBox(height: 16),
       Text('Tekrar hoş geldiniz', textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 15)),
       Text(widget.name.isEmpty ? widget.username : widget.name, key: const ValueKey('unlock-user'), textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 27, fontFamily: 'Bree', color: nc.heading)),
+          style: TextStyle(fontSize: 27, fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], color: nc.heading)),
       Text(roleLabel(widget.role), textAlign: TextAlign.center, style: TextStyle(color: nc.muted)),
       const SizedBox(height: 22),
       SizedBox(height: error == null ? 22 : null, child: Text(error ?? 'PIN’inizi girin', key: const ValueKey('unlock-hint'),
@@ -805,7 +807,7 @@ class _WithApprovalsState extends State<_WithApprovals> {
     final ask = _allowed && (requests.isNotEmpty || _note != null);
     final first = requests.isEmpty ? null : requests.first;
     return Directionality(
-      textDirection: TextDirection.ltr,
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Column(children: [
         Expanded(child: widget.child),
         if (ask) Theme(

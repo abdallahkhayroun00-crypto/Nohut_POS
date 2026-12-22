@@ -10,9 +10,9 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
@@ -152,8 +152,8 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
       key: const ValueKey('menu-status'),
       clipBehavior: Clip.antiAlias,
       child: Container(
-        decoration: BoxDecoration(border: Border(left: BorderSide(color: accent, width: 5))),
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14), child: Column(
+        decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: accent, width: 5))),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 14, 14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(n == 0 ? 'Yayındakiyle aynı' : '$n değişiklik yayın bekliyor',
@@ -436,7 +436,7 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
           const SizedBox(height: 6),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
             for (final c in [{'id': 'all', 'name': {'tr': 'Tümü'}}, ...list('categories').where((c) => c['id'] != 'all')])
-              Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(
+              Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: ChoiceChip(
                 label: Text(_tr(c['name'])), selected: category == c['id'],
                 onSelected: (_) => setState(() => category = '${c['id']}'))),
           ])),
@@ -454,7 +454,7 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
           ]),
           const SizedBox(height: 6),
           if (allowed('menu.product.edit') && allowed('menu.price.edit'))
-            Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(
+            Align(alignment: AlignmentDirectional.centerStart, child: FilledButton.tonalIcon(
               key: const ValueKey('menu-new-product'), onPressed: () => _editProduct(),
               icon: const Icon(Icons.add), label: const Text('Yeni Ürün'))),
           Card(clipBehavior: Clip.antiAlias, child: Column(children: [
@@ -475,7 +475,7 @@ class _MenuAdminPageState extends State<MenuAdminPage> {
           ])),
         ] else ...[
           if (allowed(tab == 'categories' ? 'menu.category.edit' : 'menu.campaign.edit'))
-            Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(
+            Align(alignment: AlignmentDirectional.centerStart, child: FilledButton.tonalIcon(
               key: ValueKey('menu-new-$tab'), onPressed: () => _editNamed(tab),
               icon: const Icon(Icons.add), label: Text(tab == 'categories' ? 'Yeni Kategori' : 'Yeni Kampanya'))),
           Card(child: Column(children: [
@@ -593,7 +593,7 @@ class _ProductEditorState extends State<_ProductEditor> {
       _field(descs[2], 'الوصف · العربية', lines: 2, rtl: true, enabled: widget.canProduct),
       if (!widget.canPrice) const Text('Fiyat değiştirme yetkiniz yok.'),
       if (widget.canPhoto)
-        Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(key: const ValueKey('menu-photo'),
+        Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(key: const ValueKey('menu-photo'),
           onPressed: () => Navigator.pop(context, <String, dynamic>{'pickPhoto': true}),
           icon: const Icon(Icons.add_photo_alternate_outlined), label: const Text('Fotoğraf Seç ve Yükle')))
       else

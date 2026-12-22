@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart' show Json, money;
 import 'style.dart';
 
@@ -142,7 +142,7 @@ class CloudOverview extends StatelessWidget {
             final kpis = <Widget>[
               _Kpi(
                 icon: Icons.receipt_long_outlined,
-                label: 'Sipariş',
+                label: 'Sipariş¦sayı',
                 value: '${t.orders}',
                 yesterday: vs(t.orders, y?.orders),
                 lastWeek: vs(t.orders, w?.orders),
@@ -433,7 +433,7 @@ class _SectionLabel extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Text(
-    text.toUpperCase(),
+    upperTr(text),
     style: TextStyle(fontSize: 12, letterSpacing: 1.3, fontWeight: FontWeight.w800, color: context.nohut.muted),
   );
 }
@@ -514,7 +514,7 @@ class _Kpi extends StatelessWidget {
           const SizedBox(height: 12),
           FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Text(
               value,
               key: ValueKey('overview-kpi-$label'),
@@ -797,7 +797,7 @@ class _TotalTile extends StatelessWidget {
   Widget _side(String label, String value, String key, Color color) => Expanded(child: Column(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: const TextStyle(fontSize: 12.5, color: Color(0xffBFD6C8), fontWeight: FontWeight.w700)),
-      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+      FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
         child: Text(value, key: ValueKey(key), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: color))),
     ]));
 
@@ -825,7 +825,7 @@ class _TotalTile extends StatelessWidget {
               if (change != null) ...[
                 const SizedBox(width: 8),
                 Flexible(
-                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _Delta('Dün', change, onDark: true)),
+                  child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd, child: _Delta('Dün', change, onDark: true)),
                 ),
               ],
             ],
@@ -942,7 +942,7 @@ class _ChannelTile extends StatelessWidget {
                   const SizedBox(height: 10),
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: Text(
                       money(cents),
                       style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: nc.ink),
@@ -994,7 +994,7 @@ class _ChannelList extends StatelessWidget {
                   Container(width: 5, color: t.color),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                      padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 12),
                       child: Row(
                         children: [
                           Icon(t.icon, size: 20, color: t.color == NohutStyle.gold ? const Color(0xff9B6F24) : nc.heading),
@@ -1061,7 +1061,7 @@ class _CardCash extends StatelessWidget {
         Row(children: [Icon(icon, size: 18, color: nc.heading), const SizedBox(width: 8),
           Expanded(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: nc.muted)))]),
         const SizedBox(height: 8),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(v == null ? '—' : money(v), key: ValueKey(key),
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(v == null ? '—' : money(v), key: ValueKey(key),
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: nc.ink))),
       ])));
     return Material(color: nc.card, borderRadius: BorderRadius.circular(16), child: InkWell(

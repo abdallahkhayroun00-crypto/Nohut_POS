@@ -25,6 +25,7 @@ class SyntheticCloud {
   final cancelled = <String>[];
   final now = DateTime.now().toUtc();
   bool varim = true;
+  String? appLanguage;
   final claims = <Map<String, dynamic>>[];
   final profile = <String, dynamic>{'name': 'Test Personel'};
   Map<String, dynamic> _claim(String id, String kind, int cents, String what, {String? place, String name = 'Test Personel', String state = 'open', String? method}) => {
@@ -172,6 +173,7 @@ class SyntheticCloud {
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
       case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
+      case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':
         if (b['p_on'] is bool) varim = b['p_on'] as bool;
         return {'status': 'ok', 'always': boss, 'on': boss || varim};
