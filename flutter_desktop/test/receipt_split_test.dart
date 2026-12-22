@@ -88,6 +88,25 @@ void main() {
     expect(identical(whole.single, long), true);
   });
 
+  test('blank start of a split slip: on Windows only, bad length refused', () {
+    expect(ReceiptSplit(null).topLeadMm, 14);
+    expect(ReceiptSplit({'receiptTopLeadMm': 0}).topLeadDots, 0);
+    expect(ReceiptSplit({'receiptTransport': 'escpos'}).topLeadDots, 0);
+    expect(() => ReceiptSplit({'receiptTopLeadMm': 31}), throwsFormatException);
+    // A slip that fits by itself but not with the lead still has every row once.
+    for (final height in [1600, 1601, 1650, 1700, 2900, 5000]) {
+      final cuts = receiptCuts(striped(height), 1600, 32, leadDots: 112);
+      expect(cuts.length == 1, height <= 1600);
+      expect(cuts.first.$1, 0);
+      expect(cuts.last.$2, height);
+      for (var i = 0; i < cuts.length; i++) {
+        if (i > 0) expect(cuts[i].$1, cuts[i - 1].$2);
+        final edges = cuts.length == 1 ? 0 : (i == 0 ? 112 : 32) + (i == cuts.length - 1 ? 0 : 32);
+        expect(cuts[i].$2 - cuts[i].$1 + edges, lessThanOrEqualTo(1600));
+      }
+    }
+  });
+
   testWidgets('long priced Trendyol GO ticket prints as 2+ parts; short one is untouched', (t) async {
     await t.runAsync(() async {
       final body = FontLoader(NohutBrand.bodyFont)
@@ -113,6 +132,10 @@ void main() {
     final (art, parts) = big;
     expect(art.height, greaterThan(200 * 8));
     expect(parts.length, greaterThanOrEqualTo(2));
+    // 14 mm of paper before the slip starts, then the same rows as before.
+    const lead = 14 * 8;
+    expect(parts.first.rgba.sublist(lead * art.width * 4, (lead + 400) * art.width * 4),
+        art.rgba.sublist(0, 400 * art.width * 4));
     for (final p in parts) {
       expect(p.width, art.width);
       expect(p.height, lessThanOrEqualTo(200 * 8));
