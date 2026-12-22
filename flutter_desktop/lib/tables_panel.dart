@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'brand.dart';
 import 'floor_plan.dart';
 import 'order_reporting.dart';
+import 'staff_stats.dart';
 import 'pos_logic.dart';
 
 const _border = Color(0xffE1E7E3);
@@ -301,9 +302,13 @@ class _OpenOrderCard extends StatelessWidget {
                     Text(itemsSummary(order), maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12.5)),
-                    Text('${itemCount(order)} ürün · ${orderOwnerName(order)}',
-                      style: const TextStyle(fontSize: 11.5,
-                        color: NohutBrand.muted)),
+                    Row(children: [
+                      StaffFace(orderOwnerName(order), size: 20, gap: 6),
+                      Expanded(child: Text('${itemCount(order)} ürün · ${orderOwnerName(order)}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5,
+                          color: NohutBrand.muted))),
+                    ]),
                   ],
                 ),
               ),

@@ -405,7 +405,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
             note: error,
             child: WebSignIn(
               key: ValueKey('web-sign-in-$role-$askRole'),
-              role: role, login: signIn, onRole: _pickRole, askRole: askRole, cloud: true, checkUser: checkUser),
+              role: role, login: signIn, onRole: _pickRole, askRole: askRole, cloud: true, checkUser: checkUser, people: l?.signInPeople),
           ),
       },
     );

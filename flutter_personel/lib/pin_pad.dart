@@ -11,7 +11,9 @@ import 'style.dart';
 /// The person's own photo, or the Nohut logo on cream (the logo is dark green
 /// and disappears on the dark background).
 class SignInPicture extends StatelessWidget {
-  const SignInPicture({super.key, this.photo, this.name = '', this.size = 112});
+  const SignInPicture({super.key, this.photo, this.name = '', this.size = 112, this.letter = false});
+  /// Without a photo: the first letter instead of the logo.
+  final bool letter;
   final String? photo;
   final String name;
   final double size;
@@ -22,7 +24,7 @@ class SignInPicture extends StatelessWidget {
     decoration: BoxDecoration(shape: BoxShape.circle, color: NohutStyle.cream,
         border: Border.all(color: NohutStyle.gold, width: 2.5),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 8))]),
-    child: (photo ?? '').isNotEmpty
+    child: letter || (photo ?? '').isNotEmpty
         ? StaffPhoto(url: photo, name: name, radius: size / 2 - 6)
         : ClipOval(child: Image.asset('assets/nohut-logo.webp', fit: BoxFit.cover,
             errorBuilder: (_, _, _) => const Icon(Icons.restaurant, color: NohutStyle.gold, size: 48)))));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'brand.dart';
 import 'pos_logic.dart';
+import 'staff_stats.dart';
 import 'order_reporting.dart';
 
 /// Non-actionable acknowledgment dialog for a new order sent from a staff
@@ -63,11 +64,14 @@ class StaffOrderPopup extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Personel: ${notice['staff'] ?? '—'}'
-                '${order == null ? '' : ' · Sipariş #${displayOrderNumber(order!)}'}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
+              Row(children: [
+                StaffFace('${notice['staff'] ?? ''}', size: 40, gap: 10),
+                Expanded(child: Text(
+                  'Personel: ${notice['staff'] ?? '—'}'
+                  '${order == null ? '' : ' · Sipariş #${displayOrderNumber(order!)}'}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                )),
+              ]),
               const SizedBox(height: 8),
               const Divider(),
               if (lines.isEmpty)

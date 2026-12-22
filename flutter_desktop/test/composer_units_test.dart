@@ -16,11 +16,14 @@ void main() {
     expect(find.text('2'), findsWidgets);
     // The cart line's edit button.
     await click(t, find.byTooltip('Satır notunu düzenle'));
-    await click(t, find.byKey(const ValueKey('customize-one-unit')));
     await click(t, find.text('Domates'));
+    await click(t, find.byKey(const ValueKey('unit-1')));
+    await click(t, find.byKey(const ValueKey('spice-Çok acılı')));
+    await shot(t, 'units-0-iki-durum');
     await click(t, find.text('Kaydet'));
     expect(t.takeException(), isNull);
-    // Now two cart lines: one plain unit and one without tomato.
+    // Now two cart lines: one without tomato and one hot.
+    expect(find.textContaining('Çok acılı'), findsWidgets);
     expect(find.byTooltip('Satır notunu düzenle'), findsNWidgets(2));
     expect(find.textContaining('Domates'), findsWidgets);
     await shot(t, 'units-1-two-durum-split');
@@ -34,7 +37,7 @@ void main() {
     await click(t, ekle.at(0));
     await click(t, ekle.at(0));
     await click(t, find.byTooltip('Satır notunu düzenle'));
-    await click(t, find.byKey(const ValueKey('customize-one-unit')));
+    await click(t, find.text('Domates'));
     await click(t, find.text('Vazgeç'));
     expect(find.byTooltip('Satır notunu düzenle'), findsOneWidget);
   });

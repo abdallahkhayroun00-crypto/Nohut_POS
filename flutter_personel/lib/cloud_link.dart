@@ -18,6 +18,7 @@ import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
 import 'quick_lock.dart';
 import 'trendyol_live.dart';
+import 'sign_in_people.dart';
 export 'trendyol_live.dart' show Json;
 
 
@@ -293,6 +294,26 @@ class CloudLink {
     _liveAsked = null;
     _liveCall = null;
     await _storeRef.write(_infoKey, null);
+  }
+
+  /// People to tap before signing in: the last known list at once, then the
+  /// server's. Without a connection the username can still be typed.
+  Stream<List<SignInPerson>> signInPeople() async* {
+    const key = 'sign_in_people';
+    try {
+      final kept = await _storeRef.read(key);
+      if (kept != null) yield SignInPerson.list(jsonDecode(kept));
+    } catch (_) {/* only a shortcut */}
+    try {
+      final res = await _http.post(config.supabase.replace(path: '/rest/v1/rpc/nohut_sign_in_people'),
+        headers: {'apikey': config.publishableKey, 'Content-Type': 'application/json'},
+        body: jsonEncode({'p_client': client})).timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return;
+      final people = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['people'];
+      final all = SignInPerson.list(people);
+      yield all;
+      await _storeRef.write(key, jsonEncode(people));
+    } catch (_) {/* type the username */}
   }
 
   Future<Json> _rpc(String fn, Json args) async {

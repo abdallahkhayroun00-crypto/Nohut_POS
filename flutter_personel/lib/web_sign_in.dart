@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'pin_pad.dart';
+import 'sign_in_people.dart';
 import 'style.dart';
 
 /// Restaurant browser sign-in (owner 2026-12-18): one address for everyone,
@@ -15,7 +18,10 @@ typedef WebLogin = Future<void> Function(String username, String pin);
 typedef WebCheckUser = Future<({String? error, String? note, bool unknown})> Function(String username);
 
 class WebSignIn extends StatefulWidget {
-  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser});
+  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser, this.people});
+
+  /// Who can sign in on this side: tap the photo, then the PIN.
+  final Stream<List<SignInPerson>> Function()? people;
 
   final WebCheckUser? checkUser;
 
@@ -41,10 +47,30 @@ class _WebSignInState extends State<WebSignIn> {
   final pin = TextEditingController();
   final userFocus = FocusNode();
   bool busy = false, unknown = false;
+  List<SignInPerson> people = const [];
+  SignInPerson? person;
+  late bool asking = widget.people != null, typing = widget.people == null || WebSignIn.carriedUsername.isNotEmpty;
+  StreamSubscription<List<SignInPerson>>? _people;
   String? error, note;
 
   @override
+  void initState() {
+    super.initState();
+    _people = widget.people?.call().listen((p) {
+      if (mounted) setState(() { people = p; asking = asking && p.isEmpty; });
+    }, onDone: () { if (mounted) setState(() { asking = false; if (people.isEmpty) typing = true; }); });
+  }
+
+  void _pickPerson(SignInPerson p) => setState(() {
+    person = p;
+    user.text = p.username;
+    step = 2;
+    error = note = null;
+  });
+
+  @override
   void dispose() {
+    unawaited(_people?.cancel());
     user.dispose();
     pin.dispose();
     userFocus.dispose();
@@ -60,7 +86,7 @@ class _WebSignInState extends State<WebSignIn> {
       step = 1;
       error = null;
     });
-    userFocus.requestFocus();
+    if (typing) userFocus.requestFocus();
   }
 
   Future<void> _next() async {
@@ -139,7 +165,11 @@ class _WebSignInState extends State<WebSignIn> {
     }
   }
 
-  void _back() => setState(() { step--; error = null; note = null; unknown = false; pin.clear(); });
+  void _back() => setState(() {
+    if (person != null) user.clear();
+    if (step == 1 && typing && people.isNotEmpty) { typing = false; } else { step--; }
+    person = null; error = null; note = null; unknown = false; pin.clear();
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -162,11 +192,13 @@ class _WebSignInState extends State<WebSignIn> {
     final who = widget.role == 'yonetici' ? 'Yönetici' : 'Personel';
     final (title, help) = switch (step) {
       0 => ('Hoş geldiniz', 'Kim olarak giriyorsunuz?'),
+      1 when !typing => ('Siz kimsiniz?', '$who girişi · fotoğrafınıza dokunun'),
       1 => ('Kullanıcı adınız', '$who girişi'),
-      _ => (user.text.trim(), '$who · PIN’inizi girin'),
+      _ => (person?.name ?? user.text.trim(), '$who · PIN’inizi girin'),
     };
     return SignInFrame(onBack: step == 0 || busy ? null : _back, children: [
-      SignInPicture(size: step == 2 ? 88 : 128),
+      if (step != 1 || typing) SignInPicture(size: step == 2 ? (person == null ? 88 : 116) : 128,
+          photo: person?.photo, name: person?.name ?? '', letter: person != null),
       const SizedBox(height: 14),
       if (step < 2) Text('Nohut Falafel', textAlign: TextAlign.center,
           style: TextStyle(fontFamily: 'Bree', fontSize: 16, color: nc.muted)),
@@ -181,7 +213,14 @@ class _WebSignInState extends State<WebSignIn> {
         const SizedBox(width: 12),
         roleButton('yonetici', Icons.admin_panel_settings_outlined, 'Yönetici', 'Yönetim ve sipariş'),
       ]),
-      if (step == 1) ...[
+      if (step == 1 && !typing) ...[
+        if (asking) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
+        PeoplePicker(people: people, onPick: _pickPerson),
+        const SizedBox(height: 18),
+        TextButton.icon(key: const ValueKey('type-username'), icon: const Icon(Icons.keyboard_outlined),
+            onPressed: () => setState(() { typing = true; error = null; }), label: const Text('Kullanıcı adı yaz / yeni hesap')),
+      ],
+      if (step == 1 && typing) ...[
         TextField(
           key: const ValueKey('web-user'),
           controller: user,

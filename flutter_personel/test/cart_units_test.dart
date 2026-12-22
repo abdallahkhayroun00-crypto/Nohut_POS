@@ -51,16 +51,42 @@ void main() {
     await t.tap(find.byKey(const ValueKey('go-cart')));
     await t.pumpAndSettle();
     expect(find.text('2 × 140,00 ₺'), findsOneWidget);
-    await t.tap(find.text('Not / Malzeme'));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('customize-one-unit')));
+    await t.tap(find.text('Çıkar / Acı / Not'));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('edit-removed')), 'Soğan');
     await t.tap(find.byKey(const ValueKey('edit-save')));
     await t.pumpAndSettle();
     expect(find.text('1 × 140,00 ₺'), findsNWidgets(2));
     expect(find.text('Çıkar: Soğan'), findsOneWidget);
-    expect(find.text('Not / Malzeme'), findsOneWidget);
+    expect(find.text('Çıkar / Acı / Not'), findsOneWidget);
+  });
+
+  testWidgets('two dürüm: first without mint, second hot, then all without pickles', (t) async {
+    final c = _controller();
+    await _open(t, c);
+    await t.tap(find.text('Sipariş Al'));
+    await t.pumpAndSettle();
+    final add = find.byTooltip('Sepete Ekle').first;
+    await t.tap(add);
+    await t.pump();
+    await t.tap(add);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('go-cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Çıkar / Acı / Not'));
+    await t.pumpAndSettle();
+    for (final k in ['remove-Nane', 'unit-1', 'spice-Çok acılı', 'unit-all', 'remove-Turşu', 'edit-save']) {
+      await t.ensureVisible(find.byKey(ValueKey(k)));
+      await t.tap(find.byKey(ValueKey(k)));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('1 × 140,00 ₺'), findsNWidgets(2));
+    expect(find.textContaining('Çıkar: Nane, Turşu'), findsOneWidget);
+    expect(find.textContaining('Çok acılı'), findsOneWidget);
+    // Made equal again, they are one line of two.
+    await t.tap(find.text('Düzenle').first);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('unit-all')), findsNothing, reason: 'one piece: no tabs');
   });
 
   testWidgets('Ek Sipariş repeats an account item with one tap', (t) async {

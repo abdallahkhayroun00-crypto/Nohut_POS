@@ -13,6 +13,7 @@ import 'brand.dart';
 import 'cloud_account_link_plan.dart';
 import 'local_accounts.dart';
 import 'permission_catalogue.g.dart';
+import 'staff_stats.dart';
 import 'pos_logic.dart';
 import 'staff_cloud_invite_dialog.dart';
 import 'staff_cloud_invite_inspection.dart';
@@ -661,8 +662,11 @@ class _AccountsPanelState extends State<AccountsPanel> {
           ListTile(
             key: ValueKey('user-${u['username']}'),
             contentPadding: EdgeInsets.zero,
-            leading: Icon(u['isOwner'] == true ? Icons.verified_user_outlined : Icons.person_outline,
-                color: u['active'] == true ? NohutBrand.green : NohutBrand.muted),
+            leading: _employeeName(u['employeeId']).isNotEmpty
+                ? Opacity(opacity: u['active'] == true ? 1 : .45,
+                    child: nohutAvatar({'id': u['employeeId'], 'name': _employeeName(u['employeeId'])}, size: 36))
+                : Icon(u['isOwner'] == true ? Icons.verified_user_outlined : Icons.person_outline,
+                    color: u['active'] == true ? NohutBrand.green : NohutBrand.muted),
             title: Text('${u['username']}${u['active'] == true ? '' : ' (devre dışı)'}'),
             subtitle: Text([
               u['isOwner'] == true ? 'İşletme sahibi' : '${u['role']}',

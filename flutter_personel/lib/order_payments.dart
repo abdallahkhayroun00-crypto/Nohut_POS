@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:nohut_core/dish_options.dart';
 
+import 'dish_options_view.dart';
 import 'models.dart';
 import 'pos_api.dart' show Json, asCents, money, rows;
 import 'style.dart';
@@ -201,9 +203,12 @@ Future<int?> pickFreeTable(BuildContext context, List<Json> orders, int current,
 /// Adet / not düzelt. Quantity 0 cancels the line; the POS keeps the history.
 Future<Json?> editBillLine(BuildContext context, BillLine line) {
   var qty = line.qty;
-  final note = TextEditingController(text: line.note);
+  final wrap = isWrap(line.name), removed = {...line.removed};
+  var spice = wrap ? spiceOf(line.note) : null;
+  final note = TextEditingController(text: wrap ? noteWithoutSpice(line.note) : line.note);
+  String written() => wrap ? noteWithSpice(note.text, spice) : note.text.trim();
   return showDialog<Json>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
-    Json payload(int q) => {'action': 'editLine', 'key': line.key, 'qty': q, 'note': note.text.trim(), 'removed': line.removed};
+    Json payload(int q) => {'action': 'editLine', 'key': line.key, 'qty': q, 'note': written(), 'removed': [...removed]};
     return AlertDialog(
       title: Text(line.name),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -216,6 +221,7 @@ Future<Json?> editBillLine(BuildContext context, BillLine line) {
             icon: const Icon(Icons.add_circle_outline, size: 30)),
         ]),
         Text(money(line.unit * qty), style: const TextStyle(fontWeight: FontWeight.w700)),
+        if (wrap) WrapOptions(removed: removed, spice: spice, onSpice: (s) => set(() => spice = s), onRemoved: (r, on) => set(() => on ? removed.add(r) : removed.remove(r))),
         const SizedBox(height: 8),
         TextField(key: const ValueKey('line-note'), controller: note, maxLength: 200,
           onChanged: (_) => set(() {}), decoration: const InputDecoration(labelText: 'Not')),
@@ -226,7 +232,8 @@ Future<Json?> editBillLine(BuildContext context, BillLine line) {
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
         FilledButton(key: const ValueKey('line-save'),
-          onPressed: qty == line.qty && note.text.trim() == line.note.trim() ? null : () => Navigator.pop(ctx, payload(qty)),
+          onPressed: qty == line.qty && written() == line.note.trim() &&
+              removed.length == line.removed.length && removed.containsAll(line.removed) ? null : () => Navigator.pop(ctx, payload(qty)),
           child: const Text('Kaydet')),
       ]);
   }));

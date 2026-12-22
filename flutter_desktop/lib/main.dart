@@ -50,6 +50,7 @@ import 'dart:convert';
 import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
+import 'package:nohut_core/dish_options.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -98,6 +99,7 @@ import 'cloud_notifications_report.dart';
 import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
 import 'staff_profiles.dart';
+import 'staff_stats.dart';
 import 'staff_qr_dialog.dart';
 import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
@@ -2268,10 +2270,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       content: Text(
                         '${latestNotice!['staff']} · ${latestNotice!['action']} · ${latestNotice!['table'] == null ? 'Gel-Al' : 'Masa ${latestNotice!['table']}'}',
                       ),
-                      leading: const CircleAvatar(
-                        backgroundColor: NohutBrand.green,
-                        child: Icon(Icons.notifications_active_outlined, color: Colors.white, size: 21),
-                      ),
+                      leading: StaffFace('${latestNotice!['staff'] ?? ''}', size: 40, gap: 0),
                       actions: [
                         TextButton(
                           onPressed: () =>
@@ -3193,14 +3192,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       style: const TextStyle(color: NohutBrand.muted,
                         fontSize: 12.5),
                     ),
-                    Text(
+                    Row(children: [
+                      StaffFace(orderOwnerName(o), size: 24),
+                      Expanded(child: Text(
                       '${o['numberDay'] ?? ''} · $statusText · '
                       '${istanbulStamp(o['createdAt']).substring(11)} açıldı'
                       '${closed ? '' : ' · ${durationLabel(openMinutes(o, DateTime.now()))}'}'
                       ' · ${orderOwnerName(o)}',
                       style: const TextStyle(color: Color(0xff708273),
                         fontSize: 12),
-                    ),
+                    ))]),
                   ],
                 ),
               ),
@@ -3860,13 +3861,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ),
                             Text(itemsSummary(o, limit: 4), maxLines: 1,
                               overflow: TextOverflow.ellipsis),
-                            Text(
+                            Row(children: [
+                              StaffFace(orderOwnerName(o), size: 20, gap: 6),
+                              Expanded(child: Text(
                               '${durationLabel(openMinutes(o, now))} önce · '
                               '${orderOwnerName(o)} · Toplam ${formatTry(orderTotalCents(o))}'
                               '${orderPaidCents(o) > 0 ? ' · Alınan ${formatTry(orderPaidCents(o))}' : ''}',
                               style: const TextStyle(fontSize: 12,
                                 color: NohutBrand.muted),
-                            ),
+                            ))]),
                           ],
                         ),
                       ),

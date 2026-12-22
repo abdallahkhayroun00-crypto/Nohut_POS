@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:nohut_core/dish_options.dart';
 
 import 'account_page.dart';
 import 'app_prefs.dart';
@@ -10,6 +11,7 @@ import 'personel_dashboard.dart';
 import 'activation_page.dart';
 import 'staff_expense_page.dart';
 import 'customer_pages.dart';
+import 'dish_options_view.dart';
 import 'event_alert.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
@@ -189,68 +191,62 @@ class _StaffHomeState extends State<StaffHome> {
     if (selection == 'add') _target(n, existing);
   }
 
-  /// Edit a cart line. With several units the staff chooses whether the note
-  /// and removed ingredients apply to one unit or to all of them.
+  /// Edit a cart line. With several units each one is a tab (1, 2, … Hepsi),
+  /// so one Dürüm can be without tomato and the other hot, in one go.
   Future<void> _edit(CartEntry line) async {
-    var single = false;
-    if (line.qty > 1) {
-      final choice = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => SimpleDialog(
-          title: Text('${line.name} · ${line.qty} adet'),
-          children: [
-            SimpleDialogOption(
-              key: const ValueKey('customize-one-unit'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sadece 1 adedi ayrı düzenle')),
-            SimpleDialogOption(
-              key: const ValueKey('customize-all-units'),
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Hepsini birlikte düzenle')),
-          ],
-        ),
-      );
-      if (choice == null || !mounted) return;
-      single = choice;
-    }
-    final target = single
-        ? CartEntry(line.product, qty: 1, note: line.note, removed: [...line.removed])
-        : line;
-    final note = TextEditingController(text: target.note);
-    final removed = TextEditingController(text: target.removed.join(', '));
+    final wrap = isWrap(line.name, line.product['category']);
+    final each = line.qty > 1 && line.qty <= UnitChoices.maxPieces;
+    final u = UnitChoices(each ? line.qty : 1, () => UnitChoice(
+      removed: wrap ? line.removed : const [], other: wrap ? '' : line.removed.join(', '),
+      spice: wrap ? spiceOf(line.note) : null, note: wrap ? noteWithoutSpice(line.note) : line.note));
+    final note = TextEditingController(text: u.note), removed = TextEditingController(text: u.other);
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, redraw) => SafeArea(child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 18, 20,
             MediaQuery.viewInsetsOf(ctx).bottom + 22),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(single ? '${line.name} · 1 adet' : line.name,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(line.qty > 1 ? '${line.name} · ${line.qty} adet' : line.name, textAlign: TextAlign.center,
             style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
-          const SizedBox(height: 16),
-          TextField(key: const ValueKey('edit-note'), controller: note, maxLength: 500,
+          const SizedBox(height: 10),
+          if (each) ...[
+            const Text('Hangisi?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            const SizedBox(height: 6),
+            UnitTabs(choices: u, onPick: (i) => redraw(() {
+              u.at = i;
+              note.text = u.note;
+              removed.text = u.other;
+            })),
+            const SizedBox(height: 8),
+          ],
+          if (wrap) WrapOptions(
+            removed: {for (final r in {for (final c in u.units) ...c.removed}) if (u.removedNow(r)) r}, spice: u.spice,
+            onSpice: (s) => redraw(() => u.setSpice(s)), onRemoved: (r, on) => redraw(() => u.setRemoved(r, on))),
+          const SizedBox(height: 10),
+          TextField(key: const ValueKey('edit-note'), controller: note, maxLength: 480, onChanged: u.setNote,
             decoration: const InputDecoration(labelText: 'Ürün notu')),
           const SizedBox(height: 8),
-          TextField(key: const ValueKey('edit-removed'), controller: removed,
-            decoration: const InputDecoration(
-              labelText: 'Çıkarılacak malzemeler (virgülle ayırın)')),
+          TextField(key: const ValueKey('edit-removed'), controller: removed, onChanged: u.setOther,
+            decoration: InputDecoration(
+              labelText: wrap ? 'Başka çıkarılacak (virgülle ayırın)' : 'Çıkarılacak malzemeler (virgülle ayırın)')),
           const SizedBox(height: 14),
           FilledButton(key: const ValueKey('edit-save'),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Kaydet')),
         ]),
-      ),
+      ))),
     );
     if (result == true && mounted) {
       setState(() {
         _dirty();
-        target.note = note.text.trim();
-        target.removed = removed.text.split(',').map((s) => s.trim())
-            .where((s) => s.isNotEmpty).toList();
-        if (single) {
-          line.qty--;
-          cart.insert(cart.indexOf(line) + 1, target);
-        }
+        final groups = u.groups, at = cart.indexOf(line);
+        if (at < 0) return;
+        line.note = groups.first.choice.fullNote;
+        line.removed = groups.first.choice.allRemoved;
+        if (each) line.qty = groups.first.qty;
+        cart.insertAll(at + 1, [for (final g in groups.skip(1))
+          CartEntry(line.product, qty: g.qty, note: g.choice.fullNote, removed: g.choice.allRemoved)]);
       });
     }
     // Not disposed here: the sheet is still animating out and would read them.
@@ -1144,7 +1140,7 @@ class _StaffHomeState extends State<StaffHome> {
           Expanded(child: Align(alignment: Alignment.centerRight, child: TextButton.icon(
             onPressed: () => _edit(line),
             icon: const Icon(Icons.edit_note_outlined),
-            label: Text(details.isEmpty ? 'Not / Malzeme' : 'Düzenle', overflow: TextOverflow.ellipsis)))),
+            label: Text(details.isNotEmpty ? 'Düzenle' : isWrap(line.name, line.product['category']) ? 'Çıkar / Acı / Not' : 'Not / Malzeme', overflow: TextOverflow.ellipsis)))),
         ]),
       ]),
     ));

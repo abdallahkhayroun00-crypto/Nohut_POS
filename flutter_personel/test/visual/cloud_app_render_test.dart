@@ -41,6 +41,7 @@ class FakeCloud {
   final requests = <Map<String, dynamic>>[];
   final calls = <String>[];
   final decided = <String, bool>{};
+  Map<String, Object> people = {};
 
   Map<String, dynamic> session(String user, String client) => {
         'status': 'ok', 'username': user,
@@ -80,6 +81,8 @@ class FakeCloud {
             decided['${body['p_request_id']}'] = body['p_approve'] == true;
             requests.removeWhere((x) => x['requestId'] == body['p_request_id']);
             return j({'status': body['p_approve'] == true ? 'approved' : 'rejected'});
+          case 'nohut_sign_in_people':
+            return j({'status': 'ok', 'people': people[body['p_client']] ?? []});
           case 'logout':
             return j({'ok': true});
         }
@@ -220,6 +223,39 @@ void main() {
         unlock: (_) async {}, onOtherUser: () async {}, quick: () async => null)));
     expect(find.text('test-personel'), findsOneWidget);
     expect(find.text('Başka kullanıcıyla gir'), findsOneWidget);
+  });
+
+  testWidgets('choose the side, tap your photo, enter the PIN (first time too)', (t) async {
+    final cloud = FakeCloud()..people = {
+      'personel': [{'username': 'test-personel', 'name': 'Deniz Aydın'}, {'username': 'selma', 'name': 'Selma Ak'}],
+      'yonetici': [{'username': 'test-yonetici', 'name': 'Selin Kaya'}]};
+    await start(t, NohutCloudApp(links: cloud.link, storage: MemRole(), home: homeStub));
+    await t.tap(find.byKey(const ValueKey('web-role-personel')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('person-test-personel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('person-test-yonetici')), findsNothing);
+    expect(find.byKey(const ValueKey('web-user')), findsNothing);
+    await snap(t, 'app-6-kisiler');
+    // Typing the username stays possible, and back returns to the photos.
+    await t.tap(find.byKey(const ValueKey('type-username')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('web-user')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('sign-in-back')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('sign-in-back')));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('web-role-yonetici')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('person-test-personel')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('person-test-yonetici')));
+    await t.pumpAndSettle();
+    expect(find.text('Selin Kaya'), findsOneWidget);
+    await choose(t, '482');
+    await snap(t, 'app-7-kisi-pin');
+    await choose(t, '63');
+    await t.pumpAndSettle();
+    expect(find.text('HOME yonetici test-yonetici'), findsOneWidget);
   });
 
   testWidgets('username is checked before the PIN step', (t) async {
