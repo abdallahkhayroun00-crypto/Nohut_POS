@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/pos_notices.dart';
 import 'package:nohut_falafel_desktop/windows_toasts.dart';
 
 Map<String, dynamic> row(String id, {String category = 'order.table', bool read = false, String title = 'Yeni sipariş · Masa 3'}) =>
@@ -22,8 +23,26 @@ void main() {
     expect(xml, contains('Ayşe &amp; &lt;b&gt;&quot;Can&quot;&lt;/b&gt;</text>'));
     expect(xml, isNot(contains('\u0007')));
     expect(xml, contains('launch="open=order.table"'));
-    expect(xml, contains('<group><subgroup>'));
+    expect(xml, isNot(contains('<action')), reason: 'light: no buttons');
     expect(xml, contains('<audio silent="true"/>'));
+  });
+
+  test('an order is three short lines: products, notes, total', () {
+    expect(windowsToastLines('2× Falafel Dürüm\n– Çıkar: nane\n1× Ayran\nNot: acısız\nToplam 245,00 ₺ · Ali'),
+      ['2× Falafel Dürüm (Çıkar: nane) · 1× Ayran', 'Not: acısız', 'Toplam 245,00 ₺ · Ali']);
+    expect(windowsToastLines([for (var i = 0; i < 12; i++) '1× Falafel Porsiyon'].join('\n')).single.length, lessThanOrEqualTo(121));
+    expect(windowsToastLines(''), isEmpty);
+  });
+
+  test('the POS shows a card too, also with Windows notifications off', () async {
+    final cards = <PosNotice>[];
+    final toasts = WindowsToasts(channel: channel, supported: true, onNotice: cards.add);
+    await toasts.sync({'notifications': []});
+    await toasts.sync({'settings': {'windowsToasts': false}, 'notifications': [
+      row('p', category: 'print.error', title: 'Yazdırma kontrol gerekli'), row('o')]});
+    expect(shown, isEmpty);
+    expect(cards.map((c) => c.id), ['p'], reason: 'a table order already opens its own pop-up');
+    expect(cards.single.lines, ['2× Falafel Dürüm', 'Not: acısız']);
   });
 
   test('only new, unread events reach Windows', () async {
