@@ -165,6 +165,12 @@ void main() {
         }
       }
       await t.pumpWidget(const SizedBox());
+      // On Windows the QR menü page asks real programs for their version, one
+      // after the other, each with an 8 s limit. Let all of them end.
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await t.pump(const Duration(minutes: 2));
+      }
       FlutterError.onError = old;
       final out = Platform.environment['NOHUT_WALK_OUT'];
       if (out != null) File('$out/pos-$section.jsonl').writeAsStringSync(cases.map(jsonEncode).join('\n'));
