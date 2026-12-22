@@ -157,7 +157,7 @@ class PosUpdater extends ChangeNotifier {
       skipped = skipped ?? (() => 0),
       launch = launch ?? _start;
 
-  static const interval = Duration(hours: 1);
+  static const interval = Duration(minutes: 15);
 
   final int current;
   final PosUpdateSource source;
@@ -560,7 +560,7 @@ class PosUpdateSetting extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) => LedgerLine(label: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), rule: false,
       note: !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
         : updater.error ?? (r != null ? updater.isSkipped ? 'Sürüm ${r.build} atlandı' : 'Yeni sürüm var: ${r.build}'
-        : at == null ? 'Yeni sürüm saatte bir aranır' : 'Program güncel · ${two(at.hour)}:${two(at.minute)}'),
+        : at == null ? 'Yeni sürüm 15 dakikada bir aranır' : 'Program güncel · ${two(at.hour)}:${two(at.minute)}'),
       trailing: ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .68), child: Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
         link('pos-update-notes', 'Yenilikler', () => showPosNotes(context)),
         if (r != null) link('pos-update-show', 'Göster', () => updater.show(true))

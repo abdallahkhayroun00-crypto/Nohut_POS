@@ -57,10 +57,16 @@ Future<AppRelease?> newestAppRelease(http.Client client, int current) async {
     if (r.statusCode != 200) throw HttpException('HTTP ${r.statusCode}');
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
-  final list = await json(Uri.https('api.github.com', '/repos/$_repository/releases', {'per_page': '30'}));
-  if (list is! List) throw const FormatException('Güncelleme listesi okunamadı.');
+  // GitHub lists them by name, so every POS release comes before the app's.
+  final all = <Map>[];
+  for (var page = 1; page <= 5; page++) {
+    final list = await json(Uri.https('api.github.com', '/repos/$_repository/releases', {'per_page': '100', 'page': '$page'}));
+    if (list is! List) throw const FormatException('Güncelleme listesi okunamadı.');
+    all.addAll(list.whereType<Map>());
+    if (list.length < 100) break;
+  }
   (int, Uri, Uri)? best;
-  for (final r in list.whereType<Map>()) {
+  for (final r in all) {
     final tag = '${r['tag_name']}';
     final build = tag.startsWith(_prefix) ? int.tryParse(tag.substring(_prefix.length)) : null;
     if (build == null || build <= current || build <= (best?.$1 ?? 0) || r['draft'] == true || r['prerelease'] == true) continue;

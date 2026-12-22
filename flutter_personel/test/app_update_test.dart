@@ -25,7 +25,10 @@ Map<String, Object?> release(int build, {String prefix = 'apk-build-', String ho
 };
 
 http.Client net(List<Map<String, Object?>> releases, {String? sha}) => MockClient((r) async {
-  if (r.url.host == 'api.github.com') return http.Response(jsonEncode(releases), 200);
+  if (r.url.host == 'api.github.com') {
+    final size = int.parse(r.url.queryParameters['per_page']!), page = int.parse(r.url.queryParameters['page']!);
+    return http.Response(jsonEncode(releases.skip((page - 1) * size).take(size).toList()), 200);
+  }
   if (r.url.path.endsWith('.apk')) return http.Response.bytes(apk, 200);
   final build = int.parse(RegExp(r'apk-build-(\d+)').firstMatch(r.url.path)!.group(1)!);
   return http.Response.bytes(utf8.encode(jsonEncode({'build': build, 'sha256': sha ?? '${sha256.convert(apk)}', 'bytes': apk.length,
@@ -62,6 +65,8 @@ void main() {
     expect(await newest([release(10), release(9), release(99, prefix: 'pos-build-')]), isNull);
     expect(await newest([release(14, draft: true), release(13, info: false), release(12), release(11)]), 12);
     expect(await newest([release(12, host: 'https://example.com/x')]), isNull);
+    // GitHub puts every POS release before the app's.
+    expect(await newest([for (var i = 320; i > 0; i--) release(i, prefix: 'pos-build-'), release(12)]), 12);
     final r = (await newestAppRelease(net([release(12)]), 10))!;
     expect([r.news.date, ...r.news.items], ['22 Aralık 2026', 'Birinci yenilik', 'İkinci yenilik']);
   });
