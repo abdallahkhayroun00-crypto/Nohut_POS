@@ -7,7 +7,7 @@ String dishText(Object? description) => '${description is Map ? description['tr'
 
 /// Falafel in a dürüm by product id (owner 2026-12-22); a number written in
 /// the menu text ("5 falafel, …") wins.
-const _falafel = {51: 4, 2: 4, 3: 3, 4: 3, 55: 5};
+const _falafel = {0: 4, 51: 4, 2: 4, 3: 3, 4: 3, 55: 5};
 
 /// The line under a product: what is on a porsiyon, for a dürüm only how many
 /// falafel, nothing for the rest (owner 2026-12-22).

@@ -79,6 +79,7 @@ void main() {
   test('a porsiyon says what is on it, a dürüm how many falafel, the rest nothing', () {
     expect(cardText({'id': 9, 'category': 'plate', 'description': {'tr': '4 falafel, humus'}}), '4 falafel, humus');
     expect(cardText({'id': 51, 'category': 'wrap', 'description': {'tr': 'Marul, domates'}}), '4 falafel');
+    expect(cardText({'id': 0, 'category': 'wrap'}), '4 falafel');
     expect(cardText({'id': 55, 'category': 'wrap'}), '5 falafel');
     expect(cardText({'id': 77, 'category': 'wrap', 'description': {'tr': 'Marul'}}), '');
     expect(cardText({'id': 56, 'category': 'drink', 'description': {'tr': 'Çay'}}), '');
