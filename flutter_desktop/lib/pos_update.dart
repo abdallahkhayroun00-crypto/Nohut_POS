@@ -487,13 +487,13 @@ class PosUpdateCard extends StatelessWidget {
                 const PopupMenuItem(key: ValueKey('update-skip'), value: UpdateChoice.skip, child: Text('Bu sürümü atla')),
                 PopupMenuItem(onTap: () => showReleaseNotes(context, r), child: const Text('Neler yeni?')),
               ]),
-            const Spacer(),
+            Expanded(child: Wrap(alignment: WrapAlignment.end, spacing: 4, runSpacing: 4, children: [
             TextButton(key: const ValueKey('update-not-now'), onPressed: () => updater.choose(UpdateChoice.later), child: const Text('Şimdi Değil')),
-            if (!updater.installing) const SizedBox(width: 4),
             if (!updater.installing && !loading) updater.ready
               ? FilledButton(key: const ValueKey('pos-update-install'), onPressed: () => updater.choose(UpdateChoice.install), child: const Text('Şimdi Kur'))
               : FilledButton(key: const ValueKey('pos-update-download'),
                   onPressed: () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
+            ])),
           ]),
         ]))));
   });
