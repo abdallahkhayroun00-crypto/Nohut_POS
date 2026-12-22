@@ -12,8 +12,8 @@ void main() {
     expect(find.text('Fiyat Uyarıları'), findsOneWidget);
     expect(find.text('Dışa Aktar'), findsOneWidget);
     expect(find.text('İçe Aktar'), findsOneWidget);
-    expect(find.textContaining('Sebze ('), findsOneWidget);
-    expect(find.textContaining('Baharat ('), findsOneWidget);
+    expect(find.textContaining('Sebze  '), findsOneWidget);
+    expect(find.textContaining('Baharat  '), findsOneWidget);
     expect(find.text('A101 Bağlar'), findsWidgets);
     expect(find.text('BİM İstiklal'), findsOneWidget);
     expect(find.text('Hakmar Karadere'), findsOneWidget);
@@ -52,7 +52,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, 'Soslar');
     await tester.tap(find.text('Kategori Ekle'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Soslar (0)'), findsOneWidget);
+    expect(find.textContaining('Soslar  0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -83,7 +83,7 @@ void main() {
     expect(find.byKey(const ValueKey('market-unread-alerts')), findsNothing);
     expect(find.text('Göbek Marul'), findsOneWidget);
     // Changed vegetables appear in the priority group, not as Sebze heading.
-    expect(find.textContaining('Sebze (1)'), findsOneWidget);
+    expect(find.textContaining('Sebze  1'), findsOneWidget);
     expect(find.text('Son Fiyat Değişiklikleri'), findsOneWidget);
     expect(find.text('Hakmar'), findsOneWidget);
     expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_falafel_desktop/nohut_ui.dart';
 import 'package:nohut_falafel_desktop/overview_panel.dart';
 import 'package:nohut_falafel_desktop/overview_metrics.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
@@ -163,7 +164,7 @@ void main() {
     final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));
     expect(tester.widget<Text>(rate).data, '%38,4');
     final first = find.byKey(const ValueKey('overview-cash-card'));
-    final second = find.ancestor(of: find.byKey(const ValueKey('overview-kpi-Sipariş')), matching: find.byType(Container)).first;
+    final second = find.ancestor(of: find.byKey(const ValueKey('overview-kpi-Sipariş')), matching: find.byType(NohutFigure)).first;
     expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
 
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total-gross'))).data,
