@@ -232,13 +232,13 @@ class _ReceiptSettingsState extends State<ReceiptSettings> {
         LedgerLine(label: 'Yazdırma yöntemi',
           note: escpos ? 'Sayfa uzunluğu sınırı yok. Yazıcı fiş modunda olmalı, etiket modunda değil.'
               : 'Fiş, resim olarak Windows sürücüsüne gider.',
-          trailing: DropdownButton<String>(
+          trailing: SizedBox(width: 130, child: DropdownButton<String>(isExpanded: true,
             key: ValueKey('receipt-transport-${escpos ? 'escpos' : 'windows'}'),
             value: escpos ? 'escpos' : 'windows',
             underline: const SizedBox.shrink(),
             items: const [
-              DropdownMenuItem(value: 'windows', child: Text('Windows · Fiş görseli')),
-              DropdownMenuItem(value: 'escpos', child: Text('ESC/POS · Fiş modu')),
+              DropdownMenuItem(value: 'windows', child: Text('Windows', overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 'escpos', child: Text('ESC/POS', overflow: TextOverflow.ellipsis)),
             ],
             onChanged: (v) {
               if (v != null) {
@@ -247,7 +247,7 @@ class _ReceiptSettingsState extends State<ReceiptSettings> {
                   if (v == 'escpos') cfg['receiptOffsetMm'] = 0;
                 });
               }
-            })),
+            }))),
         LedgerLine(label: 'Google yorum kodu', rule: false,
           note: settings['receiptReviewQr'] == false ? 'Kapalı. Fişin altında kod çıkmaz.'
               : 'Masa, Gel-Al ve online fişlerin altında çıkar. Müşteri okutunca Google’daki sayfanız açılır.',

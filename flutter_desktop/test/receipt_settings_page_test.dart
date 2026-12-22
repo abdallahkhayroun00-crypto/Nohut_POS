@@ -23,16 +23,15 @@ void main() {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = size;
     addTearDown(t.view.reset);
-    if (out != null) {
-      await t.runAsync(() async {
-        for (final (family, files) in [(NohutBrand.bodyFont, ['Barlow-Regular', 'Barlow-Bold']), (NohutBrand.headingFont, ['BreeSerif-Regular'])]) {
-          final l = FontLoader(family);
-          for (final f in files) { l.addFont(rootBundle.load('assets/brand/fonts/$f.ttf')); }
-          await l.load();
-        }
-        await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-      });
-    }
+    // Real letters: the test font is so wide that a short slip becomes a long one.
+    await t.runAsync(() async {
+      for (final (family, files) in [(NohutBrand.bodyFont, ['Barlow-Regular', 'Barlow-Bold']), (NohutBrand.headingFont, ['BreeSerif-Regular'])]) {
+        final l = FontLoader(family);
+        for (final f in files) { l.addFont(rootBundle.load('assets/brand/fonts/$f.ttf')); }
+        await l.load();
+      }
+      await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+    });
     state = {'settings': {...settings}, 'orders': <Json>[]};
     await t.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(debugShowCheckedModeBanner: false, theme: NohutBrand.theme(),
       home: Scaffold(body: StatefulBuilder(builder: (context, setState) => SingleChildScrollView(padding: const EdgeInsets.all(20),
