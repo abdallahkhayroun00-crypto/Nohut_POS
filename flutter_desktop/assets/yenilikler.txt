@@ -7,6 +7,7 @@ Geciken sipariş kırmızı uyarı verir ve bir kez ses çalar: Masa ve Gel-Al 2
 Uzun süren masa 60 dakikada turuncu, 90 dakikada kırmızı olur. Süreler Ayarlar › Bildirimler & Sesler’de değişir.
 Üst çubukta internet durumu ve buluta gönderilmeyi bekleyen kayıt sayısı görünür.
 Ayarlar › Durum’da “Her Şeyi Dene”: yazıcı, ses, internet, Trendyol, bulut ve yedek tek tuşla denenir.
+Yeni Trendyol Go siparişi yaklaşık 10 saniyede görünür; önce 1 dakikayı bulabiliyordu.
 
 22 Aralık 2026 · önceki sürüm
 Bütün bölümler, pencereler ve kurulum sayfaları aynı Nohut tasarımında.

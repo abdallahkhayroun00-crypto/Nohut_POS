@@ -462,6 +462,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         for (final o in orders) {
           _queueEvent(onlineOrderEvent(o, platform: 'Trendyol Go'));
         }
+        _recordNotifications(); // Windows shows it now, not at the next tick
       },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
@@ -512,15 +513,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices) {
       // Operational notification history (§23.5): derived from committed
       // state with stable ids, so repeated runs never duplicate.
-      _notificationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-        try {
-          ensureOwnerPayrollDefault(store, localAuth.ownerEmployeeIds());
-          recordOperationalNotifications(store);
-        } catch (e) {
-          debugPrint('Notification history: $e');
-        }
-        _windowsNotifications();
-      });
+      _notificationTimer = Timer.periodic(const Duration(seconds: 5), (_) => _recordNotifications());
     }
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
@@ -830,6 +823,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (category == 'update') { _updater.show(true); return; }
     if (notificationCategories.containsKey(category)) _openNotification(category);
   });
+
+  void _recordNotifications() {
+    try {
+      ensureOwnerPayrollDefault(store, localAuth.ownerEmployeeIds());
+      recordOperationalNotifications(store);
+    } catch (e) {
+      debugPrint('Notification history: $e');
+    }
+    _windowsNotifications();
+  }
 
   void _windowsNotifications() {
     if (nohutTestBuild) return;

@@ -55,6 +55,13 @@ begin
   res := public.nohut_trendyol_live_store(r1, null,
     rev || jsonb_build_array(jsonb_build_object('key', 'trendyol_go:1:2:b', 'reviewId', 'b', 'createdAt', now(), 'average', 20, 'comment', 'Soğuk')), null);
   if (res->>'queued')::int <> 2 then raise exception 'a new review alerts: %', res; end if;
+  -- Accepted by itself before the first read: still a new order. Cancelled or
+  -- finished ones are not.
+  res := public.nohut_trendyol_live_store(r1, ord || jsonb_build_array(
+    jsonb_build_object('packageId', 'p3', 'orderNumber', '902', 'status', 'Picking', 'createdAt', now(), 'totalCents', 100),
+    jsonb_build_object('packageId', 'p4', 'orderNumber', '903', 'status', 'Cancelled', 'createdAt', now(), 'totalCents', 100)), null, null);
+  if (res->>'queued')::int <> 3 then raise exception 'an order accepted at once must alert: %', res; end if;
+  delete from nohut_private.app_push_outbox where notification_id = 'tgo:p3:new';
   res := public.nohut_trendyol_push_claim(r1);
   if jsonb_array_length(res->'messages') <> 2 then raise exception 'yönetici gets both: %', res; end if;
   if not exists (select 1 from jsonb_array_elements(res->'messages') m where m->>'id' = 'tgo:p1:new' and m->>'body' like '%Toplam %₺ · %') then
