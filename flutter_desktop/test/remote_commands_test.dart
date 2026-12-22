@@ -197,6 +197,25 @@ void main() {
           CommandOutcome.rejected);
       expect(payments(), hasLength(1));
     });
+
+    test('the sender corrects or deletes only an own report; the history stays', () {
+      int sum() => payments().fold(0, (n, p) => n + ((p as Map)['amountCents'] as int));
+      const one = '11111111-1111-4111-8111-111111111111', two = '11111111-1111-4111-8111-111111111112';
+      expect(executeRemoteCommand(store, own('pay_received', got(), one), now: t0).outcome, CommandOutcome.confirmed);
+      final fixed = {...got(method: 'Nakit')..remove('expectedPaidCents'), 'amountCents': 100000, 'replaces': one};
+      for (var i = 0; i < 2; i++) {
+        expect(executeRemoteCommand(store, own('pay_received', fixed, two), now: t0).outcome, CommandOutcome.confirmed);
+      }
+      expect(payments(), hasLength(3));
+      expect(sum(), 100000);
+      // The first one is already corrected; a payment written by others is not theirs.
+      expect(executeRemoteCommand(store, own('pay_received', fixed, 'cmd_got_00012'), now: t0).outcome, isNot(CommandOutcome.confirmed));
+      expect(executeRemoteCommand(store, own('pay_received', {...fixed, 'replaces': 'baska'}, 'cmd_got_00013'), now: t0).outcome, CommandOutcome.rejected);
+      expect(sum(), 100000);
+      expect(executeRemoteCommand(store, own('pay_received', {...fixed, 'replaces': two, 'void': true}, 'cmd_got_00014'), now: t0).outcome,
+          CommandOutcome.confirmed);
+      expect(sum(), 0);
+    });
   });
 
   group('owner payroll payment from Yönetici over the cloud', () {
@@ -453,6 +472,19 @@ void main() {
     expect(orderTotalCents(asMaps(store.read().data['orders']).single), 2468);
     expect((payload['lines'] as List).single, isNot(contains('price')));
     expect(run(e).outcome, CommandOutcome.confirmed);
+  });
+
+  test('a phone can order a typed product (Özel ürün); without a price it is not rebased', () {
+    final p = newOrder()
+      ..['expectedRevision'] = 0
+      ..['expectedTableOrderId'] = null
+      ..['lines'] = [{'customItem': true, 'name': 'Doğum günü pastası', 'unitPriceCents': 35050, 'qty': 1, 'removed': <String>[], 'note': 'mumlu'}];
+    expect(run(envelope('create_order', p, id: 'cmd_custom_0001')).outcome, CommandOutcome.confirmed);
+    final line = asMaps(asMaps(asMaps(store.read().data['orders']).single['batches']).single['lines']).single;
+    expect([line['name'], cents(line['price']), line['note']], ['Doğum günü pastası', 35050, 'mumlu']);
+    p['lines'] = [{'customItem': true, 'name': 'Pasta', 'qty': 1, 'removed': <String>[], 'note': ''}];
+    expect(run(envelope('create_order', p, id: 'cmd_custom_0002')).outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
   test('cloud zero revision can create a checked empty table exactly once', () {

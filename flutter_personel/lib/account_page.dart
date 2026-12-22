@@ -9,6 +9,7 @@ import 'cloud_link.dart';
 import 'pin_pad.dart';
 import 'profile_pages.dart';
 import 'style.dart';
+import 'web_push.dart' show webPushIos;
 
 class AccountCard extends StatefulWidget {
   const AccountCard({super.key, required this.link, required this.name, required this.onChanged});
@@ -48,12 +49,15 @@ class _AccountCardState extends State<AccountCard> {
   }
 
   Future<void> _name() => _sheet('İsmimi düzelt', 'Siparişlerde, vardiyada ve maaşta bu isim görünür.',
-      [_Field('name', 'Ad Soyad', initial: widget.name, rule: (v) => v.length < 2 ? 'İsminizi yazın.' : null)],
+      [_Field('name', 'Ad Soyad', initial: widget.name, rule: (v) => v.trim().split(RegExp(r'\s+')).where((x) => x.length > 1).length < 2
+          ? 'Adınızı ve soyadınızı yazın.' : null)],
       'Kaydet', (v) async {
         if (v[0] == widget.name) return 'İsim aynı.';
         final r = await link.enqueue('profile_name', {'name': v[0]});
         final (state, why) = await link.waitCommand('${r['requestId']}');
         if (state == 'rejected') throw FormatException(why ?? 'İsim kaydedilemedi.');
+        // The name at the top of the app, also on the next opening.
+        try { await link.loadCard(); } catch (_) {}
         return state == 'confirmed' ? 'İsminiz kaydedildi.' : 'Alındı. Nohut POS açılınca kaydedilir.';
       });
 
@@ -66,6 +70,10 @@ class _AccountCardState extends State<AccountCard> {
     await _load();
     widget.onChanged();
   }
+
+  /// iPhone gives a web app the face only through its own passkey window.
+  static final bool _iphone = kIsWeb && webPushIos();
+  static final String _lock = _iphone ? 'Face ID' : 'Yüz / parmak izi';
 
   /// The current PIN, already checked by the server.
   PinStep get _current => PinStep('Mevcut PIN’iniz', check: (v) => link.checkPin(v.last));
@@ -102,18 +110,21 @@ class _AccountCardState extends State<AccountCard> {
       _say('Yüz / parmak izi kapatıldı.');
       return _load();
     }
-    final pin = await choosePin(context, 'Yüz / parmak izi ile aç', [_current], (v) async => v[0]);
+    final pin = await choosePin(context, '$_lock ile aç', [_current], (v) async => v[0]);
     if (pin == null || !mounted) return;
     // A browser asks for the face only straight from a tap.
     if (kIsWeb) {
       final go = await showDialog<Future<bool>>(context: context, builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.fingerprint, size: 40),
         title: const Text('Son adım'),
-        content: const Text('Düğmeye basın ve telefonunuzun sorusunu onaylayın.'),
+        content: Text(_iphone
+            ? 'iPhone “Geçiş anahtarı” (clé d’accès) penceresi açar: bu, Apple’ın Face ID kullanma yoludur. “Devam”a basın, '
+              'telefona bakın. Bundan sonra uygulama Face ID ile açılır.'
+            : 'Düğmeye basın ve telefonunuzun sorusunu onaylayın.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
           FilledButton(key: const ValueKey('face-confirm'),
-              onPressed: () => Navigator.pop(ctx, link.enableQuick(pin)), child: const Text('Yüz / parmak izi')),
+              onPressed: () => Navigator.pop(ctx, link.enableQuick(pin)), child: Text(_lock)),
         ]));
       if (go == null || !mounted) return;
       await _finish(go);
@@ -127,7 +138,7 @@ class _AccountCardState extends State<AccountCard> {
       final ok = await asked;
       if (!mounted) return;
       ScaffoldMessenger.of(context).clearSnackBars();
-      _say(ok ? 'Açıldı. Artık PIN yerine yüz / parmak izi yeter.' : 'Açılmadı. Yüz / parmak izi onaylanmadı.');
+      _say(ok ? 'Açıldı. Artık PIN yerine $_lock yeter.' : 'Açılmadı. $_lock onaylanmadı.');
     } catch (_) {
       if (mounted) _say('Bu telefon veya tarayıcı desteklemiyor. iPhone için iOS 18 ve ana ekrana ekli uygulama gerekir.');
     }
@@ -156,8 +167,9 @@ class _AccountCardState extends State<AccountCard> {
         title: const Text('PIN değiştir'), trailing: arrow, onTap: _pin),
       const Divider(height: 1),
       SwitchListTile(key: const ValueKey('account-face'), secondary: const Icon(Icons.fingerprint),
-        title: const Text('Yüz / parmak izi ile aç'),
-        subtitle: Text(_supported == false ? 'Bu telefonda yüz veya parmak izi kayıtlı değil.' : 'PIN yazmadan giriş'),
+        title: Text('$_lock ile aç'),
+        subtitle: Text(_supported == false ? 'Bu telefonda yüz veya parmak izi kayıtlı değil.'
+            : _iphone ? 'PIN yazmadan giriş. Apple bunu “Geçiş anahtarı” olarak gösterir.' : 'PIN yazmadan giriş'),
         value: _quick, onChanged: supported || _quick ? _face : null),
     ]));
   }

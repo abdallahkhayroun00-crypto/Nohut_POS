@@ -263,6 +263,9 @@ Json recordPayrollPayment(Json state, Json d, {required String by, DateTime? now
   return row;
 }
 
+Map? payrollPaymentRow(Json state, String id) =>
+    financeRows(state, 'payrollPayments').where((p) => p['id'] == id).firstOrNull;
+
 /// Audited correction: a negative row that cancels one earlier payment.
 Json reversePayrollPayment(Json state, Json d, {required String by, DateTime? now}) {
   final clock = (now ?? DateTime.now()).toUtc();

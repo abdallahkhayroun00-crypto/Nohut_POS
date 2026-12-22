@@ -57,7 +57,7 @@ class FinanceSyncServer {
     final legacy = active.where((e) => e['name'] == legacyManagementOwnerName).toList();
     if (ownerIds.isEmpty && legacy.length == 1) return legacy.single;
     throw const FormatException(
-        'İşletme sahibi hesabını bir personel profiline bağlayın (Ayarlar › Güvenlik › Kullanıcılar).');
+        'İşletme sahibi hesabını bir personel profiline bağlayın (Personel › Hesaplar & Yetkiler).');
   }
 
   Future<String> rotateOwnerKey() async {

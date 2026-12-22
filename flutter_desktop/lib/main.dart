@@ -14,13 +14,13 @@ import 'discount_dialog.dart';
 import 'product_customization.dart';
 import 'service_metrics.dart';
 import 'simple_settings.dart';
+import 'sync_alert.dart';
 import 'qr_menu_management.dart';
 import 'customer_accounts.dart';
 import 'open_accounts_ui.dart';
 import 'group_payments.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
-import 'sales_reports.dart';
 import 'overview_metrics.dart';
 import 'overview_panel.dart';
 import 'tables_panel.dart';
@@ -98,6 +98,7 @@ import 'windows_pin_lock.dart';
 import 'cloud_notifications_report.dart';
 import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
+import 'staff_hub.dart';
 import 'staff_profiles.dart';
 import 'staff_stats.dart';
 import 'staff_qr_dialog.dart';
@@ -343,13 +344,19 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   // Siparişler (owner 2026-12-18); the shared Android list is unchanged.
   static final sections = [
     for (var i=0;i<managementSections.length;i++)
-      if (managementSections[i].$1 != 'payments') ...[
-        (managementSections[i].$1,_sectionIcons[i],managementSections[i].$2),
+      // Owner 2026-12-22: Raporlar and Finans are one section on Windows.
+      if (!const {'payments', 'reports'}.contains(managementSections[i].$1)) ...[
+        (managementSections[i].$1,
+          managementSections[i].$1 == 'finance' ? Icons.bar_chart_outlined : _sectionIcons[i],
+          managementSections[i].$1 == 'finance' ? 'Finans & Raporlar' : managementSections[i].$2),
         if (managementSections[i].$1 == 'tables')
           ('reservations', Icons.event_seat_outlined, 'Rezervasyonlar'),
         // Owner 2026-12-21: every order of the period in one list + PDF.
-        if (managementSections[i].$1 == 'reports')
+        if (managementSections[i].$1 == 'finance') ...[
           ('all-orders', Icons.receipt_long_outlined, 'Tüm Siparişler'),
+          // Owner 2026-12-22: everything about the staff, out of Ayarlar.
+          ('staff', Icons.groups_2_outlined, 'Personel'),
+        ],
       ],
   ];
 
@@ -1072,6 +1079,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         next = 'tables';
         localView = 'unpaid';
       }
+      if (next == 'reports') next = 'finance';
+      if (page == 'staff' && next != 'staff') _staffTab = 'Ekip';
+      _financeTab = 'Özet';
+      _settingsTab = 'Genel';
       page = next;
       if (next == 'online') {
         onlinePlatform = 'Tümü';
@@ -1832,9 +1843,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   /// İndirim % on the bill (anyone who takes payment, reason required).
   Future<void> _discount(Json order) async {
     final current = orderDiscountPercent(order);
-    final result = await showDialog<(int, String)>(
+    final result = await showDialog<(int, String, Set<String>)>(
       context: context,
       builder: (ctx) => DiscountDialog(
+        lines: checkLines(order),
         grossCents: orderGrossCents(order),
         initialPercent: current,
         initialReason: '${(order['discount'] as Map?)?['reason'] ?? ''}',
@@ -1843,7 +1855,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (result == null || !mounted) return;
     final ok = _edit((data) {
       final target = mutableOrder(data, order['id'] as int) ?? (throw const FormatException('Sipariş bulunamadı'));
-      applyOrderDiscount(target, result.$1, result.$2, by: 'Kasa (PC)');
+      result.$3.isEmpty ? applyOrderDiscount(target, result.$1, result.$2, by: 'Kasa (PC)')
+          : applyProductDiscount(target, result.$3, result.$1, result.$2, by: 'Kasa (PC)');
     });
     if (ok) _notify(result.$1 == 0 ? 'İndirim kaldırıldı' : 'İndirim %${result.$1} uygulandı');
   }
@@ -2191,7 +2204,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       border: Border(bottom: BorderSide(color: Color(0xffD5E2D9))),
                       boxShadow: [BoxShadow(color: Color(0x08123B2D), blurRadius: 12)],
                     ),
-                    height: 80,
+                    // Grows with the Windows text size.
+                    height: MediaQuery.textScalerOf(context).scale(80).clamp(80, 160),
                     padding: const EdgeInsets.symmetric(horizontal: 27),
                     child: Row(
                       children: [
@@ -2237,6 +2251,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           onPressed: _findSection,
                           icon: const Icon(Icons.manage_search_outlined, color: NohutBrand.green),
                         ),
+                        NotificationBell(store: store, onOpen: _openNotification,
+                          onChanged: () { if (mounted) setState(() {}); },
+                          alert: SyncAlert(runtime: _incrementalSync, startupFailed: _incrementalStartupFailed,
+                            onDetails: () { Navigator.of(context).pop(); _openSettings('Bulut'); })),
                         const SizedBox(width: 8),
                         Icon(
                           lan.running ? Icons.wifi_tethering : Icons.wifi_off,
@@ -2285,6 +2303,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     ),
                   Expanded(
                     child: SingleChildScrollView(
+                      // Each section opens at its top.
+                      key: ValueKey('page-scroll-$page'),
                       padding: EdgeInsets.symmetric(
                         horizontal: width < 800 ? 12 : 26,
                         vertical: 22,
@@ -2614,18 +2634,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             ));
           },
         );
-      case 'reports':
-        return _reports(db);
       case 'all-orders':
         return OrderLedgerPage(state: db);
       case 'finance':
         return FinancePanel(
+          key: ValueKey('finance-$_financeTab'), initialTab: _financeTab,
           state: db, edit: _edit, onlineWarning: _onlineDataWarning,
+          onOpenPayroll: () => _openStaff('Maaşlar'),
           onOpenMarketTracking: () => setState(() => page = 'market-prices'));
       case 'reservations':
         return _reservationsPage(db);
       case 'market-prices':
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
+      case 'staff':
+        return _staff(db);
       case 'settings':
         return _settings(db);
       default:
@@ -2693,7 +2715,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     await showDialog<void>(context: context, builder: (_) => StaffQrDialog(
       auth: localAuth, employees: asMaps(store.read().data['employees']),
       url: lan.staffUrl, ready: lan.running && lan.available,
-      onOpenAccounts: () => _switch('settings')));
+      onOpenAccounts: () => _openStaff('Hesaplar & Yetkiler')));
     if (mounted) setState(() {});
   }
 
@@ -2709,6 +2731,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           label: const Text('Sipariş Al'),
         ),
       ),
+      SyncAlert(runtime: _incrementalSync, startupFailed: _incrementalStartupFailed,
+        onDetails: () => _openSettings('Bulut')),
       // Owner 2026-12-22: the three platforms and the staff QR on top.
       PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform'),
         extra: PlatformQuickButton(
@@ -2847,6 +2871,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         if ('${line['note'] ?? ''}'.isNotEmpty)
                           Text('Not: ${line['note']}', style: const TextStyle(
                             fontSize: 12.5, color: Color(0xff8A6516))),
+                        for (final c in asMaps(line['components']))
+                          Text('› ${[c['name'], campaignComponentDetails(c)].where((x) => '$x'.isNotEmpty).join(' · ')}',
+                            style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
                         if ((line['removed'] as List? ?? []).isNotEmpty)
                           Text(
                             'Çıkar: ${(line['removed'] as List).join(', ')}',
@@ -3909,14 +3936,64 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
-  Widget _staff(Json db) => StaffPanel(state: db, edit: _edit, read: () => store.read().data);
+  String _staffTab = 'Ekip';
+  /// Where a notification of the bell leads.
+  void _openNotification(String category) => switch (category) {
+    'order.platform' => _switch('online'),
+    'reservation' => _switch('reservations'),
+    'review' => _switch('reviews'),
+    'menu.availability' => _switch('qr-menu'),
+    'shift' || 'personal' => _openStaff('Haftalık Çizelge'),
+    'payroll' => _openStaff('Maaşlar'),
+    'security' => _openStaff('Hesaplar & Yetkiler'),
+    'report.daily' => _openFinance('Satış Raporu'),
+    'print.error' => _openSettings('Yazıcı'),
+    'sync' => _openSettings('Bulut'),
+    'backup' => _openSettings('Yedekleme'),
+    _ => _switch('tables'),
+  };
 
-  Widget _reports(Json db) => SalesReports(
-    key: ValueKey('daily-reports-$businessDay'),
-    state: db,
-    edit: _edit,
-    onlineWarning: _onlineDataWarning,
+  String _financeTab = 'Özet';
+  void _openFinance(String tab) {
+    _switch('finance');
+    setState(() => _financeTab = tab);
+  }
+
+  String _settingsTab = 'Genel';
+  void _openSettings(String tab) {
+    _switch('settings');
+    setState(() => _settingsTab = tab);
+  }
+
+  void _openStaff(String tab) {
+    _staffTab = tab;
+    _switch('staff');
+  }
+
+  Widget _staff(Json db) => StaffHub(
+    key: ValueKey('staff-hub-$_staffTab'),
+    initialTab: _staffTab,
+    state: db, edit: _edit, read: () => store.read().data,
+    accounts: (employeeId) => AccountsPanel(
+        auth: localAuth, employees: asMaps(db['employees']), employeeId: employeeId,
+        staffCloudInviteIssuer: _staffCloudInviteIssuer,
+        staffCloudInviteInspector: _staffCloudInviteInspector,
+        staffCloudInviteRenewal: _staffCloudInviteRenewal,
+        yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
+    connection: _wifi(db),
+    saveProfile: _incrementalSync == null ? null : _saveStaffProfile,
   );
+
+  Future<Map<String, dynamic>> _saveStaffProfile(int employeeId, Map<String, Object?> profile, String? expected) async {
+    final credentials = await AgentCredentials.load(WindowsVault(FirstSyncController.agentVaultFile(store.filePath)));
+    if (credentials == null) throw const AgentTransportException('not_linked');
+    final transport = SupabaseAgentTransport(credentials);
+    try {
+      return await transport.saveStaffProfile(employeeId, profile, expected: expected);
+    } finally {
+      transport.close();
+    }
+  }
 
   /// Two equal columns side by side, or stacked when the page is narrow
   /// (e.g. Ayarlar with its side navigation on a 1280 px screen).
@@ -4331,7 +4408,30 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     );
   }
 
+  Widget _firstSyncPanel() => FirstSyncPanel(controller: firstSync,
+    provision: defaultTargetPlatform == TargetPlatform.windows
+        ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null);
+
+  SettingsStatus get _cloudStatus {
+    final runtime = _incrementalSync;
+    if (runtime == null) {
+      return _incrementalStartupFailed ? (ok: false, text: 'Senkronizasyon başlatılamadı')
+          : (ok: null, text: 'Bu bilgisayarda kapalı');
+    }
+    try {
+      if (!runtime.active) return (ok: null, text: 'İlk senkronizasyon bekleniyor');
+      final s = runtime.status;
+      if (s.stopped) return (ok: false, text: 'Eşitleme durdu');
+      if (s.lastError != null) return (ok: false, text: 'Bağlantı sorunu · ${s.pending} kayıt bekliyor');
+      return (ok: true, text: s.pending > 0 ? '${s.pending} kayıt gönderiliyor' : 'Güncel');
+    } catch (_) {
+      return (ok: false, text: 'Durum okunamadı');
+    }
+  }
+
   Widget _settings(Json db) => SimpleSettings(
+    key: ValueKey('settings-$_settingsTab'),
+    initialTab: _settingsTab,
     state: db,
     edit: _edit,
     store: store,
@@ -4343,24 +4443,22 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     onTestOnlineSound: (platform) => unawaited(
       onlineSound.play(platform, 0).catchError((Object _) {}),
     ),
-    onOpenGoogle: () => setState(() => page = 'google'),
-    staffPanel: _staff(db),
-    wifiPanel: _wifi(db),
+    onTestStaffSound: queueStaffPhoneOrderSoundTwice,
+    onOpenGoogle: () => _switch('google'),
+    onOpen: _switch,
+    onOpenRates: () => _openFinance('Satış Raporu'),
+    googleStatus: google.connected ? (ok: true, text: 'Bağlı') : (ok: null, text: 'Bağlı değil'),
+    cloudStatus: _cloudStatus,
     backupPanel: BackupPanel(service: backups, restore: restorer),
     cloudPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_incrementalSync != null) IncrementalSyncStatusCard(runtime: _incrementalSync!),
       if (_incrementalStartupFailed) const Text('Sürekli senkronizasyon başlatılamadı. Yerel kayıtlar korunuyor.'),
-      FirstSyncPanel(controller: firstSync, provision: defaultTargetPlatform == TargetPlatform.windows ? productionProvisioning(FirstSyncController.agentVaultFile(store.filePath)) : null),
+      // Done once per computer; afterwards only a check stays available.
+      if (firstSync.active) ExpansionTile(key: const ValueKey('first-sync-done'),
+        title: const Text('İlk senkronizasyon · tamamlandı'), children: [_firstSyncPanel()])
+      else _firstSyncPanel(),
     ]),
-    notificationHistory: NotificationHistoryPanel(store: store),
-    accountsPanel: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (widget.requirePin) PinChangeCard(lock: windowsPin),
-      AccountsPanel(auth: localAuth, employees: asMaps(db['employees']),
-          staffCloudInviteIssuer: _staffCloudInviteIssuer,
-          staffCloudInviteInspector: _staffCloudInviteInspector,
-          staffCloudInviteRenewal: _staffCloudInviteRenewal,
-          yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
-    ]),
+    pinPanel: widget.requirePin ? PinChangeCard(lock: windowsPin) : null,
   );
 
   Widget _notice(String text) => Container(

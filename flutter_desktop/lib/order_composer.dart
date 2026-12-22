@@ -243,10 +243,10 @@ class _OrderComposerState extends State<_OrderComposer> {
           'removed': <String>[],
         };
     // Several pieces share one line: each is a tab, so one Dürüm can be
-    // without tomato and the other hot. Campaigns keep their own dialog.
-    if (line != null && asMaps(line['components']).isEmpty && (line['qty'] as int? ?? 1) > 1 &&
-        (line['qty'] as int) <= UnitChoices.maxPieces) {
-      final lines = await customizeUnitsDialog(context, line, description: p.descriptionTr ?? '');
+    // without tomato and the other hot. A campaign has a section per product.
+    if (line != null && (line['qty'] as int? ?? 1) > 1 && (line['qty'] as int) <= UnitChoices.maxPieces) {
+      final lines = asMaps(line['components']).isNotEmpty ? await customizeMenuDialog(context, line)
+          : await customizeUnitsDialog(context, line, description: p.descriptionTr ?? '');
       final at = draft.indexOf(line);
       if (lines == null || !mounted || at < 0) return;
       if (draft.length + lines.length - 1 > 200) return;
@@ -627,7 +627,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                   final unavailable = line['_unavailable'] == true;
                   final details = [
                     for (final component in asMaps(line['components']))
-                      '${component['name']} · ${campaignComponentDetails(component)}',
+                      [component['name'], campaignComponentDetails(component)].where((x) => '$x'.isNotEmpty).join(' · '),
                     if ('${line['note']}'.isNotEmpty) 'Not: ${line['note']}',
                     if ((line['removed'] as List).isNotEmpty)
                       'Çıkar: ${(line['removed'] as List).join(', ')}',
@@ -975,6 +975,8 @@ class _OrderComposerState extends State<_OrderComposer> {
                                     }
                                   }
                                   line['basePrice'] = product.price;
+                                  final price = priceOfNote('${line['note'] ?? ''}');
+                                  if (price.changesPrice) line['adjustmentCents'] = price.delta(cents(product.price));
                                   line['price'] = fromCents(
                                     cents(product.price) +
                                         (line['adjustmentCents'] as int? ?? 0) +

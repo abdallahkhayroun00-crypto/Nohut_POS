@@ -1,81 +1,133 @@
+/// Ayarlar (redesigned 2026-12-22 on the owner's word: read the logic, drop
+/// what is useless, fix, add). Seven pages, each with only things that can be
+/// changed or that tell the owner something is wrong. Staff, accounts and
+/// phones live in the Personel section; menu settings in QR Menü Yönetimi.
+library;
 
 import 'dart:io' show Platform;
-import 'daily_report_ui.dart';
+
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'cloud_capabilities.dart';
+import 'daily_report_ui.dart';
+import 'first_sync_ui.dart' show FirstSyncController;
+import 'ledger_ui.dart';
+import 'online_orders.dart';
+import 'operations_ui.dart';
+import 'partner_connection_check.dart';
+import 'partner_credentials.dart';
+import 'payroll_reminders.dart';
+import 'platform_net.dart' show deliveryDeductionPercent;
 import 'pos_logic.dart';
 import 'pos_store.dart';
-import 'operations_ui.dart';
-import 'online_orders.dart';
 import 'qr_menu_sync.dart';
+import 'qr_publisher_settings.dart';
+import 'receipt_settings.dart';
+import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 import 'trendyol_saved_config.dart';
-import 'cloud_capabilities.dart';
-import 'first_sync_ui.dart' show FirstSyncController;
 import 'windows_vault.dart';
-import 'supabase_agent_transport.dart';
-import 'partner_connection_check.dart';
-import 'partner_credentials.dart';
-import 'receipt_printer.dart';
-import 'receipt_layout.dart';
-import 'receipt_preview.dart';
-import 'printer_management.dart';
-import 'qr_publisher_settings.dart';
+
+/// One line of the Durum page. [ok] null = not set up, nothing is wrong.
+typedef SettingsStatus = ({bool? ok, String text});
+
+/// Backup health from the saved settings: older than two days needs a look.
+SettingsStatus backupStatus(Map settings, DateTime now) {
+  final error = '${settings['backupLastError'] ?? ''}';
+  final last = DateTime.tryParse('${settings['backupLastSuccessAt'] ?? ''}');
+  if (last == null) return (ok: false, text: 'Henüz yedek alınmadı');
+  final days = now.toUtc().difference(last.toUtc()).inDays;
+  final when = days == 0 ? 'Son yedek bugün' : 'Son yedek $days gün önce';
+  if (error.isNotEmpty) return (ok: false, text: '$when · son deneme başarısız');
+  if (settings['backupAuto'] != true) return (ok: false, text: '$when · otomatik yedek kapalı');
+  return (ok: days <= 2, text: '$when · otomatik');
+}
 
 class SimpleSettings extends StatefulWidget {
   const SimpleSettings({
     super.key,
+    this.initialTab = 'Genel',
     required this.state,
     required this.edit,
     required this.store,
     required this.qrSync,
     required this.tgoIntegration,
     required this.onOpenGoogle,
+    this.onOpen,
+    this.onOpenRates,
+    this.googleStatus,
+    this.cloudStatus,
     this.onTestOnlineSound,
+    this.onTestStaffSound,
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
     this.secondaryIntegrationPanel,
-    this.staffPanel,
-    this.wifiPanel,
     this.backupPanel,
     this.cloudPanel,
-    this.accountsPanel,
-    this.notificationHistory,
+    this.pinPanel,
   });
+  final String initialTab;
   final Json state;
   final EditState edit;
   final PosStore store;
   final QrMenuAutoSync qrSync;
   final TrendyolGoReadonly tgoIntegration;
   final VoidCallback onOpenGoogle;
+
+  /// Opens another section of the POS (its sidebar id).
+  final ValueChanged<String>? onOpen;
+
+  /// Finans & Raporlar › Satış Raporu, where the platform cuts are kept.
+  final VoidCallback? onOpenRates;
+  final SettingsStatus? googleStatus, cloudStatus;
   final ValueChanged<String>? onTestOnlineSound;
+  final VoidCallback? onTestStaffSound;
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
   final Widget? secondaryIntegrationPanel;
-  final Widget? staffPanel, wifiPanel, backupPanel, cloudPanel, accountsPanel, notificationHistory;
+  final Widget? backupPanel, cloudPanel, pinPanel;
   @override
   State<SimpleSettings> createState() => _SimpleSettingsState();
 }
 
 class _SimpleSettingsState extends State<SimpleSettings> {
-  String tab = 'Genel';
-  bool _sharingGoogle=false;
+  late String tab = widget.initialTab;
+  String navSearch = '';
+  bool _sharingGoogle = false;
+
+  Map get settings => widget.state['settings'] as Map? ?? const {};
+  bool _on(String key) => settings[key] != false;
+  void _set(String key, Object? value) => widget.edit((s) =>
+      (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[key] = value);
+
   Future<void> _shareGoogle() async {
-    final action=widget.importSavedGoogleConfig;
-    if(action==null||_sharingGoogle)return;
-    final approved=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-      title:const Text('Google · Buluta Güvenli Kaydet'),
-      content:const Text('Mevcut Google bağlantısı güvenli bulut kasasına aktarılacak. Yerel bağlantı korunur; yeniden Google girişi gerekmez, bağlantı geçerli olmalıdır.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Vazgeç')),
-        FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Sahip olarak doğrula'))]));
-    if(approved!=true||!mounted)return;
-    setState(()=>_sharingGoogle=true);
-    try{await action();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Google bağlantısı bulutta güvenli olarak kaydedildi.')));}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(savedConfigMessage(e))));}
-    finally{if(mounted)setState(()=>_sharingGoogle=false);}
+    final action = widget.importSavedGoogleConfig;
+    if (action == null || _sharingGoogle) return;
+    final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Google · Buluta Güvenli Kaydet'),
+      content: const Text('Mevcut Google bağlantısı güvenli bulut kasasına aktarılacak. Yerel bağlantı korunur; '
+          'yeniden Google girişi gerekmez, bağlantı geçerli olmalıdır.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sahip olarak doğrula')),
+      ]));
+    if (approved != true || !mounted) return;
+    setState(() => _sharingGoogle = true);
+    void say(String text) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+    try {
+      await action();
+      say('Google bağlantısı bulutta güvenli olarak kaydedildi.');
+    } catch (e) {
+      say(savedConfigMessage(e));
+    } finally {
+      if (mounted) setState(() => _sharingGoogle = false);
+    }
   }
+
   late final CloudCapabilitiesSource? _cloud = Platform.isWindows
       ? CloudCapabilitiesSource(credentials: () => AgentCredentials.load(
           WindowsVault(FirstSyncController.agentVaultFile(widget.store.filePath))))
@@ -83,856 +135,329 @@ class _SimpleSettingsState extends State<SimpleSettings> {
 
   Widget _managed(String title, bool Function(CloudCapabilities) on, Widget child) =>
       CloudManaged(source: _cloud, title: title, isManaged: on, child: child);
-  Widget _quickTile(String name, IconData icon, String description) =>
-      Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(13),
-        child: InkWell(
-          onTap: () => setState(() => tab = name),
-          borderRadius: BorderRadius.circular(13),
-          child: Container(
-            height: 104,
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xffDCE8DE)),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Icon(icon, size: 21, color: NohutBrand.green),
-                  const Spacer(),
-                  const Icon(Icons.arrow_forward_rounded,
-                    color: NohutBrand.muted, size: 17),
-                ]),
-                const Spacer(),
-                Text(_label(name), maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: NohutBrand.green,
-                    fontSize: 14, fontWeight: FontWeight.w800)),
-                Text(description, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: NohutBrand.muted, fontSize: 11)),
-              ]),
-          ),
-        ),
-      );
 
-  Widget _quickGrid(Map settings) => LayoutBuilder(
-    builder: (context, constraints) {
-      final cols = constraints.maxWidth >= 900 ? 4 :
-        constraints.maxWidth >= 510 ? 2 : 1;
-      final tileWidth = (constraints.maxWidth - 12 * (cols - 1)) / cols;
-      final entries = <(String, IconData, String)>[
-        ('Bildirimler', Icons.notifications_active_outlined, 'Masa ve online sesleri'),
-        ('Entegrasyonlar', Icons.hub_outlined, 'Platform bağlantıları'),
-        ('Yazıcı', Icons.print_outlined,
-          (settings['printerName'] ?? 'XP-237B').toString()),
-        ('Güvenlik', Icons.shield_outlined, 'Kullanıcılar & Yetkiler'),
-        ('Yedekleme', Icons.backup_outlined, 'Şifreli yedek ve geri yükleme'),
-      ];
-      return Wrap(spacing: 12, runSpacing: 12, children: [
-        for (final entry in entries)
-          SizedBox(width: tileWidth,
-            child: _quickTile(entry.$1, entry.$2, entry.$3)),
-      ]);
-    },
-  );
+  // ---- building blocks
 
-  Widget printerLayout(Map settings, Widget controls) {
-    final preview = section(
-      'Fiş Önizleme',
-      'Örnek hesap · ${settings['paperWidthMm'] ?? 57} mm',
-      [
-        ReceiptPreview(
-          settings: settings,
-          order: {
-            'id': 1,
-            'dailyNumber': 1,
-            'source': 'Masa',
-            'table': 3,
-            'createdAt': '2026-11-18T09:00:00Z',
-            'batches': [
-              {
-                'id': 1,
-                'lines': [
-                  {'name': 'Falafel Dürüm', 'qty': 1, 'price': 140},
-                  {'name': 'Ek Lavaş', 'qty': 1, 'price': 10},
-                ],
-              },
-            ],
-            'payments': [
-              {'method': 'Nakit', 'amount': 150},
-            ],
-          },
-        ),
-      ],
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 790) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [controls, const SizedBox(height: 12), preview],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: controls),
-            const SizedBox(width: 16),
-            SizedBox(width: 270, child: preview),
-          ],
-        );
-      },
-    );
+  Widget _sheet(String title, List<Widget> children, {String? subtitle, Widget? trailing}) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: LedgerSheet(child: Material(type: MaterialType.transparency, child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        LedgerHead(title: title, size: 19, subtitle: subtitle, trailing: trailing),
+        ...children,
+      ]))));
+
+  Widget _switch(String key, String label, String note, bool value, ValueChanged<bool> change,
+      {bool rule = true}) => LedgerLine(label: label, note: note, rule: rule,
+    trailing: Switch.adaptive(key: ValueKey(key), value: value, onChanged: change));
+
+  Color _tone(bool? ok) => ok == null ? Ledger.muted : ok ? Ledger.credit : Ledger.debit;
+
+  // ---- Durum
+
+  SettingsStatus get _printer {
+    final name = '${settings['printerName'] ?? ''}'.trim();
+    final unclear = unclearPrintJobs(widget.state).length;
+    if (unclear > 0) return (ok: false, text: '$unclear fişin çıkıp çıkmadığı belli değil');
+    return name.isEmpty ? (ok: null, text: 'Yazıcı seçilmedi · XP-237B denenir') : (ok: true, text: name);
   }
 
-  Widget section(String title, String description, List<Widget> children) =>
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(19),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xffEAF2EC),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.tune_outlined,
-                        color: NohutBrand.green, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: const TextStyle(
-                          color: NohutBrand.green,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18,
-                        )),
-                        const SizedBox(height: 4),
-                        Text(description, style: const TextStyle(
-                          color: NohutBrand.muted, fontSize: 12,
-                        )),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Divider(),
-              const SizedBox(height: 10),
-              ...children,
-            ],
-          ),
-        ),
-      );
+  SettingsStatus get _trendyol {
+    final t = widget.tgoIntegration;
+    final on = t.status.startsWith('Bağlı ·');
+    if (t.error.isNotEmpty) return (ok: false, text: t.error);
+    return (ok: on ? true : null, text: t.lastSync.isEmpty ? t.status : '${t.status} · ${t.lastSync}');
+  }
+
+  SettingsStatus get _qr {
+    if (!widget.qrSync.enabled) return (ok: null, text: 'Otomatik eşitleme kapalı');
+    final e = widget.qrSync.lastError;
+    return e != null ? (ok: false, text: e) : (ok: true, text: 'Kendiliğinden güncellenir');
+  }
+
+  Widget _statusPage() {
+    final lines = <(String, String, IconData, SettingsStatus, VoidCallback)>[
+      ('printer', 'Fiş yazıcısı', Icons.print_outlined, _printer, () => _go('Yazıcı')),
+      ('trendyol', 'Trendyol Go', Icons.delivery_dining_outlined, _trendyol, () => _go('Entegrasyonlar')),
+      if (widget.cloudStatus case final s?)
+        ('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, s, () => _go('Bulut')),
+      ('backup', 'Yedek', Icons.backup_outlined, backupStatus(settings, DateTime.now()), () => _go('Yedekleme')),
+      ('qr', 'QR menü', Icons.qr_code_2_outlined, _qr, () => widget.onOpen?.call('qr-menu')),
+      if (widget.googleStatus case final s?)
+        ('google', 'Google İşletme Profili', Icons.storefront_outlined, s, widget.onOpenGoogle),
+    ];
+    final wrong = lines.where((l) => l.$4.ok == false).length;
+    return _sheet(wrong == 0 ? 'Her şey yolunda' : '$wrong konu ilgi istiyor', [
+      for (final (i, (id, label, icon, s, open)) in lines.indexed)
+        InkWell(key: ValueKey('settings-status-$id'), onTap: open,
+          child: LedgerLine(label: label, rule: i < lines.length - 1,
+            leading: Icon(icon, size: 20, color: NohutBrand.green),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380),
+                child: LedgerStatus(s.text, _tone(s.ok))),
+              const SizedBox(width: 6),
+              const Icon(Icons.chevron_right, size: 18, color: Ledger.muted),
+            ]))),
+    ], subtitle: 'Bu bilgisayar ve bağlantıları. Satıra dokununca ayarı açılır.');
+  }
+
+  // ---- Bildirimler & Sesler
+
+  static const _days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+  Future<void> _addTime(List<String> now, void Function(List<String>) save) async {
+    final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 18, minute: 0),
+      helpText: 'Hatırlatma saati');
+    if (t == null) return;
+    save([...now, '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}']);
+  }
+
+  Widget _times(String key, String label, String note, List<String> times, void Function(List<String>) save) =>
+    LedgerLine(label: label, note: note, trailing: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      for (final t in times)
+        InputChip(key: ValueKey('$key-$t'), label: Text(t), visualDensity: VisualDensity.compact,
+          deleteButtonTooltipMessage: 'Kaldır',
+          onDeleted: times.length == 1 ? null : () => save([...times]..remove(t))),
+      if (times.length < 4) IconButton(key: ValueKey('$key-add'), tooltip: 'Saat ekle',
+        icon: const Icon(Icons.add, size: 20), onPressed: () => _addTime(times, save)),
+    ]));
+
+  List<Widget> _notifications() {
+    final pay = PayrollReminderSettings.of(widget.state);
+    void save({bool? enabled, int? offset, List<String>? sunday, List<String>? payday}) => widget.edit((s) =>
+        savePayrollReminderSettings(s, enabled: enabled, paydayOffset: offset, sundayTimes: sunday, paydayTimes: payday));
+    return [
+      _sheet('Sesler', [
+        _switch('sound-staff', 'Masa / Gel-Al siparişi', 'Personel telefondan sipariş girince çalar.',
+          _on('soundAlerts'), (v) => _set('soundAlerts', v)),
+        _switch('sound-online', 'Online sipariş', 'Her yeni siparişte bir kez, 3 saniye. Uyarı, sipariş kabul edilene kadar ekranda kalır.',
+          _on('onlineOrderSound'), (v) => _set('onlineOrderSound', v)),
+        _switch('sound-review', 'Yeni yorum', 'Trendyol Go veya Google yorumu gelince çalar.',
+          _on('reviewNotificationSound'), (v) => _set('reviewNotificationSound', v)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('Dinle:', style: Ledger.small),
+          if (widget.onTestStaffSound != null)
+            OutlinedButton.icon(key: const ValueKey('sound-test-staff'), onPressed: widget.onTestStaffSound,
+              icon: const Icon(Icons.volume_up_outlined, size: 18), label: const Text('Masa')),
+          for (final provider in const ['Trendyol Go', 'Yemeksepeti', 'Migros Yemek'])
+            OutlinedButton.icon(
+              onPressed: widget.onTestOnlineSound == null ? null : () => widget.onTestOnlineSound!(provider),
+              icon: const Icon(Icons.volume_up_outlined, size: 18), label: Text(provider)),
+        ]),
+      ], subtitle: 'Ses düzeyi Windows’un ses ayarından değişir.'),
+      _sheet('Gün Sonu Raporu', [DailyReportSettings(state: widget.state, edit: widget.edit)],
+        subtitle: 'Kapanış saatinde Yönetici telefonuna günün özeti gider.'),
+      _sheet('Mesai ve maaş hatırlatmaları', [
+        _switch('payroll-reminders', 'Hatırlatmalar', 'Kapalıyken yalnız gönderilen mesai ve yazılan ödeme bildirilir.',
+          pay.enabled, (v) => save(enabled: v), rule: true),
+        LedgerLine(label: 'Maaş ödeme günü',
+          note: 'Çalışılan haftadan sonraki gün. Geçince ödeme “gecikmiş” görünür.',
+          trailing: DropdownButton<int>(key: const ValueKey('payday-offset'), value: pay.paydayOffset,
+            underline: const SizedBox.shrink(),
+            items: [for (var d = 7; d <= 13; d++) DropdownMenuItem(value: d, child: Text(_days[d - 7]))],
+            onChanged: (v) { if (v != null) save(offset: v); })),
+        if (pay.enabled) ...[
+          _times('remind-sunday', 'Pazar · Personele', 'Haftalık mesaisini göndermeyene hatırlatılır.',
+            pay.sundayTimes, (v) => save(sunday: v)),
+          _times('remind-payday', 'Ödeme günü · Yöneticiye', 'Ödenmemiş maaş varsa hatırlatılır.',
+            pay.paydayTimes, (v) => save(payday: v)),
+        ],
+      ]),
+    ];
+  }
+
+  // ---- Entegrasyonlar
+
+  Widget _connection(String id, String title, SettingsStatus s, List<Widget> children, {String? rate}) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: LedgerSheet(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Material(
+      type: MaterialType.transparency, child: ExpansionTile(
+        key: ValueKey('connection-$id'),
+        shape: const Border(), collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        title: Text(title, style: Ledger.title(18)),
+        subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: LedgerStatus(s.text, _tone(s.ok))),
+        children: [
+          if (rate != null) LedgerLine(label: 'Platform kesintisi',
+            note: 'Net tutar bununla hesaplanır. Finans & Raporlar › Satış Raporu’nda değişir.',
+            amount: rate,
+            trailing: TextButton(key: ValueKey('rate-$id'), onPressed: widget.onOpenRates, child: const Text('Değiştir'))),
+          const SizedBox(height: 10),
+          ...children,
+        ]))));
+
+  String _rate(String source) {
+    final p = deliveryDeductionPercent(widget.state, source);
+    return p == null ? 'Girilmedi' : '%${p == p.roundToDouble() ? p.round() : '$p'.replaceAll('.', ',')}';
+  }
+
+  List<Widget> _connections() {
+    final audit = asMaps(widget.state['tgoOperationAudit']).reversed.take(20).toList();
+    const noLive = (ok: null, text: 'Canlı sipariş yok · raporu dosyayla eklenir');
+    return [
+      _connection('trendyol', 'Trendyol Go', _trendyol, [
+        _managed('Trendyol Go', (c) => c.has(CloudProvider.trendyolGo),
+          TgoSettingsPanel(integration: widget.tgoIntegration, importSavedConfig: widget.importSavedTrendyolConfig)),
+        if (audit.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('SON İŞLEMLER', style: Ledger.caps),
+          for (final r in audit)
+            LedgerLine(label: '${r['action']} · #${r['orderNumber']}', note: '${r['at']} · ${r['result']}'),
+        ],
+      ], rate: _rate('Trendyol Go')),
+      _connection('yemeksepeti', 'Yemeksepeti', noLive, [
+        _managed('Yemeksepeti', (c) => c.has(CloudProvider.yemeksepeti), PartnerCredentialsCard(
+          partner: PartnerApi.yemeksepeti, databasePath: widget.store.filePath,
+          portalUrl: onlinePartners['Yemeksepeti']!.url,
+          documentationUrl: 'https://developers.deliveryhero.com/documentation/pos.html')),
+      ], rate: _rate('Yemeksepeti')),
+      _connection('migros', 'Migros Yemek', noLive, [
+        _managed('Migros Yemek', (c) => c.has(CloudProvider.migrosYemek), PartnerCredentialsCard(
+          partner: PartnerApi.migrosYemek, databasePath: widget.store.filePath,
+          portalUrl: onlinePartners['Migros Yemek']!.url)),
+      ], rate: _rate('Migros Yemek')),
+      _connection('google', 'Google İşletme Profili',
+        widget.googleStatus ?? (ok: null, text: 'Yorumlar, puan ve çalışma saatleri'), [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(key: const ValueKey('settings-open-google'), onPressed: widget.onOpenGoogle,
+            icon: const Icon(Icons.storefront_outlined, size: 18), label: const Text('Google İşletme Profili’ni Aç')),
+          if (widget.importSavedGoogleConfig != null)
+            OutlinedButton.icon(onPressed: _sharingGoogle ? null : _shareGoogle,
+              icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+              label: Text(_sharingGoogle ? 'Kaydediliyor…' : 'Buluta Güvenli Kaydet')),
+        ]),
+      ]),
+      _connection('qr', 'QR menü yayını', _qr, [
+        _managed('QR Menü yayıncısı (GitHub)', (c) => c.qrPublish, QrPublisherSettingsPanel(
+          state: widget.state, edit: widget.edit, databasePath: widget.store.filePath)),
+      ]),
+      if (widget.secondaryIntegrationPanel != null)
+        _connection('secondary', 'İkinci bilgisayar', (ok: null, text: 'Aynı bağlantıları başka bir bilgisayarda kullanmak için'),
+          [widget.secondaryIntegrationPanel!]),
+    ];
+  }
+
+  // ---- page
+
+  void _go(String id) => setState(() => tab = id);
+
+  List<_SettingsPage> get _pages => [
+    const _SettingsPage('Genel', 'Durum', '', Icons.fact_check_outlined,
+      'özet durum bağlantı sorun genel'),
+    const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'RESTORAN', Icons.print_outlined,
+      'xp-237b kağıt fiş logo hizalama esc/pos test böl parça'),
+    const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'RESTORAN', Icons.notifications_active_outlined,
+      'ses alarm uyarı bildirim yorum gün sonu kapanış saat tatil maaş ödeme günü mesai hatırlatma'),
+    const _SettingsPage('Entegrasyonlar', 'Entegrasyonlar', 'RESTORAN', Icons.hub_outlined,
+      'trendyol yemeksepeti migros google api qr yayın kesinti komisyon oran'),
+    if (widget.pinPanel != null)
+      const _SettingsPage('Güvenlik', 'Güvenlik', 'BİLGİSAYAR', Icons.lock_outline,
+        'pin şifre güvenlik erişim'),
+    if (widget.cloudPanel != null)
+      const _SettingsPage('Bulut', 'Bulut & Senkronizasyon', 'BİLGİSAYAR', Icons.cloud_sync_outlined,
+        'bulut senkronizasyon supabase ilk eşitleme telefon'),
+    const _SettingsPage('Yedekleme', 'Yedekleme & Geri Yükleme', 'BİLGİSAYAR', Icons.backup_outlined,
+      'yedek geri yükle veritabanı şifreli anahtar'),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final settings = widget.state['settings'] as Map? ?? {};
-    final content = <Widget>[
-        if (tab == 'Personel' && widget.staffPanel != null) widget.staffPanel!,
-        if (tab == 'Bağlantı' && widget.wifiPanel != null) widget.wifiPanel!,
-        if (tab == 'Genel') ...[
-          section('Hızlı Ayarlar', 'Doğrudan ilgili bölüme gidin.',
-            [_quickGrid(settings)]),
-          const SizedBox(height: 10),
-          section('Bağlantı Durumu',
-            'API bilgisi kaydetmek canlı entegrasyon başlatmaz.', [
-            ListTile(
-              leading: Icon(widget.tgoIntegration.status.startsWith('Bağlı ·')
-                ? Icons.check_circle_outline : Icons.info_outline,
-                color: widget.tgoIntegration.status.startsWith('Bağlı ·')
-                  ? NohutBrand.green : NohutBrand.gold),
-              title: const Text('Trendyol Go'),
-              subtitle: Text(widget.tgoIntegration.status),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => setState(() => tab = 'Entegrasyonlar'),
-            ),
-            const ListTile(
-              leading: Icon(Icons.link_off_outlined,
-                color: NohutBrand.gold),
-              title: Text('Migros Yemek · Yemeksepeti'),
-              subtitle: Text('Canlı sipariş API bağlantısı henüz yok.'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.print_outlined),
-              title: const Text('Fiş Yazıcısı'),
-              subtitle: Text((settings['printerName'] ?? 'XP-237B')
-                .toString()),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => setState(() => tab = 'Yazıcı'),
-            ),
-          ]),
-        ],
-        if (tab == 'Bildirimler' && widget.notificationHistory != null)
-          section('Bildirim geçmişi',
-              'Yeni siparişler, yazdırma ve ödeme uyarıları, yorumlar. Bildirimler sipariş veya ödeme onayı değildir.',
-              [widget.notificationHistory!]),
-        if (tab == 'Bildirimler') ...[
-          section('Gün Sonu Raporu',
-              'Kapanış saatinde Yönetici uygulamasına günün özeti. Varsayılan 21:30; gün ve tatile göre değiştirilebilir.',
-              [DailyReportSettings(state: widget.state, edit: widget.edit)]),
-          section('Masa / Gel-Al Sesleri',
-            'Personel siparişleri online platformlardan bağımsızdır.', [
-            SwitchListTile.adaptive(
-              secondary: const Icon(Icons.table_restaurant_outlined,
-                color: NohutBrand.green),
-              title: const Text('Yeni sipariş sesi'),
-              value: settings['soundAlerts'] != false,
-              onChanged: (v) => widget.edit((db) {
-                (db.putIfAbsent('settings', () => <String, dynamic>{})
-                    as Map)['soundAlerts'] = v;
-              }),
-            ),
-          ]),
-          section(
-            'Online Sipariş Alarm 2.0',
-            'Trendyol Go, Yemeksepeti ve Migros Yemek için ortak kuyruk. '
-            'Canlı ses sadece doğrulanmış online siparişle başlar.',
-            [
-              SwitchListTile.adaptive(
-                title: const Text('Online sipariş sesi'),
-                subtitle: const Text(
-                  'Personel (masa) siparişi sesinden bağımsızdır. '
-                  'Kapalıyken bekleyen online sipariş uyarısı ekranda kalır.',
-                ),
-                value: settings['onlineOrderSound'] != false,
-                onChanged: (value) => widget.edit((s) =>
-                    (s.putIfAbsent('settings', () => <String, dynamic>{})
-                        as Map)['onlineOrderSound'] = value),
-              ),
-              const ListTile(
-                leading: Icon(Icons.timer_outlined),
-                title: Text('Tek seferlik ses · 3 saniye'),
-                subtitle: Text('Her yeni online sipariş için yalnızca bir kez '
-                    '3 saniyelik ses çalar. Kabul edilmese bile tekrarlamaz. '
-                    'Görsel aciliyet 45 ve 90 saniyede artar.'),
-              ),
-              const ListTile(
-                leading: Icon(Icons.verified_outlined),
-                title: Text('Görsel uyarı onaya kadar kalır'),
-                subtitle: Text('Siparişi açmak onay sayılmaz. Bekleyen sipariş '
-                    'sadece platformdan doğrulanan durum değişikliğiyle '
-                    'uyarı listesinden çıkar. Ses tekrar başlamaz.'),
-              ),
-              const SizedBox(height: 8),
-              const Text('Sesleri dene',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final provider in const [
-                    'Trendyol Go', 'Yemeksepeti', 'Migros Yemek',
-                  ])
-                    OutlinedButton.icon(
-                      onPressed: widget.onTestOnlineSound == null
-                          ? null
-                          : () => widget.onTestOnlineSound!(provider),
-                      icon: const Icon(Icons.volume_up_outlined, size: 18),
-                      label: Text('$provider · Test Sesi'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Ses düzeyi Windows mikserinden ayarlanır. '
-                'Yemeksepeti ve Migros Yemek canlı sipariş bildirimleri '
-                'yetkili API bağlantısı kurulana kadar çalışmaz.',
-                style: TextStyle(fontSize: 12, color: NohutBrand.muted),
-              ),
-            ],
-          ),
-        ],
-        if (tab == 'Entegrasyonlar') ...[
-           if(widget.secondaryIntegrationPanel!=null) widget.secondaryIntegrationPanel!,
-          section(
-            'Platform Bağlantıları',
-            'Canlı sipariş durumu ve API erişim testi ayrı gösterilir.',
-            [
-              ListTile(
-                leading: Icon(
-                  widget.tgoIntegration.status.startsWith('Bağlı ·')
-                    ? Icons.check_circle_outline
-                    : Icons.info_outline,
-                  color: widget.tgoIntegration.status.startsWith('Bağlı ·')
-                    ? NohutBrand.green : NohutBrand.gold),
-                title: const Text('Trendyol Go by Uber Eats'),
-                subtitle: Text(
-                  widget.tgoIntegration.status +
-                  '\nSon başarılı eşitleme: ' +
-                  (widget.tgoIntegration.lastSync.isNotEmpty
-                    ? widget.tgoIntegration.lastSync : 'Henüz yok') +
-                  (widget.tgoIntegration.error.isEmpty ? '' :
-                    '\nHata: ' + widget.tgoIntegration.error)),
-              ),
-              const Divider(height: 8),
-              const ListTile(
-                leading: Icon(Icons.link_off_outlined,
-                  color: NohutBrand.gold),
-                title: Text('Yemeksepeti'),
-                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
-              ),
-              const ListTile(
-                leading: Icon(Icons.link_off_outlined,
-                  color: NohutBrand.gold),
-                title: Text('Migros Yemek'),
-                subtitle: Text('Canlı sipariş entegrasyonu bekleniyor.'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          section(
-            'Platform API Bilgileri',
-            'Bağlantıyı Test Et ile platformun API yanıtını kontrol edin. '
-            'API bilgileri Windows’ta şifreli saklanır.',
-            [
-              LayoutBuilder(builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 700;
-                final cards = [
-                  _managed('Yemeksepeti', (c) => c.has(CloudProvider.yemeksepeti),
-                  PartnerCredentialsCard(
-                    partner: PartnerApi.yemeksepeti,
-                    databasePath: widget.store.filePath,
-                    portalUrl: onlinePartners['Yemeksepeti']!.url,
-                    documentationUrl: 'https://developers.deliveryhero.com/documentation/pos.html',
-                  )),
-                  _managed('Migros Yemek', (c) => c.has(CloudProvider.migrosYemek),
-                  PartnerCredentialsCard(
-                    partner: PartnerApi.migrosYemek,
-                    databasePath: widget.store.filePath,
-                    portalUrl: onlinePartners['Migros Yemek']!.url,
-                  )),
-                ];
-                return wide
-                  ? Row(crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: cards[0]),
-                      const SizedBox(width: 12),
-                      Expanded(child: cards[1]),
-                    ])
-                  : Column(children: [
-                      cards[0], const SizedBox(height: 8), cards[1],
-                    ]);
-              }),
-              const SizedBox(height: 10),
-              ExpansionTile(
-                leading: const Icon(Icons.fact_check_outlined,
-                  color: NohutBrand.green),
-                title: const Text('Migros API Kurulum Kontrol Listesi'),
-                subtitle: const Text('Paneldeki bilgileri doğrulamadan '
-                  'canlı bağlantı başlatılamaz.'),
-                children: const [
-                  ListTile(dense: true,
-                    title: Text('1 · Restoran / şube kimliğini doğrulayın')),
-                  ListTile(dense: true,
-                    title: Text('2 · Yetkili POS entegrasyonu iznini alın')),
-                  ListTile(dense: true,
-                    title: Text('3 · Resmi API kimlik bilgileri ve dökümana '
-                      'erişimi teyit edin')),
-                  ListTile(dense: true,
-                    title: Text('4 · Test siparişi, iptal, ödeme tipi ve '
-                      'mükerrer sipariş senaryolarını doğrulayın')),
-                  ListTile(dense: true,
-                    title: Text('5 · Canlı bağlantı henüz bu sürümde yok'),
-                    subtitle: Text('Kaydetmek, Migros siparişlerini '
-                      'otomatik çekmez.')),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _managed('Trendyol Go', (c) => c.has(CloudProvider.trendyolGo),
-            TgoSettingsPanel(integration: widget.tgoIntegration, importSavedConfig: widget.importSavedTrendyolConfig)),
-          if (asMaps(widget.state['tgoOperationAudit']).isNotEmpty)
-            Card(
-              child: ExpansionTile(
-                leading: const Icon(Icons.history_outlined),
-                title: const Text('Trendyol · İşlem Günlüğü'),
-                subtitle: const Text('Platform işlemlerinin yerel denetim kaydı'),
-                children: [
-                  for (final record in asMaps(widget.state['tgoOperationAudit'])
-                      .reversed.take(20))
-                    ListTile(
-                      dense: true,
-                      title: Text('${record['action']} · #${record['orderNumber']}'),
-                      subtitle: Text('${record['at']} · ${record['result']}'),
-                    ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 12),
-          _managed('QR Menü yayıncısı (GitHub)', (c) => c.qrPublish,
-            QrPublisherSettingsPanel(
-              state: widget.state,
-              edit: widget.edit,
-              databasePath: widget.store.filePath,
-            )),
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.storefront_outlined,
-                color: NohutBrand.green),
-              title: const Text('Google İşletme Profili'),
-              subtitle: const Text(
-                'Google Cloud proje onayı ve hesap yetkilendirmesi'),
-              trailing: const Icon(Icons.arrow_forward),
-              onTap: widget.onOpenGoogle,
-            ),
-          ),
-          if(widget.importSavedGoogleConfig!=null)
-            Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:_sharingGoogle?null:_shareGoogle,
-              icon:const Icon(Icons.cloud_upload_outlined),label:Text(_sharingGoogle?'Kaydediliyor…':'Google · Buluta Güvenli Kaydet'))),
-        ],
-        if (tab == 'Yazıcı') ...[
-          PrinterManagementPanel(state:widget.state,edit:widget.edit),
-          const SizedBox(height:12),
-          printerLayout(
-            settings,
-            section(
-              'Müşteri Hesap Fişi',
-              'Masa/Gel-Al hesap özeti ödeme öncesi elle yazdırılabilir. Ödeme sonrası tekrar sorulur; mali fiş değildir.',
-              [
-                ListTile(
-                  leading: const Icon(Icons.print_outlined),
-                  title: Text('${settings['printerName'] ?? 'XP-237B'}'),
-                  subtitle: Text(
-                    '${settings['paperWidthMm'] ?? 57} mm kağıt (Mevax termal rulo) · ${settings['printableWidthMm'] ?? 48} mm baskı · sol/sağ ${settings['receiptSidePaddingMm'] ?? 3} mm boşluk',
-                  ),
-                ),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'receipt-transport-${settings['receiptTransport'] ?? 'windows'}',
-                  ),
-                  initialValue: '${settings['receiptTransport'] ?? 'windows'}',
-                  decoration: const InputDecoration(
-                    labelText: 'Yazdırma yöntemi',
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'windows',
-                      child: Text('Windows · Fiş görseli'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'escpos',
-                      child: Text('ESC/POS · Fiş modu'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null)
-                      widget.edit((s) {
-                        final cfg = s['settings'] as Map;
-                        cfg['receiptTransport'] = v;
-                        if (v == 'escpos') cfg['receiptOffsetMm'] = 0;
-                      });
-                  },
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'XP-237B: Önce yazıcının fiş modunda olduğunu doğrulayın. ESC/POS, sayfa uzunluğu sınırını kullanmaz. Etiket modunda seçmeyin.',
-                ),
-                const SizedBox(height: 4),
-                SwitchListTile(
-                  key: const ValueKey('receipt-split-long'),
-                  contentPadding: EdgeInsets.zero,
-                  value: settings['receiptSplitLong'] != false,
-                  title: const Text('Uzun fişi böl'),
-                  subtitle: Text(
-                    settings['receiptSplitLong'] != false
-                        ? '${settings['receiptMaxPartMm'] ?? ReceiptSplit.defaultMaxPartMm.round()} mm\'den uzun fiş, yazıcı kabul etsin diye art arda 2 veya daha fazla parça halinde yazdırılır. Satırlar kesilmez.'
-                        : 'Kapalı: uzun fiş tek parça gönderilir; yazıcı reddederse çıkmayabilir.',
-                  ),
-                  onChanged: (v) => widget.edit((s) {
-                    (s['settings'] as Map)['receiptSplitLong'] = v;
-                  }),
-                ),
-                if (settings['receiptSplitLong'] != false)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.straighten_outlined),
-                      label: const Text('Parça uzunluğunu değiştir'),
-                      onPressed: () async {
-                        final v = await askFields(
-                          context,
-                          'Uzun fişi böl',
-                          [
-                            (
-                              'En fazla parça uzunluğu (mm)',
-                              '${settings['receiptMaxPartMm'] ?? ReceiptSplit.defaultMaxPartMm.round()}',
-                            ),
-                          ],
-                          validate: (v) {
-                            final mm = double.tryParse(v.first.replaceAll(',', '.'));
-                            if (mm == null ||
-                                !mm.isFinite ||
-                                mm < ReceiptSplit.minMm ||
-                                mm > ReceiptSplit.maxMm) {
-                              return 'Parça uzunluğu 80–1000 mm olmalı';
-                            }
-                            return null;
-                          },
-                        );
-                        if (v != null)
-                          widget.edit((s) {
-                            (s['settings'] as Map)['receiptMaxPartMm'] =
-                                double.parse(v.first.replaceAll(',', '.'));
-                          });
-                      },
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.settings_outlined),
-                  label: const Text('Gelişmiş Kağıt / Logo / Hizalama Ayarı'),
-                  onPressed: () async {
-                    final v = await askFields(
-                      context,
-                      'Yazıcı Ayarı',
-                      [
-                        (
-                          'Kağıt genişliği (mm)',
-                          '${settings['paperWidthMm'] ?? 57}',
-                        ),
-                        (
-                          'Baskı genişliği (mm)',
-                          '${settings['printableWidthMm'] ?? 48}',
-                        ),
-                        (
-                          'Üst / alt güvenli boşluk (mm)',
-                          '${settings['receiptMarginMm'] ?? 4}',
-                        ),
-                        (
-                          'Yatay kaydırma (mm, + sağa)',
-                          '${settings['receiptOffsetMm'] ?? 0}',
-                        ),
-                        (
-                          'Logo boyutu (mm)',
-                          '${settings['receiptLogoMm'] ?? 18}',
-                        ),
-                        (
-                          'Sol / sağ boşluk (mm)',
-                          '${settings['receiptSidePaddingMm'] ?? 3}',
-                        ),
-                      ],
-                      validate: (v) {
-                        final values = v
-                            .map((x) => double.tryParse(x.replaceAll(',', '.')))
-                            .toList();
-                        if (values.any((x) => x == null || !x.isFinite))
-                          return 'Sayısal ölçüler gerekli';
-                        final p = values.cast<double>();
-                        try {
-                          ReceiptDimensions({
-                            'paperWidthMm': p[0],
-                            'printableWidthMm': p[1],
-                            'receiptMarginMm': p[2],
-                            'receiptOffsetMm': p[3],
-                            'receiptLogoMm': p[4],
-                            'receiptSidePaddingMm': p[5],
-                          });
-                        } on FormatException catch (e) {
-                          return e.message;
-                        }
-                        if (settings['receiptTransport'] == 'escpos' &&
-                            p[3] != 0)
-                          return 'ESC/POS için yatay kaydırma 0 olmalı';
-
-                        if (p[0] < 40 ||
-                            p[0] > 80 ||
-                            p[1] < 30 ||
-                            p[1] > 48 ||
-                            p[1] > p[0] ||
-                            p[2] < 2 ||
-                            p[2] > 10 ||
-                            p[3].abs() > 10 ||
-                            p[4] < 10 ||
-                            p[4] > 25 ||
-                            p[5] < 0 ||
-                            p[5] > 8)
-                          return 'Ölçüler: kağıt 40–80, baskı 30–48, boşluk 2–10, kaydırma ±10, logo 10–25, sol/sağ 0–8 mm';
-                        return null;
-                      },
-                    );
-                    if (v != null)
-                      widget.edit((s) {
-                        final cfg = s['settings'] as Map;
-                        for (var i = 0; i < 6; i++)
-                          cfg[[
-                            'paperWidthMm',
-                            'printableWidthMm',
-                            'receiptMarginMm',
-                            'receiptOffsetMm',
-                            'receiptLogoMm',
-                            'receiptSidePaddingMm',
-                          ][i]] = double.parse(
-                            v[i].replaceAll(',', '.'),
-                          );
-                        cfg['receiptScale'] = 'actual';
-                      });
-                  },
-                ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Hizalama Testi Yazdır'),
-                  onPressed: () async {
-                    try {
-                      await windowsPrint(
-                        'HİZALAMA TESTİ\nSol |--------------------| Sağ\nOrtalanmış baskı alanı\nKağıt: ${settings['paperWidthMm'] ?? 57} mm\nBu bir sipariş değildir.',
-                        '${settings['printerName'] ?? 'XP-237B'}',
-                        settings: settings,
-                      );
-                      if (context.mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Test yazıcı kuyruğuna gönderildi'),
-                          ),
-                        );
-                    } catch (e) {
-                      if (context.mounted)
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text('$e')));
-                    }
-                  },
-                ),
-                for (final j in asMaps(widget.state['printJobs']).where(
-                  (j) =>
-                      j['kind'] == 'paymentReceipt' &&
-                      j['state'] == 'Kontrol gerekli',
-                ))
-                  ListTile(
-                    title: const Text('Fiş çıktısını kontrol edin'),
-                    subtitle: Text('${j['error']}'),
-                    trailing: TextButton(
-                      child: const Text('Kontrol Ettim · Yeniden Dene'),
-                      onPressed: () async {
-                        if (await confirmAction(
-                          context,
-                          'Tekrar yazdır?',
-                          'Aynı çıktı iki kez basılabilir. Önce yazıcıyı kontrol edin.',
-                        ))
-                          widget.edit((s) {
-                            final job = (s['printJobs'] as List)
-                                .cast<Map>()
-                                .firstWhere(
-                                  (x) =>
-                                      x['receiptRequestId'] ==
-                                      j['receiptRequestId'],
-                                );
-                            if (job['state'] != 'Kontrol gerekli')
-                              throw const FormatException('Durum değişti');
-                            job['state'] = 'Bekliyor';
-                          });
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          const SizedBox(height: 4),
-          const ListTile(
-            leading: Icon(Icons.receipt_long_outlined),
-            title: Text('Trendyol Go sipariş fişi'),
-            subtitle: Text('Sipariş kabul edildiğinde (POS, telefon, Trendyol paneli veya otomatik kabul) Masa / Gel-Al fişiyle aynı yazıcıdan ve aynı formatta bir kez otomatik yazdırılır.'),
-          ),
-        ],
-        if (tab == 'Güvenlik' && widget.accountsPanel != null)
-          section(
-            'Kullanıcılar & Yetkiler',
-            'Bireysel hesaplar, kişiye özel yetkiler, güvenilen cihazlar ve sahip için iki adımlı doğrulama.',
-            [widget.accountsPanel!],
-          ),
-        if (tab == 'Güvenlik')
-          section(
-            'Güvenlik ve erişim',
-            'Genel öneriler.',
-            [
-              const ListTile(
-                leading: Icon(Icons.admin_panel_settings_outlined),
-                title: Text('Yönetici bilgisayarını koruyun'),
-                subtitle: Text('Windows oturumunu yetkisiz kişilerden koruyun. Kullanıcı hesapları ve yedekler bu bilgisayardadır.'),
-              ),
-              const Divider(),
-              const ListTile(
-                leading: Icon(Icons.people_outline),
-                title: Text('Personel erişimi'),
-                subtitle: Text('“Bireysel giriş zorunlu” kapalıyken ad seçimi kimlik doğrulama değildir. Çalışan ağını misafir Wi-Fi ağından ayırın.'),
-              ),
-              const Divider(),
-              const ListTile(
-                leading: Icon(Icons.key_off_outlined),
-                title: Text('API bilgileri'),
-                subtitle: Text('Entegrasyon anahtarlarını sadece yetkili yönetici cihazında saklayın; ekran görüntülerinde veya GitHub üzerinde paylaşmayın.'),
-              ),
-              const Divider(),
-              const ListTile(
-                leading: Icon(Icons.backup_outlined),
-                title: Text('Veri yedekleri'),
-                subtitle: Text('Yedekleme sekmesinden şifreli yedek alın, doğrulayın ve gerekirse geri yükleyin.'),
-              ),
-            ],
-          ),
-        if (tab == 'Bulut' && widget.cloudPanel != null)
-          section(
-            'Durum ve ilk senkronizasyon',
-            'İlk senkronizasyon ve bulut durumu · yalnızca bu Windows bilgisayarda.',
-            [widget.cloudPanel!],
-          ),
-        if (tab == 'Yedekleme')
-          section(
-            'Yedekleme ve Geri Yükleme',
-            'Şifreli yedek (AES-256) · kurtarma anahtarı sizde · hiçbir yedek otomatik silinmez.',
-            [
-              if (widget.backupPanel != null) widget.backupPanel!
-              else const Text('Yedekleme bu ekranda kullanılamıyor.'),
-              ExpansionTile(
-                title: const Text('Veritabanı konumu'),
-                children: [SelectableText(widget.store.filePath)],
-              ),
-            ],
-          ),
-    ];
-    return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 980;
-      final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(_label(tab), style: const TextStyle(color: NohutBrand.green,
-          fontSize: 21, fontWeight: FontWeight.w800, fontFamily: NohutBrand.headingFont)),
-        const SizedBox(height: 4),
-        Text(_pages.firstWhere((p) => p.id == tab).about,
-          style: const TextStyle(color: NohutBrand.muted, fontSize: 12.5)),
-        const SizedBox(height: 14),
-      ]);
-      if (!wide) {
+    final pages = _pages;
+    final page = pages.firstWhere((p) => p.id == tab, orElse: () => pages.first);
+    final content = switch (page.id) {
+      'Yazıcı' => <Widget>[ReceiptSettings(state: widget.state, edit: widget.edit)],
+      'Bildirimler' => _notifications(),
+      'Entegrasyonlar' => _connections(),
+      'Güvenlik' => <Widget>[
+        widget.pinPanel!,
+        _sheet('Personel hesapları', [
+          LedgerLine(label: 'Kullanıcı adları, telefon PIN’leri ve yetkiler', rule: false,
+            note: 'Personel bölümünde, herkesin kendi sayfasında.',
+            trailing: TextButton(key: const ValueKey('settings-open-staff'),
+              onPressed: () => widget.onOpen?.call('staff'), child: const Text('Personel’i Aç'))),
+        ]),
+      ],
+      'Bulut' => <Widget>[widget.cloudPanel!],
+      'Yedekleme' => <Widget>[
+        _sheet('Yedekleme ve Geri Yükleme', [
+          const SizedBox(height: 14),
+          widget.backupPanel ?? const Text('Yedekleme bu ekranda kullanılamıyor.'),
+          ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Veritabanı konumu'),
+            children: [SelectableText(widget.store.filePath)]),
+        ], subtitle: 'Yedekler şifrelidir; kurtarma anahtarı sizdedir. Hiçbir yedek kendiliğinden silinmez.'),
+      ],
+      _ => <Widget>[_statusPage()],
+    };
+    return LayoutBuilder(builder: (context, box) {
+      final body = Column(key: ValueKey('settings-page-${page.id}'),
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: content);
+      if (box.maxWidth < 900) {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _searchField(),
-          const SizedBox(height: 10),
-          _compactNav(),
-          const SizedBox(height: 16),
-          header,
-          ...content,
-        ]);
+          _searchField(), const SizedBox(height: 10), _compactNav(page.id), const SizedBox(height: 16), body]);
       }
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 248, child: _sideNav()),
-        const SizedBox(width: 22),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [header, ...content])),
+        SizedBox(width: 236, child: _sideNav(page.id)),
+        const SizedBox(width: 26),
+        Expanded(child: body),
       ]);
     });
   }
 
-  // Q2 Ayarlar information architecture: only real, working settings are
-  // listed (no placeholders for features this version does not have).
-  // Cloud sync and backup administration stay on Windows only.
-  List<_SettingsPage> get _pages => [
-    const _SettingsPage('Genel', 'Genel Bakış', '', Icons.space_dashboard_outlined,
-      'Bölümlere hızlı geçiş ve bağlantı durumu.', 'özet durum bağlantı'),
-    if (widget.staffPanel != null)
-      const _SettingsPage('Personel', 'Personel', 'İşletme', Icons.badge_outlined,
-        'Personel profilleri, ücretler ve bordro seçimi.', 'çalışan ücret maaş bordro saatlik'),
-    const _SettingsPage('Güvenlik', 'Kullanıcılar & Güvenlik', 'İşletme', Icons.admin_panel_settings_outlined,
-      'Hesaplar, roller, yetkiler, bağlı cihazlar ve oturumlar.', 'kullanıcı hesap rol yetki şifre pin cihaz oturum giriş'),
-    if (widget.wifiPanel != null)
-      const _SettingsPage('Bağlantı', 'Telefon Bağlantısı', 'İşletme', Icons.phonelink_setup_outlined,
-        'Personel ve Yönetici telefonlarının yerel ağdan bağlanması.', 'wifi ağ qr telefon lan eşleştir'),
-    const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'Operasyon', Icons.print_outlined,
-      'Fiş yazıcısı, kağıt, mod ve test baskısı.', 'xp-237b kağıt fiş logo hizalama esc/pos'),
-    const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'Operasyon', Icons.notifications_active_outlined,
-      'Sipariş sesleri ve bildirim geçmişi.', 'ses alarm uyarı bildirim'),
-    const _SettingsPage('Entegrasyonlar', 'Entegrasyonlar', 'Operasyon', Icons.hub_outlined,
-      'Trendyol Go, Yemeksepeti, Migros ve Google bağlantı durumu.', 'trendyol yemeksepeti migros google api'),
-    if (widget.cloudPanel != null)
-      const _SettingsPage('Bulut', 'Bulut & Senkronizasyon', 'Sistem', Icons.cloud_sync_outlined,
-        'İlk senkronizasyon: yedek, anlık görüntü ve gönderim (yalnızca Windows).', 'bulut senkronizasyon supabase ilk eşitleme'),
-    const _SettingsPage('Yedekleme', 'Yedekleme & Geri Yükleme', 'Sistem', Icons.backup_outlined,
-      'Şifreli yedek, doğrulama ve geri yükleme (yalnızca Windows).', 'yedek geri yükle veritabanı şifreli'),
-  ];
-
-  String _label(String id) => _pages.firstWhere((p) => p.id == id, orElse: () => _pages.first).label;
-
   Widget _searchField() => TextField(
     key: const ValueKey('settings-search'),
-    decoration: const InputDecoration(isDense: true, hintText: 'Ayarlarda ara',
-      prefixIcon: Icon(Icons.search, size: 20)),
+    decoration: const InputDecoration(isDense: true, hintText: 'Ayarlarda ara', prefixIcon: Icon(Icons.search, size: 20)),
     onChanged: (v) => setState(() => navSearch = v),
+    // Enter opens the first match.
+    onSubmitted: (_) { if (navSearch.trim().isNotEmpty && _filtered.isNotEmpty) _go(_filtered.first.id); },
   );
 
-  String navSearch = '';
-
-  Widget _navTile(_SettingsPage p) {
-    final selected = tab == p.id;
-    return Padding(padding: const EdgeInsets.symmetric(vertical: 1.5), child: Material(
-      color: selected ? NohutBrand.green : Colors.transparent,
-      borderRadius: BorderRadius.circular(11),
-      child: InkWell(
-        key: ValueKey('settings-nav-${p.id}'),
-        borderRadius: BorderRadius.circular(11),
-        onTap: () => setState(() => tab = p.id),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
-          Icon(p.icon, size: 19, color: selected ? Colors.white : NohutBrand.green),
-          const SizedBox(width: 11),
-          Expanded(child: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13.5, fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected ? Colors.white : NohutBrand.ink))),
-        ])),
-      )));
-  }
+  /// Turkish letters are matched with and without their marks.
+  static String _plain(String s) => s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase()
+      .replaceAll('ı', 'i').replaceAll('ş', 's').replaceAll('ğ', 'g').replaceAll('ü', 'u')
+      .replaceAll('ö', 'o').replaceAll('ç', 'c');
 
   List<_SettingsPage> get _filtered {
-    final q = navSearch.trim().toLowerCase();
-    if (q.isEmpty) return _pages;
-    return _pages.where((p) => '${p.label} ${p.about} ${p.keywords}'.toLowerCase().contains(q)).toList();
+    final q = _plain(navSearch.trim());
+    return q.isEmpty ? _pages : _pages.where((p) => _plain('${p.label} ${p.keywords}').contains(q)).toList();
   }
 
-  Widget _sideNav() {
+  Widget _sideNav(String open) {
     final pages = _filtered;
-    final groups = <String>[];
-    for (final p in pages) {
-      if (!groups.contains(p.group)) groups.add(p.group);
-    }
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: NohutBrand.card, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xffE1E7E3))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _searchField(),
-        const SizedBox(height: 8),
-        if (pages.isEmpty) const Padding(padding: EdgeInsets.all(8),
-          child: Text('Eşleşen ayar yok.', style: TextStyle(color: NohutBrand.muted, fontSize: 12.5))),
-        for (final g in groups) ...[
-          if (g.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 12, 8, 4), child: Text(g.toUpperCase(),
-            style: const TextStyle(color: NohutBrand.muted, fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800))),
-          for (final p in pages.where((p) => p.group == g)) _navTile(p),
-        ],
-      ]),
-    );
+    final groups = {for (final p in pages) p.group};
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _searchField(),
+      const SizedBox(height: 10),
+      if (pages.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Eşleşen ayar yok.', style: Ledger.small)),
+      for (final g in groups) ...[
+        if (g.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 18, 8, 6),
+          child: Text(g, style: Ledger.caps)),
+        for (final p in pages.where((p) => p.group == g))
+          InkWell(key: ValueKey('settings-nav-${p.id}'), onTap: () => _go(p.id), child: Container(
+            padding: const EdgeInsets.fromLTRB(11, 11, 8, 11),
+            decoration: BoxDecoration(color: open == p.id ? Colors.white : null,
+              border: Border(left: BorderSide(width: 3,
+                color: open == p.id ? NohutBrand.green : Colors.transparent))),
+            child: Row(children: [
+              Icon(p.icon, size: 19, color: open == p.id ? NohutBrand.green : Ledger.muted),
+              const SizedBox(width: 11),
+              Expanded(child: Text(p.label, style: TextStyle(fontSize: 14, color: Ledger.ink,
+                fontWeight: open == p.id ? FontWeight.w800 : FontWeight.w500))),
+            ]))),
+      ],
+    ]);
   }
 
-  Widget _compactNav() => Wrap(spacing: 8, runSpacing: 8, children: [
+  Widget _compactNav(String open) => Wrap(spacing: 8, runSpacing: 8, children: [
     for (final p in _filtered)
-      ChoiceChip(
-        avatar: Icon(p.icon, size: 17, color: tab == p.id ? Colors.white : NohutBrand.green),
-        label: Text(p.label),
-        selected: tab == p.id,
-        onSelected: (_) => setState(() => tab = p.id),
-      ),
+      ChoiceChip(key: ValueKey('settings-nav-${p.id}'), label: Text(p.label), selected: open == p.id,
+        onSelected: (_) => _go(p.id)),
   ]);
 }
 
 class _SettingsPage {
-  const _SettingsPage(this.id, this.label, this.group, this.icon, this.about, this.keywords);
-  final String id, label, group, about, keywords;
+  const _SettingsPage(this.id, this.label, this.group, this.icon, this.keywords);
+  final String id, label, group, keywords;
   final IconData icon;
 }

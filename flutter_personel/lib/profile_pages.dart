@@ -53,6 +53,22 @@ class StaffPhoto extends StatelessWidget {
   }
 }
 
+/// The signed-in person's own photo (or first letter) in a header.
+class MyPhoto extends StatelessWidget {
+  const MyPhoto({super.key, required this.link, required this.name, this.radius = 18});
+  /// Null on the restaurant Wi-Fi: the first letter.
+  final CloudLink? link;
+  final String name;
+  final double radius;
+  @override
+  Widget build(BuildContext context) {
+    final l = link;
+    if (l == null) return StaffPhoto(url: null, name: name, radius: radius);
+    return ValueListenableBuilder(valueListenable: l.card,
+        builder: (_, _, _) => StaffPhoto(url: l.photo, name: l.shownName.isEmpty ? name : l.shownName, radius: radius));
+  }
+}
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.link, required this.name});
   final CloudLink link;

@@ -29,6 +29,17 @@ void main() {
     await loadNohutFonts();
   });
 
+  test('cloud orders become weekday × hour counts; cancelled ones do not count', () {
+    final d = cloudDemand([
+      {'day': '2026-12-21', 'time': '19:20', 'cancelled': false}, {'day': '2026-12-21', 'time': '19:55', 'cancelled': false},
+      {'day': '2026-12-20', 'time': '00:05', 'cancelled': false}, {'day': '2026-12-20', 'time': '12:00', 'cancelled': true},
+      {'day': '2026-12-20', 'time': null}], 'week', '2026-12-20', '2026-12-21');
+    expect((d['orders'], d['busiestWeekday']), (3, 0));
+    expect(d['peak'], {'weekday': 0, 'hour': 19, 'orders': 2});
+    expect((d['heatmap'] as List)[6][0], 1);
+    expect(cloudDemand([], 'week', 'a', 'b')['peak'], isNull);
+  });
+
   for (final (label, size, mode) in [
     ('phone', const Size(412, 915), Brightness.light),
     ('phone-dark', const Size(412, 915), Brightness.dark),

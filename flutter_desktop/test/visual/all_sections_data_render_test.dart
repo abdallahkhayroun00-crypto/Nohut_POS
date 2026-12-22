@@ -17,7 +17,7 @@ const all = <(String, String)>[
   ('genel', 'Genel Bakış'), ('masalar', 'Masalar & Siparişler'), ('rezervasyon', 'Rezervasyonlar'),
   ('online', 'Online Siparişler'), ('platform', 'Platform Yönetimi'), ('geri-bildirim', 'Geri Bildirimler'),
   ('google', 'Google İşletme Profili'), ('qr-menu', 'QR Menü Yönetimi'), ('acik-hesap', 'Açık Hesaplar'),
-  ('raporlar', 'Raporlar'), ('finans', 'Finans'), ('market', 'Market Fiyat Takibi'), ('ayarlar', 'Ayarlar'),
+  ('finans', 'Finans & Raporlar'), ('personel', 'Personel'), ('market', 'Market Fiyat Takibi'), ('ayarlar', 'Ayarlar'),
 ];
 
 void main() {

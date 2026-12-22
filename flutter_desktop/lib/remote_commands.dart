@@ -30,7 +30,7 @@ import 'package:crypto/crypto.dart' as hash;
 
 import 'finance_sync_server.dart' show FinanceSyncServer, FinanceVersionConflict;
 import 'operations.dart' show renameEmployee;
-import 'payroll.dart' show PayrollConflict, isPayrollEligible, payrollStatus, recordPayrollPayment;
+import 'payroll.dart' show PayrollConflict, isPayrollEligible, payrollStatus, recordPayrollPayment, payrollPaymentRow, reversePayrollPayment;
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
@@ -294,11 +294,13 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
 
 /// Cloud snapshots currently have revision 0 (not a Windows database revision).
 /// Rebase only new/add order commands with explicit table target and server-
-/// checked product prices; never rebase payment or destructive commands.
+/// checked product prices (or a typed product with its own price, "Özel
+/// ürün"); never rebase payment or destructive commands.
 Map<String, dynamic> _cloudOrderRevision(PosStore store, Map<String, dynamic> body) {
   if (body['expectedRevision'] != 0) return body;
   final lines = body['lines'];
-  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map || l['expectedPriceCents'] is! int || l['customItem'] == true)) return body;
+  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map ||
+      (l['customItem'] == true ? l['price'] is! num : l['expectedPriceCents'] is! int))) return body;
   if (body['source'] == 'Masa' && (!body.containsKey('expectedTableOrderId') || body['expectedTableOrderId'] != body['orderId'])) return body;
   if (body['source'] != 'Masa' && body['source'] != 'Gel-Al') return body;
   return {...body, 'expectedRevision': store.read().revision};
@@ -329,15 +331,32 @@ Map<String, dynamic> _cloudActionRevision(PosStore store, String type, Map<Strin
   return {...body, 'expectedRevision': current.revision};
 }
 
+/// Also read by the cloud (nohut_private.staff_payments): keep the text.
+const _ownReport = ' (kendi bildirimi)';
+
 /// "Parayı aldım" (owner 2026-12-22): a payroll payment the employee reports
 /// for their own week. The person is the signed-in one, never a field.
 Json _payReceived(PosStore store, Json body, Json employee, DateTime? now) => store.command('${body['requestId']}', body, (s) {
-  const keys = {'weekStart', 'paidOn', 'method', 'kind', 'amountCents', 'note', 'expectedPaidCents', 'requestId', 'staffId'};
+  const keys = {'weekStart', 'paidOn', 'method', 'kind', 'amountCents', 'note', 'expectedPaidCents',
+    'replaces', 'void', 'requestId', 'staffId'};
   final method = body['method'], amount = body['amountCents'], id = employee['id'] as int;
   if (body.keys.any((k) => !keys.contains(k)) || amount is! int || !const {'Nakit', 'Havale/EFT'}.contains(method)) {
     throw const FormatException('Ödeme bilgisi geçersiz');
   }
   if (!isPayrollEligible(employee)) throw const FormatException('Haftalık maaş bordrosuna dahil değilsiniz.');
+  final by = '${employee['name']}$_ownReport';
+  // A correction of the person's own earlier report: the old row is reversed
+  // (kept in the history), then the new one is written, unless it is deleted.
+  if (body['replaces'] != null) {
+    final old = payrollPaymentRow(s, 'pp_${body['replaces']}');
+    if (old == null || old['employeeId'] != id || !'${old['createdBy']}'.endsWith(_ownReport)) {
+      throw const FormatException('Düzeltilecek kaydınız bulunamadı.');
+    }
+    reversePayrollPayment(s, {'id': old['id'], 'reason': body['void'] == true ? 'Personel kaydını sildi' : 'Personel düzeltti'}, by: by, now: now);
+    if (body['void'] == true) return {'ok': true};
+  } else if (body['void'] != null) {
+    throw const FormatException('Ödeme bilgisi geçersiz');
+  }
   if (body['expectedPaidCents'] != null &&
       payrollStatus(s, id, '${body['weekStart']}', today: '9999-12-31')['paidCents'] != body['expectedPaidCents']) {
     throw const PayrollConflict('Bu haftaya başka bir ödeme zaten yazıldı. Yenileyip kontrol edin.');
@@ -345,7 +364,7 @@ Json _payReceived(PosStore store, Json body, Json employee, DateTime? now) => st
   recordPayrollPayment(s, {
     'employeeId': id, 'weekStart': body['weekStart'], 'paidOn': body['paidOn'], 'method': method, 'kind': body['kind'],
     method == 'Nakit' ? 'cashCents' : 'bankCents': amount, 'note': body['note'], 'requestId': body['requestId'],
-  }, by: '${employee['name']} (kendi bildirimi)', now: now);
+  }, by: by, now: now);
   return {'ok': true};
 });
 

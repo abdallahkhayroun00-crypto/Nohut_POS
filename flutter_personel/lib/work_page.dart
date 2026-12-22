@@ -215,15 +215,15 @@ class _WorkPageState extends State<WorkPage> {
       length: 3,
       initialIndex: widget.initialTab,
       child: Builder(builder: (context) => Scaffold(
-        floatingActionButton: data == null ? null : AnimatedBuilder(
+        // Its own bar, not a floating button: that one covered "Haftalık
+        // Mesailerimi Gönder" (owner 2026-12-22).
+        bottomNavigationBar: data == null ? null : AnimatedBuilder(
           animation: DefaultTabController.of(context),
           builder: (context, _) => switch (DefaultTabController.of(context).index) {
-            0 => FloatingActionButton.extended(heroTag: 'add-work',
-                onPressed: () => WorkForm.open(context, this),
-                icon: const Icon(Icons.more_time), label: const Text('Mesai Ekle')),
-            1 when WorkFormat.addDays(weekStart!, 6).compareTo(today) >= 0 => FloatingActionButton.extended(
-                heroTag: 'add-plan', onPressed: () => PlanForm.open(context, this),
-                icon: const Icon(Icons.edit_calendar_outlined), label: const Text('Vardiya Ekle')),
+            0 => _AddBar(key: const ValueKey('add-work'), icon: Icons.more_time, label: 'Mesai Ekle',
+                onPressed: () => WorkForm.open(context, this)),
+            1 when WorkFormat.addDays(weekStart!, 6).compareTo(today) >= 0 => _AddBar(key: const ValueKey('add-plan'),
+                icon: Icons.edit_calendar_outlined, label: 'Vardiya Ekle', onPressed: () => PlanForm.open(context, this)),
             _ => const SizedBox.shrink(),
           }),
         appBar: AppBar(
@@ -258,6 +258,18 @@ class _WorkPageState extends State<WorkPage> {
       )),
     );
   }
+}
+
+class _AddBar extends StatelessWidget {
+  const _AddBar({super.key, required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(color: context.nohut.card, border: Border(top: BorderSide(color: context.nohut.outline))),
+    child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: SizedBox(height: 50,
+      child: FilledButton.tonalIcon(onPressed: onPressed, icon: Icon(icon), label: Text(label))))));
 }
 
 class _ErrorState extends StatelessWidget {
@@ -338,7 +350,7 @@ class _MesaiTab extends StatelessWidget {
     final days = [for (var i = 0; i < 7; i++) WorkFormat.addDays('${w['weekStart']}', i)];
     return RefreshIndicator(
       onRefresh: state._load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 20), children: [
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           _StatusChip(status),
           if (st['submittedAt'] != null)
@@ -644,7 +656,7 @@ class _VardiyaTab extends StatelessWidget {
         : '${p['start']}–${p['end']}${p['endsNextDay'] == true ? ' (+1)' : ''}';
     return RefreshIndicator(
       onRefresh: state._load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 20), children: [
         NohutSection('Vardiyalarım', action: canPlan ? TextButton.icon(icon: const Icon(Icons.copy_all_outlined),
             label: const Text('Geçen haftayı kopyala'), onPressed: () => _copy(context)) : null),
         ...failedWrites(context, w, plans: true),

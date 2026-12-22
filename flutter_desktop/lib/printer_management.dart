@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'brand.dart';
+import 'ledger_ui.dart';
 import 'operations_ui.dart';
 import 'pos_logic.dart';
 import 'receipt_printer.dart';
@@ -85,7 +85,8 @@ class _PrinterManagementPanelState extends State<PrinterManagementPanel>{
     setState(()=>busy=true);
     try{
       await windowsPrint('NOHUT FALAFEL · TEST FİŞİ\n'
-        'Türkçe: ğ ı İ ş ç ö ü\nSOL |-------------| SAĞ\n'
+        'Türkçe: ğ ı İ ş ç ö ü\nSOL |--------------------| SAĞ\n'
+        'Kağıt: ${(widget.state['settings'] as Map?)?['paperWidthMm'] ?? 57} mm\n'
         'Bu bir sipariş değildir.',
         printer,settings:widget.state['settings'] as Map?);
       if(mounted)setState(()=>message='Test kuyruğa gönderildi; gerçek çıktıyı kontrol edin.');
@@ -106,55 +107,46 @@ class _PrinterManagementPanelState extends State<PrinterManagementPanel>{
           child:Text(p.name+(p.isDefault?' · Windows varsayılanı':'')+
             (p.offline?' · Çevrimdışı':''),overflow:TextOverflow.ellipsis)),
     ];
-    return Card(child:Padding(padding:const EdgeInsets.all(18),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Yazıcı Yönetimi · Windows',
-          style:Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height:8),
-        const Text('Tüm fişler (Masa, Gel-Al ve Trendyol Go sipariş fişi, '
-          'hesap özeti) bu yazıcıdan çıkar. '
-          'Spooler durumu kağıdın gerçekten çıktığını garanti etmez.'),
-        const SizedBox(height:10),
-        if(busy)const LinearProgressIndicator(),
-        Text(message),
-        const SizedBox(height:12),
-        DropdownButtonFormField<String>(
-          key:ValueKey('printer-main-'+mainPrinter+'-'+printers.length.toString()),
-          initialValue:mainPrinter.isEmpty?null:mainPrinter,
-          isExpanded:true,hint:const Text('Yazıcı seçin'),
-          decoration:const InputDecoration(labelText:'Fiş Yazıcısı'),
-          items:entries(mainPrinter),
-          onChanged:busy?null:(v){if(v!=null)_select('printerName',v);},
-        ),
-        const SizedBox(height:10),
-        for(final p in printers)
-          if(p.name==mainPrinter)
-            ListTile(dense:true,
-              title:Text(p.name),
-              subtitle:Text('Sürücü: '+p.driver+' · Port: '+p.port+
-                (p.offline?' · Çevrimdışı':' · Windows listesinde')+
-                ' · Kod: '+p.status),
-              leading:Icon(Icons.print_outlined,
-                color:p.offline?Colors.orange:NohutBrand.green)),
-        Wrap(spacing:8,runSpacing:8,children:[
-          OutlinedButton.icon(onPressed:busy?null:_refresh,
-            icon:const Icon(Icons.refresh),label:const Text('Yazıcıları Yenile')),
-          OutlinedButton.icon(
-            onPressed:busy?null:()async{
-              if(Platform.isWindows){
-                await Process.start('explorer.exe',['ms-settings:printers']);
-              }
-            },
-            icon:const Icon(Icons.settings_outlined),
-            label:const Text('Windows Yazıcı Özellikleri')),
-          FilledButton.icon(onPressed:busy?null:()=>_test(mainPrinter),
-            icon:const Icon(Icons.receipt_outlined),
-            label:const Text('Test Fişi')),
-        ]),
-        const SizedBox(height:8),
-        const Text('Kağıt, ESC/POS, logo, hizalama ve yazdırma geçmişi '
-          'aşağıdaki Gelişmiş Ayarlar bölümünde kalır.',
-          style:TextStyle(fontSize:12)),
-      ])));
+    final chosen=printers.where((p)=>p.name==mainPrinter).firstOrNull;
+    final missing=printers.isNotEmpty&&mainPrinter.isNotEmpty&&chosen==null;
+    return LedgerSheet(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      LedgerHead(title:'Fiş yazıcısı',size:19,
+        subtitle:'Masa, Gel-Al ve Trendyol Go fişleri bu yazıcıdan çıkar.',
+        trailing:FilledButton.icon(key:const ValueKey('printer-test'),
+          onPressed:busy?null:()=>_test(mainPrinter),
+          icon:const Icon(Icons.receipt_outlined,size:18),label:const Text('Test Fişi'))),
+      const SizedBox(height:14),
+      if(busy)const Padding(padding:EdgeInsets.only(bottom:10),child:LinearProgressIndicator()),
+      DropdownButtonFormField<String>(
+        key:ValueKey('printer-main-'+mainPrinter+'-'+printers.length.toString()),
+        initialValue:mainPrinter.isEmpty?null:mainPrinter,
+        isExpanded:true,hint:const Text('Yazıcı seçin'),
+        decoration:const InputDecoration(labelText:'Yazıcı'),
+        items:entries(mainPrinter),
+        onChanged:busy?null:(v){if(v!=null)_select('printerName',v);},
+      ),
+      const SizedBox(height:10),
+      Text(missing?'Seçili yazıcı bu bilgisayarda bulunamadı. Kabloyu kontrol edin veya başka yazıcı seçin.'
+          :chosen==null?message
+          :(chosen.offline?'Çevrimdışı':'Windows listesinde')+' · Sürücü: '+chosen.driver+' · Port: '+chosen.port,
+        style:Ledger.small.copyWith(color:missing||chosen?.offline==true?Ledger.debit:null)),
+      if(chosen!=null&&message.startsWith('Test'))Padding(padding:const EdgeInsets.only(top:4),
+        child:Text(message,style:Ledger.small)),
+      const SizedBox(height:8),
+      Wrap(spacing:8,runSpacing:8,children:[
+        TextButton.icon(onPressed:busy?null:_refresh,
+          icon:const Icon(Icons.refresh,size:18),label:const Text('Yazıcıları Yenile')),
+        TextButton.icon(
+          onPressed:busy?null:()async{
+            if(Platform.isWindows){
+              await Process.start('explorer.exe',['ms-settings:printers']);
+            }else{
+              setState(()=>message='Windows ayarları yalnızca Windows’ta açılır.');
+            }
+          },
+          icon:const Icon(Icons.open_in_new,size:18),
+          label:const Text('Windows Yazıcı Ayarları')),
+      ]),
+    ]));
   }
 }

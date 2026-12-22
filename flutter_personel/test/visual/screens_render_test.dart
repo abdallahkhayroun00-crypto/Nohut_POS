@@ -190,7 +190,7 @@ void main() {
             await t.tap(find.byKey(const ValueKey('owner-nav-settings')));
             await t.pumpAndSettle();
           });
-      expect(find.text('Windows’ta yönetilenler'), findsOneWidget);
+      expect(find.text('Windows’ta yönetilenler'), findsNothing);
       await t.scrollUntilVisible(find.byKey(const ValueKey('settings-forget')), 200, scrollable: find.byType(Scrollable).first);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());

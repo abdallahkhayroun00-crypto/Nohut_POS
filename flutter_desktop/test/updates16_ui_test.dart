@@ -19,7 +19,8 @@ void main() {
       await helpers.click(t, 'Ödeme Bekleyen');
       expect(find.text('Kasayı Aç'), findsNothing);
       expect(find.text('Kasayı Kapat'), findsNothing);
-      await helpers.click(t, 'Raporlar');
+      await helpers.click(t, 'Finans & Raporlar');
+      await helpers.click(t, 'Satış Raporu');
       for (final tab in [
         'Satışlar',
         'Ürünler',
@@ -50,8 +51,7 @@ void main() {
         'Yazıcı & Fiş',
         'Entegrasyonlar',
         'Yedekleme & Geri Yükleme',
-        'Kullanıcılar & Güvenlik',
-        'Genel Bakış',
+        'Durum',
       ]) {
         await helpers.click(t, tab);
         expect(t.takeException(), isNull);
@@ -59,7 +59,7 @@ void main() {
       expect(find.text('inPOS'), findsNothing);
       // Audio controls were intentionally consolidated under Bildirimler.
       await helpers.click(t, 'Bildirimler & Sesler');
-      expect(find.text('Yeni sipariş sesi'), findsOneWidget);
+      expect(find.text('Masa / Gel-Al siparişi'), findsOneWidget);
       // Settings search narrows the navigation to matching pages.
       final search = find.byKey(const ValueKey('settings-search'));
       if (search.evaluate().isNotEmpty) {

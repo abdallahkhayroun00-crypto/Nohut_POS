@@ -93,7 +93,7 @@ void main() {
     expect((cards['cards'] as List), hasLength(1));
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
     await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
-        .having((e) => e.message, 'message', contains('Wi-Fi'))));
+        .having((e) => e.message, 'message', contains('Bulut verisi'))));
   });
 
   test('an authenticated owner uses cloud even with a remembered LAN pairing', () async {

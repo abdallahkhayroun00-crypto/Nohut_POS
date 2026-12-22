@@ -21,6 +21,8 @@ class SyntheticCloud {
   final commands = <Map<String, dynamic>>[];
   final unknown = <String>{};
   final decided = <String, String>{};
+  final edits = <String, Map<String, dynamic>>{};
+  final cancelled = <String>[];
   final now = DateTime.now().toUtc();
   bool varim = true;
   final claims = <Map<String, dynamic>>[];
@@ -43,7 +45,9 @@ class SyntheticCloud {
         'totalCents': cents, 'paidCents': paid, 'dueCents': cents - paid,
         'batches': [{'id': 1, 'at': ago(minutes), 'staff': 'Test Personel', 'lines': [
           {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false},
-          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false}]}],
+          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false},
+          if (table == 3) {'key': 'l3', 'productId': -100007, 'name': 'Öğrenci Menüsü', 'qty': 1, 'price': 0, 'voided': false, 'note': '', 'removed': [],
+            'components': [{'name': 'Falafel Dürüm', 'removed': ['Nane'], 'note': 'Acısız'}, {'name': 'Ayran', 'removed': [], 'note': ''}]}]}],
         'guestChecks': [],
       };
 
@@ -62,7 +66,7 @@ class SyntheticCloud {
 
   Map<String, dynamic> get staffState => {
         'floorPlan': {}, 'platformWritable': {}, 'staffNotices': [],
-        'employees': [{'id': 3, 'name': 'Test Personel', 'active': true}, {'id': 4, 'name': 'İkinci Personel', 'active': true}],
+        'employees': [{'id': 3, 'localId': 3, 'name': 'Test Personel', 'active': true}, {'id': 4, 'localId': 4, 'name': 'İkinci Personel', 'active': true}],
         'localMenu': [
           {'id': 1, 'name': 'Falafel Dürüm', 'category': 'Dürümler', 'price': 140.0, 'active': true, 'soldOut': false},
           {'id': 2, 'name': 'Ayran', 'category': 'İçecekler', 'price': 40.0, 'active': true, 'soldOut': false},
@@ -127,13 +131,21 @@ class SyntheticCloud {
         final base = [_claim('22222222-2222-4222-8222-222222222201', 'masraf', 34500, 'Domates ve limon', place: 'Pazar'),
           _claim('22222222-2222-4222-8222-222222222202', 'avans', 100000, 'Avans'),
           _claim('22222222-2222-4222-8222-222222222203', 'avans', 50000, 'Avans', state: 'paid', method: 'Havale/EFT')];
-        final mine = [for (final c in [...claims, ...base]) decided[c['id']] == null ? c : {...c, 'state': decided[c['id']]}];
-        return {'status': 'ok', 'linked': true, 'manage': boss, 'today': day(), 'claims': mine, 'team': boss ? mine : null,
-          'payments': [{'kind': 'Ödeme', 'method': 'Nakit', 'amountCents': 420000, 'paidOn': day(-7), 'weekStart': day(-_wd - 14), 'note': null}],
+        final mine = [for (final c in [...claims, ...base]) {...c, if (decided[c['id']] != null) 'state': decided[c['id']], ...?edits[c['id']]}];
+        final advances = [{'requestId': 'a1', 'employeeId': 3, 'name': 'Test Personel', 'kind': 'Avans', 'method': 'Nakit', 'amountCents': 100000,
+          'paidOn': day(-1), 'weekStart': day(-_wd), 'note': null}];
+        return {'status': 'ok', 'linked': true, 'manage': boss, 'canEdit': true, 'canReplace': true, 'today': day(), 'claims': mine, 'team': boss ? mine : null,
+          'teamPayments': boss ? advances : null, 'teamReceived': boss ? <Object>[] : null,
+          'payments': [...advances, {'kind': 'Ödeme', 'method': 'Nakit', 'amountCents': 420000, 'paidOn': day(-7), 'weekStart': day(-_wd - 14), 'note': null}],
           'received': [{'requestId': 'r1', 'kind': 'Ödeme', 'method': 'Havale/EFT', 'amountCents': 90000, 'paidOn': day(), 'weekStart': day(-_wd - 7), 'state': 'pending', 'message': null}]};
       case 'nohut_staff_claim_save':
         claims.add({..._claim('${b['p_id']}', '${b['p_kind']}', b['p_amount'] as int, '${b['p_what']}', place: b['p_place'] as String?), 'date': b['p_day']});
         return {'status': 'ok'};
+      case 'nohut_staff_claim_edit':
+        edits['${b['p_id']}'] = {'date': b['p_day'], 'amountCents': b['p_amount'], 'what': b['p_what'], 'place': b['p_place'],
+          if (b['p_state'] != null) 'state': b['p_state']};
+        return {'status': 'ok'};
+      case 'nohut_staff_received_cancel': cancelled.add('${b['p_request_id']}'); return {'status': 'ok'};
       case 'nohut_staff_claim_decide':
         if (decided.containsKey(b['p_id'])) return {'status': 'already_decided'};
         decided['${b['p_id']}'] = '${b['p_state']}';
@@ -168,7 +180,7 @@ class SyntheticCloud {
           'additions': 4, 'cancelled': 0, 'openOrders': 1, 'salesCents': 31000, 'averageCents': 10333, 'activeDays': 1, 'workedMinutes': 450, 'note': '',
           'online': {'orders': 5, 'cents': 142000, 'channels': [{'source': 'trendyol', 'orders': 4, 'cents': 121000}, {'source': 'yemeksepeti', 'orders': 1, 'cents': 21000}]}}};
       case 'nohut_notifications_list':
-        return {'status': 'ok', 'unreadCount': 1, 'syncMeta': {'stale': false}, 'items': [
+        return {'status': 'ok', 'unreadCount': 1, 'syncMeta': {'stale': false, 'syncedAt': ago(150)}, 'items': [
           {'id': 'n1', 'category': 'order.table', 'title': 'Yeni sipariş · Masa 3', 'body': 'Test Personel', 'createdAt': ago(25), 'read': false},
           {'id': 'n2', 'category': 'review', 'title': 'Yeni Yorum · Google', 'body': '5', 'createdAt': ago(300), 'read': true}]};
       case 'nohut_notification_mark_read': return {'status': 'ok', 'marked': 1};
@@ -210,7 +222,10 @@ class SyntheticCloud {
           'google_profile' => {'status': 'ok', 'canReply': true, 'updatedAt': ago(8), 'payload': {'profile': {'title': 'Örnek'}, 'averageRating': 4.7,
             'totalReviewCount': 128, 'reviews': [{'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Paket geç geldi.', 'createTime': ago(600)}]}},
           'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'popular': [3, 1, 2], 'products': [
-            {'id': -7, 'name': 'Öğrenci Menüsü', 'category': 'Kampanyalar', 'price': 180.0, 'active': true, 'soldOut': false}]}},
+            {'id': -100007, 'name': 'Öğrenci Menüsü', 'category': 'campaign', 'price': 180.0, 'active': true, 'description': {'tr': 'Falafel Dürüm + Ayran'},
+              'components': [{'slot': 0, 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 1, 'price': 140.0, 'description': {'tr': 'Falafel, humus, marul, domates, nane'}},
+                {'slot': 1, 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40.0}]}],
+            'descriptions': {'1': 'Falafel, humus, marul, domates, salatalık, nane, tarator sosu', '3': '4 falafel, 2 ıspanaklı sembusek, 3 sarma, babagannuş, humus'}}},
           'open_accounts' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'accounts': [
             {'name': 'Örnek Esnaf', 'dueCents': 18000, 'orders': [{'id': 42}]}]}},
           _ => {'status': 'empty'},

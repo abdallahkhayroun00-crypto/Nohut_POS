@@ -12,8 +12,10 @@ import 'style.dart';
 import 'tables_board.dart' show OpenOrderRow, boardDue;
 
 class OpenAccount {
-  const OpenAccount({required this.name, required this.orders, required this.posDueCents, required this.anyOrderId});
+  const OpenAccount({required this.name, required this.orders, required this.posDueCents, required this.anyOrderId, this.named = true});
   final String name;
+  /// False: Nohut POS has not reported the customer's name yet.
+  final bool named;
   /// Still open, oldest first.
   final List<Json> orders;
   /// The balance Nohut POS reported; the print command carries it.
@@ -33,6 +35,18 @@ List<OpenAccount> openAccountsOf(Json state) {
     if (name.isEmpty || orders.isEmpty) continue;
     result.add(OpenAccount(name: name, orders: orders, posDueCents: a['dueCents'] is int ? a['dueCents'] as int : 0,
         anyOrderId: orders.first['id'] as int));
+  }
+  // An older Nohut POS sends only which orders are of the same customer.
+  if (state['openAccountsReported'] == false) {
+    final byCustomer = <int, List<Json>>{};
+    for (final o in live.values) {
+      if (o['source'] == 'Gel-Al' && o['customerLocalId'] is int && boardDue(o) > 0) (byCustomer[o['customerLocalId'] as int] ??= []).add(o);
+    }
+    for (final orders in byCustomer.values) {
+      orders.sort((x, y) => '${x['createdAt']}'.compareTo('${y['createdAt']}'));
+      result.add(OpenAccount(name: 'Kayıtlı müşteri', orders: orders, named: false, anyOrderId: orders.first['id'] as int,
+          posDueCents: orders.fold(0, (n, o) => n + boardDue(o))));
+    }
   }
   return result..sort((a, b) => b.dueCents.compareTo(a.dueCents));
 }
@@ -66,7 +80,8 @@ class OpenAccountRow extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),
-            Text('$n sipariş · ${n > 1 ? 'ilki ' : ''}${_day(account.orders.first['createdAt'])}',
+            Text('$n sipariş · ${n > 1 ? 'ilki ' : ''}${_day(account.orders.first['createdAt'])}'
+                '${account.named ? '' : ' · adı Nohut POS açılınca gelir'}',
                 style: TextStyle(fontSize: 12.5, color: nc.muted)),
           ])),
           Text(money(account.dueCents), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: nc.ink)),
@@ -96,7 +111,9 @@ Future<void> showOpenAccount(BuildContext context, OpenAccount account, {
         Text(money(account.dueCents), key: const ValueKey('account-due'),
             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: nc.heading)),
         const SizedBox(height: 12),
-        FilledButton.icon(
+        if (!account.named) Text('Müşterinin adı, güncel Nohut POS bilgisayarda açılınca görünür.',
+            style: TextStyle(color: nc.muted, height: 1.35))
+        else FilledButton.icon(
           key: const ValueKey('account-print'),
           onPressed: () { Navigator.pop(ctx); onPrint(); },
           icon: const Icon(Icons.print_outlined),

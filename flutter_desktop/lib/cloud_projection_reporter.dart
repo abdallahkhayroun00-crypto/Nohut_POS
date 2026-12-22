@@ -134,7 +134,9 @@ class PhoneListsReporter {
   Future<void> push({required Json state, required int revision, required DateTime now,
       required Future<void> Function(String kind, Map<String, Object?> payload) report}) async {
     final lists = {
-      'ordering_menu': {'products': orderingExtras(state, now: now.toUtc()), 'popular': bestSellerIds(state, now: now)},
+      // payEdit: this build understands a corrected "aldım" (`replaces`).
+      'ordering_menu': {'payEdit': true, 'products': orderingExtras(state, now: now.toUtc()), 'popular': bestSellerIds(state, now: now),
+        'descriptions': menuDescriptions(state)},
       'open_accounts': {'accounts': openAccountRows(state)},
     };
     for (final e in lists.entries) {

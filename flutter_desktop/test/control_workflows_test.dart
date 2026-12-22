@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
 import 'package:nohut_falafel_desktop/order_reporting.dart';
 import 'package:nohut_falafel_desktop/operations_ui.dart';
+import 'package:nohut_falafel_desktop/staff_hub.dart';
 import 'package:nohut_falafel_desktop/operations.dart';
 import 'package:nohut_falafel_desktop/platform_ui.dart';
 import 'package:nohut_falafel_desktop/platform_workflows.dart';
@@ -160,10 +161,11 @@ void main() {
   testWidgets(
     'staff add, edit role, deactivate and duplicate validation preserve identity',
     (t) async {
-      final key = await mount(
+      late GlobalKey<HarnessState> key;
+      key = await mount(
         t,
         fixture(),
-        (s, edit) => StaffPanel(state: s, edit: edit),
+        (s, edit) => StaffHub(state: s, edit: edit, read: () => key.currentState!.data),
       );
       await tap(t, 'Personel Ekle');
       await enter(t, 'Ad', 'Fatma');
@@ -173,7 +175,8 @@ void main() {
         asMaps(key.currentState!.data['employees']).last['role'],
         'Yönetici',
       );
-      await tap(t, 'Fatma');
+      // The new person is open with their settings.
+      await tap(t, 'Düzenle');
       await enter(t, 'Ad', 'Fatma Yeni');
       await choice(t, 'Personel', at: 0);
       // Payroll eligibility is an explicit, separate decision.

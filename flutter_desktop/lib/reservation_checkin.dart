@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'campaign_menu.dart';
 import 'customer_accounts.dart';
+import 'phone_cart.dart';
 import 'pos_logic.dart';
 
 /// Owner request 2026-12-18: staff press `Misafir Geldi`, the reservation's
@@ -772,7 +773,7 @@ Json applyStaffReservationAction(Json s, Json payload, Json staff, {required Dat
             source: '${payload['source'] ?? 'Telefon'}',
             note: '${payload['note'] ?? ''}',
             contact: '${payload['contact'] ?? ''}',
-            cartLines: lines is List ? asMaps(lines) : const [],
+            cartLines: lines is List && lines.isNotEmpty ? phoneCartLines(s, lines) : const [],
             staffId: staffId,
             now: now);
         return {'ok': true, 'reservationId': r['id'], 'ref': r['ref']};
