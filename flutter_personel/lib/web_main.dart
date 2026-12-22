@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_prefs.dart';
 import 'browser_storage.dart';
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
-import 'style.dart';
 import 'web_sign_in.dart';
 
 /// One restaurant browser app for everyone (served by Windows at /app/):
@@ -12,6 +12,7 @@ import 'web_sign_in.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   useBrowserStorageIfNeeded();
+  loadAppTheme();
   runApp(const NohutWebApp());
 }
 
@@ -59,11 +60,9 @@ class _NohutWebAppState extends State<NohutWebApp> {
   Widget build(BuildContext context) {
     final r = role;
     if (r == null) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: NohutStyle.theme,
-        darkTheme: NohutStyle.darkTheme,
-        home: const Scaffold(body: Center(child: CircularProgressIndicator())),
+      return const NohutMaterialApp(
+        title: 'Nohut',
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
     return r == 'yonetici'

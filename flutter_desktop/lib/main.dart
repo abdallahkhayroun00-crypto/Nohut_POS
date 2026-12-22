@@ -50,6 +50,7 @@ import 'dart:convert';
 import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
+import 'package:nohut_core/dish_options.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -95,7 +96,11 @@ import 'test_build.dart';
 import 'test_build_seed.dart';
 import 'windows_pin_lock.dart';
 import 'cloud_notifications_report.dart';
+import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
+import 'staff_profiles.dart';
+import 'staff_stats.dart';
+import 'staff_qr_dialog.dart';
 import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
@@ -237,6 +242,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   final _phoneNotices = CloudNotificationReporter();
   Timer? _reservationTimer;
   Timer? _cloudPhoneTimer;
+  final _phoneLists = PhoneListsReporter();
+  DateTime? _profilesAt;
   bool _cloudPhoneBusy = false, _linkDialogOpen = false;
   final _linkSeen = <String>{};
   bool _reservationBusy = false;
@@ -400,7 +407,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (nohutTestBuild && _authoritative) unawaited(seedTestAccount(localAuth));
     lan = PosLanServer(
       store,
-      authGate: LanAuthGate(localAuth),
+      authGate: LanAuthGate(localAuth, cloudPin: (username, pin) async {
+        final credentials = await AgentCredentials.load(
+            WindowsVault(FirstSyncController.agentVaultFile(store.filePath)));
+        if (credentials == null) return false;
+        return CloudPinCheck.http(credentials.url, credentials.publishableKey).matches(username, pin);
+      }),
       googleProvider: () => google,
       platformWritable: () => tgo.canWrite && !tgo.writing,
       platformAction: _staffPlatformAction,
@@ -620,6 +632,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               report: transport.reportNotifications, flush: transport.flushAppPush);
         } catch (e) {
           debugPrint('Phone notifications: $e');
+        }
+        try {
+          final snap = store.read();
+          await _phoneLists.push(state: snap.data, revision: snap.revision, now: DateTime.now(),
+              report: transport.reportOwnerProjection);
+        } catch (e) {
+          debugPrint('Phone lists: $e');
+        }
+        final asked = _profilesAt, clock = DateTime.now();
+        if (asked == null || clock.difference(asked) >= const Duration(minutes: 5)) {
+          _profilesAt = clock;
+          try { setStaffProfiles(await transport.staffProfiles()); } catch (e) { debugPrint('Staff profiles: $e'); }
         }
         if (!_linkDialogOpen) {
           final pending = [
@@ -1073,7 +1097,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
   List<Product> _currentProducts() =>
-      orderingProducts(store.read().data)
+      productsBySales(store.read().data)
           .where((p) => p['active'] != false)
           .map(
             (p) => Product(
@@ -2246,10 +2270,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       content: Text(
                         '${latestNotice!['staff']} · ${latestNotice!['action']} · ${latestNotice!['table'] == null ? 'Gel-Al' : 'Masa ${latestNotice!['table']}'}',
                       ),
-                      leading: const CircleAvatar(
-                        backgroundColor: NohutBrand.green,
-                        child: Icon(Icons.notifications_active_outlined, color: Colors.white, size: 21),
-                      ),
+                      leading: StaffFace('${latestNotice!['staff'] ?? ''}', size: 40, gap: 0),
                       actions: [
                         TextButton(
                           onPressed: () =>
@@ -2666,6 +2687,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         'henüz etkin değil. Bu platformlarda 0 ₺, doğrulanmış sıfır satış demek değildir.';
   }
 
+  Future<void> _staffQr() async {
+    if (!lan.available) await lan.discover();
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (_) => StaffQrDialog(
+      auth: localAuth, employees: asMaps(store.read().data['employees']),
+      url: lan.staffUrl, ready: lan.running && lan.available,
+      onOpenAccounts: () => _switch('settings')));
+    if (mounted) setState(() {});
+  }
+
   Widget _dashboard(Json db) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -2678,6 +2709,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           label: const Text('Sipariş Al'),
         ),
       ),
+      // Owner 2026-12-22: the three platforms and the staff QR on top.
+      PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform'),
+        extra: PlatformQuickButton(
+          buttonKey: const ValueKey('open-staff-qr'),
+          icon: Icons.qr_code_2, color: NohutBrand.green,
+          title: 'Personel QR', subtitle: 'Restoran sitesi · PIN',
+          onPressed: _staffQr)),
+      const SizedBox(height: 12),
       OverviewPanel(
         read: () => store.read().data,
         state: db,
@@ -2686,18 +2725,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onNavigate: _switch,
         onEdit: _edit,
       ),
-      // Owner 2026-12-18: Personel and Platformlar at the end, small, side by side.
       const SizedBox(height: 12),
-      LayoutBuilder(builder: (context, c) {
-        final staff = StaffPerformanceChart(state: db, day: businessDay, compact: true);
-        final platforms = PlatformQuickPanel(control: platformControl, onOpenPage: () => _switch('platform'));
-        if (c.maxWidth < 900) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [staff, const SizedBox(height: 12), platforms]);
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: staff),
-          const SizedBox(width: 12),
-          Expanded(child: platforms),
-        ]);
-      }),
+      StaffPerformanceChart(state: db, day: businessDay, compact: true),
     ],
   );
 
@@ -2972,6 +3001,26 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 icon: const Icon(Icons.payments),
                 label: const Text('Nakit / Kart'),
               )),
+            // Owner 2026-12-22: Teslim Edildi next to payment, on every open slip.
+            if (o['deliveredAt'] == null && o['serviceStatus'] != 'Teslim Edildi') ...[
+              if (split.isEmpty && due > 0) const SizedBox(height: 8),
+              wide(OutlinedButton.icon(
+                key: const ValueKey('order-delivered'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                  side: const BorderSide(color: Color(0xff2E7D4F), width: 1.4),
+                  foregroundColor: const Color(0xff2E7D4F),
+                ),
+                onPressed: () {
+                  if (_edit((s) => markPickupDelivered(mutableOrder(s, id)!))) {
+                    _notify('$title: Teslim Edildi');
+                  }
+                },
+                icon: const Icon(Icons.done),
+                label: const Text('Teslim Edildi'),
+              )),
+              const SizedBox(height: 8),
+            ],
             if (o['source'] == 'Masa' && due == 0)
               wide(FilledButton.icon(
                 style: FilledButton.styleFrom(
@@ -3143,14 +3192,16 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       style: const TextStyle(color: NohutBrand.muted,
                         fontSize: 12.5),
                     ),
-                    Text(
+                    Row(children: [
+                      StaffFace(orderOwnerName(o), size: 24),
+                      Expanded(child: Text(
                       '${o['numberDay'] ?? ''} · $statusText · '
                       '${istanbulStamp(o['createdAt']).substring(11)} açıldı'
                       '${closed ? '' : ' · ${durationLabel(openMinutes(o, DateTime.now()))}'}'
                       ' · ${orderOwnerName(o)}',
                       style: const TextStyle(color: Color(0xff708273),
                         fontSize: 12),
-                    ),
+                    ))]),
                   ],
                 ),
               ),
@@ -3810,13 +3861,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ),
                             Text(itemsSummary(o, limit: 4), maxLines: 1,
                               overflow: TextOverflow.ellipsis),
-                            Text(
+                            Row(children: [
+                              StaffFace(orderOwnerName(o), size: 20, gap: 6),
+                              Expanded(child: Text(
                               '${durationLabel(openMinutes(o, now))} önce · '
                               '${orderOwnerName(o)} · Toplam ${formatTry(orderTotalCents(o))}'
                               '${orderPaidCents(o) > 0 ? ' · Alınan ${formatTry(orderPaidCents(o))}' : ''}',
                               style: const TextStyle(fontSize: 12,
                                 color: NohutBrand.muted),
-                            ),
+                            ))]),
                           ],
                         ),
                       ),

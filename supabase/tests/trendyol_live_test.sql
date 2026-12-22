@@ -51,13 +51,19 @@ begin
   res := public.nohut_trendyol_live_store(r1, ord, rev, null);
   if (res->>'queued')::int <> 1 then raise exception 'one new order, no old order, no first-read reviews: %', res; end if;
   res := public.nohut_trendyol_live_store(r1, ord, null, 'reviews:http_401');
-  if (res->>'queued')::int <> 0 then raise exception 'a repeat must not alert'; end if;
+  if (res->>'queued')::int <> 1 then raise exception 'one message still waits, none added'; end if;
   res := public.nohut_trendyol_live_store(r1, null,
     rev || jsonb_build_array(jsonb_build_object('key', 'trendyol_go:1:2:b', 'reviewId', 'b', 'createdAt', now(), 'average', 20, 'comment', 'Soğuk')), null);
-  if (res->>'queued')::int <> 1 then raise exception 'a new review alerts: %', res; end if;
+  if (res->>'queued')::int <> 2 then raise exception 'a new review alerts: %', res; end if;
   res := public.nohut_trendyol_push_claim(r1);
   if jsonb_array_length(res->'messages') <> 2 then raise exception 'yönetici gets both: %', res; end if;
+  if not exists (select 1 from jsonb_array_elements(res->'messages') m where m->>'id' = 'tgo:p1:new' and m->>'body' like '%Toplam %₺ · %') then
+    raise exception 'the alert must say what was ordered: %', res; end if;
   reset role;
+  if nohut_private.order_alert_text('{"totalCents":125000,"pickup":true,"customerNote":" Acele\n lütfen ","lines":[
+      {"name":"Falafel Dürüm","qty":2,"options":["Büyük"],"extras":["Humus"],"removed":["Soğan"]},{"name":"Ayran","qty":1,"options":[],"extras":[],"removed":[]}]}')
+    <> E'2× Falafel Dürüm\n– Büyük\n– Ekstra: Humus\n– Çıkar: Soğan\n1× Ayran\nMüşteri notu: Acele lütfen\nToplam 1.250,00 ₺ · Gel-Al' then
+    raise exception 'alert text layout'; end if;
 
   -- The POS sees the same order later: same id, no second alert.
   set local role anon;

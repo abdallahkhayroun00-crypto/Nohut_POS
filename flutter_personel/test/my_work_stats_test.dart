@@ -27,4 +27,13 @@ void main() {
     expect(s.week.minutes, 60);
     expect(s.week.cents, isNull);
   });
+
+  test('the month graph has one bar per calendar week of the month', () {
+    final w = monthWeeks([WorkEntry.hourly('2026-11-30', 600, 1), WorkEntry.hourly('2026-12-01', 90, 1),
+      WorkEntry.hourly('2026-12-21', 480, 1)], '2026-12-22');
+    expect(w.map((x) => x.label), ['1–6', '7–13', '14–20', '21–27', '28–31']);
+    expect(w.map((x) => x.minutes), [90, 0, 0, 480, 0]);
+    expect(w.indexWhere((x) => x.now), 3);
+    expect([shortHours(480), shortHours(665)], ['8', '11,1']);
+  });
 }

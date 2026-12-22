@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/widgets.dart' show AppLifecycleState, Color, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -11,7 +13,9 @@ import 'package:http/http.dart' as http;
 import 'cloud_link.dart';
 import 'cloud_command_channel.dart';
 import 'cloud_work.dart' show cloudWork;
+import 'event_alert.dart' show AlertBody;
 import 'expense_drafts.dart';
+import 'open_accounts.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -416,11 +420,15 @@ class NohutApi {
     'move': 'move_order', 'close': 'close_order', 'status': 'mark_delivered',
     'editLine': 'edit_order_line', 'delete': 'delete_order',
     'printProductPayment': 'print_payment_receipt', 'printOrder': 'print_payment_receipt',
+    'printAccount': 'print_account',
   };
 
   Future<Json> _cloudAction(Json payload) {
     final route = _cloudRoutes['${payload['action']}'];
     if (route == null) throw const FormatException('Bu uzaktan işlem henüz desteklenmiyor.');
+    if (route == 'print_account') {
+      return cloud!.enqueue(route, {for (final k in ['requestId', 'orderId', 'expectedDueCents']) k: payload[k]});
+    }
     return cloud!.enqueue(route, payload);
   }
 
@@ -488,7 +496,7 @@ class StaffNotifications {
     try {
       initialized = await plugin.initialize(
         const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings('ic_nohut_alert'),
         ),
       ) ?? false;
       if (initialized) {
@@ -504,18 +512,31 @@ class StaffNotifications {
   /// A unified feed event (payroll, print error, daily report, platform order…).
   Future<void> feedEvent(Json event) async {
     if (!initialized) return;
+    final title = '${event['title']}', body = AlertBody.parse('${event['body'] ?? ''}');
+    final order = '${event['category']}'.startsWith('order');
+    try {
+      _logo ??= ByteArrayAndroidBitmap((await rootBundle.load('assets/nohut-logo.webp')).buffer.asUint8List());
+    } catch (_) {}
     try {
       await plugin.show(
         '${event['id']}'.hashCode & 0x7fffffff,
-        'Nohut · ${event['title']}',
-        '${event['body']}'.isEmpty ? null : '${event['body']}',
-        const NotificationDetails(android: AndroidNotificationDetails(
-          'nohut_events_v1', 'Bildirimler',
-          channelDescription: 'Restoran bildirimleri',
-          importance: Importance.high, priority: Priority.high)),
+        title, body.summary.isEmpty ? null : body.summary,
+        NotificationDetails(android: AndroidNotificationDetails(
+          order ? 'nohut_orders_v2' : 'nohut_events_v2', order ? 'Yeni siparişler' : 'Bildirimler',
+          channelDescription: order ? 'Masa, Gel-Al ve online siparişler' : 'Yorum, Mesai, rezervasyon ve uyarılar',
+          importance: order ? Importance.max : Importance.high, priority: order ? Priority.max : Priority.high,
+          // Nohut's own look: green, logo, every product under each other.
+          color: const Color(0xff12382B), largeIcon: _logo, subText: 'Nohut Falafel',
+          category: order ? AndroidNotificationCategory.message : null,
+          vibrationPattern: Int64List.fromList(order ? [0, 250, 120, 250, 120, 450] : [0, 250, 150, 250]),
+          enableLights: true, ledColor: const Color(0xffC9A24B), ledOnMs: 800, ledOffMs: 1200,
+          styleInformation: BigTextStyleInformation(body.html, htmlFormatBigText: true,
+            contentTitle: title, summaryText: body.total.isEmpty ? null : body.total),
+        )),
       );
     } catch (_) {}
   }
+  AndroidBitmap<Object>? _logo;
 
   Future<void> newStaffOrder(Json notice) async {
     if (!initialized) return;
@@ -565,6 +586,7 @@ class PersonelController extends ChangeNotifier {
       .where((p) => p['active'] != false && p['id'] is int &&
           p['price'] is num).toList();
   List<Json> get orders => rows(state['orders']);
+  List<OpenAccount> get accounts => openAccountsOf(state);
   List<Json> get notices => rows(state['staffNotices']);
 
   Future<void> start() async {
@@ -572,7 +594,12 @@ class PersonelController extends ChangeNotifier {
     await notifications.init();
     if (api.paired) await refresh();
     if (_disposed) return;
+    var tick = 0;
     _poller = Timer.periodic(const Duration(seconds: 9), (_) {
+      // In the background (APK alerts) ask less often: every 27 s.
+      final life = WidgetsBinding.instance.lifecycleState;
+      final away = life != null && life != AppLifecycleState.resumed && life != AppLifecycleState.inactive;
+      if (++tick % 3 != 0 && away) return;
       if (api.paired && !busy) unawaited(refresh());
     });
     notifyListeners();
@@ -654,7 +681,7 @@ class PersonelController extends ChangeNotifier {
         final id = '${e['id']}';
         final at = DateTime.tryParse('${e['createdAt']}');
         final old = api.cloudMode && at != null && at.isBefore(fresh);
-        if (seenFeed.add(id) && notify && !quiet && !old && e['read'] != true) {
+        if (seenFeed.add(id) && notify && (!quiet || e['category'] == 'personal') && !old && e['read'] != true) {
           unawaited(notifications.feedEvent(e));
           // Owner request 2026-12-18: also a pop-up in the open app (same
           // card as the Windows POS). Not for an order this person sent.
@@ -662,7 +689,7 @@ class PersonelController extends ChangeNotifier {
           final own = me == null ? null
               : '${rows(state['employees']).where((x) => x['id'] == me).firstOrNull?['name'] ?? ''}';
           final mine = (e['category'] == 'order.table' || e['category'] == 'order.pickup') &&
-              own != null && own.isNotEmpty && '${e['body']}'.trim() == own.trim();
+              own != null && AlertBody.sentBy('${e['body']}', own);
           if (!mine && popups.length < 20) popups.add(e);
         }
       }

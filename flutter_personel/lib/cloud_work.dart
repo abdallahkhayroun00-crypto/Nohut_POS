@@ -9,7 +9,8 @@
 library;
 
 import 'cloud_link.dart';
-import 'work_overlay.dart' show overlapIn, overlayWork;
+import 'trendyol_live.dart' show cloudPlatformReviews;
+import 'work_overlay.dart' show clashIn, overlapIn, overlayWork;
 
 typedef Json = Map<String, dynamic>;
 
@@ -173,6 +174,9 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       final week = lan['week'] as Json;
       // The team schedule is not in the cloud yet: one's own plans.
       return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': week['plans']});
+    // Owner 2026-12-22: Personel reads the Trendyol Go feedback too.
+    case ('GET', 'reviews'):
+      return (200, await cloudPlatformReviews(cloud));
     case ('GET', 'performance'):
       final r = await cloud.read('nohut_personal_performance_view', {'p_range': query?['range'] ?? 'day'});
       final bad = note(r);
@@ -212,13 +216,19 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       // Say an overlap now: Nohut POS may only answer tomorrow.
       if (command['date'] is String && command['confirmOverlap'] != true) {
         String? clash;
+        Json? existing;
         try {
           final r = await _ownWeek(cloud, _mondayOf('${command['date']}'));
-          if (r['week'] is Map) clash = overlapIn(Map<String, dynamic>.from(r['week'] as Map), command);
+          if (r['week'] is Map) {
+            final week = Map<String, dynamic>.from(r['week'] as Map);
+            clash = overlapIn(week, command);
+            existing = clashIn(week, command);
+          }
         } catch (_) {/* Nohut POS still checks */}
         if (clash != null) {
           return command['action'] == 'plan_save'
-              ? (409, {'error': 'overlap', 'message': clash}) : (422, {'error': 'overlap_work', 'message': '$clash.'});
+              ? (409, {'error': 'overlap', 'message': clash}) : (422, {'error': 'overlap_work', 'message': '$clash.',
+                  if (existing?['source'] == 'manual') 'existing': existing});
         }
       }
       final queued = await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});

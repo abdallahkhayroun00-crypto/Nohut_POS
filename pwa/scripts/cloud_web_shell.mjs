@@ -59,6 +59,8 @@ writeFileSync(join(out, '_headers'), `/*
   Cache-Control: no-cache
 /push.js
   Cache-Control: no-cache
+/face.js
+  Cache-Control: no-cache
 /flutter_service_worker.js
   Cache-Control: no-cache
 /index.html

@@ -13,6 +13,7 @@ import 'operations_ui.dart' show askFields, EditState;
 import 'payroll.dart' show payrollWeek;
 import 'workforce.dart' show istanbulDayOfInstant;
 import 'order_reporting.dart';
+import 'staff_stats.dart';
 import 'pos_logic.dart';
 
 /// Owner-facing operational finance UI. This is a local management estimate,
@@ -1375,7 +1376,7 @@ class _FinancePanelState extends State<FinancePanel> {
       ],
       rows: [
         for (final r in rows) [
-          ledgerCell('${r['name']}', strong: true),
+          Row(children: [StaffFace('${r['name']}', size: 26), Expanded(child: ledgerCell('${r['name']}', strong: true))]),
           ledgerCell(r['minutes'] is int && (r['minutes'] as int) > 0
             ? _quantity((r['minutes'] as int) * 1000 ~/ 60) + ' sa' : '—',
             figure: true),
@@ -1440,6 +1441,7 @@ class _FinancePanelState extends State<FinancePanel> {
         ],
         for (final p in list)
           LedgerLine(
+            leading: StaffFace('${p['employeeName'] ?? ''}', size: 30, gap: 0),
             label: (p['employeeName'] ?? '').toString(),
             note: (p['payType'] ?? '').toString() +
               ' · ' + formatTry(p['rateCents'] as int) +

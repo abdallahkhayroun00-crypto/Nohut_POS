@@ -185,9 +185,9 @@ void main() {
     await mount(t, SizedBox(width: 420, child: PlatformQuickPanel(control: control,
         onOpenPage: () => opened = true, now: () => now)), size: const Size(470, 330));
     expect(find.text('İşleniyor'), findsOneWidget);
-    expect(t.widget<TextButton>(find.byKey(const ValueKey('platform-quick-toggle-trendyol_go'))).onPressed, isNull);
+    expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('platform-quick-toggle-trendyol_go'))).onPressed, isNull);
     await shot(t, 'platform-quick-pending');
-    await t.tap(find.byKey(const ValueKey('platform-quick-open')));
+    await t.tap(find.byKey(const ValueKey('platform-quick-toggle-yemeksepeti')));
     expect(opened, isTrue);
     await t.pumpWidget(const SizedBox());
   });

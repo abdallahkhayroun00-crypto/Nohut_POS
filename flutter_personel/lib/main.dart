@@ -2,17 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'app_prefs.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'home.dart';
 import 'pair_page.dart';
 import 'browser_storage.dart';
 import 'pos_api.dart';
-import 'style.dart';
 import 'web_sign_in.dart' show WebLogin;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   useBrowserStorageIfNeeded();
+  unawaited(loadAppTheme());
   runApp(const NohutPersonelApp());
 }
 
@@ -70,11 +71,8 @@ class _NohutPersonelAppState extends State<NohutPersonelApp>
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
+  Widget build(BuildContext context) => NohutMaterialApp(
     title: 'Nohut Personel',
-    theme: NohutStyle.theme,
-    darkTheme: NohutStyle.darkTheme,
     home: !initialized
         ? const Scaffold(body: Center(child: CircularProgressIndicator()))
         : controller.api.paired

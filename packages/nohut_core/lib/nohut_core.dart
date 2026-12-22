@@ -31,3 +31,11 @@ int parseExpenseCents(String input) {
   quickMaterialTotalCents([cents]);
   return cents;
 }
+
+/// Menu rows with the best sellers first; the others keep their menu order.
+List<Map<String, dynamic>> bestSellersFirst(List<Map<String, dynamic>> products, List<int> bestSellers) {
+  final rank = {for (final (i, id) in bestSellers.indexed) id: i};
+  final sold = products.where((p) => rank.containsKey(p['id'])).toList()
+    ..sort((a, b) => rank[a['id']]!.compareTo(rank[b['id']]!));
+  return [...sold, ...products.where((p) => !rank.containsKey(p['id']))];
+}

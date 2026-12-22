@@ -77,6 +77,17 @@ function fake() {
       deviceOwner = who; return new Response(null, { status: 204 });
     }
     if (path === '/rest/v1/rpc/nohut_set_pin') { pinSet = body.p_pin; return new Response(null, { status: 204 }); }
+    if (path === '/rest/v1/rpc/nohut_change_login') {
+      const email = `${body.p_username}@users.nohut.invalid`;
+      if (email !== who && accounts.has(email)) return ok({ status: 'taken' });
+      accounts.delete(who); accounts.set(email, body.p_password);
+      const token = String(headers.Authorization).replace('Bearer ', '');
+      access.set(token, email); pinSet = body.p_pin;
+      if (deviceOwner === who) deviceOwner = email; // same person, new name
+      for (const [r, e] of live) if (e === who) live.set(r, email);
+      return ok({ status: 'ok' });
+    }
+    if (path === '/rest/v1/rpc/nohut_whoami' && !who) return ok({ message: 'not_authenticated' }, 401);
     if (path === '/rest/v1/rpc/nohut_whoami') return ok({ status: 'ok', username: who.split('@')[0], role: 'Personel', has_pin: pinSet != null, grants: [] });
     return ok({}, 404);
   };
@@ -245,3 +256,48 @@ describe('username check before the PIN step', () => {
   });
 });
 
+
+describe('account: change PIN and username (owner 2026-12-22)', () => {
+  const setup = async () => {
+    const f = fake(), bff = new LoginBff(env, f.fetcher, new Throttle());
+    for (const [name, pin] of [['selma', '48263'], ['deniz', '51974']] as const) {
+      f.accounts.set(`${name}@users.nohut.invalid`, await pinPassword(pin, name));
+      f.state.set(`${name}@users.nohut.invalid`, 'approved');
+    }
+    const body = await (await bff.handle(req('join', { username: 'selma', pin: '48263' }), 'join')).json();
+    const change = (b: Record<string, unknown>, token = body.accessToken) => {
+      const r = req('account', b);
+      if (token) r.headers.set('Authorization', `Bearer ${token}`);
+      return bff.handle(r, 'account');
+    };
+    return { f, bff, change };
+  };
+  const err = async (r: Response) => [r.status, (await r.json()).error];
+
+  it('the new PIN works and the old one no longer does', async () => {
+    const { f, bff, change } = await setup();
+    const r = await change({ currentPin: '48263', pin: '73519' });
+    expect(r.status).toBe(200);
+    expect((await r.json()).session.username).toBe('selma');
+    expect(f.pin()).toBe('73519');
+    expect((await bff.handle(req('join', { username: 'selma', pin: '73519' }), 'join')).status).toBe(200);
+    expect((await bff.handle(req('join', { username: 'selma', pin: '48263' }), 'join')).status).toBe(401);
+  });
+
+  it('a new username keeps the PIN', async () => {
+    const { bff, change } = await setup();
+    const r = await change({ currentPin: '48263', username: 'Selma.K' });
+    expect((await r.json()).session.username).toBe('selma.k');
+    expect((await bff.handle(req('login', { username: 'selma.k', pin: '48263' }), 'login')).status).toBe(200);
+  });
+
+  it('refuses a wrong PIN, a bad PIN, a taken or bad name, and no session', async () => {
+    const { f, change } = await setup();
+    expect(await err(await change({ currentPin: '11111', pin: '73519' }))).toEqual([403, 'invalid_pin']);
+    expect(await err(await change({ currentPin: '48263', pin: '123' }))).toEqual([400, 'weak_pin']);
+    expect(await err(await change({ currentPin: '48263', username: 'deniz' }))).toEqual([409, 'username_taken']);
+    expect(await err(await change({ currentPin: '48263', username: 'a b' }))).toEqual([400, 'invalid_username']);
+    expect(await err(await change({ currentPin: '48263', pin: '73519' }, ''))).toEqual([401, 'auth_required']);
+    expect(f.accounts.get('selma@users.nohut.invalid')).toBe(await pinPassword('48263', 'selma'));
+  });
+});

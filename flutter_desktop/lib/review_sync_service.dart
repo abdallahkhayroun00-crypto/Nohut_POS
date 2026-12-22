@@ -251,7 +251,8 @@ class ReviewSyncService extends ChangeNotifier {
           'createdAt': _iso(startedAt),
           'title': 'Yeni Yorum · Trendyol Go',
           'body': '${stars == null ? '' : '${(stars / 10).toStringAsFixed(1)} ★ '}'
-              '${_preview('${r['comment'] ?? ''}')}'.trim(),
+              '${_preview('${r['comment'] ?? ''}')}'
+              '${r['products'] is List && (r['products'] as List).isNotEmpty ? '\n– ${[for (final p in r['products'] as List) p is Map ? p['name'] : p].join(', ')}' : ''}'.trim(),
           'ref': {'kind': 'review', 'key': key},
           'permission': 'reviews.reply',
         });
@@ -293,7 +294,7 @@ class ReviewSyncService extends ChangeNotifier {
   }
 
   static String _preview(String text) =>
-      text.length <= 80 ? text : '${text.substring(0, 77)}…';
+      text.length <= 400 ? text : '${text.substring(0, 397)}…';
 
   void _backoff(TgoApiFailure? f) {
     if (f == null || !f.retryable) return;

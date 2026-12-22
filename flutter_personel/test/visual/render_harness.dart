@@ -69,3 +69,22 @@ Future<void> _render(WidgetTester t, String name, Widget child,
     File('$dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
   });
 }
+
+final shotKey = GlobalKey();
+
+/// Saves the screen under [shotKey] as it is now (only with NOHUT_RENDER_DIR).
+Future<void> shot(WidgetTester t, String name) async {
+  final dir = Platform.environment['NOHUT_RENDER_DIR'];
+  if (dir == null) return;
+  await t.runAsync(() async {
+    for (final e in find.byType(Image).evaluate()) {
+      await precacheImage((e.widget as Image).image, e, onError: (_, _) {});
+    }
+  });
+  await t.pump(const Duration(milliseconds: 300));
+  await t.runAsync(() async {
+    final image = await (shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+  });
+}

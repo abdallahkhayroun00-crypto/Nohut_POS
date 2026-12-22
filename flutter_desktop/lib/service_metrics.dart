@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'operations.dart';
 import 'order_reporting.dart';
+import 'staff_stats.dart';
 import 'pos_logic.dart';
 
 String elapsedService(Json o) {
@@ -375,6 +376,7 @@ class StaffPerformanceChart extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(children: [
+                StaffFace(rows[i].name, size: 24),
                 SizedBox(
                     width: 110,
                     child: Text(rows[i].name,
@@ -430,7 +432,8 @@ class StaffPerformanceChart extends StatelessWidget {
       children: [
         Row(
           children: [
-            CircleAvatar(
+            if (!staff.unassigned) StaffFace(staff.name, size: 32, gap: 0)
+            else CircleAvatar(
               radius: 15,
               backgroundColor: color.withValues(alpha: .12),
               child: Icon(

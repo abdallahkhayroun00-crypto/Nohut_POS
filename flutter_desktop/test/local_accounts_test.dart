@@ -105,7 +105,7 @@ void main() {
     await seed();
     final l = await auth.login(username: 'deniz', password: 'sentetik-sifre-2',
         deviceId: dev1, client: 'personel');
-    for (final weak in ['11111', '12345', '54321', '123456', '1234', '5829a']) {
+    for (final weak in ['123456', '1234', '5829a']) {
       expect(() => auth.setPin(l.token, 'personel', weak), throwsA(isA<LocalAuthException>()), reason: weak);
     }
     await auth.setPin(l.token, 'personel', '58291');
@@ -157,7 +157,7 @@ void main() {
     await seed();
     final l = await auth.login(username: 'deniz', password: 'sentetik-sifre-2',
         deviceId: dev1, client: 'personel');
-    expect(() => auth.setPin(l.token, 'personel', '12345'), throwsA(isA<LocalAuthException>()));
+    expect(() => auth.setPin(l.token, 'personel', '1234'), throwsA(isA<LocalAuthException>()));
     await auth.setPin(l.token, 'personel', '58291');
     now = now.add(const Duration(minutes: 29));
     expect(auth.check(l.token, 'personel').ok, isTrue); // activity resets idle
@@ -264,9 +264,9 @@ void main() {
     expect(auth.users().firstWhere((u) => u['userId'] == staff)['activation'], {'expiresAt': issued.expiresAt.toIso8601String(), 'expired': false});
     // The code is never stored in clear.
     expect(db.select('SELECT code_hash FROM auth_activations').single['code_hash'], isNot(contains(issued.code.replaceAll('-', ''))));
-    // Weak PIN refused before the code is used.
+    // A wrong PIN format is refused before the code is used.
     await expectLater(auth.activate(username: 'deniz', code: issued.code, password: 'kendi-sifrem-9',
-        pin: '12345', deviceId: dev2, client: 'personel'), throwsA(predicate((e) => e is LocalAuthException && e.code == 'weak_pin')));
+        pin: '1234', deviceId: dev2, client: 'personel'), throwsA(predicate((e) => e is LocalAuthException && e.code == 'weak_pin')));
     final r = await auth.activate(username: 'Deniz ', code: issued.code.toLowerCase().replaceAll('-', ' '),
         password: 'kendi-sifrem-9', pin: '48207', deviceId: dev2, client: 'personel', label: 'Android');
     expect(r.context.ok, isTrue);

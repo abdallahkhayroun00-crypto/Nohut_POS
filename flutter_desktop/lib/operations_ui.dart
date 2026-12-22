@@ -11,6 +11,8 @@ import 'package:path/path.dart' as path;
 
 import 'brand.dart';
 import 'pos_logic.dart';
+import 'staff_profiles.dart';
+import 'staff_stats.dart';
 import 'pos_store.dart';
 import 'operations.dart';
 import 'payroll.dart' show isPayrollEligible, setPayrollEligible, setEmployeeRate;
@@ -1033,6 +1035,7 @@ class StaffPanel extends StatelessWidget {
       for (final person in asMaps(state['employees']))
         ListTile(
           onTap: () => change(context, person),
+          leading: nohutAvatar(person, size: 40),
           title: Text((person['name'] ?? '').toString()),
           subtitle: Text([
             (person['role'] ?? 'Personel').toString(),
@@ -1050,6 +1053,13 @@ class StaffPanel extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             children: [
+              OutlinedButton.icon(
+                key: ValueKey('staff-profile-${person['id']}'),
+                onPressed: () => showDialog<void>(context: context, builder: (_) => StaffProfileDialog(
+                    name: '${person['name'] ?? ''}', employeeId: person['id'] as int)),
+                icon: const Icon(Icons.contact_page_outlined, size: 16),
+                label: const Text('Bilgileri · IBAN'),
+              ),
               OutlinedButton.icon(
                 key: ValueKey('work-import-${person['id']}'),
                 onPressed: () => showDialog<void>(context: context,

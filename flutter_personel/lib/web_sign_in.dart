@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'pin_pad.dart';
+import 'sign_in_people.dart';
 import 'style.dart';
 
 /// Restaurant browser sign-in (owner 2026-12-18): one address for everyone,
-/// three short cards — who are you? (Personel / Yönetici) → username → PIN.
+/// three short steps, who are you? (Personel / Yönetici) → username → PIN.
 typedef WebLogin = Future<void> Function(String username, String pin);
 
 /// Checks the username before the PIN step: an error stops there, a note is
@@ -14,7 +18,10 @@ typedef WebLogin = Future<void> Function(String username, String pin);
 typedef WebCheckUser = Future<({String? error, String? note, bool unknown})> Function(String username);
 
 class WebSignIn extends StatefulWidget {
-  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser});
+  const WebSignIn({super.key, required this.role, required this.login, required this.onRole, this.askRole = true, this.cloud = false, this.checkUser, this.people});
+
+  /// Who can sign in on this side: tap the photo, then the PIN.
+  final Stream<List<SignInPerson>> Function()? people;
 
   final WebCheckUser? checkUser;
 
@@ -38,16 +45,35 @@ class _WebSignInState extends State<WebSignIn> {
   late int step = widget.askRole ? 0 : 1;
   final user = TextEditingController(text: WebSignIn.carriedUsername);
   final pin = TextEditingController();
-  final userFocus = FocusNode(), pinFocus = FocusNode();
+  final userFocus = FocusNode();
   bool busy = false, unknown = false;
+  List<SignInPerson> people = const [];
+  SignInPerson? person;
+  late bool asking = widget.people != null, typing = widget.people == null || WebSignIn.carriedUsername.isNotEmpty;
+  StreamSubscription<List<SignInPerson>>? _people;
   String? error, note;
 
   @override
+  void initState() {
+    super.initState();
+    _people = widget.people?.call().listen((p) {
+      if (mounted) setState(() { people = p; asking = asking && p.isEmpty; });
+    }, onDone: () { if (mounted) setState(() { asking = false; if (people.isEmpty) typing = true; }); });
+  }
+
+  void _pickPerson(SignInPerson p) => setState(() {
+    person = p;
+    user.text = p.username;
+    step = 2;
+    error = note = null;
+  });
+
+  @override
   void dispose() {
+    unawaited(_people?.cancel());
     user.dispose();
     pin.dispose();
     userFocus.dispose();
-    pinFocus.dispose();
     super.dispose();
   }
 
@@ -60,7 +86,7 @@ class _WebSignInState extends State<WebSignIn> {
       step = 1;
       error = null;
     });
-    userFocus.requestFocus();
+    if (typing) userFocus.requestFocus();
   }
 
   Future<void> _next() async {
@@ -95,7 +121,6 @@ class _WebSignInState extends State<WebSignIn> {
       error = null;
       note = hint;
     });
-    pinFocus.requestFocus();
   }
 
   /// Explicit new account: the typed name is not registered, so the PIN set
@@ -108,7 +133,6 @@ class _WebSignInState extends State<WebSignIn> {
       note = 'Yeni hesap: “${user.text.trim()}” için 5 haneli bir PIN belirleyin. '
           'Giriş, Nohut POS’ta veya yönetici telefonunda onaylanınca açılır.';
     });
-    pinFocus.requestFocus();
   }
 
   Future<void> _submit() async {
@@ -141,150 +165,104 @@ class _WebSignInState extends State<WebSignIn> {
     }
   }
 
+  void _back() => setState(() {
+    if (person != null) user.clear();
+    if (step == 1 && typing && people.isNotEmpty) { typing = false; } else { step--; }
+    person = null; error = null; note = null; unknown = false; pin.clear();
+  });
+
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
-    final owner = widget.role == 'yonetici';
-    Widget card(int index, String title, Widget child) {
-      final active = step == index, done = step > index;
-      return AnimatedOpacity(
-        duration: const Duration(milliseconds: 150),
-        opacity: index > step ? .45 : 1,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                CircleAvatar(
-                  radius: 13,
-                  backgroundColor: done || active ? scheme.primary : nc.muted.withValues(alpha: .25),
-                  child: done
-                      ? Icon(Icons.check, size: 16, color: scheme.onPrimary)
-                      : Text('${index + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: scheme.onPrimary)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-                if (done)
-                  TextButton(
-                    onPressed: busy ? null : () => setState(() { step = index; error = null; }),
-                    child: const Text('Değiştir'),
-                  ),
-              ]),
-              if (active) ...[const SizedBox(height: 12), child],
-              if (done && index == 0)
-                Padding(padding: const EdgeInsets.only(left: 36, top: 4), child: Text(owner ? 'Yönetici' : 'Personel', style: TextStyle(color: nc.muted))),
-              if (done && index == 1)
-                Padding(padding: const EdgeInsets.only(left: 36, top: 4), child: Text(user.text.trim(), style: TextStyle(color: nc.muted))),
-            ]),
-          ),
-        ),
-      );
-    }
+    Widget roleButton(String role, IconData icon, String label, String hint) => Expanded(child: Material(
+      color: nc.heading.withValues(alpha: .07),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: NohutStyle.gold.withValues(alpha: .55))),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey('web-role-$role'), onTap: () => _pick(role), child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 10),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 38, color: nc.heading),
+          const SizedBox(height: 10),
+          Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: nc.heading)),
+          const SizedBox(height: 2),
+          Text(hint, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: nc.muted)),
+        ])))));
 
-    Widget roleButton(String role, IconData icon, String label, String hint) {
-      final selected = widget.role == role && step > 0;
-      return OutlinedButton(
-        key: ValueKey('web-role-$role'),
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-          side: BorderSide(color: selected ? scheme.primary : nc.muted.withValues(alpha: .4), width: selected ? 2 : 1),
+    final who = widget.role == 'yonetici' ? 'Yönetici' : 'Personel';
+    final (title, help) = switch (step) {
+      0 => ('Hoş geldiniz', 'Kim olarak giriyorsunuz?'),
+      1 when !typing => ('Siz kimsiniz?', '$who girişi · fotoğrafınıza dokunun'),
+      1 => ('Kullanıcı adınız', '$who girişi'),
+      _ => (person?.name ?? user.text.trim(), '$who · PIN’inizi girin'),
+    };
+    return SignInFrame(onBack: step == 0 || busy ? null : _back, children: [
+      if (step != 1 || typing) SignInPicture(size: step == 2 ? (person == null ? 88 : 116) : 128,
+          photo: person?.photo, name: person?.name ?? '', letter: person != null),
+      const SizedBox(height: 14),
+      if (step < 2) Text('Nohut Falafel', textAlign: TextAlign.center,
+          style: TextStyle(fontFamily: 'Bree', fontSize: 16, color: nc.muted)),
+      Text(title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Bree', fontSize: 28, color: nc.heading)),
+      const SizedBox(height: 2),
+      Text(help, textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 15)),
+      if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, key: const ValueKey('web-error'),
+          textAlign: TextAlign.center, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
+      const SizedBox(height: 22),
+      if (step == 0) Row(children: [
+        roleButton('personel', Icons.badge_outlined, 'Personel', 'Sipariş, masa, mesai'),
+        const SizedBox(width: 12),
+        roleButton('yonetici', Icons.admin_panel_settings_outlined, 'Yönetici', 'Yönetim ve sipariş'),
+      ]),
+      if (step == 1 && !typing) ...[
+        if (asking) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
+        PeoplePicker(people: people, onPick: _pickPerson),
+        const SizedBox(height: 18),
+        TextButton.icon(key: const ValueKey('type-username'), icon: const Icon(Icons.keyboard_outlined),
+            onPressed: () => setState(() { typing = true; error = null; }), label: const Text('Kullanıcı adı yaz / yeni hesap')),
+      ],
+      if (step == 1 && typing) ...[
+        TextField(
+          key: const ValueKey('web-user'),
+          controller: user,
+          focusNode: userFocus,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+          textInputAction: TextInputAction.next,
+          onChanged: (_) { if (unknown) setState(() => unknown = false); },
+          onSubmitted: (_) => _next(),
+          decoration: const InputDecoration(hintText: 'Kullanıcı adı'),
         ),
-        onPressed: () => _pick(role),
-        child: Column(children: [
-          Icon(icon, size: 30),
-          const SizedBox(height: 6),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          Text(hint, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: nc.muted)),
-        ]),
-      );
-    }
-
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-              NohutBrandHeader(subtitle: widget.cloud ? 'Personel ve yönetim' : 'Restoran girişi'),
-              const SizedBox(height: 18),
-              card(0, 'Kim olarak giriyorsunuz?', Row(children: [
-                Expanded(child: roleButton('personel', Icons.badge_outlined, 'Personel', 'Sipariş, masa, mesai')),
-                const SizedBox(width: 10),
-                Expanded(child: roleButton('yonetici', Icons.admin_panel_settings_outlined, 'Yönetici', 'Yönetim + sipariş')),
-              ])),
-              card(1, 'Kullanıcı adı', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                TextField(
-                  key: const ValueKey('web-user'),
-                  controller: user,
-                  focusNode: userFocus,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) { if (unknown) setState(() => unknown = false); },
-                  onSubmitted: (_) => _next(),
-                  decoration: const InputDecoration(labelText: 'Kullanıcı adı', prefixIcon: Icon(Icons.person_outline)),
-                ),
-                const SizedBox(height: 10),
-                FilledButton(key: const ValueKey('web-next'), onPressed: busy ? null : _next, child: const Text('Devam')),
-                if (busy && step == 1) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
-                if (unknown && !busy)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: TextButton.icon(
-                      key: const ValueKey('web-new-account'),
-                      onPressed: _requestNew,
-                      icon: const Icon(Icons.person_add_alt_1_outlined),
-                      label: const Text('Yeni hesap iste'),
-                    ),
-                  ),
-              ])),
-              card(2, 'PIN', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (note != null)
-                  Padding(
-                    key: const ValueKey('web-user-note'),
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(note!, style: TextStyle(color: scheme.tertiary, fontWeight: FontWeight.w600)),
-                  ),
-                TextField(
-                  key: const ValueKey('web-pin'),
-                  controller: pin,
-                  focusNode: pinFocus,
-                  obscureText: true,
-                  maxLength: 5,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(labelText: 'PIN (5 hane)', prefixIcon: Icon(Icons.lock_outline), counterText: ''),
-                ),
-                const SizedBox(height: 4),
-                FilledButton.icon(
-                  key: const ValueKey('web-submit'),
-                  onPressed: busy ? null : _submit,
-                  icon: const Icon(Icons.login),
-                  label: const Text('Giriş Yap'),
-                ),
-                if (busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
-              ])),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                  child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700)),
-                ),
-              const SizedBox(height: 12),
-              if (!widget.cloud) ...[const AddToHomeScreenTile(), const SizedBox(height: 8)],
-              Text(
-                widget.cloud
-                    ? 'İnternet olan her yerden çalışır. İlk girişte Nohut POS’ta veya yönetici telefonunda onay istenir.'
-                    : 'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: nc.muted, fontSize: 12),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
+        const SizedBox(height: 14),
+        FilledButton(key: const ValueKey('web-next'), onPressed: busy ? null : _next, child: const Text('Devam')),
+        if (busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+        if (unknown && !busy) TextButton.icon(
+          key: const ValueKey('web-new-account'),
+          onPressed: _requestNew,
+          icon: const Icon(Icons.person_add_alt_1_outlined),
+          label: const Text('Yeni hesap iste')),
+      ],
+      if (step == 2) ...[
+        if (note != null) Padding(
+          key: const ValueKey('web-user-note'),
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(note!, textAlign: TextAlign.center, style: TextStyle(color: scheme.tertiary, fontWeight: FontWeight.w600))),
+        PinPad(key: const ValueKey('web-pin'), controller: pin, busy: busy, onDone: _submit,
+            visible: note?.startsWith('Yeni hesap') ?? false),
+      ],
+      if (step < 2) ...[
+        const SizedBox(height: 26),
+        if (!widget.cloud) ...[const AddToHomeScreenTile(), const SizedBox(height: 10)],
+        Text(
+          widget.cloud
+              ? 'İnternet olan her yerden çalışır. İlk girişte Nohut POS’ta veya yönetici telefonunda onay istenir.'
+              : 'Telefon ve Windows POS aynı restoran Wi-Fi ağında olmalıdır. Adres: nohut.local:8787',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: nc.muted, fontSize: 12.5)),
+      ],
+    ]);
   }
 }
 

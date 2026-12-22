@@ -33,7 +33,7 @@ List<Map<String, Object?>> cloudNotificationItems(Json state, DateTime now, Set<
       if (permission != null) 'requiredPermission': permission,
       'clients': cat.clients,
       if (recipient is int) 'recipientEmployeeId': recipient,
-      'title': _cut(title, 200), 'body': _cut('${r['body'] ?? ''}', 500),
+      'title': _cut(title, 200), 'body': _cut('${r['body'] ?? ''}', 950),
       'createdAt': at.toUtc().toIso8601String(),
     });
     if (items.length == 50) break;
@@ -81,7 +81,7 @@ List<String> recordGoogleReviewNotifications(PosStore store, List<Json> reviews,
       // Found now: Google is read every 10 minutes and can publish later.
       'createdAt': now.toUtc().toIso8601String(),
       'title': 'Yeni Yorum · Google',
-      'body': _cut([if (n != null) '$n ★', if ('${r['comment'] ?? ''}'.trim().isNotEmpty) '${r['comment']}'.trim()].join(' '), 160),
+      'body': _cut([if (n != null) '$n ★', if ('${r['comment'] ?? ''}'.trim().isNotEmpty) '${r['comment']}'.trim()].join(' '), 400),
       'ref': {'kind': 'review', 'key': 'google:$id'}, 'permission': 'reviews.reply',
     });
   }

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'pos_api.dart';
+import 'profile_pages.dart' show copyText, ibanText;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat, WorkRequestIds;
 
@@ -24,7 +25,8 @@ int? parseTl(String raw) {
 }
 
 class OwnerPayrollPage extends StatefulWidget {
-  const OwnerPayrollPage({super.key, required this.request});
+  const OwnerPayrollPage({super.key, required this.request, this.ibanOf});
+  final Future<String?> Function(Object? employeeId)? ibanOf;
   final OwnerRequest request;
 
   @override
@@ -86,7 +88,7 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
   String m(Object? v) => v is int ? money(v) : '—';
 
   Future<void> pay(Json row) async {
-    final input = await PaymentSheet.open(context, row: row, today: today);
+    final input = await PaymentSheet.open(context, row: row, today: today, iban: widget.ibanOf?.call(row['employeeId']));
     if (input == null || !mounted) return;
     final payload = <String, dynamic>{
       'employeeId': row['employeeId'], 'weekStart': weekStart, ...input,
@@ -240,23 +242,27 @@ class _PersonCard extends StatelessWidget {
 
 /// Native payment form. Returns the payment fields, or null when cancelled.
 class PaymentSheet extends StatefulWidget {
-  const PaymentSheet({super.key, required this.row, required this.today});
+  const PaymentSheet({super.key, required this.row, required this.today, this.iban});
+  /// The person's own IBAN from Personel Bilgileri, to copy into the bank app.
+  final Future<String?>? iban;
   final Json row;
   final String today;
 
-  static Future<Json?> open(BuildContext context, {required Json row, required String today}) =>
+  static Future<Json?> open(BuildContext context, {required Json row, required String today, Future<String?>? iban}) =>
       showModalBottomSheet<Json>(context: context, isScrollControlled: true, showDragHandle: true,
-          builder: (_) => PaymentSheet(row: row, today: today));
+          builder: (_) => PaymentSheet(row: row, today: today, iban: iban));
 
   @override
   State<PaymentSheet> createState() => _PaymentSheetState();
 }
 
 class _PaymentSheetState extends State<PaymentSheet> {
-  String method = 'Nakit', kind = 'Ödeme';
+  static String _last = 'Nakit';
+  String method = _last, kind = 'Ödeme';
   late String paidOn = widget.today;
   late final cash = TextEditingController(text: _plain(widget.row['remainingCents']));
-  final bank = TextEditingController(), note = TextEditingController();
+  late final bank = TextEditingController(text: method == 'Havale/EFT' ? cash.text : '');
+  final note = TextEditingController();
   String? error;
 
   static String _plain(Object? cents) {
@@ -296,6 +302,7 @@ class _PaymentSheetState extends State<PaymentSheet> {
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kaydet')),
       ]));
     if (ok != true || !mounted) return;
+    if (method != 'Karma') _last = method;
     Navigator.pop(context, <String, dynamic>{'paidOn': paidOn, 'method': method, 'kind': kind,
       'cashCents': c, 'bankCents': b, if (note.text.trim().isNotEmpty) 'note': note.text.trim()});
   }
@@ -313,7 +320,7 @@ class _PaymentSheetState extends State<PaymentSheet> {
         const SizedBox(height: 14),
         SegmentedButton<String>(segments: const [
           ButtonSegment(value: 'Nakit', label: Text('Nakit')),
-          ButtonSegment(value: 'Havale/EFT', label: Text('Havale')),
+          ButtonSegment(value: 'Havale/EFT', label: Text('IBAN')),
           ButtonSegment(value: 'Karma', label: Text('Karma')),
         ], selected: {method}, onSelectionChanged: (s) => setState(() {
           method = s.first;
@@ -325,7 +332,18 @@ class _PaymentSheetState extends State<PaymentSheet> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: field('Nakit tutar')),
         if (method == 'Karma') const SizedBox(height: 10),
         if (method != 'Nakit') TextField(key: const ValueKey('pay-bank'), controller: bank,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: field('Havale/EFT tutar')),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: field('IBAN / Havale tutar')),
+        if (method != 'Nakit' && widget.iban != null) FutureBuilder<String?>(future: widget.iban, builder: (context, snap) {
+          final iban = snap.data ?? '';
+          if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 4);
+          if (iban.isEmpty) {
+            return Padding(padding: const EdgeInsets.only(top: 8),
+                child: Text('Bu kişi IBAN’ını henüz eklemedi.', style: TextStyle(color: nc.muted, fontSize: 13)));
+          }
+          return Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(
+            key: const ValueKey('pay-copy-iban'), onPressed: () => copyText(context, iban, 'IBAN'),
+            icon: const Icon(Icons.copy, size: 18), label: Text(ibanText(iban))));
+        }),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           ChoiceChip(label: const Text('Ödeme'), selected: kind == 'Ödeme', onSelected: (_) => setState(() => kind = 'Ödeme')),

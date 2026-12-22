@@ -100,15 +100,49 @@ class _DutyCardState extends State<DutyCard> {
     if (mounted) setState(() => note = text);
   }
 
+  /// "Şimdi" or a chosen time (owner 2026-12-22). Null = nothing written.
+  Future<DateTime?> _when(bool entering) async {
+    final now = DateTime.now(), word = entering ? 'Giriş' : 'Çıkış';
+    final pick = await showModalBottomSheet<bool>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
+      child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('$word saati', style: Theme.of(sheet).textTheme.headlineSmall),
+          const SizedBox(height: 14),
+          SizedBox(height: 54, child: FilledButton.icon(key: const ValueKey('duty-now'),
+              onPressed: () => Navigator.pop(sheet, false), icon: const Icon(Icons.bolt), label: Text('Şimdi · ${_hm(now)}'))),
+          const SizedBox(height: 10),
+          SizedBox(height: 54, child: OutlinedButton.icon(key: const ValueKey('duty-pick'),
+              onPressed: () => Navigator.pop(sheet, true), icon: const Icon(Icons.schedule), label: const Text('Saat seç'))),
+        ]))));
+    if (pick == null || !mounted) return null;
+    if (!pick) return DateTime.now();
+    final ist = now.toUtc().add(const Duration(hours: 3));
+    final t = await showTimePicker(context: context, helpText: '$word saati',
+        initialTime: TimeOfDay(hour: ist.hour, minute: ist.minute),
+        builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!));
+    if (t == null) return null;
+    // Wall time in Istanbul on today; Çıkış: the first such time after Giriş.
+    final base = entering ? ist : _since!.toUtc().add(const Duration(hours: 3));
+    var at = DateTime.utc(base.year, base.month, base.day, t.hour, t.minute).subtract(const Duration(hours: 3));
+    if (!entering && !at.isAfter(_since!.toUtc())) at = at.add(const Duration(days: 1));
+    if (at.isAfter(DateTime.now().toUtc())) {
+      _say('${_hm(at)} henüz gelmedi. Geçmiş bir saat seçin.');
+      return null;
+    }
+    return at;
+  }
+
   Future<void> _clock(bool entering) async {
     if (busy) return;
-    final now = DateTime.now(), hm = _hm(now), open = row;
+    final open = row, since = _since;
+    if (!entering && (open == null || since == null)) return;
     // The permission question must come straight from this tap (iPhone).
     if (entering && pushState == 'default') unawaited(_enablePush());
+    final now = await _when(entering);
+    if (now == null || !mounted) return;
+    final hm = _hm(now);
     if (!entering) {
-      final since = _since;
-      if (open == null || since == null) return;
-      final minutes = now.difference(since).inMinutes;
+      final minutes = now.difference(since!).inMinutes;
       if (minutes < 1 || hm == _hm(since)) return _say('Mesai en az 1 dakika olmalı.');
       final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('Çıkış yapılsın mı?'),

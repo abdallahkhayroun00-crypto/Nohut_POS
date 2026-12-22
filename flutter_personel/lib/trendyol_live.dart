@@ -3,6 +3,8 @@
 /// POS is closed. Display only: the POS keeps the books.
 library;
 
+import 'cloud_link.dart' show CloudLink;
+
 typedef Json = Map<String, dynamic>;
 
 List<Json> _rows(Object? v) => [if (v is List) for (final r in v) if (r is Map) Map<String, dynamic>.from(r)];
@@ -88,4 +90,20 @@ Json mergeLiveReviews(Json? pos, List<Json> live, String? updatedAt) {
     'answered': answered, 'unread': unread, 'distribution': dist,
     'average10': rated == 0 ? null : (sum / rated).round(), 'updatedAt': updatedAt ?? pos?['updatedAt'],
   };
+}
+
+/// Geri Bildirimler from the cloud for Yönetici and Personel: the POS review
+/// page with Trendyol's own last 30 days on top.
+Future<Json> cloudPlatformReviews(CloudLink c) async {
+  final live = c.liveTrendyolReviews();
+  final r = await c.read('nohut_owner_projection_view', {'p_kind': 'platform_reviews'});
+  if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+  final pos = r['status'] == 'ok' && r['payload'] is Map ? Map<String, dynamic>.from(r['payload'] as Map) : null;
+  final now = await live;
+  if (now != null && (pos != null || r['status'] == 'empty')) {
+    return mergeLiveReviews(pos, _rows(now['reviews']), now['updatedAt'] as String?);
+  }
+  if (r['status'] == 'empty') return {'ok': true, 'connected': false, 'empty': true, 'reviews': const []};
+  if (pos == null) throw const FormatException('Bulut verisi alınamadı.');
+  return {...pos, 'ok': true, 'connected': true, 'canReply': r['canReply'] == true, 'updatedAt': r['updatedAt']};
 }

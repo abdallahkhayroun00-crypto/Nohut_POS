@@ -201,6 +201,19 @@ class LocalAuth {
   void loadSettings() {
     final m = int.tryParse(setting('idle_lock_minutes') ?? '');
     if (m != null && m >= 1 && m <= 720) idleLock = Duration(minutes: m);
+    _grantStaffReviews();
+  }
+
+  /// Owner 2026-12-22: Personel reads the Trendyol reviews. Given once to the
+  /// accounts that already exist; taking it away later stays respected.
+  void _grantStaffReviews() {
+    const key = 'staff_reviews_2026_12_22';
+    if (setting(key) != null) return;
+    for (final u in db.select("SELECT user_id, grants FROM auth_users WHERE role='Personel'")) {
+      final grants = {...(jsonDecode(u['grants'] as String) as List).cast<String>(), 'reviews.view'}.toList()..sort();
+      db.execute('UPDATE auth_users SET grants=? WHERE user_id=?', [jsonEncode(grants), u['user_id']]);
+    }
+    setSetting(key, '1');
   }
 
   List<Json> audit({int limit = 200}) => [
@@ -253,22 +266,17 @@ class LocalAuth {
   /// those accounts and automated tests keep working, but no screen asks for one.
   static void _checkPassword(String p) {
     final isPin = RegExp(r'^[0-9]{5}$').hasMatch(p);
-    if (isPin ? _weakPin(p) : (p.length < 8 || p.length > 128)) {
-      throw const LocalAuthException('weak_password', 'PIN 5 haneli olmalı ve tahmin edilmesi kolay olmamalı.');
+    if (!isPin && (p.length < 8 || p.length > 128)) {
+      throw const LocalAuthException('weak_password', 'PIN 5 haneli olmalı.');
     }
   }
 
-  /// Spec §24.1: new trusted-device PINs have 5 digits. PINs already set
-  /// with 6 digits keep verifying (hash compare) until the user changes them.
-  static bool _weakPin(String pin) {
-    if (pin.split('').toSet().length == 1) return true; // 00000, 11111…
-    const runs = '0123456789', back = '9876543210';
-    if (runs.contains(pin) || back.contains(pin)) return true; // 12345, 54321…
-    return const {'12121', '10101', '11211', '12321', '69696', '13579', '24680'}.contains(pin);
-  }
+  /// Any 5 digits (owner 2026-12-19: simple PINs such as 12345 are allowed;
+  /// the wrong-PIN lockout still applies). PINs already set with 6 digits keep
+  /// verifying (hash compare) until the user changes them.
   static void _checkPin(String pin) {
-    if (!RegExp(r'^[0-9]{5}$').hasMatch(pin) || _weakPin(pin)) {
-      throw const LocalAuthException('weak_pin', 'PIN 5 haneli olmalı ve tahmin edilmesi kolay olmamalı.');
+    if (!RegExp(r'^[0-9]{5}$').hasMatch(pin)) {
+      throw const LocalAuthException('weak_pin', 'PIN 5 haneli olmalı.');
     }
   }
 
@@ -452,8 +460,25 @@ class LocalAuth {
     final hash = await _hash(password);
     db.execute('UPDATE auth_users SET password_hash=?, failed_logins=0, locked_until=NULL WHERE user_id=?',
         [hash, userId]);
+    // A PIN set here replaces an activation code that was never used.
+    db.execute('DELETE FROM auth_activations WHERE user_id=?', [userId]);
     revokeSessions(userId, actor: actor);
     _audit('user.password_reset', actor: actor, target: userId);
+  }
+
+  /// The person's own cloud PIN, already verified by [CloudPinCheck], becomes
+  /// the PIN here too. Personel only; never for a Yönetici or the owner.
+  Future<bool> adoptCloudPin(String username, String pin) async {
+    final name = username.trim();
+    final rows = db.select("SELECT user_id FROM auth_users WHERE lower(username)=lower(?) AND active=1 "
+        "AND is_owner=0 AND role='Personel'", [name]);
+    if (rows.length != 1 || !RegExp(r'^[0-9]{5}$').hasMatch(pin)) return false;
+    final userId = rows.single['user_id'] as String;
+    final hash = await _hash(pin);
+    db.execute('UPDATE auth_users SET password_hash=?, failed_logins=0, locked_until=NULL WHERE user_id=?', [hash, userId]);
+    db.execute('DELETE FROM auth_activations WHERE user_id=?', [userId]);
+    _audit('user.cloud_pin', actor: userId, target: userId);
+    return true;
   }
 
   void resetPin(String userId, {String? actor}) {

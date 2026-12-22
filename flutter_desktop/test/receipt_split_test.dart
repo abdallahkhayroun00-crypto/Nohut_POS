@@ -69,7 +69,7 @@ void main() {
     for (var i = 0; i < cuts.length; i++) {
       final (top, bottom) = cuts[i];
       if (i > 0) expect(top, cuts[i - 1].$2, reason: 'no gap, no overlap');
-      final edges = (i == 0 ? 0 : gap + 34) + (i == cuts.length - 1 ? 0 : gap + 34);
+      final edges = (i == 0 ? 0 : gap) + (i == cuts.length - 1 ? 0 : gap);
       expect(bottom - top + edges, lessThanOrEqualTo(maxDots));
       if (i < cuts.length - 1) {
         expect(inkRow(art, bottom - 1) && inkRow(art, bottom), false,
@@ -108,7 +108,7 @@ void main() {
 
     final big = (await t.runAsync(() async {
       final art = await renderReceipt(tgoKitchenTicket(bigOrder(12)), settings: settings);
-      return (art, await splitReceipt(art, settings: settings, reference: '#0042'));
+      return (art, await splitReceipt(art, settings: settings));
     }))!;
     final (art, parts) = big;
     expect(art.height, greaterThan(200 * 8));

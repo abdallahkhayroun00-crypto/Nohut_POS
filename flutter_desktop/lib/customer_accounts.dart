@@ -295,3 +295,40 @@ String accountStatementText(PickupAccount account, {DateTime? now}) {
     'Kalan ${formatTry(due)}',
   ].join('\n');
 }
+
+/// Named open accounts for the phones (owner 2026-12-22): amounts and order
+/// ids only. An account is addressed by one of its order ids, so neither the
+/// phone number nor a key made of it ever leaves this computer.
+List<Json> openAccountRows(Json state) => [
+  for (final a in pickupOpenAccounts(state))
+    if (a.name != 'İsimsiz Gel-Al')
+      {
+        'name': a.name, 'dueCents': a.dueCents,
+        'orders': [
+          for (final o in a.orders)
+            {'id': o['id'], 'number': displayOrderNumber(o), 'date': pickupAccountDate(o), 'dueCents': orderDueCents(o)},
+        ],
+      },
+];
+
+PickupAccount? accountOfOrder(Json state, int orderId) => pickupOpenAccounts(state)
+    .where((a) => a.orders.any((o) => o['id'] == orderId)).firstOrNull;
+
+/// The customer of a new Gel-Al order that a phone puts on an existing open
+/// account. An account that is only a name becomes a saved customer first, so
+/// both orders are one account.
+Json joinOpenAccount(Json state, int orderId, String time) {
+  final account = accountOfOrder(state, orderId);
+  if (account == null || account.name == 'İsimsiz Gel-Al') {
+    throw const FormatException('Açık hesap değişti. Listeyi yenileyin.');
+  }
+  var id = account.key.startsWith('id:') ? int.parse(account.key.substring(3)) : null;
+  if (id == null) {
+    id = savePickupCustomer(state, name: account.name, phone: account.phone);
+    for (final o in account.orders) {
+      linkLegacyPickupOrder(state, orderId: o['id'] as int, existingCustomerId: id);
+    }
+  }
+  final saved = savedCustomers(state).firstWhere((c) => c['id'] == id);
+  return {'id': id, 'name': '${saved['name'] ?? ''}', 'phone': '${saved['phone'] ?? ''}', 'time': time};
+}

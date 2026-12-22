@@ -132,6 +132,8 @@ void main() {
     expect(find.text('Mesai başlamadı'), findsOneWidget);
     expect(t.widget<SwitchListTile>(k('duty-varim')).value, false);
     await t.tap(k('duty-in'));
+    await t.pumpAndSettle();
+    await t.tap(k('duty-now'));
     await settle(t);
     await later(t);
     expect(pos.sent.single['action_type'], 'work_save');
@@ -146,6 +148,8 @@ void main() {
     await later(t, 31);
     expect(find.textContaining('3 sa 12 dk'), findsWidgets);
     await t.tap(k('duty-out'));
+    await t.pumpAndSettle();
+    await t.tap(k('duty-now'));
     await t.pumpAndSettle();
     expect(find.textContaining('· 3 sa 12 dk'), findsWidgets);
     await t.tap(k('duty-out-yes'));
@@ -167,6 +171,8 @@ void main() {
     await renderScreen(t, 'duty-3-before', page(api));
     await t.tap(k('duty-out'));
     await t.pumpAndSettle();
+    await t.tap(k('duty-now'));
+    await t.pumpAndSettle();
     await t.tap(k('duty-out-yes'));
     await settle(t);
     expect(find.text('Mesai başlamadı'), findsOneWidget, reason: 'done for this person, POS or not');
@@ -187,6 +193,8 @@ void main() {
     final api = (await t.runAsync(pos.api))!;
     await renderScreen(t, 'duty-5-before', page(api));
     await t.tap(k('duty-in'));
+    await t.pumpAndSettle();
+    await t.tap(k('duty-now'));
     await settle(t);
     expect(note(t), contains('Bu saatlerde başka mesai'));
     expect(find.text('Mesai başlamadı'), findsOneWidget);

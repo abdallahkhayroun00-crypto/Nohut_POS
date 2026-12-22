@@ -176,9 +176,10 @@
       "id": "review",
       "label": "Yeni platform / Google yorumu",
       "severity": "normal",
-      "permission": "reviews.reply",
+      "permission": "reviews.view",
       "clients": [
         "windows",
+        "personel",
         "yonetici"
       ],
       "windowsOnly": false
