@@ -10,13 +10,16 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/platform_status.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
+import 'notice.dart';
+import 'ledger_ui.dart';
 import 'operations_ui.dart' show confirmAction;
 import 'platform_management.dart';
 
 Color _pillColor(String label, ColorScheme s) => switch (label) {
-  'Açık' => const Color(0xff2E7D4F),
-  'Kapalı' => const Color(0xffB3261E),
-  'İşleniyor' || 'Doğrulanıyor' => const Color(0xffA66A00),
+  'Açık' => NohutBrand.success,
+  'Kapalı' => NohutBrand.danger,
+  'İşleniyor' || 'Doğrulanıyor' => NohutBrand.warning,
   _ => s.outline,
 };
 
@@ -137,9 +140,9 @@ mixin _PlatformLoader<T extends StatefulWidget> on State<T> {
 }
 
 const _tgoOrange = Color(0xffF27A1A);
-const _ok = Color(0xff2E7D4F);
-const _bad = Color(0xffB3261E);
-const _warn = Color(0xffA66A00);
+const _ok = NohutBrand.success;
+const _bad = NohutBrand.danger;
+const _warn = NohutBrand.warning;
 
 String _money(int cents) {
   final whole = (cents ~/ 100).toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
@@ -264,33 +267,10 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
     key: key,
     child: Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 16), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Container(width: 34, height: 34, decoration: BoxDecoration(
-            color: NohutBrand.green.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 19, color: NohutBrand.green)),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: NohutBrand.ink)),
-          if (subtitle != null) _muted(subtitle, size: 12),
-        ])),
-        ?action,
-      ]),
+      NohutCardHead(title, icon: icon, subtitle: subtitle, action: action),
       const SizedBox(height: 12),
       ...children,
     ])),
-  );
-
-  Widget _heroTile(String label, String value, {Key? key}) => Container(
-    key: key,
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white.withValues(alpha: 0.12))),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(label.toUpperCase(), style: TextStyle(color: Colors.white.withValues(alpha: 0.65),
-          fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
-      const SizedBox(height: 3),
-      Text(value, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
-    ]),
   );
 
   String _todayHours(PlatformCard c, DateTime now) {
@@ -309,33 +289,22 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
     final closing = target == PlatformWorking.closed;
     final statusColor = _pillColor(label, Theme.of(context).colorScheme);
     final actions = Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      FilledButton.icon(
-        key: const ValueKey('platform-toggle-trendyol_go'),
-        style: FilledButton.styleFrom(foregroundColor: Colors.white, backgroundColor: closing ? _bad : const Color(0xff3FA66B),
-            disabledBackgroundColor: Colors.white.withValues(alpha: 0.14),
-            disabledForegroundColor: Colors.white.withValues(alpha: 0.55),
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16)),
-        onPressed: blocked == null && !busy ? () => toggle(c) : null,
-        icon: Icon(closing ? Icons.store_mall_directory_outlined : Icons.storefront),
-        label: Text(target == PlatformWorking.open ? 'Restoranı Aç' : closing ? 'Restoranı Kapat' : 'Aç / Kapat',
-            style: const TextStyle(fontWeight: FontWeight.w800))),
       OutlinedButton.icon(
         key: const ValueKey('platform-refresh-trendyol_go'),
-        style: OutlinedButton.styleFrom(foregroundColor: Colors.white,
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16)),
         onPressed: connected && !busy ? () => reload(provider: c.provider) : null,
         icon: const Icon(Icons.refresh, size: 18),
         label: const Text('Yenile')),
+      FilledButton.icon(
+        key: const ValueKey('platform-toggle-trendyol_go'),
+        style: closing ? FilledButton.styleFrom(backgroundColor: _bad) : null,
+        onPressed: blocked == null && !busy ? () => toggle(c) : null,
+        icon: Icon(closing ? Icons.store_mall_directory_outlined : Icons.storefront),
+        label: Text(target == PlatformWorking.open ? 'Restoranı Aç' : closing ? 'Restoranı Kapat' : 'Aç / Kapat')),
     ]);
     return Container(
       key: const ValueKey('platform-card-trendyol_go'),
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(colors: [NohutBrand.green, Color(0xff1D5541)],
-            begin: Alignment.topLeft, end: Alignment.bottomRight),
-      ),
+      padding: const EdgeInsets.all(18),
+      decoration: nohutCard(),
       child: LayoutBuilder(builder: (context, box) {
         final wide = box.maxWidth >= 900;
         final title = Row(children: [
@@ -345,11 +314,11 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
           const SizedBox(width: 14),
           Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 12, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              const Text('Trendyol GO', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 25, color: Colors.white)),
+              const Text('Trendyol GO', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 26, color: NohutBrand.green)),
               Container(
                 key: const ValueKey('platform-status-trendyol_go'),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
+                decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(NohutBrand.radius)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Container(width: 8, height: 8, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
                   const SizedBox(width: 6),
@@ -360,15 +329,18 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
             Text(connected
                 ? '${c.verifiedStoreName ?? 'Mağaza doğrulanmadı'}${c.verifiedStoreId == null ? '' : ' · ${c.verifiedStoreId}'} · ${platformVerifiedText(c.lastVerifiedAt)}'
                 : (c.note ?? 'Bu platformun resmî entegrasyonu henüz bağlı değil.'),
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 13)),
+                style: Ledger.small),
           ])),
         ]);
-        final tiles = Wrap(spacing: 10, runSpacing: 10, children: [
-          _heroTile('Bugün', _todayHours(c, now), key: const ValueKey('platform-hero-today')),
-          _heroTile('Satıştaki ürün', menu == null ? '—' : '${menu.activeProducts} / ${menu.productCount}',
-              key: const ValueKey('platform-hero-products')),
-          _heroTile('Açık kategori', menu == null ? '—' : '${menu.activeSections} / ${menu.sectionCount}'),
-          _heroTile('Son işlem', c.audit.isEmpty ? '—' : platformStamp(c.audit.first.at)),
+        final tiles = NohutFigures([
+          NohutFigure(key: const ValueKey('platform-hero-today'), icon: Icons.schedule, label: 'Bugün', value: _todayHours(c, now),
+            foot: 'Çalışma saati'),
+          NohutFigure(key: const ValueKey('platform-hero-products'), icon: Icons.restaurant_menu, label: 'Satıştaki ürün',
+            value: menu == null ? '—' : '${menu.activeProducts} / ${menu.productCount}', foot: 'Açık / hepsi'),
+          NohutFigure(icon: Icons.category_outlined, label: 'Açık kategori',
+            value: menu == null ? '—' : '${menu.activeSections} / ${menu.sectionCount}', foot: 'Açık / hepsi'),
+          NohutFigure(icon: Icons.history, label: 'Son işlem', value: c.audit.isEmpty ? '—' : platformStamp(c.audit.first.at),
+            foot: 'POS’tan yapılan'),
         ]);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (wide) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -378,9 +350,9 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
           tiles,
           if (blocked != null && connected) Padding(padding: const EdgeInsets.only(top: 12),
               child: Row(children: [
-                Icon(Icons.info_outline, size: 16, color: Colors.white.withValues(alpha: 0.7)),
+                const Icon(Icons.info_outline, size: 16, color: NohutBrand.muted),
                 const SizedBox(width: 6),
-                Expanded(child: Text(blocked, style: TextStyle(color: Colors.white.withValues(alpha: 0.78), fontSize: 12.5))),
+                Expanded(child: Text(blocked, style: Ledger.small)),
               ])),
         ]);
       }),
@@ -406,19 +378,11 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
         label: Text(menu == null ? 'Menüyü Oku' : 'Menüyü Yenile')),
       children: [
         if (menu == null)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-            decoration: BoxDecoration(color: NohutBrand.cream, borderRadius: BorderRadius.circular(12)),
-            child: Column(children: [
-              const Icon(Icons.inventory_2_outlined, size: 30, color: NohutBrand.muted),
-              const SizedBox(height: 8),
-              Text(c.connection != PlatformConnection.connected
-                  ? 'Trendyol GO bağlanınca ürün ve kategoriler burada açılıp kapatılır.'
-                  : (c.menuNote ?? 'Menü henüz okunmadı. “Menüyü Oku” ile platformdan alın.'),
-                  key: const ValueKey('platform-menu-empty'), textAlign: TextAlign.center,
-                  style: const TextStyle(color: NohutBrand.muted)),
-            ]),
-          )
+          NohutEmpty('Menü henüz yok', icon: Icons.inventory_2_outlined, card: false,
+            key: const ValueKey('platform-menu-empty'),
+            text: c.connection != PlatformConnection.connected
+              ? 'Trendyol GO bağlanınca ürün ve kategoriler burada açılıp kapatılır.'
+              : (c.menuNote ?? 'Menü henüz okunmadı. “Menüyü Oku” ile platformdan alın.'))
         else ...[
           Row(children: [
             Expanded(child: TextField(
@@ -427,15 +391,11 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
                   hintText: 'Ürün ara', border: OutlineInputBorder()),
               onChanged: (v) => setState(() => _query = v))),
             const SizedBox(width: 10),
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: 'all', label: Text('Tümü · ${menu.productCount}')),
-                ButtonSegment(value: 'on', label: Text('Satışta · ${menu.activeProducts}')),
-                ButtonSegment(value: 'off', label: Text('Kapalı · ${menu.productCount - menu.activeProducts}')),
-              ],
-              selected: {_filter},
-              onSelectionChanged: (v) => setState(() => _filter = v.first)),
+            for (final (value, label, count) in [
+              ('all', 'Tümü', menu.productCount), ('on', 'Satışta', menu.activeProducts),
+              ('off', 'Kapalı', menu.productCount - menu.activeProducts)])
+              Padding(padding: const EdgeInsets.only(left: 8), child: NohutChip(label: label, count: '$count',
+                selected: _filter == value, onTap: () => setState(() => _filter = value))),
           ]),
           if (blocked != null) Padding(padding: const EdgeInsets.only(top: 8), child: _muted(blocked)),
           const SizedBox(height: 10),
@@ -452,7 +412,7 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
     return Container(
       key: ValueKey('platform-section-block-${sec.id}'),
       margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(border: Border.all(color: const Color(0xffE4E7E1)), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(border: Border.all(color: NohutBrand.line), borderRadius: BorderRadius.circular(12)),
       child: Column(children: [
         InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -477,7 +437,7 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
           for (final p in sec.products.where(show))
             Container(
               key: ValueKey('platform-product-row-${p.id}'),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xffEEF0EC)))),
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: NohutBrand.lineSoft))),
               padding: const EdgeInsets.fromLTRB(42, 2, 6, 2),
               child: Row(children: [
                 Expanded(child: Text(p.name, overflow: TextOverflow.ellipsis,
@@ -592,24 +552,12 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
     final tgo = _tgo;
     final others = [for (final c in cards) if (c.provider != 'trendyol_go') c];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        const Expanded(child: Text('Online platformlarda mağaza durumu, menü ve çalışma saatleri. '
-            'Durum her dakika doğrulanır; siparişler Online Siparişler sayfasındadır.', style: TextStyle(color: NohutBrand.muted))),
-        if (loading) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-      ]),
-      if (message.isNotEmpty)
-        Container(
-          margin: const EdgeInsets.only(top: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(color: NohutBrand.gold.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
-          child: Row(children: [
-            const Icon(Icons.info_outline, size: 18, color: NohutBrand.ink),
-            const SizedBox(width: 8),
-            Expanded(child: Text(message, key: const ValueKey('platform-message'),
-                style: const TextStyle(fontWeight: FontWeight.w700))),
-            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Kapat',
-                onPressed: () => setState(() => message = ''), icon: const Icon(Icons.close, size: 18)),
-          ])),
+      NohutBar(kicker: 'Mağaza yönetimi', title: 'Platformlar',
+        subtitle: 'Mağaza durumu, menü ve çalışma saatleri. Durum her dakika doğrulanır; siparişler Online Siparişler sayfasındadır.',
+        actions: [if (loading) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))]),
+      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: NohutNote(message,
+        textKey: const ValueKey('platform-message'), tone: noticeToneOf(message),
+        onClose: () => setState(() => message = ''))),
       const SizedBox(height: 14),
       _hero(tgo, now),
       const SizedBox(height: 16),
@@ -626,8 +574,7 @@ class _PlatformManagementPageState extends State<PlatformManagementPage>
         ]);
       }),
       const SizedBox(height: 20),
-      const Text('DİĞER PLATFORMLAR', style: TextStyle(color: NohutBrand.muted, fontWeight: FontWeight.w800,
-          fontSize: 12, letterSpacing: 0.8)),
+      const Text('DİĞER PLATFORMLAR', style: Ledger.caps),
       const SizedBox(height: 8),
       LayoutBuilder(builder: (context, box) {
         final cols = box.maxWidth >= 760 ? 2 : 1;
@@ -789,7 +736,7 @@ class PlatformQuickButton extends StatelessWidget {
       disabledForegroundColor: NohutBrand.muted,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       side: BorderSide(color: color.withValues(alpha: .45), width: 1.4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     child: Row(children: [
       Icon(icon, color: color, size: 24),

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as paths;
 
 import 'brand.dart';
+import 'notice.dart';
+import 'nohut_ui.dart';
 import 'partner_connection_check.dart';
 import 'test_build.dart';
 import 'windows_vault.dart';
@@ -283,26 +285,11 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
 
   Future<void> _remove() async {
     if (busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${widget.partner.label} bağlantı bilgilerini sil?'),
-        content: const Text(
-          'Kaydedilen API anahtarları bu bilgisayardan silinir.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sil'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final confirmed = await askNotice(context,
+      '${widget.partner.label} bağlantı bilgilerini sil?',
+      'Kaydedilen API anahtarları bu bilgisayardan silinir.',
+      confirm: 'Sil', tone: NoticeTone.danger);
+    if (!confirmed || !mounted) return;
     setState(() => busy = true);
     try {
       await vault.clear();
@@ -330,85 +317,22 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: const Color(0xffFFF3DF),
-                child: Icon(
-                  saved ? Icons.lock_outline : Icons.link_off_outlined,
-                  color: NohutBrand.gold,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.partner.label,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: NohutBrand.green,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(
-                      saved
-                          ? 'API bilgileri şifreli kayıtlı'
-                          : busy
-                          ? 'API bilgileri okunuyor…'
-                          : 'API bilgileri kayıtlı değil',
-                      style: const TextStyle(
-                        color: NohutBrand.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    if (restaurantId.isNotEmpty)
-                      Text(
-                        chainId.isEmpty
-                            ? 'Restoran: $restaurantId'
-                            : 'Restoran: $restaurantId · Zincir: $chainId',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                  ],
-                ),
-              ),
-              if (busy && !checking)
-                const Icon(
-                  Icons.hourglass_empty_outlined,
-                  color: NohutBrand.muted,
-                  size: 20,
-                ),
-            ],
-          ),
+          NohutCardHead(widget.partner.label,
+            icon: saved ? Icons.lock_outline : Icons.link_off_outlined,
+            subtitle: [
+              saved ? 'API bilgileri şifreli kayıtlı'
+                : busy ? 'API bilgileri okunuyor…' : 'API bilgileri kayıtlı değil',
+              if (restaurantId.isNotEmpty) 'Restoran: $restaurantId',
+              if (restaurantId.isNotEmpty && chainId.isNotEmpty) 'Zincir: $chainId',
+            ].join(' · ')),
           if (message.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(message, style: const TextStyle(fontSize: 12)),
+            NohutNote(message, tone: noticeToneOf(message)),
           ],
           if (checkResult case final result?) ...[
             const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  result.verified
-                      ? Icons.verified_outlined
-                      : Icons.info_outline,
-                  size: 18,
-                  color: result.verified ? NohutBrand.green : NohutBrand.gold,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      result.message,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            Semantics(liveRegion: true, child: NohutNote(result.message,
+              tone: result.verified ? NoticeTone.success : NoticeTone.warning)),
           ],
           const SizedBox(height: 12),
           Wrap(
@@ -446,6 +370,7 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
                 ),
               if (saved)
                 TextButton(
+                  style: TextButton.styleFrom(foregroundColor: NohutBrand.danger),
                   onPressed: busy ? null : _remove,
                   child: const Text('Anahtarları Sil'),
                 ),

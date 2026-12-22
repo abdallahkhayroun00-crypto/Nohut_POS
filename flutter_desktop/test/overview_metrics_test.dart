@@ -157,7 +157,7 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-total'))).data, formatTry(100000));
     expect(tester.widget<Text>(find.byKey(const ValueKey('overview-collected-Kart'))).data, isNotEmpty);
     // Şu An comes before the week's Vardiya.
-    expect(tester.getTopLeft(find.text('ŞU AN')).dy, lessThan(tester.getTopLeft(find.text('BU HAFTANIN VARDIYASI')).dy));
+    expect(tester.getTopLeft(find.text('ŞU AN')).dy, lessThan(tester.getTopLeft(find.text('BU HAFTANIN VARDİYASI')).dy));
     expect(netHeadline(), formatTry(80800));
     expect(headline('Net Ortalama Sepet · Tahmini'), formatTry(24200));
     final rate = find.byKey(const ValueKey('overview-rate-Trendyol Go'));

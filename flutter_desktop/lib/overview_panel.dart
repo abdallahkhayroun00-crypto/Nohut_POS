@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
+import 'ledger_ui.dart';
 import 'customer_accounts.dart';
 import 'dashboard_sales.dart';
 import 'overview_metrics.dart';
@@ -19,9 +21,9 @@ const _channelColors = <String, Color>{
   'Migros Yemek': Color(0xffEF642B),
 };
 
-const _border = Color(0xffE1E7E3);
-const _up = Color(0xff2E7D4F);
-const _down = Color(0xffB3261E);
+const _border = NohutBrand.line;
+const _up = NohutBrand.success;
+const _down = NohutBrand.danger;
 
 /// Genel Bakış: today's results compared with earlier days, what needs
 /// attention right now, and where the sales come from.
@@ -103,7 +105,7 @@ class OverviewPanel extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         // Owner 2026-12-21: three money cards next to Bugün Toplam.
-        _Grid(minTileWidth: 250, children: [
+        NohutFigures(minWidth: 250, [
           _Live(
             key: const ValueKey('overview-open-accounts'),
             icon: Icons.account_balance_wallet_outlined,
@@ -135,13 +137,13 @@ class OverviewPanel extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         // Owner 2026-12-22: how long Masa / Gel-Al orders take.
-        _Grid(minTileWidth: 250, children: [
+        NohutFigures(minWidth: 250, [
           _Live(
             key: const ValueKey('overview-delivery-time'),
             icon: Icons.timer_outlined,
             label: 'Ortalama Teslim Süresi',
             value: minutesText(serviceToday.deliveryMinutes),
-            detail: 'Sipariş → Teslim Edildi · bu ay ${minutesText(serviceMonth.deliveryMinutes)} (${serviceMonth.deliveryOrders})',
+            detail: 'Siparişten teslime · bu ay ${minutesText(serviceMonth.deliveryMinutes)} (${serviceMonth.deliveryOrders})',
             onTap: () => onNavigate('all-orders'),
           ),
           _Live(
@@ -149,7 +151,7 @@ class OverviewPanel extends StatelessWidget {
             icon: Icons.hourglass_bottom_outlined,
             label: 'Masada Ortalama Kalma',
             value: minutesText(serviceToday.stayMinutes),
-            detail: 'Sipariş → Masa kapandı · bu ay ${minutesText(serviceMonth.stayMinutes)} (${serviceMonth.stayOrders})',
+            detail: 'Siparişten masa kapanana · bu ay ${minutesText(serviceMonth.stayMinutes)} (${serviceMonth.stayOrders})',
             onTap: () => onNavigate('tables'),
           ),
           _Live(
@@ -173,7 +175,7 @@ class OverviewPanel extends StatelessWidget {
         // Owner 2026-12-22: Şu An comes before Vardiya and Personel Özeti.
         const _SectionLabel('Şu An'),
         const SizedBox(height: 8),
-        _Grid(minTileWidth: 260, children: [
+        NohutFigures(minWidth: 260, [
           _Live(
             icon: Icons.table_restaurant_outlined,
             label: 'Açık Masa',
@@ -306,9 +308,8 @@ class _SectionLabel extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(text.toUpperCase(),
-    style: const TextStyle(fontSize: 11.5, letterSpacing: 1.1,
-      fontWeight: FontWeight.w800, color: NohutBrand.muted));
+  Widget build(BuildContext context) => Text(trUpper(text),
+    style: Ledger.caps);
 }
 
 class _Notice extends StatelessWidget {
@@ -316,28 +317,7 @@ class _Notice extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    decoration: BoxDecoration(
-      color: const Color(0xffFFF6E0),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xffEED9A6)),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.info_outline, size: 18, color: Color(0xff8A6516)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text.rich(TextSpan(children: [
-            const TextSpan(text: 'Online satış verileri eksik olabilir · ',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-            TextSpan(text: text),
-          ]), style: const TextStyle(color: Color(0xff6B4E10), fontSize: 13)),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => NohutNote(text, title: 'Online satış verileri eksik olabilir');
 }
 
 class _Delta extends StatelessWidget {
@@ -386,57 +366,12 @@ class _Kpi extends StatelessWidget {
   final double? yesterday, lastWeek;
 
   @override
-  Widget build(BuildContext context) {
-    const fg = NohutBrand.ink;
-    const muted = NohutBrand.muted;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 128),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: MediaQuery.textScalerOf(context).scale(13) * 3.2,
-            ),
-            child: Row(children: [
-              Icon(icon, size: 18, color: NohutBrand.green),
-              const SizedBox(width: 8),
-              Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, height: 1.4,
-                  fontWeight: FontWeight.w700, color: muted))),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(value, key: ValueKey('overview-kpi-$label'), style: TextStyle(
-              fontSize: 28, fontWeight: FontWeight.w900, color: fg)),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-              spacing: 12,
-              children: [
-                Tooltip(
-                  message: 'Dün aynı saate kadar',
-                  child: _Delta('Dün', yesterday),
-                ),
-                Tooltip(
-                  message: 'Geçen hafta aynı gün, aynı saate kadar',
-                  child: _Delta('Geçen hafta', lastWeek),
-                ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => NohutFigure(icon: icon, label: label, value: value,
+    valueKey: ValueKey('overview-kpi-$label'),
+    footer: Wrap(spacing: 12, children: [
+      Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', yesterday)),
+      Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar', child: _Delta('Geçen hafta', lastWeek)),
+    ]));
 }
 
 /// Daily sales, not settlement or profit. Keep each platform's configured
@@ -463,8 +398,8 @@ class _SalesBreakdown extends StatelessWidget {
     );
     TableRow row(List<String> values, {bool heading = false, bool total = false,
         String? source, Color? color}) => TableRow(
-      decoration: BoxDecoration(color: heading ? const Color(0xffF0F4F1)
-        : total ? const Color(0xffEAF3ED) : Colors.white),
+      decoration: BoxDecoration(color: heading ? NohutBrand.fill
+        : total ? NohutBrand.successSoft : Colors.white),
       children: [
         for (var i = 0; i < values.length; i++)
           cell(values[i], first: i == 0, heading: heading, total: total,
@@ -550,60 +485,8 @@ class _Live extends StatelessWidget {
   final bool alert;
 
   @override
-  Widget build(BuildContext context) {
-    const alertColor = Color(0xff325577);
-    return Material(
-      color: alert ? const Color(0xffEAF1F8) : Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: alert ? alertColor.withValues(alpha: 0.5) : _border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40, height: 40,
-                decoration: BoxDecoration(
-                  color: (alert ? alertColor : NohutBrand.green)
-                      .withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 21,
-                  color: alert ? alertColor : NohutBrand.green),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: const TextStyle(fontSize: 12,
-                      color: NohutBrand.muted, fontWeight: FontWeight.w600)),
-                    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
-                        color: alert ? alertColor : NohutBrand.ink)),
-                    if (second != null)
-                      Text(second!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
-                          color: NohutBrand.green)),
-                    Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5,
-                        color: NohutBrand.muted)),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right, size: 18, color: Color(0xffA9B3AD)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => NohutFigure(icon: icon, label: label, value: value, second: second,
+    foot: detail, onTap: onTap, alert: alert, color: alert ? NohutBrand.info : null);
 }
 
 class _Panel extends StatelessWidget {
@@ -617,15 +500,14 @@ class _Panel extends StatelessWidget {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       border: Border.all(color: _border),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
-          Expanded(child: Text(title, style: const TextStyle(
-            fontSize: 16, fontWeight: FontWeight.w800))),
+          Expanded(child: Text(title, style: Ledger.title(19))),
           ?trailing,
         ]),
         const SizedBox(height: 12),
@@ -788,7 +670,7 @@ class _TopProducts extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0xffF1F4F2),
+            color: NohutBrand.fill,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
@@ -836,7 +718,7 @@ class _TopProducts extends StatelessWidget {
                                 value: p.quantity / best,
                                 minHeight: 5,
                                 color: NohutBrand.green,
-                                backgroundColor: const Color(0xffEEF2EF),
+                                backgroundColor: NohutBrand.fill,
                               ),
                             ),
                           ],
@@ -1132,29 +1014,29 @@ class _CashCard extends StatelessWidget {
         Row(children: [
           Icon(icon, size: 18, color: color),
           const SizedBox(width: 7),
-          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: NohutBrand.ink))),
+          Expanded(child: Text(trUpper(name), maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: Ledger.caps)),
         ]),
         const SizedBox(height: 8),
         FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(formatTry(cents),
           key: ValueKey('overview-collected-$name'),
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: color))),
+          style: Ledger.figure(24, color: color))),
       ]),
     );
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         key: const ValueKey('overview-cash-card'),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 128),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: _border)),
+          
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              half('Kart', Icons.credit_card, cardCents, const Color(0xff2C6E86)),
+              half('Kart', Icons.credit_card, cardCents, NohutBrand.paid),
               Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
               half('Nakit', Icons.payments_outlined, cashCents, _up),
             ])),
@@ -1184,8 +1066,8 @@ class _TablesDialog extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(children: [
             SizedBox(width: 64, child: Text(t.table, style: const TextStyle(fontWeight: FontWeight.w800))),
-            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(
-              minHeight: 12, value: t.orders / most, color: NohutBrand.green, backgroundColor: const Color(0xffEFF2ED)))),
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(
+              minHeight: 12, value: t.orders / most, color: NohutBrand.green, backgroundColor: NohutBrand.fill))),
             const SizedBox(width: 12),
             SizedBox(width: 170, child: Text('${t.orders} sipariş · ${formatTry(t.cents)}', textAlign: TextAlign.right,
               style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -1214,7 +1096,7 @@ class _TotalTile extends StatelessWidget {
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xffBFD6C8))),
         FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value,
-          key: ValueKey(keyName), style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: color))),
+          key: ValueKey(keyName), style: Ledger.figure(32, color: color))),
       ]);
 
   @override
@@ -1223,7 +1105,7 @@ class _TotalTile extends StatelessWidget {
     return Container(
       key: const ValueKey('overview-channel-Toplam'),
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(color: NohutBrand.green, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: NohutBrand.green, borderRadius: BorderRadius.circular(14)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         // A large Dün change must not push the narrow 1280 tile over its
         // edge (CI 2026-12-19): the label ellipsizes, the delta scales down.
@@ -1300,7 +1182,7 @@ class _ChannelTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         key: ValueKey('overview-channel-$keyName'),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: _border)),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
         clipBehavior: Clip.antiAlias,
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(width: 5, color: color),
@@ -1324,7 +1206,7 @@ class _ChannelTile extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(formatTry(cents), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: NohutBrand.ink)),
+                  child: Text(formatTry(cents), style: Ledger.figure(26)),
                 ),
                 const SizedBox(height: 4),
                 Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
@@ -1359,7 +1241,7 @@ class _WeekRosterState extends State<WeekRoster> {
   int _weeks = 0;
   static const _from = 8 * 60, _to = 26 * 60;
   // Owner 2026-12-21: two colours: Vardiya (plan, gold) and Mesai (worked, green).
-  static const _plan = NohutBrand.gold, _worked = Color(0xff1F6B4F);
+  static const _plan = NohutBrand.gold, _worked = NohutBrand.success;
   static const _label = 64.0, _name = 84.0;
 
   void _move(int by) => setState(() => _weeks = (_weeks + by).clamp(-52, 1));
@@ -1417,22 +1299,22 @@ class _WeekRosterState extends State<WeekRoster> {
           decoration: plan
             ? BoxDecoration(color: _plan.withValues(alpha: .18),
                 border: Border.all(color: _plan, width: 1.2),
-                borderRadius: BorderRadius.circular(7))
+                borderRadius: BorderRadius.circular(6))
             : BoxDecoration(borderRadius: BorderRadius.circular(8),
                 gradient: LinearGradient(colors: live
-                    ? const [Color(0xff2E8B66), Color(0xff57B88A)]
+                    ? const [NohutBrand.success, Color(0xff57B88A)]
                     : const [NohutBrand.green, _worked]),
                 boxShadow: const [BoxShadow(color: Color(0x22123B2D), blurRadius: 4, offset: Offset(0, 2))]),
           child: Text(label, maxLines: 1, overflow: TextOverflow.clip, softWrap: false,
             style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
-              color: plan ? const Color(0xff7A5B22) : Colors.white))));
+              color: plan ? NohutBrand.warning : Colors.white))));
     }
 
     Widget grid({bool today = false}) => Row(children: [
       for (var h = 0; h < (_to - _from) ~/ 120; h++) Expanded(child: Container(
         decoration: BoxDecoration(
           color: h.isEven ? const Color(0x07123B2D) : null,
-          border: const Border(left: BorderSide(color: Color(0xffE9EEEA)))))),
+          border: const Border(left: BorderSide(color: NohutBrand.lineSoft))))),
     ]);
 
     Widget dayLine(String d, int i, double width) {
@@ -1457,7 +1339,7 @@ class _WeekRosterState extends State<WeekRoster> {
             if (off) Positioned(left: 0, top: 1, child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(color: _plan.withValues(alpha: .15), borderRadius: BorderRadius.circular(6)),
-              child: const Text('İzinli', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xff7A5B22))))),
+              child: const Text('İzinli', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: NohutBrand.warning)))),
             for (final p in ps) () {
               final a = _planMinute('${p['start']}');
               return bar(width - _name, a, a + _planLength(p), 'Vardiya ${p['start']}–${p['end']}', plan: true);
@@ -1476,24 +1358,24 @@ class _WeekRosterState extends State<WeekRoster> {
         margin: const EdgeInsets.only(top: 4),
         padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 6),
         decoration: BoxDecoration(
-          color: today ? const Color(0xffFBF6EA) : (i.isEven ? const Color(0xffFAFBF8) : Colors.white),
+          color: today ? const Color(0xffFBF6EA) : (i.isEven ? NohutBrand.fill : Colors.white),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: today ? NohutBrand.gold : const Color(0xffEEF1EC))),
+          border: Border.all(color: today ? NohutBrand.gold : NohutBrand.lineSoft)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: _label, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(names[i], style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 14,
-              color: today ? const Color(0xff7A5B22) : NohutBrand.green)),
+              color: today ? NohutBrand.warning : NohutBrand.green)),
             Text(dm(d), style: const TextStyle(fontSize: 10, color: NohutBrand.muted)),
-            if (today) const Text('Bugün', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xff7A5B22))),
+            if (today) const Text('Bugün', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: NohutBrand.warning)),
           ])),
           Expanded(child: Stack(children: [
             Positioned(left: _name, right: 0, top: 0, bottom: 0, child: grid()),
             lanes.isEmpty
               ? const SizedBox(height: 22, child: Padding(padding: EdgeInsets.only(left: _name + 6, top: 4),
-                  child: Text('—', style: TextStyle(color: Color(0xffB9C3BC)))))
+                  child: Text('—', style: TextStyle(color: NohutBrand.faint))))
               : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lanes),
             if (nowX != null) Positioned(left: _name + nowX - 1, top: 0, bottom: 0,
-              child: Container(width: 2, color: const Color(0xffB54737))),
+              child: Container(width: 2, color: NohutBrand.danger)),
           ])),
         ]),
       );
@@ -1515,7 +1397,7 @@ class _WeekRosterState extends State<WeekRoster> {
       },
       child: Container(
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
           border: Border.all(color: _border),
           boxShadow: const [BoxShadow(color: Color(0x14123B2D), blurRadius: 18, offset: Offset(0, 6))]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1523,7 +1405,7 @@ class _WeekRosterState extends State<WeekRoster> {
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
             decoration: const BoxDecoration(gradient: LinearGradient(
-              colors: [NohutBrand.green, Color(0xff1E5A43)],
+              colors: [NohutBrand.green, NohutBrand.greenLight],
               begin: Alignment.topLeft, end: Alignment.bottomRight)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
@@ -1628,7 +1510,7 @@ class _WeekRosterState extends State<WeekRoster> {
                     const Text('Mesai (çalışılan)', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
                   ]),
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    Container(width: 2, height: 12, color: const Color(0xffB54737)),
+                    Container(width: 2, height: 12, color: NohutBrand.danger),
                     const SizedBox(width: 5),
                     const Text('Şu an', style: TextStyle(fontSize: 11, color: NohutBrand.muted)),
                   ]),

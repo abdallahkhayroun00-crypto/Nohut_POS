@@ -87,7 +87,7 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: selected ? NohutBrand.green : const Color(0xffD5DED8)),
+                  color: selected ? NohutBrand.green : NohutBrand.line),
               ),
               child: Column(
                 children: [
@@ -277,12 +277,12 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
-                    color: changeOk ? const Color(0xffE8F4EC) : const Color(0xffFBE9E6),
+                    color: changeOk ? NohutBrand.successSoft : NohutBrand.dangerSoft,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(children: [
                     Icon(changeOk ? Icons.check_circle_outline : Icons.info_outline,
-                      color: changeOk ? const Color(0xff2E7D4F) : const Color(0xffB3261E)),
+                      color: changeOk ? NohutBrand.success : NohutBrand.danger),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -291,7 +291,7 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
-                          color: changeOk ? const Color(0xff1E5A37) : const Color(0xff8c352e),
+                          color: changeOk ? NohutBrand.success : NohutBrand.danger,
                         ),
                       ),
                     ),
@@ -303,20 +303,20 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xffFFF6E0),
+                    color: NohutBrand.warningSoft,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline, size: 18, color: Color(0xff8A6516)),
+                      const Icon(Icons.info_outline, size: 18, color: NohutBrand.warning),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           method == 'inPOS m530'
                               ? 'Tutar eşleştirilmiş inPOS cihazına gönderilir. Ödeme yalnızca cihaz onayından sonra kaydedilir.'
                               : 'Banka terminalinde başarılı tahsilatı ayrıca doğrulayın. Bu ekran bankaya işlem göndermez.',
-                          style: const TextStyle(color: Color(0xff775624)),
+                          style: const TextStyle(color: NohutBrand.warning),
                         ),
                       ),
                     ],
@@ -329,7 +329,7 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
                   child: Text(
                     error!,
                     key: const ValueKey('payment-error'),
-                    style: const TextStyle(color: Color(0xff8c352e),
+                    style: const TextStyle(color: NohutBrand.danger,
                       fontWeight: FontWeight.w700),
                   ),
                 ),

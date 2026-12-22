@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
+import 'notice.dart';
+
 import 'brand.dart';
 import 'remote_windows_auth.dart';
 
@@ -138,23 +142,24 @@ class _RemoteLoginState extends State<_RemoteLogin> {
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
-          child: ConstrainedBox(
+          child: Container(
             constraints: const BoxConstraints(maxWidth: 440),
+            decoration: nohutCard(),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.cloud_outlined, size: 56),
+                  Image.asset('assets/brand/nohut-logo.webp', height: 76, semanticLabel: 'Nohut Falafel'),
                   const SizedBox(height: 16),
                   Text('Uzak Bilgisayar', textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineMedium),
+                      style: Ledger.title(28)),
                   const SizedBox(height: 12),
                   const Text('İnternet üzerinden mevcut işletmenize bağlanın.', textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   if (widget.auth == null || widget.authenticatedBuilder == null) ...[
-                    const Text('Bulut girişi henüz etkin değil.', key: ValueKey('remote-unavailable'), textAlign: TextAlign.center),
+                    const NohutNote('Bulut girişi henüz etkin değil.', textKey: ValueKey('remote-unavailable')),
                   ] else ...[
                     if (_verification == null) ...[
                       TextField(key: const ValueKey('remote-identifier'), controller: _identifier,
@@ -177,7 +182,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
                         decoration: const InputDecoration(labelText: 'Doğrulama kodu (6 haneli)')),
                     ] else ...[
-                      const Text('Yeni cihaz onayı gerekli. Güvenilir cihazdan onaylayın.'),
+                      const NohutNote('Yeni cihaz onayı gerekli. Güvenilir cihazdan onaylayın.', tone: NoticeTone.info),
                     ],
                     const SizedBox(height: 16),
                     FilledButton(key: const ValueKey('remote-submit'), onPressed: _busy ? null : _submit,
@@ -188,7 +193,7 @@ class _RemoteLoginState extends State<_RemoteLogin> {
                       })),
                     if (_verification != null)
                       TextButton(onPressed: _busy ? null : _cancel, child: const Text('Vazgeç')),
-                    if (_message.isNotEmpty) Text(_message, textAlign: TextAlign.center),
+                    if (_message.isNotEmpty) ...[const SizedBox(height: 10), NohutNote(_message, tone: noticeToneOf(_message))],
                   ],
                   const SizedBox(height: 8),
                   const Text('Bu mod ana kasa oluşturmaz veya yerel verileri değiştirmez.', textAlign: TextAlign.center),

@@ -239,7 +239,7 @@ pw.Widget _notice(String text) => pw.Container(
   margin: const pw.EdgeInsets.only(top: 10),
   decoration: pw.BoxDecoration(
     color: _pale,
-    borderRadius: pw.BorderRadius.circular(9)),
+    borderRadius: pw.BorderRadius.circular(10)),
   child: _text(text, size: 7.5, color: _forest),
 );
 

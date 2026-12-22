@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
@@ -8,6 +9,7 @@ import 'pos_logic.dart';
 import 'order_reporting.dart';
 import 'report_activity.dart';
 import 'platform_net.dart';
+import 'notice.dart';
 
 /// Where report CSV files are suggested: the user's Documents folder.
 /// The program folder (Program Files) is not writable on Windows.
@@ -129,12 +131,12 @@ class _SalesReportsState extends State<SalesReports> {
       if (mounted)
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('CSV kaydedildi')));
+        ).showSnackBar(noticeBar('CSV kaydedildi'));
     } catch (e) {
       if (mounted)
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        ).showSnackBar(noticeBar('$e', tone: NoticeTone.danger));
     }
   }
 
@@ -149,27 +151,7 @@ class _SalesReportsState extends State<SalesReports> {
       : from == to ? _humanDay(from) : '${_humanDay(from)} – ${_humanDay(to)}';
 
   Widget _choice(String label, bool selected, VoidCallback onTap, {Key? key}) =>
-      InkWell(
-        key: key,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(0, 6, 0, 4),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(
-            color: selected ? NohutBrand.green : Colors.transparent, width: 2))),
-          child: Text(label, style: TextStyle(fontFamily: NohutBrand.bodyFont,
-            fontSize: 14, color: selected ? NohutBrand.green : Ledger.muted,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
-        ),
-      );
-
-  Widget _filterRow(String caption, List<Widget> children) => Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      SizedBox(width: 74, child: Text(caption, style: Ledger.caps)),
-      Expanded(child: Wrap(spacing: 20, runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center, children: children)),
-    ],
-  );
+      NohutChip(key: key, label: label, selected: selected, onTap: onTap);
 
   Widget _sheet(String title, {String? kicker, String? subtitle, Widget? action,
       required List<Widget> children}) => LedgerSheet(child: Column(
@@ -383,15 +365,10 @@ class _SalesReportsState extends State<SalesReports> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('RAPOR · ${source == 'Tümü' ? 'TÜM KAYNAKLAR' : source.toUpperCase()}',
-          style: Ledger.caps),
-        const SizedBox(height: 4),
-        Text(_periodTitle, style: Ledger.title(30)),
+        NohutBar(kicker: 'Rapor · ${source == 'Tümü' ? 'Tüm kaynaklar' : source}', title: _periodTitle),
         const SizedBox(height: 14),
-        LedgerSheet(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-          child: Column(children: [
-            _filterRow('DÖNEM', [
+        NohutFilters(rows: [
+            ('Dönem', [
               for (final preset in reportPresets)
                 _choice(preset, () {
                   final r = reportPreset(preset, DateTime.now());
@@ -420,32 +397,29 @@ class _SalesReportsState extends State<SalesReports> {
                 label: const Text('Takvimden Seç'),
               ),
             ]),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 6),
-              child: LedgerRule(color: Ledger.ruleSoft)),
-            _filterRow('KAYNAK', [
+            ('Kaynak', [
               for (final s in const ['Tümü', 'Masa', 'Gel-Al',
                   'Trendyol Go', 'Yemeksepeti', 'Migros Yemek'])
                 _choice(s == 'Tümü' ? 'Tüm kaynaklar' : s, source == s,
                   () => setState(() => source = s),
                   key: ValueKey('report-source-$s')),
             ]),
-          ]),
-        ),
+        ]),
         if (widget.onlineWarning != null) ...[
           const SizedBox(height: 14),
-          LedgerNote(widget.onlineWarning!, color: Ledger.amber,
+          NohutNote(widget.onlineWarning!,
             title: 'Online platform verileri eksik olabilir'),
         ],
         const SizedBox(height: 14),
-        LedgerSheet(child: LedgerFigures(minWidth: 170, [
-          LedgerFigure('Yerel net tahsilat', formatTry(net), emphasis: true),
-          LedgerFigure('Trendyol Go satışları', formatTry(activity.onlineSales),
+        NohutFigures(minWidth: 190, [
+          NohutFigure(icon: Icons.account_balance_wallet_outlined, label: 'Yerel net tahsilat', value: formatTry(net), foot: 'Masa ve Gel-Al'),
+          NohutFigure(icon: Icons.delivery_dining_outlined, label: 'Trendyol Go', value: formatTry(activity.onlineSales),
             foot: '${activity.onlineCount} teslim'),
-          LedgerFigure('Yerel iadeler', formatTry(refund),
-            color: refund > 0 ? Ledger.debit : Ledger.ink),
-          LedgerFigure('Yerel ürün adedi', '$productCount'),
-          LedgerFigure('Sipariş sayısı', '${activity.orderCount}'),
-        ])),
+          NohutFigure(icon: Icons.undo, label: 'Yerel iadeler', value: formatTry(refund), foot: 'Tahsilattan düşüldü',
+            color: refund > 0 ? Ledger.debit : null),
+          NohutFigure(icon: Icons.restaurant_menu, label: 'Yerel ürün', value: '$productCount', foot: 'Satılan adet'),
+          NohutFigure(icon: Icons.receipt_long_outlined, label: 'Sipariş', value: '${activity.orderCount}', foot: 'Bütün kaynaklar'),
+        ]),
         const SizedBox(height: 16),
         LedgerTabs(tabs: tabs, selected: tab, keyPrefix: 'report-tab-',
           onSelect: (name) => setState(() => tab = name)),
@@ -457,13 +431,13 @@ class _SalesReportsState extends State<SalesReports> {
             export: () => export('nohut-yogunluk', activity.csv),
           ),
         if (tab == 'Hazırlık Süresi') ...[
-          LedgerSheet(child: LedgerFigures([
-            LedgerFigure('Ortalama hazırlık',
-              activity.prepAverage == null ? '—' : '${activity.prepAverage} dk'),
-            LedgerFigure('Ölçülen sipariş', '${activity.prepared.length}'),
-            LedgerFigure('En uzun', activity.prepared.isEmpty ? '—'
+          NohutFigures([
+            NohutFigure(icon: Icons.timer_outlined, label: 'Ortalama hazırlık',
+              value: activity.prepAverage == null ? '—' : '${activity.prepAverage} dk'),
+            NohutFigure(icon: Icons.receipt_long_outlined, label: 'Ölçülen sipariş', value: '${activity.prepared.length}'),
+            NohutFigure(icon: Icons.hourglass_bottom_outlined, label: 'En uzun', value: activity.prepared.isEmpty ? '—'
                 : '${activity.prepared.first.$1.inMinutes} dk'),
-          ])),
+          ]),
           const SizedBox(height: 16),
           _ReportTable(
             title: 'Tamamlanan Hazırlıklar',
@@ -547,15 +521,15 @@ class _SalesReportsState extends State<SalesReports> {
                 .fold<int>(0, (n, e) => n + e.amount);
             final card = entries.where((e) => e.method == 'Kart')
                 .fold<int>(0, (n, e) => n + e.amount);
-            return LedgerSheet(child: LedgerFigures(minWidth: 170, [
-              LedgerFigure('Nakit (net)', formatTry(cash)),
-              LedgerFigure('Kart (net)', formatTry(card)),
-              LedgerFigure('İade', formatTry(refund),
-                color: refund > 0 ? Ledger.debit : Ledger.ink),
-              LedgerFigure('Yerel net tahsilat', formatTry(net), emphasis: true),
-              LedgerFigure('Trendyol Go · ${activity.onlineCount} teslim',
-                formatTry(activity.onlineSales)),
-            ]));
+            return NohutFigures(minWidth: 190, [
+              NohutFigure(icon: Icons.payments_outlined, label: 'Nakit (net)', value: formatTry(cash)),
+              NohutFigure(icon: Icons.credit_card, label: 'Kart (net)', value: formatTry(card)),
+              NohutFigure(icon: Icons.undo, label: 'İade', value: formatTry(refund),
+                color: refund > 0 ? Ledger.debit : null),
+              NohutFigure(icon: Icons.account_balance_wallet_outlined, label: 'Yerel net tahsilat', value: formatTry(net)),
+              NohutFigure(icon: Icons.delivery_dining_outlined, label: 'Trendyol Go',
+                value: formatTry(activity.onlineSales), foot: '${activity.onlineCount} teslim'),
+            ]);
           }),
           const SizedBox(height: 16),
           _ReportTable(
@@ -578,7 +552,7 @@ class _SalesReportsState extends State<SalesReports> {
                   ledgerCell(e.source),
                   LedgerStatus(e.amount < 0 ? '${e.method} · İade' : e.method,
                     e.amount < 0 ? Ledger.debit
-                      : e.method == 'Kart' ? const Color(0xff325577) : Ledger.credit),
+                      : e.method == 'Kart' ? NohutBrand.info : Ledger.credit),
                   ledgerCell(e.staff, maxLines: 1),
                   ledgerCell(formatTry(e.amount), figure: true,
                     color: e.amount < 0 ? Ledger.debit : null),

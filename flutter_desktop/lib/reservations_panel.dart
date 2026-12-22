@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/reservation_rules.dart';
 
 import 'brand.dart';
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
 import 'operations_ui.dart' show EditState;
 import 'pos_logic.dart';
 import 'customer_accounts.dart' show savedCustomers;
@@ -9,28 +11,29 @@ import 'reservation_checkin.dart';
 import 'reservation_form.dart';
 import 'reservation_cloud_bridge.dart';
 import 'tables_panel.dart' show StatusPill;
+import 'notice.dart';
 
 /// Windows `Rezervasyonlar` (Masalar & Siparişler → Rezervasyonlar). Uses the
 /// existing POS look: white bordered tiles, green actions, status pills.
 /// Data lives in the authoritative snapshot (`state['reservations']`).
 
-const _border = Color(0xffE1E7E3);
+const _border = NohutBrand.line;
 const _windowsActor = 'pos-windows';
 const _windowsName = 'Kasa (PC)';
 
 (String, Color, Color) reservationStatusStyle(String status) => switch (status) {
-      'confirmed' => ('Onaylandı', const Color(0xff1F6B45), const Color(0xffE3F2E8)),
+      'confirmed' => ('Onaylandı', NohutBrand.success, NohutBrand.successSoft),
       'checkedIn' => ('Misafir Geldi', Colors.white, NohutBrand.green),
       'awaitingConfirmation' || 'pendingAuthority' || 'requested' => (
           reservationStatusText[ReservationStatus.values.byName(status)]!,
-          const Color(0xff765720),
-          const Color(0xfffff1d6)
+          NohutBrand.warning,
+          NohutBrand.warningSoft
         ),
-      'completed' => ('Tamamlandı', NohutBrand.muted, const Color(0xffeeeeea)),
+      'completed' => ('Tamamlandı', NohutBrand.muted, NohutBrand.fill),
       _ => (
           reservationStatusText[ReservationStatus.values.asNameMap()[status] ?? ReservationStatus.cancelled]!,
-          const Color(0xff8d3930),
-          const Color(0xfff6e6e3)
+          NohutBrand.danger,
+          NohutBrand.dangerSoft
         ),
     };
 
@@ -112,40 +115,34 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(children: [
-          IconButton.outlined(
-              tooltip: 'Önceki gün',
-              onPressed: () => setState(() => day = day.subtract(const Duration(days: 1))),
-              icon: const Icon(Icons.chevron_left)),
-          const SizedBox(width: 8),
-          Text(_dayLabel(day), style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 20)),
-          const SizedBox(width: 8),
-          IconButton.outlined(
-              tooltip: 'Sonraki gün',
-              onPressed: () => setState(() => day = day.add(const Duration(days: 1))),
-              icon: const Icon(Icons.chevron_right)),
-          const SizedBox(width: 8),
-          OutlinedButton(onPressed: () => setState(() => day = _today), child: const Text('Bugün')),
-          const Spacer(),
-          if (widget.onNewReservation != null) ...[
-            FilledButton.icon(
-                onPressed: widget.onNewReservation,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Yeni Rezervasyon')),
-            const SizedBox(width: 8),
+        NohutBar(
+          kicker: 'Rezervasyon defteri',
+          leading: Row(mainAxisSize: MainAxisSize.min, children: [
+            LedgerStepper(label: _dayLabel(day), prevTip: 'Önceki gün', nextTip: 'Sonraki gün',
+              onPrev: () => setState(() => day = day.subtract(const Duration(days: 1))),
+              onNext: () => setState(() => day = day.add(const Duration(days: 1)))),
+            if (day != _today) TextButton(onPressed: () => setState(() => day = _today), child: const Text('Bugün')),
+          ]),
+          actions: [
+            if (widget.onOnlineRequests != null)
+              OutlinedButton.icon(
+                  onPressed: widget.onOnlineRequests,
+                  icon: const Icon(Icons.public, size: 18),
+                  label: const Text('Online Talepler')),
           ],
-          if (widget.onOnlineRequests != null)
-            OutlinedButton.icon(
-                onPressed: widget.onOnlineRequests,
-                icon: const Icon(Icons.public, size: 18),
-                label: const Text('Online Talepler')),
-        ]),
+          primary: widget.onNewReservation == null ? null : FilledButton.icon(
+              onPressed: widget.onNewReservation,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Yeni Rezervasyon')),
+        ),
         const SizedBox(height: 12),
-        _Strip(items: [
+        NohutFigures([
+          for (final (icon, label, value, note) in [
           (Icons.event_seat_outlined, 'Rezervasyon', '${live.length}', '${live.fold<int>(0, (n, r) => n + ((r['party'] as int?) ?? 0))} misafir'),
           (Icons.hourglass_bottom, 'Onay Bekliyor', '$waiting', waiting == 0 ? 'Bekleyen yok' : 'Müşteriyle iletişime geçin'),
           (Icons.restaurant_menu, 'Ön Sipariş', '${pre.length}', '${pre.fold<int>(0, (n, r) => n + _preItems(r))} ürün · ödeme değil'),
           (Icons.how_to_reg_outlined, 'Geldi', '${list.where((r) => r['status'] == 'checkedIn').length}', 'Masada'),
+          ]) NohutFigure(icon: icon, label: label, value: value, foot: note),
         ]),
         const SizedBox(height: 12),
         Expanded(
@@ -191,19 +188,10 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 64, height: 64, decoration: BoxDecoration(color: NohutBrand.gold.withValues(alpha: 0.16), shape: BoxShape.circle),
-            child: const Icon(Icons.event_available_outlined, size: 30, color: NohutBrand.ink)),
-        const SizedBox(height: 12),
-        const Text('Bu gün için rezervasyon yok.', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: NohutBrand.ink)),
-        const SizedBox(height: 4),
-        const Text('Telefonla gelen rezervasyonu Yeni Rezervasyon ile, web talebini Online Talepler’den ekleyin.',
-            textAlign: TextAlign.center, style: TextStyle(color: NohutBrand.muted)),
-        if (widget.onNewReservation != null) ...[
-          const SizedBox(height: 14),
-          FilledButton.icon(onPressed: widget.onNewReservation, icon: const Icon(Icons.add, size: 18),
-              label: const Text('Yeni Rezervasyon')),
-        ],
-        const SizedBox(height: 22),
+        NohutEmpty('Bu gün için rezervasyon yok.', icon: Icons.event_available_outlined, card: false,
+          text: 'Telefonla gelen rezervasyonu Yeni Rezervasyon ile, web talebini Online Talepler’den ekleyin.',
+          action: widget.onNewReservation == null ? null : FilledButton.icon(onPressed: widget.onNewReservation,
+            icon: const Icon(Icons.add, size: 18), label: const Text('Yeni Rezervasyon'))),
         Text(upcoming.isEmpty ? 'Önümüzdeki 30 günde rezervasyon yok.' : 'YAKLAŞAN GÜNLER',
             style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.7, color: NohutBrand.muted)),
         const SizedBox(height: 8),
@@ -297,7 +285,7 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
       child: ListView(children: [
         Text('REZERVASYON · ${r['ref']}',
-            style: const TextStyle(fontSize: 11.5, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: Color(0xff8A6A2E))),
+            style: const TextStyle(fontSize: 11.5, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: NohutBrand.warning)),
         const SizedBox(height: 4),
         Text('${r['name']}', style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 24)),
         if ((r['phone'] ?? r['phoneMasked'] ?? r['contact']) != null)
@@ -348,7 +336,7 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
             if (r['status'] == 'confirmed' && _late(r))
               OutlinedButton.icon(onPressed: () => _noShow(r), icon: const Icon(Icons.person_off_outlined, size: 18), label: const Text('Gelmedi')),
             OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: const Color(0xffA33A22)),
+                style: OutlinedButton.styleFrom(foregroundColor: NohutBrand.danger),
                 onPressed: () => _cancel(r),
                 icon: const Icon(Icons.event_busy_outlined, size: 18),
                 label: const Text('İptal Et')),
@@ -362,7 +350,7 @@ class _ReservationsPanelState extends State<ReservationsPanel> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
                 key: const ValueKey('reservation-delete'),
-                style: TextButton.styleFrom(foregroundColor: const Color(0xffA33A22)),
+                style: TextButton.styleFrom(foregroundColor: NohutBrand.danger),
                 onPressed: () => _delete(r),
                 icon: const Icon(Icons.delete_outline, size: 18),
                 label: const Text('Sil')),
@@ -419,12 +407,12 @@ extension on _ReservationsPanelState {
       if (r['cloudError'] != null)
         Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text('${r['cloudError']}', style: const TextStyle(fontSize: 12.5, color: Color(0xffA33A22)))),
+            child: Text('${r['cloudError']}', style: const TextStyle(fontSize: 12.5, color: NohutBrand.danger))),
       if (p is Map) ...[
         Container(
           key: const ValueKey('website-proposal'),
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: const Color(0xffFFF6E0), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: NohutBrand.warningSoft, borderRadius: BorderRadius.circular(10)),
           child: Text(
               p['kind'] == 'cancel'
                   ? 'Müşteri web sitesinden İPTAL istedi.'
@@ -460,7 +448,7 @@ extension on _ReservationsPanelState {
           Expanded(
             child: OutlinedButton(
               key: const ValueKey('website-decline'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), foregroundColor: const Color(0xffA33A22)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), foregroundColor: NohutBrand.danger),
               onPressed: () => widget.edit((s) => declineWebsiteReservation(s, '${r['id']}', staffId: _windowsActor, now: now)),
               child: const Text('Reddet'),
             ),
@@ -487,7 +475,7 @@ extension on _ReservationsPanelState {
     return [
       const SizedBox(height: 8),
       OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: const Color(0xff1F6B45)),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: NohutBrand.success),
         onPressed: url == null || widget.onOpenUrl == null
             ? null
             : () async {
@@ -542,7 +530,7 @@ extension on _ReservationsPanelState {
   void _fail(Object e) {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(e is FormatException ? e.message : '$e')));
+        ?.showSnackBar(noticeBar(e is FormatException ? e.message : '$e', tone: NoticeTone.danger));
   }
 
   Future<void> _editReservation(Json r) async {
@@ -584,24 +572,20 @@ extension on _ReservationsPanelState {
     }
   }
 
+  String _facts(Json r) => [
+    'Referans: ${r['ref']}',
+    'Misafir: ${r['name']}',
+    'Zaman: ${_hhmm(r['start'], widget.utcOffsetMinutes)}',
+    'Kişi: ${r['party']}',
+    if (((r['tables'] as List?) ?? const []).isNotEmpty) 'Masa: ${(r['tables'] as List).join('+')}',
+    if ('${r['note'] ?? ''}'.trim().isNotEmpty) 'Not: ${'${r['note']}'.trim()}',
+  ].join('\n');
+
   Future<void> _delete(Json r) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${r['ref']} silinsin mi?'),
-        content: Text('${r['name']} · ${_hhmm(r['start'], widget.utcOffsetMinutes)} · ${r['party']} kişi\n\n'
-            'Rezervasyon listeden tamamen kalkar. Müşteri kaydı kalır.'),
-        actions: [
-          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-          FilledButton(
-              key: const ValueKey('reservation-delete-confirm'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xffA33A22)),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sil')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final ok = await askNotice(context, '${r['ref']} silinsin mi?',
+        '${_facts(r)}\nRezervasyon listeden tamamen kalkar. Müşteri kaydı kalır.',
+        confirm: 'Sil', tone: NoticeTone.danger, confirmKey: const ValueKey('reservation-delete-confirm'));
+    if (!ok || !mounted) return;
     try {
       widget.edit((s) => deleteReservation(s, '${r['id']}'));
     } on Object catch (e) {
@@ -615,11 +599,11 @@ extension on _ReservationsPanelState {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => AlertDialog(
-          title: Text('${r['ref']} iptal edilsin mi?'),
+          title: NoticeTitle('${r['ref']} iptal edilsin mi?', tone: NoticeTone.warning),
           content: SizedBox(
             width: 440,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('${r['name']} · ${_hhmm(r['start'], widget.utcOffsetMinutes)} · ${r['party']} kişi'),
+              NoticeDetails(_facts(r)),
               const SizedBox(height: 10),
               Wrap(spacing: 6, children: [
                 for (final q in ['Müşteri iptal etti', 'Ulaşılamadı', 'Restoran kapalı'])
@@ -632,7 +616,7 @@ extension on _ReservationsPanelState {
           actions: [
             OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
             FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xffA33A22)),
+                style: FilledButton.styleFrom(backgroundColor: NohutBrand.danger),
                 onPressed: reason.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
                 child: const Text('İptal Et')),
           ],
@@ -656,53 +640,12 @@ extension on _ReservationsPanelState {
   }
 
   Future<void> _confirmReply(Json r) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Müşteri onayladı mı?'),
-        content: Text('${r['ref']} · ${r['name']}\n\nMüşterinin WhatsApp\'tan "ONAYLIYORUM" cevabını gördüyseniz kaydedin.'),
-        actions: [
-          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Evet, onayladı')),
-        ],
-      ),
-    );
-    if (ok == true) {
+    final ok = await askNotice(context, 'Müşteri onayladı mı?',
+        '${_facts(r)}\nMüşterinin WhatsApp\'tan "ONAYLIYORUM" cevabını gördüyseniz kaydedin.', confirm: 'Evet, onayladı');
+    if (ok) {
       widget.edit((s) => markWhatsAppConfirmed(s, '${r['id']}', staffId: _windowsActor, now: DateTime.now().toUtc()));
     }
   }
-}
-
-class _Strip extends StatelessWidget {
-  const _Strip({required this.items});
-  final List<(IconData, String, String, String)> items;
-  @override
-  Widget build(BuildContext context) => Row(children: [
-        for (final (i, (icon, label, value, note)) in items.indexed) ...[
-          if (i > 0) const SizedBox(width: 12),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
-              child: Row(children: [
-                Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(color: NohutBrand.green.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
-                    child: Icon(icon, size: 20, color: NohutBrand.green)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(label, style: const TextStyle(fontSize: 12, color: NohutBrand.muted, fontWeight: FontWeight.w600)),
-                    Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                    Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-        ],
-      ]);
 }
 
 /// Banner + button on an open table bill (`Rezervasyona Bağla`).
@@ -735,14 +678,14 @@ class ReservationLinkBar extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-            color: const Color(0xfffbf4e4), borderRadius: BorderRadius.circular(12), border: Border.all(color: NohutBrand.gold)),
+            color: NohutBrand.warningSoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: NohutBrand.gold)),
         child: Row(children: [
-          Icon(icon, color: const Color(0xff765720)),
+          Icon(icon, color: NohutBrand.warning),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text(sub, style: const TextStyle(fontSize: 12.5, color: Color(0xff765720))),
+              Text(sub, style: const TextStyle(fontSize: 12.5, color: NohutBrand.warning)),
             ]),
           ),
           if (onLink != null)
@@ -784,7 +727,7 @@ class ReservationLinkBar extends StatelessWidget {
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xfffbf4e4), borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: NohutBrand.warningSoft, borderRadius: BorderRadius.circular(10)),
                 child: const Text(
                     'Bağlanınca rezervasyon Misafir Geldi olur, ön siparişteki ürünler bu adisyona ek sipariş olarak eklenir. '
                     'Mevcut ürünler korunur. Ödeme masada her zamanki gibi alınır.'),

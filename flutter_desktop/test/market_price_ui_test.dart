@@ -92,7 +92,7 @@ void main() {
     expect(find.text('-23,6%'), findsOneWidget);
     expect(find.text('Hakmar Serdivan'), findsOneWidget);
     expect(find.byIcon(Icons.trending_down), findsNothing);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Zam Geldi  (0)'));
+    await tester.tap(find.widgetWithText(FilterChip, 'Zam Geldi  0'));
     await tester.pumpAndSettle();
     expect(find.text('Göbek Marul'), findsNothing);
     expect(find.text('Bu filtrede fiyat değişimi yok'), findsOneWidget);

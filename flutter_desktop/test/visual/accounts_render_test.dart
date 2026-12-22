@@ -32,7 +32,7 @@ void main() {
     });
     await t.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(fontFamily: NohutBrand.bodyFont, scaffoldBackgroundColor: const Color(0xFFF6F4EC)),
+      theme: NohutBrand.theme(),
       home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(24),
         child: AccountsPanel(auth: auth, employees: const [
           {'id': 7, 'name': 'Ayşe Yılmaz', 'active': true},

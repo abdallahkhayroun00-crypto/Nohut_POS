@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
+import 'ledger_ui.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 import 'overview_metrics.dart' show localReceiptEntries;
@@ -301,8 +303,8 @@ class _DashboardSalesState extends State<DashboardSales> {
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border.all(color: const Color(0xffE3E9E3)),
-          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: NohutBrand.line),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,7 +315,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
                     color: channel.color.withValues(alpha: 0.11),
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(channel.icon, color: channel.color, size: 18),
                 ),
@@ -370,7 +372,7 @@ class _DashboardSalesState extends State<DashboardSales> {
           child: filledHeight <= 0
               ? const SizedBox(width: 26, height: 2)
               : ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: BorderRadius.circular(6),
                   child: SizedBox(
                     width: period == _SalesPeriod.daily ? 24 : 35,
                     height: math.max(3.0, filledHeight),
@@ -426,7 +428,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                         for (var i = 0; i < 4; i++)
                           const Divider(
                             height: 1,
-                            color: Color(0xffE8EDE8),
+                            color: NohutBrand.line,
                           ),
                       ],
                     ),
@@ -594,8 +596,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Satış Grafiği',
-                              style: Theme.of(context).textTheme.titleLarge),
+                          Text('Satış Grafiği', style: Ledger.title(19)),
                           const SizedBox(height: 4),
                           const Text('Gel-Al: brüt tahsilat · İadeler ayrı',
                               style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
@@ -605,32 +606,18 @@ class _DashboardSalesState extends State<DashboardSales> {
                         ],
                       ),
                     ),
-                    SegmentedButton<_SalesPeriod>(
-                      showSelectedIcon: false,
-                      selected: {period},
-                      segments: const [
-                        ButtonSegment(value: _SalesPeriod.daily,
-                            label: Text('Günlük')),
-                        ButtonSegment(value: _SalesPeriod.weekly,
-                            label: Text('Haftalık')),
-                        ButtonSegment(value: _SalesPeriod.monthly,
-                            label: Text('Aylık')),
-                      ],
-                      onSelectionChanged: (value) => setState(() {
-                        period = value.first;
-                        periodOffset = 0;
-                      }),
-                    ),
-                    SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      selected: {countsMode},
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('Tutar')),
-                        ButtonSegment(value: true, label: Text('Sipariş Adedi')),
-                      ],
-                      onSelectionChanged: (value) =>
-                          setState(() => countsMode = value.first),
-                    ),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final (value, label) in const [(_SalesPeriod.daily, 'Günlük'),
+                          (_SalesPeriod.weekly, 'Haftalık'), (_SalesPeriod.monthly, 'Aylık')])
+                        NohutChip(label: label, selected: period == value, onTap: () => setState(() {
+                          period = value;
+                          periodOffset = 0;
+                        })),
+                      const SizedBox(width: 8),
+                      for (final (value, label) in const [(false, 'Tutar'), (true, 'Sipariş Adedi')])
+                        NohutChip(label: label, selected: countsMode == value,
+                          onTap: () => setState(() => countsMode = value)),
+                    ]),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -723,7 +710,7 @@ class _DashboardSalesState extends State<DashboardSales> {
                         side: BorderSide(
                           color: visible.contains(i)
                               ? NohutBrand.green
-                              : const Color(0xffC8D6CD),
+                              : NohutBrand.line,
                         ),
                         onSelected: (selected) {
                           if (!selected && visible.length == 1) return;

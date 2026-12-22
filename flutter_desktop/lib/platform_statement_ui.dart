@@ -7,8 +7,9 @@ import 'brand.dart';
 import 'platform_net.dart';
 import 'platform_statement.dart';
 import 'pos_logic.dart';
+import 'notice.dart';
 
-const _red = Color(0xffB3261E);
+const _red = NohutBrand.danger;
 
 typedef StatementEdit = bool Function(void Function(Json state));
 
@@ -344,8 +345,7 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
                 expectedSnapshot: snapshot!, replaceExisting: replace));
               if (ok && mounted) {
                 Navigator.pop(context);
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(
-                  '${p.delivered.length} ${widget.source} siparişi aktarıldı.')));
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(noticeBar('${p.delivered.length} ${widget.source} siparişi aktarıldı.'));
               }
             }, child: const Text('İçe Aktar')),
       ],

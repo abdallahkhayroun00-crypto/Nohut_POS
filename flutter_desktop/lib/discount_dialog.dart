@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 
 import 'operations.dart' show CheckLine;
+import 'brand.dart';
 import 'pos_logic.dart' show cents, formatTry;
 
 /// İndirim % for a bill: quick percentages or any whole number, plus the
@@ -108,7 +109,7 @@ class _DiscountDialogState extends State<DiscountDialog> {
           const SizedBox(height: 4),
           Text(byProduct ? 'Ödeme alınmadan önce uygulanır. Fişte ürünün altında yazar.'
               : 'Ödeme alınmadan önce uygulanır. İndirimli hesap kişiye/ürüne göre bölünmez.',
-              style: const TextStyle(fontSize: 12.5, color: Color(0xff718275))),
+              style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
         ])),
       ),
       actions: [

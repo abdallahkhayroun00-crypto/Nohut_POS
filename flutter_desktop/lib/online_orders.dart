@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'order_reporting.dart';
 import 'pos_logic.dart';
 import 'platform_statement.dart' show statementSources;
 import 'platform_statement_ui.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
+import 'notice.dart';
 
 const onlinePartners = {
   'Trendyol Go': (
@@ -145,8 +147,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
       if (preparationMinutes == null ||
           preparationMinutes < 1 || preparationMinutes > 120) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(
-            'Hazırlama süresi 1-120 dakika arasında olmalı.')),
+          noticeBar('Hazırlama süresi 1-120 dakika arasında olmalı.'),
         );
         return;
       }
@@ -156,28 +157,17 @@ class _OnlineOrdersState extends State<OnlineOrders> {
       'ready' => 'Hazır',
       _ => 'Siparişi İptal Et',
     };
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$caption · Onay'),
-        content: Text(
-          'Platform siparişi #${order['orderNumber']}\n'
-          'Bu işlem doğrudan platform API’sine gönderilir. '
-          'Sipariş durumu platform tarafından onaylanmadan değişmez.'
-          '${preparationMinutes == null ? '' : '\nHazırlama süresi: $preparationMinutes dk'}'
-          '${explanation == null ? '' : '\nNeden: $explanation'}',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(caption),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final total = order['totalCents'];
+    final confirmed = await askNotice(context, '$caption · Onay', [
+      'Platform siparişi #${order['orderNumber']}',
+      if ('${order['customerName'] ?? ''}'.isNotEmpty) 'Müşteri: ${order['customerName']}',
+      if (total is int) 'Tutar: ${formatTry(total)}',
+      if (preparationMinutes != null) 'Hazırlama süresi: $preparationMinutes dk',
+      if (explanation != null) 'Neden: $explanation',
+      'Bu işlem doğrudan platform API’sine gönderilir. Sipariş durumu platform tarafından onaylanmadan değişmez.',
+    ].join('\n'), items: [for (final l in asMaps(order['lines'])) '${l['qty'] ?? 1} × ${l['name'] ?? 'Ürün'}'],
+      confirm: caption, tone: action == 'accept' || action == 'ready' ? NoticeTone.ask : NoticeTone.danger);
+    if (!confirmed || !mounted) return;
     try {
       final verified = await widget.integration.updateOrder(
         order, action,
@@ -186,18 +176,14 @@ class _OnlineOrdersState extends State<OnlineOrders> {
         preparationMinutes: preparationMinutes,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(verified
+        ScaffoldMessenger.of(context).showSnackBar(noticeBar(verified
               ? 'Platform durumu API üzerinden doğrulandı.'
               : 'İşlem API’ye gönderildi ancak son durum doğrulanamadı. '
-                  'Tekrar göndermeden önce Partner Paneli’ni kontrol edin.'),
-        ));
+                  'Tekrar göndermeden önce Partner Paneli’ni kontrol edin.'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Platform işlemi tamamlanamadı: $e'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(noticeBar('Platform işlemi tamamlanamadı: $e', tone: NoticeTone.danger));
       }
     }
   }
@@ -245,8 +231,8 @@ class _OnlineOrdersState extends State<OnlineOrders> {
       final ok = isTgo && tgoConnected;
       final warn = isTgo && canSync && !tgoConnected;
       final tone = ok
-          ? const Color(0xff2E7D4F)
-          : warn ? const Color(0xffB7791F) : const Color(0xff9AA49F);
+          ? NohutBrand.success
+          : warn ? NohutBrand.warning : NohutBrand.faint;
       return Tooltip(
         message: '$partner panelini aç',
         child: InkWell(
@@ -285,29 +271,8 @@ class _OnlineOrdersState extends State<OnlineOrders> {
       required bool selected,
       required VoidCallback onTap,
       IconData? icon,
-      bool choice = false,
     }) {
-      final text = Text(label, style: TextStyle(
-        color: selected ? Colors.white : NohutBrand.ink,
-        fontWeight: FontWeight.w700, fontSize: 13));
-      final avatar = icon == null ? null : Icon(icon, size: 16,
-        color: selected ? Colors.white : NohutBrand.green);
-      const shape = StadiumBorder(side: BorderSide(color: Color(0xffD5DED8)));
-      return choice
-          ? ChoiceChip(
-              showCheckmark: false, avatar: avatar, label: text,
-              selected: selected, selectedColor: NohutBrand.green,
-              backgroundColor: Colors.white, shape: shape,
-              visualDensity: VisualDensity.compact,
-              onSelected: (value) { if (value) onTap(); },
-            )
-          : FilterChip(
-              showCheckmark: false, label: text,
-              selected: selected, selectedColor: NohutBrand.green,
-              backgroundColor: Colors.white, shape: shape,
-              visualDensity: VisualDensity.compact,
-              onSelected: (_) => onTap(),
-            );
+      return NohutChip(label: label, selected: selected, onTap: onTap, icon: icon);
     }
 
     final search = TextField(
@@ -321,54 +286,48 @@ class _OnlineOrdersState extends State<OnlineOrders> {
           setState(() => query = value.trim().toLowerCase()),
     );
 
+    final liveView = !statementSources.contains(source) || orders.isNotEmpty || widget.statementState == null;
+    final summary = history || !liveView ? null : _Summary(
+            counts: [for (final g in groups) g.length],
+            late: [for (final g in groups) g.where((o) => tgoOrderLate(o, now)).length],
+            revenueCents: orders
+                .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
+                .fold<int>(0, (sum, o) => sum + (o['totalCents'] as int? ?? 0)),
+            orderCount: orders
+                .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
+                .length,
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // One compact header: title + live platform status, then filters.
-        Card(
-          margin: EdgeInsets.zero,
+        NohutBar(kicker: 'Online siparişler', title: 'Sipariş Merkezi',
+          subtitle: 'Tüm platformlar tek ekranda. Bağlantısı olmayan platform otomatik sipariş göndermez.',
+          actions: [
+            for (final partner in partners) partnerPill(partner),
+            if (partners.contains('Trendyol Go'))
+              integration.syncing
+                  ? const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  : IconButton(
+                      tooltip: 'Trendyol Go siparişlerini yenile',
+                      onPressed: canSync ? integration.sync : null,
+                      icon: const Icon(Icons.refresh, size: 20),
+                      visualDensity: VisualDensity.compact,
+                    ),
+          ]),
+        const SizedBox(height: 14),
+        if (summary != null) ...[summary, const SizedBox(height: 14)],
+        Container(
+          decoration: nohutCard(),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.delivery_dining_outlined,
-                          color: NohutBrand.green, size: 24),
-                        const SizedBox(width: 8),
-                        Tooltip(
-                          message: 'Tüm platformlar tek ekranda · Bağlantısı '
-                            'olmayan platformlar otomatik sipariş göndermez.',
-                          child: Text('Sipariş Merkezi',
-                            style: Theme.of(context).textTheme.titleLarge),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ),
-                    for (final partner in partners) partnerPill(partner),
-                    if (partners.contains('Trendyol Go'))
-                      integration.syncing
-                          ? const Padding(
-                              padding: EdgeInsets.all(8),
-                              child: SizedBox(width: 18, height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2)),
-                            )
-                          : IconButton(
-                              tooltip: 'Trendyol Go siparişlerini yenile',
-                              onPressed: canSync ? integration.sync : null,
-                              icon: const Icon(Icons.refresh, size: 20),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                  ],
-                ),
-                const Divider(height: 20),
                 LayoutBuilder(builder: (context, box) {
                   final filters = Wrap(
                     spacing: 6,
@@ -377,14 +336,14 @@ class _OnlineOrdersState extends State<OnlineOrders> {
                     children: [
                       for (final (value, label) in [(false, 'Bugün'), (true, 'Geçmiş')])
                         chip(
-                          label: label, choice: true,
+                          label: label,
                           icon: value ? Icons.history : Icons.today,
                           selected: history == value,
                           onTap: () => setState(() { history = value; query = ''; }),
                         ),
                       Container(width: 1, height: 22,
                         margin: const EdgeInsets.symmetric(horizontal: 6),
-                        color: const Color(0xffD5DED8)),
+                        color: NohutBrand.line),
                       for (final key in ['Tümü', ...onlinePartners.keys])
                         chip(
                           label: onlinePartners[key]?.label ?? key,
@@ -447,20 +406,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
           ),
         ),
         if (integration.error.isNotEmpty && partners.contains('Trendyol Go'))
-          Container(
-            margin: const EdgeInsets.only(top: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xffFBE9E6),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(children: [
-              const Icon(Icons.error_outline, size: 18, color: Color(0xffB54737)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(integration.error,
-                style: const TextStyle(color: Color(0xffB54737)))),
-            ]),
-          ),
+          Padding(padding: const EdgeInsets.only(top: 10), child: NohutNote(integration.error, tone: NoticeTone.danger)),
         const SizedBox(height: 14),
         // Partner-panel reports (CSV) imported on Windows: the only order
         // history these platforms have here, since they send no live orders.
@@ -472,21 +418,10 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             onEdit: widget.onEditStatement),
           const SizedBox(height: 14),
         ],
-        if (!statementSources.contains(source) || orders.isNotEmpty || widget.statementState == null) ...[
+        if (liveView) ...[
         if (history)
           _HistoryList(orders: orders, onOpen: _openOrder)
         else ...[
-          _Summary(
-            counts: [for (final g in groups) g.length],
-            late: [for (final g in groups) g.where((o) => tgoOrderLate(o, now)).length],
-            revenueCents: orders
-                .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
-                .fold<int>(0, (sum, o) => sum + (o['totalCents'] as int? ?? 0)),
-            orderCount: orders
-                .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
-                .length,
-          ),
-          const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
               Widget lane(int i) => _Lane(
@@ -573,9 +508,9 @@ class _OnlineOrdersState extends State<OnlineOrders> {
 
 
 const _laneMeta = [
-  ('Yeni', 'Onay bekliyor', Icons.notifications_active_outlined, Color(0xff325577)),
-  ('Hazırlanıyor', 'Mutfakta', Icons.restaurant_outlined, Color(0xffB7791F)),
-  ('Hazır', 'Kurye bekliyor', Icons.shopping_bag_outlined, Color(0xff2E7D4F)),
+  ('Yeni', 'Onay bekliyor', Icons.notifications_active_outlined, NohutBrand.info),
+  ('Hazırlanıyor', 'Mutfakta', Icons.restaurant_outlined, NohutBrand.warning),
+  ('Hazır', 'Kurye bekliyor', Icons.shopping_bag_outlined, NohutBrand.success),
 ];
 
 class _Summary extends StatelessWidget {
@@ -590,90 +525,19 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget tile({
-      required IconData icon,
-      required Color color,
-      required String label,
-      required String value,
-      String? note,
-      bool alert = false,
-    }) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: alert ? color.withValues(alpha: 0.08) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: alert ? color.withValues(alpha: 0.5) : const Color(0xffE1E7E3)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 38, height: 38,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 21),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12, color: NohutBrand.muted,
-                    fontWeight: FontWeight.w600)),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Flexible(
-                      child: Text(value, maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          color: alert ? color : NohutBrand.ink)),
-                    ),
-                    if (note != null) ...[
-                      const SizedBox(width: 8),
-                      Text(note, style: TextStyle(fontSize: 12,
-                        color: color, fontWeight: FontWeight.w700)),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    final tiles = [
+    return NohutFigures([
       for (var i = 0; i < 3; i++)
-        tile(
+        NohutFigure(
           icon: _laneMeta[i].$3,
-          color: late[i] > 0 ? const Color(0xffB3261E) : _laneMeta[i].$4,
-          label: '${_laneMeta[i].$1} · ${_laneMeta[i].$2}',
+          color: late[i] > 0 ? NohutBrand.danger : i == 0 && counts[i] > 0 ? _laneMeta[i].$4 : null,
+          label: _laneMeta[i].$1,
           value: '${counts[i]}',
-          note: late[i] > 0 ? '${late[i]} gecikmede' : null,
+          foot: late[i] > 0 ? '${late[i]} gecikmede' : _laneMeta[i].$2,
           alert: (i == 0 && counts[i] > 0) || late[i] > 0,
         ),
-      tile(
-        icon: Icons.payments_outlined,
-        color: NohutBrand.green,
-        label: 'Bugün · $orderCount sipariş',
-        value: formatTry(revenueCents),
-      ),
-    ];
-    return LayoutBuilder(builder: (context, box) {
-      final columns = box.maxWidth >= 900 ? 4 : 2;
-      final width = (box.maxWidth - 10 * (columns - 1)) / columns;
-      return Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [for (final t in tiles) SizedBox(width: width, child: t)],
-      );
-    });
+      NohutFigure(icon: Icons.payments_outlined, label: 'Bugün', value: formatTry(revenueCents),
+        foot: '$orderCount sipariş'),
+    ]);
   }
 }
 
@@ -688,8 +552,8 @@ class _Lane extends StatelessWidget {
     final (title, subtitle, icon, color) = _laneMeta[index];
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xffF4F6F2),
-        borderRadius: BorderRadius.circular(16),
+        color: NohutBrand.fill,
+        borderRadius: BorderRadius.circular(14),
         border: Border(top: BorderSide(color: color, width: 4)),
       ),
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
@@ -731,21 +595,7 @@ class _Lane extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           if (orders.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xffDDE3DF)),
-              ),
-              child: const Column(
-                children: [
-                  Icon(Icons.inbox_outlined, color: Color(0xffA9B3AD)),
-                  SizedBox(height: 4),
-                  Text('Bu aşamada sipariş yok',
-                    style: TextStyle(color: NohutBrand.muted, fontSize: 12.5)),
-                ],
-              ),
-            ),
+            const NohutEmpty('Bu aşamada sipariş yok', compact: true),
           for (final (i, order) in orders.indexed) ...[
             if (i > 0) const SizedBox(height: 10),
             card(order),
@@ -829,18 +679,8 @@ class _HistoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (orders.isEmpty) {
-      return const Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 36),
-          child: Column(children: [
-            Icon(Icons.inbox_outlined, size: 32, color: Color(0xffA9B3AD)),
-            SizedBox(height: 6),
-            Text('Bu filtrelere uyan sipariş yok.',
-              style: TextStyle(color: NohutBrand.muted)),
-          ]),
-        ),
-      );
+      return const NohutEmpty('Bu filtrelere uyan sipariş yok.',
+        text: 'Başka bir platform, tarih veya durum seçin.');
     }
     final valid = orders.where(
       (o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']));

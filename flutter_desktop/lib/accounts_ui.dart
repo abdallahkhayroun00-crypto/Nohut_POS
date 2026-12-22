@@ -18,6 +18,7 @@ import 'pos_logic.dart';
 import 'staff_cloud_invite_dialog.dart';
 import 'staff_cloud_invite_inspection.dart';
 import 'staff_cloud_invite_renewal.dart';
+import 'notice.dart';
 
 const _sectionNames = {
   'menu': 'Menü', 'sync': 'Bulut & Senkronizasyon', 'backup': 'Yedekleme',
@@ -84,7 +85,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
 
   void _toast(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(noticeBar(text));
   }
 
   Future<void> _run(Future<void> Function() action, String done) async {
@@ -107,19 +108,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
     return '';
   }
 
-  Future<bool> _confirm(String title, String body) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Onayla')),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> _confirm(String title, String body) =>
+      askNotice(context, title, body);
 
   // ------------------------------------------------------------ dialogs
   List<Json> _unlinkedEmployees() {
@@ -210,7 +200,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             onChanged: (v) => set(() => employee = v),
           ),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text(error!, style: const TextStyle(color: Colors.red))),
+              child: Text(error!, style: const TextStyle(color: NohutBrand.danger))),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
@@ -304,7 +294,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             SelectableText(code, key: ValueKey('code-$u'), style: const TextStyle(
               fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 3, color: NohutBrand.green)),
           ])),
-        for (final f in failed) Text(f, style: const TextStyle(color: Colors.red)),
+        for (final f in failed) Text(f, style: const TextStyle(color: NohutBrand.danger)),
         const SizedBox(height: 10),
         const Text('Kodlar 72 saat geçerli ve tek kullanımlıktır. Bu pencere kapanınca bir daha gösterilmez; '
           'gerekirse kişinin menüsünden yenisini oluşturun.'),
@@ -576,8 +566,8 @@ class _AccountsPanelState extends State<AccountsPanel> {
     padding: const EdgeInsets.only(bottom: 12),
     child: Material(
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13),
-          side: const BorderSide(color: Color(0xffDCE8DE))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: NohutBrand.line)),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
