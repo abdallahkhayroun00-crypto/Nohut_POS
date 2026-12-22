@@ -4,7 +4,9 @@ name: Publish APK update
 # from inside (flutter_personel/lib/app_update.dart). Nothing is built here.
 on:
   workflow_run:
-    workflows: ['Build Nohut Android APK (one cloud app, Personel + Yönetici)']
+    # A pattern, not plain text: the "+" of the full name is a special character
+    # here, so the exact name matches nothing and no release is made.
+    workflows: ['Build Nohut Android APK*']
     types: [completed]
     branches: [main]
 
