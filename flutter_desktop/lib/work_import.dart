@@ -8,6 +8,7 @@ import 'platform_statement.dart' show statementCsvRows;
 import 'platform_statement_ui.dart' show decodeReportBytes;
 import 'pos_logic.dart';
 import 'workforce.dart';
+import 'notice.dart';
 
 /// Owner 2026-12-21: staff send their weekly hours as a chat message
 /// ("10. hafta / Pazartesi 12:00 - 22:05 / Salı (11:05 - 16:00) …").
@@ -404,7 +405,7 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(error!, key: const ValueKey('work-import-error'),
-              style: const TextStyle(color: Color(0xffB3261E)))),
+              style: const TextStyle(color: NohutBrand.danger))),
           for (final w in weeks.keys)
             Padding(padding: const EdgeInsets.only(top: 8),
               child: Text('Hafta $w – ${addDays(w, 6)}: toplam ${_hm(weeks[w]!)}',
@@ -418,7 +419,7 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
                 _ => Icons.block,
               }, color: r.action == WorkImportAction.add || r.action == WorkImportAction.close
                   ? NohutBrand.green : r.action == WorkImportAction.same
-                  ? NohutBrand.muted : const Color(0xffB3261E)),
+                  ? NohutBrand.muted : NohutBrand.danger),
               title: Text('${_dayNames[r.line.weekday]} ${r.date} · ${r.line.start}–${r.line.end} (${_hm(r.minutes)})'),
               subtitle: Text(label(r))),
         ],
@@ -431,8 +432,7 @@ class _WorkImportDialogState extends State<WorkImportDialog> {
                 widget.employee['id'] as int, plan!, by: 'Yönetici (Windows POS)', now: _now));
             if (ok && mounted) {
               Navigator.pop(context);
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(
-                '${adds.length} mesai kaydı ${widget.employee['name']} için eklendi.')));
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(noticeBar('${adds.length} mesai kaydı ${widget.employee['name']} için eklendi.'));
             }
           }, child: Text(adds.isEmpty ? 'Eklenecek kayıt yok' : '${adds.length} Kaydı Ekle')),
       ],
@@ -586,7 +586,7 @@ class _WorkRecordsDialogState extends State<WorkRecordsDialog> {
           const Text('Personel kendi mesaisini onaysız girer. Yönetici burada düzeltir veya iptal eder; önceki değer ve neden kayıtta saklanır.',
             style: TextStyle(fontSize: 12, color: NohutBrand.muted)),
           if (error != null) Text(error!, key: const ValueKey('work-records-error'),
-            style: const TextStyle(color: Color(0xffB3261E))),
+            style: const TextStyle(color: NohutBrand.danger)),
           const SizedBox(height: 8),
           Expanded(child: rows.isEmpty ? const Center(child: Text('Çalışma kaydı yok'))
             : ListView(children: [
@@ -604,7 +604,7 @@ class _WorkRecordsDialogState extends State<WorkRecordsDialog> {
                   IconButton(key: ValueKey('work-record-edit-${r['id']}'), tooltip: 'Düzelt',
                     icon: const Icon(Icons.edit_outlined), onPressed: () => change(r, cancel: false)),
                   IconButton(key: ValueKey('work-record-void-${r['id']}'), tooltip: 'İptal et',
-                    icon: const Icon(Icons.delete_outline, color: Color(0xffB3261E)),
+                    icon: const Icon(Icons.delete_outline, color: NohutBrand.danger),
                     onPressed: () => change(r, cancel: true)),
                 ]),
               ),
@@ -700,11 +700,11 @@ class _TeamWorkImportDialogState extends State<TeamWorkImportDialog> {
             icon: const Icon(Icons.folder_open_outlined), label: const Text('Mesai CSV Dosyası Seç')),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(error!, key: const ValueKey('team-work-error'),
-              style: const TextStyle(color: Color(0xffB3261E)))),
+              style: const TextStyle(color: NohutBrand.danger))),
           if (unknown.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text('POS\'ta bulunamayan isim: ${unknown.join(', ')} · bu satırlar eklenmez.',
               key: const ValueKey('team-work-unknown'),
-              style: const TextStyle(color: Color(0xffB3261E)))),
+              style: const TextStyle(color: NohutBrand.danger))),
           for (final e in p.keys) ...[
             const SizedBox(height: 10),
             Text('${e['name']} · ${p[e]!.where(adds).length} eklenecek · '
@@ -736,8 +736,7 @@ class _TeamWorkImportDialogState extends State<TeamWorkImportDialog> {
             });
             if (ok && mounted) {
               Navigator.pop(context);
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-                content: Text('$total mesai kaydı eklendi.')));
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(noticeBar('$total mesai kaydı eklendi.'));
             }
           }, child: Text(total == 0 ? 'Eklenecek kayıt yok' : '$total Kaydı Ekle')),
       ],

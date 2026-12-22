@@ -69,7 +69,7 @@ class StaffStatsPanel extends StatelessWidget {
       final label = statsChangeLabel(a, b);
       if (label == null) return const SizedBox.shrink();
       final c = statsChange(a, b)!;
-      final color = c > 0 ? const Color(0xff1F7A52) : c < 0 ? const Color(0xffB54737) : NohutBrand.muted;
+      final color = c > 0 ? NohutBrand.success : c < 0 ? NohutBrand.danger : NohutBrand.muted;
       return Container(
         margin: const EdgeInsets.only(left: 6),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -84,7 +84,7 @@ class StaffStatsPanel extends StatelessWidget {
         width: 168,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          gradient: hero ? const LinearGradient(colors: [NohutBrand.green, Color(0xff1E5A43)],
+          gradient: hero ? const LinearGradient(colors: [NohutBrand.green, NohutBrand.greenLight],
             begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
           color: hero ? null : NohutBrand.cream,
           borderRadius: BorderRadius.circular(12),
@@ -132,8 +132,8 @@ class StaffStatsPanel extends StatelessWidget {
     return Container(
       key: const ValueKey('overview-staff-stats'),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xffE1E7E3)),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NohutBrand.line),
         boxShadow: const [BoxShadow(color: Color(0x14123B2D), blurRadius: 18, offset: Offset(0, 6))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
@@ -159,7 +159,7 @@ class StaffStatsPanel extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xffEEF1EC))),
+                  border: Border.all(color: NohutBrand.lineSoft)),
                 child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   SizedBox(width: 190, child: Row(children: [
                     nohutAvatar(Json.from(e), size: 40),

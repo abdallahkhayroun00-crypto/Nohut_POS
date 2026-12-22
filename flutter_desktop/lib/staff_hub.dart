@@ -13,6 +13,7 @@ import 'package:nohut_core/photo_crop.dart';
 import 'package:nohut_core/work_stats.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'operations.dart' show saveEmployee;
 import 'operations_ui.dart' show EditState, askFields, editStaffPerson;
@@ -27,6 +28,7 @@ import 'staff_slip.dart';
 import 'staff_stats.dart';
 import 'work_import.dart';
 import 'workforce.dart';
+import 'notice.dart';
 
 const _actor = 'Yönetici (Windows POS)';
 const _dayNames = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -111,7 +113,7 @@ class _StaffHubState extends State<StaffHub> {
     return widget.edit(change) ? null : 'Kaydedilemedi. Tekrar deneyin.';
   }
 
-  void _toast(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+  void _toast(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(noticeBar(text));
 
   void _slips([int? id]) => showDialog<void>(context: context, builder: (_) => StaffSlipDialog(
     read: widget.read, edit: widget.edit, print: widget.printSlip!, person: id, week: id == null ? null : week, now: widget.now));
@@ -387,15 +389,15 @@ class _StaffHubState extends State<StaffHub> {
     final pay = payrollWeek(widget.state, week, today: _today);
     int sum(String k) => pay.fold(0, (n, r) => n + (r[k] as int? ?? 0));
     final left = sum('remainingCents');
-    return LedgerSheet(child: LedgerFigures(minWidth: 180, [
-      LedgerFigure('Şu an çalışan', '${working.length}', color: working.isEmpty ? null : Ledger.credit,
+    return NohutFigures([
+      NohutFigure(icon: Icons.badge_outlined, label: 'Şu an çalışan', value: '${working.length}', color: working.isEmpty ? null : Ledger.credit,
         foot: working.isEmpty ? 'Açık mesai yok' : working.map((e) => '${e['name']}'.split(' ').first).join(', ')),
-      LedgerFigure('Ekip mesaisi', _hm(worked), foot: 'Plan: ${_hm(planned)}'),
-      LedgerFigure('Haftanın maaşı', formatTry(sum('earnedCents')),
+      NohutFigure(icon: Icons.schedule, label: 'Ekip mesaisi', value: _hm(worked), foot: 'Plan: ${_hm(planned)}'),
+      NohutFigure(icon: Icons.payments_outlined, label: 'Haftanın maaşı', value: formatTry(sum('earnedCents')),
         foot: pay.any((r) => r['earnedCents'] == null) ? 'Ücreti olmayan kişi var' : 'Mesai saatlerinden'),
-      LedgerFigure('Kalan ödeme', formatTry(left), color: left > 0 ? Ledger.debit : Ledger.credit,
+      NohutFigure(icon: Icons.pending_actions_outlined, label: 'Kalan ödeme', value: formatTry(left), color: left > 0 ? Ledger.debit : Ledger.credit,
         foot: 'Ödenen ${formatTry(sum('paidCents'))}'),
-    ]));
+    ]);
   }
 
   Widget _status(Json e) {
@@ -448,7 +450,7 @@ class _StaffHubState extends State<StaffHub> {
                 child: nohutAvatar(e, size: 108)))),
             const SizedBox(width: 22),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(['${e['role'] ?? 'Personel'}', if ('${e['jobTitle'] ?? ''}'.isNotEmpty) '${e['jobTitle']}'].join(' · ').toUpperCase(),
+              Text(trUpper(['${e['role'] ?? 'Personel'}', if ('${e['jobTitle'] ?? ''}'.isNotEmpty) '${e['jobTitle']}'].join(' · ')),
                 style: Ledger.caps),
               const SizedBox(height: 4),
               Text('${e['name'] ?? ''}', style: Ledger.title(30)),
@@ -503,7 +505,7 @@ class _StaffHubState extends State<StaffHub> {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(color: outlined ? null : color, border: Border.all(color: color), borderRadius: BorderRadius.circular(3)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(text, style: Ledger.figure(13, color: outlined ? const Color(0xff7A5B22) : Colors.white)),
+          Text(text, style: Ledger.figure(13, color: outlined ? NohutBrand.warning : Colors.white)),
           if (edited) const Padding(padding: EdgeInsets.only(left: 5), child: Icon(Icons.history, size: 13, color: Colors.white)),
         ])));
     Widget add(String key, String tip, VoidCallback onTap) => IconButton(key: ValueKey(key), tooltip: tip,
@@ -544,7 +546,7 @@ class _StaffHubState extends State<StaffHub> {
             Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
               for (final w in ws) chip('staff-work-${w['id']}',
                 '${hmOf(DateTime.parse('${w['start']}'))}–${w['end'] == null ? 'şimdi' : hmOf(DateTime.parse('${w['end']}'))}',
-                w['end'] == null ? const Color(0xff2E8B66) : NohutBrand.green, () => _workForm(e, day, w),
+                w['end'] == null ? NohutBrand.success : NohutBrand.green, () => _workForm(e, day, w),
                 edited: asMaps(w['corrections']).isNotEmpty),
               if (active && day.compareTo(_today) <= 0) add('staff-work-add-$day', 'Mesai ekle', () => _workForm(e, day)),
             ]),
@@ -693,7 +695,7 @@ class _StaffHubState extends State<StaffHub> {
     final people = [...all.where((e) => e['active'] == true), ...all.where((e) => e['active'] != true)];
     final chosen = people.where((e) => e['id'] == person).firstOrNull ?? people.firstOrNull;
     if (chosen == null) {
-      return const LedgerSheet(child: Text('Henüz personel yok. “Personel Ekle” ile başlayın.', style: Ledger.small));
+      return const NohutEmpty('Henüz personel yok.', icon: Icons.groups_outlined, text: '“Personel Ekle” ile başlayın.');
     }
     final list = LedgerSheet(padding: EdgeInsets.zero, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.fromLTRB(18, 14, 14, 10), child: Text('EKİP · ${all.where((e) => e['active'] == true).length} KİŞİ', style: Ledger.caps)),
@@ -715,13 +717,12 @@ class _StaffHubState extends State<StaffHub> {
   Widget build(BuildContext context) {
     final all = asMaps(widget.state['employees']), current = weekStartOf(_today);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(padding: EdgeInsets.only(left: 6), child: Text('PERSONEL DEFTERİ', style: Ledger.caps)),
-          const SizedBox(height: 2),
-          if (tab == 'Ekip' || tab == 'Maaşlar') Row(children: [
+      NohutBar(
+        kicker: 'Personel defteri',
+        title: tab == 'Ekip' || tab == 'Maaşlar' ? null : tab,
+        leading: tab != 'Ekip' && tab != 'Maaşlar' ? null : Row(children: [
             Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: LedgerStepper(
-              label: _weekLabel(week), size: 28, labelKey: const ValueKey('staff-week'),
+              label: _weekLabel(week), labelKey: const ValueKey('staff-week'),
               prevTip: 'Önceki hafta', nextTip: 'Sonraki hafta',
               onPrev: () => setState(() => week = addDays(week, -7)), onNext: () => setState(() => week = addDays(week, 7)),
               onLabel: () async {
@@ -731,22 +732,19 @@ class _StaffHubState extends State<StaffHub> {
               }))),
             if (week != current) TextButton(key: const ValueKey('staff-this-week'),
               onPressed: () => setState(() => week = current), child: const Text('Bu Hafta')),
-          ]) else Padding(padding: const EdgeInsets.only(left: 6, top: 4, bottom: 8), child: Text(tab, style: Ledger.title(28))),
-        ])),
-        const SizedBox(width: 12),
-        if (widget.printSlip != null) ...[
+          ]),
+        actions: [
+        if (widget.printSlip != null)
           OutlinedButton.icon(key: const ValueKey('staff-slips'), onPressed: () => _slips(),
             icon: const Icon(Icons.print_outlined, size: 18), label: const Text('Saat ve Maaş Fişi')),
-          const SizedBox(width: 10),
-        ],
         OutlinedButton.icon(key: const ValueKey('team-work-import'),
           onPressed: () => showDialog<void>(context: context,
             builder: (_) => TeamWorkImportDialog(state: widget.read(), edit: widget.edit)),
           icon: const Icon(Icons.upload_file_outlined, size: 18), label: const Text('Ekip Mesai Aktar (CSV)')),
-        const SizedBox(width: 10),
-        FilledButton.icon(onPressed: _add,
+        ],
+        primary: FilledButton.icon(onPressed: _add,
           icon: const Icon(Icons.person_add_outlined, size: 18), label: const Text('Personel Ekle')),
-      ]),
+      ),
       const SizedBox(height: 8),
       LedgerTabs(keyPrefix: 'staff-tab-', selected: tab, tabs: [
         'Ekip', 'Haftalık Çizelge', 'Maaşlar',

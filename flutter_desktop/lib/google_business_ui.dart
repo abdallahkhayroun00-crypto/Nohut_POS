@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'google_business.dart';
 import 'ledger_ui.dart';
 import 'order_reporting.dart';
@@ -10,6 +11,7 @@ import 'review_display.dart';
 import 'compact_review_card.dart';
 import 'pos_logic.dart';
 import 'trendyol_go_ui.dart' show openExternalPage;
+import 'notice.dart';
 
 enum _Section {
   reviews('Yorumlar'),
@@ -172,7 +174,7 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
         },
       );
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Google yanıtı yayınlandı.')),
+        noticeBar('Google yanıtı yayınlandı.'),
       );
     } catch (e) {
       if (mounted) setState(() => error = _errorMessage(e));
@@ -196,56 +198,43 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
     _Section.permissions: 'Profile erişimi olan Google hesapları ve rolleri',
   };
 
-  Widget _connectionSheet() => LedgerSheet(child: Column(
+  Widget _connectionSheet() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      LedgerHead(
+      NohutBar(
         kicker: 'Google İşletme Profili · Bağlantı',
-        title: google.connected
-            ? 'Google hesabı bağlı'
-            : 'Google hesabı bağlı değil',
+        title: google.connected ? 'Google hesabı bağlı' : 'Google hesabı bağlı değil',
         subtitle: google.connected ? null
             : 'Bağlanmak için Google Business Profile API proje onayı ve '
               'işletme hesabı yetkisi gerekir.',
-        size: 22,
-        trailing: LedgerStatus(google.connected ? 'Bağlı' : 'Bağlı değil',
-          google.connected ? Ledger.credit : Ledger.amber),
-      ),
-      if (google.loadError case final message?) ...[
-        const SizedBox(height: 10),
-        LedgerNote(message, color: Ledger.debit),
-      ],
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 10,
-        runSpacing: 8,
-        children: [
-          if (google.connected)
-            OutlinedButton(
-              onPressed: busy ? null : _disconnect,
-              child: const Text('Bağlantıyı Kaldır'),
-            )
-          else
-            FilledButton(
-              onPressed: busy ? null : _connect,
-              child: const Text('Google Hesabını Bağla'),
-            ),
+        actions: [
           TextButton.icon(
-            onPressed: () =>
-                openExternalPage(context, GoogleBusiness.managerUrl),
+            onPressed: () => openExternalPage(context, GoogleBusiness.managerUrl),
             icon: const Icon(Icons.open_in_new, size: 16),
             label: const Text('İşletme Paneli'),
           ),
           TextButton.icon(
-            onPressed: () =>
-                openExternalPage(context, GoogleBusiness.mapsUrl),
+            onPressed: () => openExternalPage(context, GoogleBusiness.mapsUrl),
             icon: const Icon(Icons.place_outlined, size: 16),
             label: const Text('Google Maps'),
           ),
+          if (google.connected)
+            OutlinedButton(
+              onPressed: busy ? null : _disconnect,
+              child: const Text('Bağlantıyı Kaldır'),
+            ),
         ],
+        primary: google.connected ? null : FilledButton(
+          onPressed: busy ? null : _connect,
+          child: const Text('Google Hesabını Bağla'),
+        ),
       ),
+      if (google.loadError case final message?) ...[
+        const SizedBox(height: 10),
+        NohutNote(message, tone: NoticeTone.danger),
+      ],
     ],
-  ));
+  );
 
   Widget _setupSteps() => LedgerSheet(
     key: const ValueKey('google-not-connected-hint'),
@@ -478,11 +467,7 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
     final mapped = rows.map(fields).toList();
     return [
       if (rows.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 22),
-          child: Text('Gösterilecek kayıt yok.', textAlign: TextAlign.center,
-            style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
-        ),
+        const NohutEmpty('Gösterilecek kayıt yok.', card: false),
       for (final (i, (title, subtitle)) in mapped.indexed)
         LedgerLine(
           label: title,
@@ -548,11 +533,7 @@ class _GoogleBusinessPanelState extends State<GoogleBusinessPanel> {
       const SizedBox(height: 12),
       Container(height: 1, color: Ledger.ink),
       if (rows.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Text('Gösterilecek yorum yok.', textAlign: TextAlign.center,
-            style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
-        ),
+        const NohutEmpty('Gösterilecek yorum yok.', card: false),
       for (final row in rows)
         CompactReviewCard(
           key: ValueKey('google-review-' +

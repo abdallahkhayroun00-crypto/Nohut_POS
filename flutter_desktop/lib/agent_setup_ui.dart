@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'agent_provisioning.dart';
+import 'nohut_ui.dart';
+import 'notice.dart' show NoticeTone;
 import 'windows_agent_setup.dart';
 import 'windows_vault.dart';
 
@@ -161,12 +163,11 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
     Widget field(String key, String label, TextEditingController c, {bool secret = false, int lines = 1}) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextField(key: ValueKey(key), controller: c, obscureText: secret, minLines: lines, maxLines: lines,
-        enableSuggestions: false, autocorrect: false, decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())));
+        enableSuggestions: false, autocorrect: false, decoration: InputDecoration(labelText: label)));
     return Card(key: const ValueKey('agent-setup'), child: Padding(padding: const EdgeInsets.all(16), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Bulut kurulumu (yalnızca bir kez)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-      const SizedBox(height: 4),
-      const Text('İşletme sahibi bu bilgisayarı buluta bir kez yetkilendirir. Şifre ve doğrulama kodu saklanmaz; '
+      const NohutCardHead('Bulut kurulumu (yalnızca bir kez)', icon: Icons.verified_user_outlined,
+        subtitle: 'İşletme sahibi bu bilgisayarı buluta bir kez yetkilendirir. Şifre ve doğrulama kodu saklanmaz; '
           'sonrasında senkronizasyon tek tuşla, ek giriş istemeden çalışır.'),
       const SizedBox(height: 12),
       field('setup-bundle', 'Kurulum paketi', bundle, lines: 3),
@@ -180,7 +181,7 @@ class _AgentSetupCardState extends State<AgentSetupCard> {
           child: Text(mfaStatus)),
       field('setup-totp', 'Doğrulama kodu (6 hane)', totp),
       if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
-        child: Text(error, key: const ValueKey('setup-error'), style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700))),
+        child: NohutNote(error, textKey: const ValueKey('setup-error'), tone: NoticeTone.danger)),
       FilledButton.icon(key: const ValueKey('setup-run'), onPressed: busy ? null : _run,
         icon: const Icon(Icons.verified_user_outlined), label: Text(busy ? 'Kuruluyor…' : 'Bu bilgisayarı yetkilendir')),
     ])));

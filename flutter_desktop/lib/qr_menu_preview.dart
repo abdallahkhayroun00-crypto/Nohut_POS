@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'brand.dart';
+
 import 'qr_menu_sync.dart';
 
 /// Visible, operator-controlled status for the background website sync.
@@ -70,8 +72,8 @@ class QrMenuSyncPanel extends StatelessWidget {
                         ? Icons.cloud_done_outlined
                         : Icons.cloud_off_outlined,
                     color: enabled && error == null
-                        ? Colors.green.shade700
-                        : Colors.orange.shade800,
+                        ? NohutBrand.success
+                        : NohutBrand.warning,
                   ),
                   const SizedBox(width: 8),
                   Expanded(child: Text(status)),
@@ -97,7 +99,7 @@ class QrMenuSyncPanel extends StatelessWidget {
                 const SizedBox(height: 8),
                 SelectableText(
                   'Ayrıntı: $error',
-                  style: const TextStyle(color: Colors.redAccent),
+                  style: const TextStyle(color: NohutBrand.danger),
                 ),
               ],
               const SizedBox(height: 10),

@@ -187,6 +187,22 @@ jobs:
           path: flutter_desktop/build/windows/installer/
           if-no-files-found: error
           retention-days: 14
+      - name: Pictures of the Setup pages
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          & ./flutter_desktop/windows/installer/capture-setup.ps1 `
+            -SetupFile flutter_desktop/build/windows/installer/NohutFalafelPOS-Setup.exe `
+            -OutputDir flutter_desktop/build/setup-pictures
+      - name: Upload the Setup pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NohutFalafel-Setup-Pictures
+          path: flutter_desktop/build/setup-pictures/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload Windows program (folder with exe and DLL files)
         uses: actions/upload-artifact@v4
         with:

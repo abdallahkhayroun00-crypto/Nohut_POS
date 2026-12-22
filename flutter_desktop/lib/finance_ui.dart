@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/report_period.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'finance_logic.dart';
 import 'finance_pdf.dart';
@@ -13,6 +14,7 @@ import 'operations_ui.dart' show askFields, EditState;
 import 'order_reporting.dart';
 import 'sales_reports.dart';
 import 'pos_logic.dart';
+import 'notice.dart';
 
 /// Owner-facing operational finance UI. This is a local management estimate,
 /// not a fiscal invoice, bank transfer, inventory/COGS, or tax calculation.
@@ -130,8 +132,8 @@ class _FinancePanelState extends State<FinancePanel> {
                     }),
                 const Text('Yöneticiye özel: personel maaşları ve işletme bilgileri içerir. '
                   'Kısmi ay giderleri ve manuel aylık gelirler ayrı gösterilir.',
-                  style: TextStyle(color: Color(0xffa25b39), fontSize: 12)),
-                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                  style: TextStyle(color: NohutBrand.warning, fontSize: 12)),
+                if (error != null) Text(error!, style: const TextStyle(color: NohutBrand.danger)),
               ]))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext),
@@ -166,37 +168,19 @@ class _FinancePanelState extends State<FinancePanel> {
       final output = File(outputPath);
       if (await output.exists()) {
         if (!mounted) return;
-        final overwrite = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Dosya zaten var'),
-            content: const Text(
-              'Seçtiğiniz PDF dosyası mevcut. '
-              'Üzerine yazmak istediğinize emin misiniz?'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Vazgeç')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Üzerine Yaz')),
-            ],
-          ),
-        );
-        if (overwrite != true || !mounted) return;
+        final overwrite = await askNotice(context, 'Dosya zaten var',
+          'Seçtiğiniz PDF dosyası mevcut. Üzerine yazmak istediğinize emin misiniz?\nDosya: ${output.path}',
+          confirm: 'Üzerine Yaz', tone: NoticeTone.warning);
+        if (!overwrite || !mounted) return;
       }
       setState(() => _pdfBusy = true);
       final pdfBytes = await generateManagementPdf(widget.state, request);
       await output.writeAsBytes(pdfBytes, flush: true);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('PDF kaydedildi: ' + output.path),
-        duration: const Duration(seconds: 6),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(noticeBar('PDF kaydedildi: ' + output.path));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('PDF oluşturulamadı: $e'),
-        duration: const Duration(seconds: 6),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(noticeBar('PDF oluşturulamadı: $e', tone: NoticeTone.danger));
     } finally {
       if (mounted) setState(() => _pdfBusy = false);
     }
@@ -212,7 +196,7 @@ class _FinancePanelState extends State<FinancePanel> {
 
   void _error(String message) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      noticeBar(message, tone: NoticeTone.danger),
     );
   }
 
@@ -221,7 +205,7 @@ class _FinancePanelState extends State<FinancePanel> {
     'A101' => const Color(0xff1686B5),
     'Hakmar' => const Color(0xff268052),
     'Şok' => const Color(0xffC98A00),
-    _ => const Color(0xff6F7180),
+    _ => NohutBrand.muted,
   };
 
   Widget _marketBadge(String brand) => LedgerStatus(brand, _marketAccent(brand));
@@ -257,7 +241,7 @@ class _FinancePanelState extends State<FinancePanel> {
                           color: _marketAccent(store).withValues(alpha: 0.6),
                           width: 1.5),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13)),
+                          borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: () => Navigator.pop(ctx, store),
                       child: Row(
@@ -889,7 +873,7 @@ class _FinancePanelState extends State<FinancePanel> {
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(error!,
-                          style: const TextStyle(color: Colors.red)),
+                          style: const TextStyle(color: NohutBrand.danger)),
                       ),
                   ],
                 ),
@@ -1078,7 +1062,7 @@ class _FinancePanelState extends State<FinancePanel> {
                   style: const TextStyle(fontSize: 20,
                     fontWeight: FontWeight.w800, color: NohutBrand.green)),
                 if (error != null)
-                  Text(error!, style: const TextStyle(color: Colors.red)),
+                  Text(error!, style: const TextStyle(color: NohutBrand.danger)),
               ],
             ),
           )),
@@ -1476,23 +1460,10 @@ class _FinancePanelState extends State<FinancePanel> {
   }
 
   Future<void> _deleteManualPlatform(String source) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Manuel gelir kaydını iptal et'),
-        content: Text(source + ' · ' + month +
-          '\nBu manuel toplam finans hesabından çıkarılacak.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Kaydı İptal Et')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final confirmed = await askNotice(context, 'Manuel gelir kaydını iptal et',
+      'Platform: $source\nAy: $month\nBu manuel toplam finans hesabından çıkarılacak.',
+      confirm: 'Kaydı İptal Et', tone: NoticeTone.warning);
+    if (!confirmed || !mounted) return;
     try {
       widget.edit((db) => voidManualPlatformIncome(db, source, month));
     } on FormatException catch (e) {
@@ -1558,7 +1529,7 @@ class _FinancePanelState extends State<FinancePanel> {
 
   Widget _group(String text) => Padding(
     padding: const EdgeInsets.only(top: 4, bottom: 2),
-    child: Text(text.toUpperCase(), style: Ledger.caps),
+    child: Text(trUpper(text), style: Ledger.caps),
   );
 
   Widget _overview() {
@@ -1766,45 +1737,32 @@ class _FinancePanelState extends State<FinancePanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Text('FİNANS & RAPORLAR · AYLIK DEFTER', style: Ledger.caps,
-                    maxLines: 1, overflow: TextOverflow.ellipsis)),
-                const SizedBox(height: 2),
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  LedgerStepper(label: financeMonthLabel(month), size: 30,
-                    prevTip: 'Önceki ay', nextTip: 'Sonraki ay',
-                    onPrev: () => _shiftMonth(-1), onNext: () => _shiftMonth(1)),
-                  if (month != thisMonth)
-                    TextButton(
-                      onPressed: () => setState(() {
-                        final today = istanbulDay(DateTime.now().toUtc());
-                        month = today.substring(0, 7);
-                        day = today;
-                      }),
-                      child: const Text('Bu Ay'),
-                    ),
-                ]),
-              ],
-            )),
-            const SizedBox(width: 12),
-            FilledButton.icon(
-              key: const ValueKey('finance-pdf-export'),
-              onPressed: _pdfBusy ? null : _exportPdfReport,
-              icon: _pdfBusy
-                ? const SizedBox(width: 16, height: 16,
-                    child: CircularProgressIndicator(
-                      color: Colors.white, strokeWidth: 2))
-                : const Icon(Icons.picture_as_pdf_outlined),
-              label: const Text('PDF Raporu İndir'),
-            ),
-          ],
+        NohutBar(
+          kicker: 'Finans & Raporlar · aylık defter',
+          leading: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: LedgerStepper(label: financeMonthLabel(month),
+              prevTip: 'Önceki ay', nextTip: 'Sonraki ay',
+              onPrev: () => _shiftMonth(-1), onNext: () => _shiftMonth(1)))),
+            if (month != thisMonth)
+              TextButton(
+                onPressed: () => setState(() {
+                  final today = istanbulDay(DateTime.now().toUtc());
+                  month = today.substring(0, 7);
+                  day = today;
+                }),
+                child: const Text('Bu Ay'),
+              ),
+          ]),
+          primary: FilledButton.icon(
+            key: const ValueKey('finance-pdf-export'),
+            onPressed: _pdfBusy ? null : _exportPdfReport,
+            icon: _pdfBusy
+              ? const SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(
+                    color: Colors.white, strokeWidth: 2))
+              : const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('PDF Raporu İndir'),
+          ),
         ),
         const SizedBox(height: 12),
         _flow(),

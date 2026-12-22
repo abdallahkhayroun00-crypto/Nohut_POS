@@ -81,8 +81,8 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
     final qr = Column(mainAxisSize: MainAxisSize.min, children: [
       Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xffDCE7DA))),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: NohutBrand.line)),
         child: widget.ready
             ? QrImageView(key: const ValueKey('staff-qr-code'), data: widget.url, size: 220)
             : const SizedBox(width: 220, height: 220, child: Center(child: Text(
@@ -117,7 +117,7 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
               Text('${e['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
               Text(a == null ? 'PIN yok' : a['active'] != true ? '${a['username']} · kapalı'
                   : a['activation'] != null ? '${a['username']} · PIN henüz belirlenmedi' : '${a['username']}',
-                style: TextStyle(fontSize: 12.5, color: a == null ? const Color(0xff8A6516) : NohutBrand.muted)),
+                style: TextStyle(fontSize: 12.5, color: a == null ? NohutBrand.warning : NohutBrand.muted)),
             ])),
             if (manager) const Tooltip(message: 'Yönetici PIN’i Personel › Hesaplar & Yetkiler’den değişir.',
               child: Text('Yönetici', style: TextStyle(color: NohutBrand.muted)))
@@ -129,7 +129,7 @@ class _StaffQrDialogState extends State<StaffQrDialog> {
       }),
       if (message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(message!,
         key: const ValueKey('staff-qr-message'),
-        style: TextStyle(fontWeight: FontWeight.w700, color: error ? const Color(0xffB3261E) : NohutBrand.green))),
+        style: TextStyle(fontWeight: FontWeight.w700, color: error ? NohutBrand.danger : NohutBrand.green))),
     ]);
     return AlertDialog(
       title: const Text('Personel QR · Restoran Sitesi'),

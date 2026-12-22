@@ -7,7 +7,8 @@ import 'package:flutter/material.dart';
 
 import 'incremental_sync_runtime.dart';
 import 'incremental_sync_status.dart' show syncDiagnostic;
-import 'ledger_ui.dart';
+import 'nohut_ui.dart';
+import 'notice.dart' show NoticeTone;
 
 /// What is wrong in the owner's words; null = nothing to say. A short network
 /// break fixes itself, so it is reported only after five minutes.
@@ -36,24 +37,10 @@ class SyncAlert extends StatelessWidget {
   Widget _box(({String title, String text}) p, {VoidCallback? retry, String retryLabel = 'Şimdi Dene'}) => Padding(
     key: const ValueKey('sync-alert'),
     padding: const EdgeInsets.only(bottom: 14),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
-      decoration: const BoxDecoration(color: Colors.white,
-        border: Border(left: BorderSide(color: Ledger.debit, width: 4), top: BorderSide(color: Ledger.rule),
-          right: BorderSide(color: Ledger.rule), bottom: BorderSide(color: Ledger.rule))),
-      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16, runSpacing: 10, children: [
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(p.title, style: Ledger.title(18).copyWith(color: Ledger.debit)),
-              const SizedBox(height: 4),
-              Text(p.text, style: Ledger.small),
-            ])),
-          Wrap(spacing: 8, children: [
-            TextButton(key: const ValueKey('sync-alert-details'), onPressed: onDetails, child: const Text('Ayrıntı')),
-            if (retry != null) FilledButton(key: const ValueKey('sync-alert-retry'), onPressed: retry, child: Text(retryLabel)),
-          ]),
-        ])));
+    child: NohutNote(p.text, title: p.title, tone: NoticeTone.danger, actions: [
+      TextButton(key: const ValueKey('sync-alert-details'), onPressed: onDetails, child: const Text('Ayrıntı')),
+      if (retry != null) FilledButton(key: const ValueKey('sync-alert-retry'), onPressed: retry, child: Text(retryLabel)),
+    ]));
 
   @override
   Widget build(BuildContext context) {

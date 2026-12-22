@@ -47,18 +47,13 @@ class OnlineOrderSoundPlayer {
       await SystemSound.play(SystemSoundType.alert);
       return;
     }
-    final slug = switch (platform) {
-      'Yemeksepeti' => 'yemeksepeti',
-      'Migros Yemek' => 'migros',
-      _ => 'trendyol',
-    };
     final level = urgency.clamp(0, 2);
     final root = Platform.environment['TEMP'] ?? Directory.systemTemp.path;
     final dir = Directory(paths.join(root, 'NohutFalafel', 'alarm-tones'));
     await dir.create(recursive: true);
-    final wav = File(paths.join(dir.path, '$slug-$level-3s.wav'));
+    final wav = File(paths.join(dir.path, 'migros-$level-3s.wav'));
     if (!await wav.exists()) {
-      await wav.writeAsBytes(_generateWav(slug, level), flush: true);
+      await wav.writeAsBytes(onlineOrderTone(level), flush: true);
     }
     if (generation != _generation) return;
     final powershell = paths.join(
@@ -81,8 +76,11 @@ class OnlineOrderSoundPlayer {
     if (_running == process) _running = null;
   }
 
-  /// WAV PCM 16-bit mono, 3 seconds. Escalation changes pitch/cadence.
-  Uint8List _generateWav(String platform, int urgency) {
+}
+
+/// WAV PCM 16-bit mono, 3 seconds. Escalation changes pitch/cadence. Owner
+/// 2026-12-22: the Migros melody for every platform.
+Uint8List onlineOrderTone(int urgency) {
     const sampleRate = 12000;
     const seconds = 3;
     final samples = sampleRate * seconds;
@@ -105,11 +103,7 @@ class OnlineOrderSoundPlayer {
     data.setUint16(34, 16, Endian.little);
     ascii(36, 'data');
     data.setUint32(40, samples * 2, Endian.little);
-    final notes = switch (platform) {
-      'yemeksepeti' => <double>[523.25, 659.25, 523.25, 784.0],
-      'migros' => <double>[440.0, 554.37, 698.46],
-      _ => <double>[659.25, 880.0, 659.25],
-    };
+    const notes = <double>[440.0, 554.37, 698.46];
     final beat = urgency == 2 ? 0.28 : urgency == 1 ? 0.42 : 0.64;
     for (var i = 0; i < samples; i++) {
       final t = i / sampleRate;
@@ -125,7 +119,6 @@ class OnlineOrderSoundPlayer {
       data.setInt16(44 + i * 2, sample.toInt(), Endian.little);
     }
     return data.buffer.asUint8List();
-  }
 }
 
 

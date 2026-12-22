@@ -153,8 +153,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.textContaining('Platform no: PLATFORM-98'), findsOneWidget);
-      await t.ensureVisible(find.widgetWithText(ChoiceChip, 'Bugün'));
-      await t.tap(find.widgetWithText(ChoiceChip, 'Bugün'));
+      await t.ensureVisible(find.widgetWithText(FilterChip, 'Bugün'));
+      await t.tap(find.widgetWithText(FilterChip, 'Bugün'));
       await t.pumpAndSettle();
       expect(find.textContaining('Tamamlanan ve iptal edilenler'), findsOneWidget);
       await t.ensureVisible(find.textContaining('Tamamlanan ve iptal edilenler'));

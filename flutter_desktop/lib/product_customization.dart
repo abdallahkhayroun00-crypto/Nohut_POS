@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 
 import 'pos_logic.dart';
+import 'brand.dart';
 import 'campaign_menu.dart';
 import 'operations_ui.dart';
 
@@ -163,8 +164,8 @@ class _MenuDialogState extends State<_MenuDialog> {
       key: ValueKey('menu-part-$p'),
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: whole ? const Color(0xffF4F6F2) : Colors.white,
-        borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xffDCE3DE))),
+      decoration: BoxDecoration(color: whole ? NohutBrand.fill : Colors.white,
+        borderRadius: BorderRadius.circular(12), border: Border.all(color: NohutBrand.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(whole ? 'Tüm menü' : '$p. ${l['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         const SizedBox(height: 8),
@@ -210,7 +211,7 @@ class _MenuDialogState extends State<_MenuDialog> {
         ]),
         for (var p = 1; p <= parts.length; p++) _section(p),
         _section(0),
-        if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+        if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: NohutBrand.danger))),
       ]))),
     actions: [
       Text(formatTry(_total), key: const ValueKey('menu-total'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
@@ -306,7 +307,7 @@ class _UnitsDialogState extends State<_UnitsDialog> {
           const SizedBox(height: 10),
           TextField(key: const ValueKey('customization-note'), controller: note, onChanged: u.setNote, maxLines: 2,
               maxLength: 480, decoration: const InputDecoration(labelText: 'Değişiklik / özel istek notu')),
-          if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+          if (error != null) Text(error!, style: const TextStyle(color: NohutBrand.danger)),
         ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
@@ -443,7 +444,7 @@ class _CustomizationDialogState extends State<_CustomizationDialog> {
               ),
             ),
             if (error != null)
-              Text(error!, style: const TextStyle(color: Colors.red)),
+              Text(error!, style: const TextStyle(color: NohutBrand.danger)),
           ],
         ),
       ),

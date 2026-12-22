@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
 
 import 'brand.dart';
+import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'operations.dart';
@@ -17,6 +18,7 @@ import 'workforce.dart' show dayOf, istanbulNow;
 import 'platform_workflows.dart';
 import 'qr_menu_preview.dart';
 import 'qr_menu_sync.dart';
+import 'notice.dart';
 
 typedef EditState = bool Function(void Function(Json) change);
 
@@ -111,7 +113,7 @@ Future<List<String>?> askFields(
                 if (formError != null)
                   Text(
                     formError!,
-                    style: const TextStyle(color: Color(0xff8c352e)),
+                    style: const TextStyle(color: NohutBrand.danger),
                   ),
               ],
             ),
@@ -151,25 +153,17 @@ Future<bool> confirmAction(
   String title,
   String detail, {
   String confirm = 'Onayla',
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(child: Text(detail)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirm),
-          ),
-        ],
-      ),
-    ) ??
-    false;
+  NoticeTone tone = NoticeTone.ask,
+  List<String> items = const [],
+}) => askNotice(context, title, detail, confirm: confirm, tone: tone, items: items);
+
+/// What an order holds, one line per product, for the approval pop-ups.
+List<String> orderItemLines(Json order, {int limit = 12}) {
+  final rows = [for (final l in checkLines(order))
+    if (l.line['voided'] != true) '${l.line['qty'] ?? 1} × ${l.line['name'] ?? 'Ürün'}'
+      '${'${l.line['note'] ?? ''}'.trim().isEmpty ? '' : ' · ${'${l.line['note']}'.trim()}'}'];
+  return rows.length <= limit ? rows : [...rows.take(limit), '+${rows.length - limit} ürün daha'];
+}
 
 int parseMoney(String text) {
   final input = text.trim();
@@ -193,7 +187,8 @@ Widget panelTitle(String text) => Padding(
     style: const TextStyle(
       fontFamily: NohutBrand.headingFont,
       fontWeight: FontWeight.w400,
-      fontSize: 22,
+      fontSize: 20,
+      color: NohutBrand.green,
     ),
   ),
 );
@@ -261,7 +256,7 @@ class CashPanel extends StatelessWidget {
                   } on FormatException catch (e) {
                     ScaffoldMessenger.of(
                       context,
-                    ).showSnackBar(SnackBar(content: Text(e.message)));
+                    ).showSnackBar(noticeBar(e.message, tone: NoticeTone.danger));
                     return;
                   }
                   final expected = expectedCash(s, active);
@@ -328,7 +323,7 @@ class OrderDangerZone extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onDelete;
 
-  static const _red = Color(0xffB3261E);
+  static const _red = NohutBrand.danger;
 
   @override
   Widget build(BuildContext context) {
@@ -349,7 +344,7 @@ class OrderDangerZone extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xffF0D2CC)),
+        border: Border.all(color: NohutBrand.dangerLine),
       ),
       child: Row(children: [
         Expanded(
@@ -370,7 +365,7 @@ class OrderDangerZone extends StatelessWidget {
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(0, 40),
             foregroundColor: _red,
-            side: const BorderSide(color: Color(0xffE7B9B2)),
+            side: const BorderSide(color: NohutBrand.dangerLine),
           ),
           onPressed: onTap,
           icon: Icon(icon, size: 18),
@@ -382,9 +377,9 @@ class OrderDangerZone extends StatelessWidget {
       key: const ValueKey('order-danger-zone'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xffFDF5F3),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xffF0D2CC)),
+        color: NohutBrand.dangerSoft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NohutBrand.dangerLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -446,8 +441,7 @@ class OrderOperations extends StatelessWidget {
       child: Row(children: [
         Icon(icon, size: 19, color: NohutBrand.green),
         const SizedBox(width: 8),
-        Text(title, style: const TextStyle(fontSize: 15.5,
-          fontWeight: FontWeight.w800)),
+        Text(title, style: Ledger.title(17)),
         if (note != null) ...[
           const SizedBox(width: 8),
           Flexible(child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -516,7 +510,7 @@ class OrderOperations extends StatelessWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(
                     context,
-                  ).showSnackBar(SnackBar(content: Text('$e')));
+                  ).showSnackBar(noticeBar('$e', tone: NoticeTone.danger));
                 }
               }
             },
@@ -530,7 +524,7 @@ class OrderOperations extends StatelessWidget {
             Container(
               padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
               decoration: BoxDecoration(
-                color: const Color(0xffF1F4F2),
+                color: NohutBrand.fill,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -624,7 +618,7 @@ class OrderOperations extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(12, guests.isEmpty ? 6 : 10, 8, guests.isEmpty ? 6 : 8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xffE1E7E3)),
+                border: Border.all(color: NohutBrand.line),
               ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,7 +643,7 @@ class OrderOperations extends StatelessWidget {
                         'Dağıtılmamış ${formatTry(line.total - allocatedTo(o, line.key))}',
                         style: TextStyle(fontSize: 12,
                           color: line.total > allocatedTo(o, line.key)
-                              ? const Color(0xff8A6516) : const Color(0xff2E7D4F)),
+                              ? NohutBrand.warning : NohutBrand.success),
                       ),
                     if ((line.line['removed'] as List? ?? []).isNotEmpty ||
                         '${line.line['note'] ?? ''}'.isNotEmpty)
@@ -829,7 +823,7 @@ class OrderOperations extends StatelessWidget {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                 leading: CircleAvatar(
                   radius: 18,
-                  backgroundColor: const Color(0xffEEF3EF),
+                  backgroundColor: NohutBrand.fill,
                   child: Icon(
                     p['method'] == 'Kart' ? Icons.credit_card : Icons.payments_outlined,
                     size: 18, color: NohutBrand.green),
@@ -843,7 +837,7 @@ class OrderOperations extends StatelessWidget {
                 ),
                 trailing: paymentNetCents(p) <= 0
                     ? const Text('İade edildi', style: TextStyle(
-                        color: Color(0xffB3261E), fontWeight: FontWeight.w700))
+                        color: NohutBrand.danger, fontWeight: FontWeight.w700))
                     : OutlinedButton(
                         style: compact,
                         onPressed: () async {
@@ -861,7 +855,7 @@ class OrderOperations extends StatelessWidget {
                               amount = parseMoney(v[0]);
                             } on FormatException catch (e) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.message)),
+                                noticeBar(e.message, tone: NoticeTone.danger),
                               );
                               return;
                             }
@@ -869,11 +863,7 @@ class OrderOperations extends StatelessWidget {
                                 amount > paymentNetCents(p) ||
                                 v[1].trim().isEmpty) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Geçerli iade tutarı ve neden girin.',
-                                  ),
-                                ),
+                                noticeBar('Geçerli iade tutarı ve neden girin.'),
                               );
                               return;
                             }
@@ -1031,13 +1021,13 @@ class _ReportsPanelState extends State<ReportsPanel> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('CSV kaydedildi: ${v[0]}')));
+        ).showSnackBar(noticeBar('CSV kaydedildi: ${v[0]}'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        ).showSnackBar(noticeBar('$e', tone: NoticeTone.danger));
       }
     }
   }
@@ -1123,7 +1113,7 @@ class _ReportsPanelState extends State<ReportsPanel> {
                                   : 2 + 150 * counts[h] / maximum,
                               decoration: BoxDecoration(
                                 color: counts[h] == maximum && maximum > 0
-                                    ? Colors.orange
+                                    ? NohutBrand.warning
                                     : const Color(0xff25523e),
                                 borderRadius: BorderRadius.circular(4),
                               ),
@@ -1291,7 +1281,7 @@ class _ReportsPanelState extends State<ReportsPanel> {
                           v[1].isNotEmpty &&
                           v[0].compareTo(v[1]) > 0) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Tarih aralığı geçersiz')),
+                      noticeBar('Tarih aralığı geçersiz'),
                     );
                     return;
                   }
@@ -1419,7 +1409,7 @@ class PrinterPanel extends StatelessWidget {
                     } catch (e) {
                       ScaffoldMessenger.of(
                         context,
-                      ).showSnackBar(SnackBar(content: Text('$e')));
+                      ).showSnackBar(noticeBar('$e', tone: NoticeTone.danger));
                     }
                   },
                   child: const Text('Önizle'),

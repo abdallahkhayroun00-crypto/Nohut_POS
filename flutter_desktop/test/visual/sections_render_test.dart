@@ -3,6 +3,7 @@
 // NOHUT_RENDER_DIR to write PNGs; without it this is a smoke test that no
 // section throws or overflows.
 import 'package:flutter/material.dart';
+import 'package:nohut_falafel_desktop/ui_zoom.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'pos_flow_render_test.dart' show mount, shot;
@@ -51,6 +52,39 @@ void main() {
         }
         expect(t.takeException(), isNull, reason: '$label at $name');
         await shot(t, 'section-$name-$key');
+      }
+      await drain(t);
+    });
+  }
+
+  // Ayarlar › Ekran boyutu: smallest and largest size on a small screen.
+  for (final percent in const [60, 130]) {
+    testWidgets('every sidebar section fits at zoom $percent', (t) async {
+      addTearDown(() => uiZoom.value = 100);
+      await mount(t, const Size(1280, 720));
+      uiZoom.value = percent;
+      await t.pump();
+      for (final (key, label) in sections) {
+        // A large size leaves less room: the side bar moves behind the menu button.
+        final menu = find.byIcon(Icons.menu);
+        if (menu.evaluate().isNotEmpty) {
+          await t.tap(menu.first);
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 400));
+        }
+        final bar = menu.evaluate().isEmpty ? find.byType(Scaffold) : find.byType(Drawer);
+        final line = find.descendant(of: bar, matching: find.text(label));
+        for (var i = 0; i < 12 && line.evaluate().isEmpty; i++) {
+          await t.drag(find.descendant(of: bar, matching: find.byType(Scrollable)).first, const Offset(0, -80));
+          await t.pump(const Duration(milliseconds: 250));
+        }
+        await t.ensureVisible(line.first);
+        await t.tap(line.first);
+        for (var i = 0; i < 6; i++) {
+          await t.pump(const Duration(milliseconds: 250));
+        }
+        expect(t.takeException(), isNull, reason: '$label at %$percent');
+        await shot(t, 'zoom-$percent-$key');
       }
       await drain(t);
     });

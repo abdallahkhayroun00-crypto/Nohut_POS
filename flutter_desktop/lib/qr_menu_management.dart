@@ -11,6 +11,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'operations_ui.dart';
+import 'brand.dart';
+import 'nohut_ui.dart';
+import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'qr_menu_draft.dart';
@@ -1068,9 +1071,9 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
   ({String label,IconData icon,Color tone}) _stateBadge(QrPageState s,ColorScheme cs)=>switch(s){
     QrPageState.notLoaded=>(label:'Yüklenmedi',icon:Icons.cloud_off_outlined,tone:cs.outline),
     QrPageState.connecting=>(label:'Bağlanıyor',icon:Icons.sync,tone:cs.primary),
-    QrPageState.offlineDraft=>(label:'Çevrimdışı taslak',icon:Icons.cloud_off_outlined,tone:const Color(0xFFB4632F)),
-    QrPageState.clean=>(label:'Yayındakiyle aynı',icon:Icons.verified_outlined,tone:const Color(0xFF2E7D4F)),
-    QrPageState.dirty=>(label:'Yayın bekliyor',icon:Icons.edit_note_outlined,tone:const Color(0xFFB07A12)),
+    QrPageState.offlineDraft=>(label:'Çevrimdışı taslak',icon:Icons.cloud_off_outlined,tone:NohutBrand.warning),
+    QrPageState.clean=>(label:'Yayındakiyle aynı',icon:Icons.verified_outlined,tone:NohutBrand.success),
+    QrPageState.dirty=>(label:'Yayın bekliyor',icon:Icons.edit_note_outlined,tone:NohutBrand.warning),
     QrPageState.conflict=>(label:'Çakışma var',icon:Icons.call_split,tone:cs.error),
     QrPageState.publishing=>(label:'Yayınlanıyor',icon:Icons.cloud_upload_outlined,tone:cs.primary),
     QrPageState.unknownOutcome=>(label:'Sonuç bilinmiyor',icon:Icons.help_outline,tone:cs.error),
@@ -1192,21 +1195,12 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     actions:[FilledButton(onPressed:()=>Navigator.pop(d),child:const Text('Tamam'))],
   ));
 
-  Widget _fact(String label,String value,{Key? key,Color? tone}){
-    final theme=Theme.of(context);
-    return Container(
-      key:key,
-      constraints:const BoxConstraints(minWidth:120),
-      padding:const EdgeInsets.symmetric(horizontal:4,vertical:2),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-        Text(label.toUpperCase(),style:theme.textTheme.labelSmall?.copyWith(
-          color:theme.colorScheme.onSurfaceVariant,fontWeight:FontWeight.w700,letterSpacing:.5,fontSize:10.5)),
-        const SizedBox(height:3),
-        Text(value,style:theme.textTheme.bodyMedium?.copyWith(
-          fontWeight:FontWeight.w800,fontSize:15,color:tone)),
-      ]),
-    );
-  }
+  static const _factIcons={
+    'Yayındaki sürüm':Icons.cloud_done_outlined,'Son doğrulama':Icons.verified_outlined,'Taslak':Icons.edit_note,
+    'Bağlantı':Icons.link,'POS eşitleme':Icons.sync,'Son başarılı eşitleme':Icons.history,
+  };
+  Widget _fact(String label,String value,{Key? key,Color? tone})=>NohutFigure(key:key,
+    icon:_factIcons[label]??Icons.info_outline,label:label,value:value,color:tone);
   String _time(DateTime? t){
     if(t==null)return '—';
     final l=t.toLocal();
@@ -1219,53 +1213,40 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
   Widget _header(QrPageState s,int changeCount){
     final theme=Theme.of(context),cs=theme.colorScheme;
     final badge=_stateBadge(s,cs);
-    final linkTone=link==QrLink.connected?const Color(0xFF2E7D4F)
+    final linkTone=link==QrLink.connected?NohutBrand.success
       :link==QrLink.unknown||link==QrLink.checking?null:cs.error;
-    return Card(
+    return Column(
       key:const ValueKey('qr-status'),
-      margin:EdgeInsets.zero,
-      clipBehavior:Clip.antiAlias,
-      child:Container(
-        decoration:BoxDecoration(border:Border(left:BorderSide(color:badge.tone,width:5))),
-        padding:const EdgeInsets.fromLTRB(18,14,12,14),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
-            runSpacing:8,children:[
-            Row(mainAxisSize:MainAxisSize.min,children:[
-              Icon(badge.icon,color:badge.tone,size:22),
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          NohutBar(kicker:'QR menü · yayın durumu',
+            leading:Row(mainAxisSize:MainAxisSize.min,children:[
+              Icon(badge.icon,color:badge.tone,size:24),
               const SizedBox(width:8),
-              Text(badge.label,key:const ValueKey('qr-state'),
-                style:theme.textTheme.titleLarge?.copyWith(fontSize:19,
-                  fontWeight:FontWeight.w800,color:badge.tone)),
+              Flexible(child:Text(badge.label,key:const ValueKey('qr-state'),
+                style:Ledger.title(26).copyWith(color:badge.tone))),
             ]),
-            Row(mainAxisSize:MainAxisSize.min,children:[
-              if(menu!=null)...[
-                OutlinedButton.icon(key:const ValueKey('qr-preview-button'),
-                  onPressed:busy||publishing?null:review,
-                  icon:const Icon(Icons.visibility_outlined,size:18),
-                  label:const Text('Önizle')),
-                const SizedBox(width:8),
-              ],
-              _primary(s),const SizedBox(width:4),_more()]),
-          ]),
+            actions:[
+              _more(),
+              if(menu!=null)OutlinedButton.icon(key:const ValueKey('qr-preview-button'),
+                onPressed:busy||publishing?null:review,
+                icon:const Icon(Icons.visibility_outlined,size:18),
+                label:const Text('Önizle')),
+            ],
+            primary:_primary(s)),
           if(changeCount>0&&link!=QrLink.connected&&!busy)Padding(
             padding:const EdgeInsets.only(top:6),
             child:Text(key:const ValueKey('qr-publish-blocked'),
               'Yayınlanamaz: ${diagnosis?.title??linkText}. '
               'Değişiklikler bu bilgisayarda taslak olarak korunuyor.',
-              style:theme.textTheme.bodySmall?.copyWith(color:const Color(0xFFB07A12),
+              style:theme.textTheme.bodySmall?.copyWith(color:NohutBrand.warning,
                 fontWeight:FontWeight.w600))),
           const SizedBox(height:12),
-          Container(
-            padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),
-            decoration:BoxDecoration(color:cs.surfaceContainerHighest.withValues(alpha:0.35),
-              borderRadius:BorderRadius.circular(12)),
-            child:Wrap(spacing:28,runSpacing:10,children:[
+          NohutFigures(minWidth:172,[
             _fact('Yayındaki sürüm',qrRevisionLabel(revision),key:const ValueKey('qr-fact-revision')),
             _fact('Son doğrulama',_time(verifiedAt),key:const ValueKey('qr-fact-verified')),
             _fact('Taslak',changeCount==0?'Değişiklik yok':'$changeCount değişiklik',
               key:const ValueKey('qr-fact-changes'),
-              tone:changeCount==0?null:const Color(0xFFB07A12)),
+              tone:changeCount==0?null:NohutBrand.warning),
             _fact('Bağlantı',linkText,key:const ValueKey('qr-fact-link'),tone:linkTone),
             if(widget.sync!=null)AnimatedBuilder(animation:widget.sync!,builder:(context,_){
               final sync=widget.sync!;
@@ -1279,7 +1260,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
             if(widget.sync!=null)AnimatedBuilder(animation:widget.sync!,builder:(context,_)=>
               _fact('Son başarılı eşitleme',_time(widget.sync!.lastSuccessAtUtc),
                 key:const ValueKey('qr-fact-sync-time'))),
-          ])),
+          ]),
           if(diagnosis!=null)Padding(padding:const EdgeInsets.only(top:10),
             child:_repairCard(diagnosis!)),
           if(busy||publishing)const Padding(padding:EdgeInsets.only(top:10),
@@ -1293,7 +1274,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
                 style:theme.textTheme.bodySmall?.copyWith(
                   color:infoError?cs.error:cs.onSurfaceVariant))),
             ])),
-        ])),
+        ],
     );
   }
 
@@ -1301,13 +1282,13 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
   /// technical details only on request.
   Widget _repairCard(PublisherDiagnosis d){
     final theme=Theme.of(context);
-    const tone=Color(0xFF8A5A12);
+    const tone=NohutBrand.warning;
     return Container(
       key:const ValueKey('qr-repair'),
       padding:const EdgeInsets.fromLTRB(12,10,10,6),
-      decoration:BoxDecoration(color:const Color(0xFFFFF7E6),
+      decoration:BoxDecoration(color:NohutBrand.warningSoft,
         borderRadius:BorderRadius.circular(12),
-        border:Border.all(color:const Color(0xFFEAD3A0))),
+        border:Border.all(color:NohutBrand.warningLine)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Wrap(spacing:12,runSpacing:8,alignment:WrapAlignment.spaceBetween,
           crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -1358,7 +1339,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
               padding:const EdgeInsets.all(8),
               decoration:BoxDecoration(color:Colors.white,
                 borderRadius:BorderRadius.circular(8),
-                border:Border.all(color:const Color(0xFFEAD3A0))),
+                border:Border.all(color:NohutBrand.warningLine)),
               child:SelectableText(d.logTail.join('\n'),
                 key:const ValueKey('qr-repair-log'),
                 style:const TextStyle(fontFamily:'Consolas',fontSize:11.5,height:1.35))),
@@ -1381,7 +1362,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
         errorBuilder:(_,__,___)=>fallback);
       if(crop==null)return net;
       // One dish out of a shared sheet, the same region the public menu shows.
-      return ColoredBox(color:const Color(0xFFF7F5EE),child:FittedBox(
+      return ColoredBox(color:NohutBrand.cream,child:FittedBox(
         fit:BoxFit.contain,
         child:SizedBox(width:crop.crop.width,height:crop.crop.height,
           child:ClipRect(child:OverflowBox(
@@ -1418,7 +1399,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
       color:Theme.of(context).colorScheme.onSurfaceVariant);
     return Container(
       key:const ValueKey('qr-columns'),
-      color:const Color(0xFFF4F7F3),
+      color:NohutBrand.fill,
       padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
       child:Row(children:[
         const SizedBox(width:54),
@@ -1434,16 +1415,16 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
   Widget _groupHeader(String name,int count,{required bool hidden,Key? key}){
     final theme=Theme.of(context);
     return Container(key:key,
-      color:const Color(0xFFF7F5EE),
+      color:NohutBrand.cream,
       padding:const EdgeInsets.fromLTRB(14,8,14,8),
       child:Row(children:[
-        Container(width:4,height:16,decoration:BoxDecoration(color:const Color(0xFFC7A15D),
+        Container(width:4,height:16,decoration:BoxDecoration(color:NohutBrand.gold,
           borderRadius:BorderRadius.circular(2))),
         const SizedBox(width:8),
         Text(name,style:theme.textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w900)),
         const SizedBox(width:8),
         Text('$count ürün',style:theme.textTheme.bodySmall?.copyWith(color:theme.colorScheme.onSurfaceVariant)),
-        if(hidden)...[const SizedBox(width:8),_pill('Kategori QR’de gizli',const Color(0xFFB4632F))],
+        if(hidden)...[const SizedBox(width:8),_pill('Kategori QR’de gizli',NohutBrand.warning)],
       ]));
   }
 
@@ -1452,7 +1433,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     final id=p['id'];
     final visible=p['active']!=false,available=p['available']!=false;
     final edited=isProductEdited(p),isNew=originalProduct(id)==null;
-    const green=Color(0xFF2E7D4F),orange=Color(0xFFB4632F);
+    const green=NohutBrand.success,orange=NohutBrand.warning;
     return InkWell(
       key:ValueKey('qr-row-$id'),
       onTap:canEdit?()=>productEditor(p):null,
@@ -1466,7 +1447,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
                 style:theme.textTheme.bodyLarge?.copyWith(fontWeight:FontWeight.w700))),
               if(edited)...[
                 const SizedBox(width:6),
-                _pill(isNew?'Yeni':'Taslak',const Color(0xFFB07A12)),
+                _pill(isNew?'Yeni':'Taslak',NohutBrand.warning),
               ],
             ]),
             Text(wide?translations(p['name'])['en']!:categoryNames[p['category']]??'${p['category']}',
@@ -1518,7 +1499,7 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
     margin:EdgeInsets.zero,
     clipBehavior:Clip.antiAlias,
     child:rows.isEmpty
-      ?Padding(padding:const EdgeInsets.all(24),child:Text(empty))
+      ?NohutEmpty(empty,icon:Icons.menu_book_outlined,card:false)
       :Column(children:[
         for(var i=0;i<rows.length;i++)...[
           if(i>0)const Divider(height:1),
@@ -1553,21 +1534,14 @@ class _QrMenuManagementState extends State<QrMenuManagement> {
       _header(s,changeCount),
       const SizedBox(height:14),
       if(menu==null)
-        _list(const [],empty:'Menü henüz yüklenmedi. “Menüyü Yükle” yayınlama hizmetine '
-          'bağlanır; hizmet yoksa yayındaki QR menü çevrimdışı taslak olarak açılır.')
+        const NohutEmpty('Menü henüz yüklenmedi.',icon:Icons.menu_book_outlined,
+          text:'“Menüyü Yükle” yayınlama hizmetine bağlanır; hizmet yoksa yayındaki QR menü çevrimdışı taslak olarak açılır.')
       else ...[
-        Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-          SegmentedButton<String>(
-            key:const ValueKey('qr-tabs'),
-            showSelectedIcon:false,
-            segments:[
-              ButtonSegment(value:'Ürünler',label:Text('Ürünler · ${products.length}')),
-              ButtonSegment(value:'Kategoriler',label:Text('Kategoriler · ${categories.length}')),
-              ButtonSegment(value:'Kampanyalar',label:Text('Kampanyalar · ${campaigns.length}')),
-            ],
-            selected:{tab},
-            onSelectionChanged:(v)=>setState(()=>tab=v.first)),
-        ]),
+        LedgerTabs(key:const ValueKey('qr-tabs'),keyPrefix:'qr-tab-',
+          tabs:const ['Ürünler','Kategoriler','Kampanyalar'],selected:tab,
+          counts:{'Ürünler':'${products.length}','Kategoriler':'${categories.length}','Kampanyalar':'${campaigns.length}'},
+          onSelect:(v)=>setState(()=>tab=v)),
+        const SizedBox(height:4),
         const SizedBox(height:10),
         if(tab=='Ürünler')...[
           LayoutBuilder(builder:(context,c){

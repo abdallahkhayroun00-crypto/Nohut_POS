@@ -6,6 +6,7 @@ import 'pos_logic.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
 import 'platform_workflows.dart';
+import 'notice.dart';
 
 String remoteStatusLabel(String value) => optionLabel(value);
 
@@ -834,7 +835,7 @@ class _PlatformPanelState extends State<PlatformPanel> {
                 if (v != null && mounted) {
                   if (!validBusinessRange(v[1], v[2])) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Tarih aralığı geçersiz')),
+                      noticeBar('Tarih aralığı geçersiz'),
                     );
                     return;
                   }

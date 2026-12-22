@@ -119,11 +119,11 @@ class RestaurantFloorPlan extends StatelessWidget {
             if (editing) ...[
               const SizedBox(height: 8),
               const Row(children: [
-                Icon(Icons.open_with, size: 15, color: Color(0xff718275)),
+                Icon(Icons.open_with, size: 15, color: NohutBrand.muted),
                 SizedBox(width: 6),
                 Expanded(child: Text(
                   'Sürükle · Yeni konumları kaydet veya iptal et.',
-                  style: TextStyle(color: Color(0xff718275), fontSize: 12),
+                  style: TextStyle(color: NohutBrand.muted, fontSize: 12),
                 )),
               ]),
             ],
@@ -333,7 +333,7 @@ class RestaurantFloorPlan extends StatelessWidget {
                               Icon(Icons.timer_outlined,
                                 size: small ? 10 : 12,
                                 color: minutes >= 90
-                                    ? const Color(0xffB3261E) : ink),
+                                    ? NohutBrand.danger : ink),
                               const SizedBox(width: 3),
                               Text(
                                 '${minutes < 60 ? '$minutes dk' : '${minutes ~/ 60} sa ${minutes % 60} dk'}'
@@ -341,7 +341,7 @@ class RestaurantFloorPlan extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: small ? 9.5 : 11.5,
                                   color: minutes >= 90
-                                      ? const Color(0xffB3261E) : ink),
+                                      ? NohutBrand.danger : ink),
                               ),
                             ],
                           ),
@@ -505,7 +505,7 @@ class TableStatusTile extends StatelessWidget {
                 else
                   Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.timer_outlined, size: 13,
-                      color: long ? const Color(0xffB3261E) : tone.ink),
+                      color: long ? NohutBrand.danger : tone.ink),
                     const SizedBox(width: 2),
                     Flexible(
                       child: Text(minutes < 60 ? '$minutes dk'
@@ -513,7 +513,7 @@ class TableStatusTile extends StatelessWidget {
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: long ? const Color(0xffB3261E) : tone.ink)),
+                          color: long ? NohutBrand.danger : tone.ink)),
                     ),
                   ])),
               ]),
@@ -561,13 +561,13 @@ class ReservationChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: const Color(0xffD9B35F))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.event_seat_outlined, size: small ? 11 : 13, color: const Color(0xff7A5514)),
+          Icon(Icons.event_seat_outlined, size: small ? 11 : 13, color: NohutBrand.warning),
           const SizedBox(width: 3),
           Flexible(
             child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: small ? 10 : 11.5, fontWeight: FontWeight.w800, color: const Color(0xff7A5514))),
+                style: TextStyle(fontSize: small ? 10 : 11.5, fontWeight: FontWeight.w800, color: NohutBrand.warning)),
           ),
         ]),
       );

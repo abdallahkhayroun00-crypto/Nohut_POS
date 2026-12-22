@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'ledger_ui.dart';
+import 'notice.dart';
 import 'pos_logic.dart';
 
 /// Owner request (2026-12-18): website reservations, online platform orders
@@ -15,6 +17,7 @@ class PosEvent {
     this.subtitle = '',
     this.lines = const [],
     this.note = '',
+    this.details = '',
     this.openLabel = 'Aç',
     this.laterLabel = 'Tamam',
     this.urgent = false,
@@ -24,6 +27,9 @@ class PosEvent {
   /// reservation | online | review | google
   final String kind;
   final String kicker, title, subtitle, note, openLabel, laterLabel;
+
+  /// "Etiket: değer" lines shown as rows under the products.
+  final String details;
   final List<String> lines;
   final bool urgent;
   final Json payload;
@@ -42,6 +48,17 @@ String _hhmm(DateTime utc, int offset) {
   return '${two(l.day)}.${two(l.month)} · ${two(l.hour)}:${two(l.minute)}';
 }
 
+/// Quantity, product, choices, extras, what to leave out and the note.
+String _productLine(Json l) {
+  String join(Object? v) => v is List ? v.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).join(', ') : '';
+  return ['${l['qty'] ?? 1} × ${l['name'] ?? 'Ürün'}',
+    if (join(l['options']).isNotEmpty) join(l['options']),
+    if (join(l['extras']).isNotEmpty) 'Ekstra: ${join(l['extras'])}',
+    if (join(l['removed']).isNotEmpty) 'Çıkar: ${join(l['removed'])}',
+    if ('${l['note'] ?? ''}'.trim().isNotEmpty) '${l['note']}'.trim(),
+  ].join(' · ');
+}
+
 /// One card per new website booking: who, when, how many, which table and
 /// any pre-ordered food.
 PosEvent reservationEvent(Json r, {int utcOffsetMinutes = 180}) {
@@ -58,7 +75,12 @@ PosEvent reservationEvent(Json r, {int utcOffsetMinutes = 180}) {
       tables.isEmpty ? 'Masa seçilmedi' : 'Masa ${tables.join('+')}',
       if ('${r['ref'] ?? ''}'.isNotEmpty) 'Ref ${r['ref']}',
     ].join(' · '),
-    lines: [for (final l in pre) '${l['qty'] ?? 1} × ${l['name'] ?? 'Ürün'}'],
+    lines: [for (final l in pre) _productLine(l)],
+    details: [
+      if ('${r['phone'] ?? ''}'.trim().isNotEmpty) 'Telefon: ${r['phone']}',
+      if ('${r['source'] ?? ''}'.isNotEmpty) 'Kaynak: ${r['source'] == 'Website' ? 'Web sitesi' : r['source']}',
+      if (pre.isNotEmpty) 'Ön sipariş: ${pre.length} ürün',
+    ].join('\n'),
     note: [
       if ('${r['note'] ?? ''}'.trim().isNotEmpty) 'Not: ${r['note']}',
       if (waiting) 'Onaylamak veya reddetmek için Rezervasyonlar ekranını açın.',
@@ -75,18 +97,21 @@ PosEvent onlineOrderEvent(Json o, {String platform = 'Trendyol Go'}) {
   final total = o['totalCents'];
   return PosEvent(
     kind: 'online',
-    kicker: '${platform.toUpperCase()} · YENİ SİPARİŞ',
+    kicker: '${trUpper(platform)} · YENİ SİPARİŞ',
     title: 'Sipariş #${o['orderNumber'] ?? ''}',
     subtitle: [
       if ('${o['customerName'] ?? ''}'.isNotEmpty) '${o['customerName']}',
       if (o['pickup'] == true) 'Gel-Al' else 'Teslimat',
       if (total is int && o['totalKnown'] != false) formatTry(total),
     ].join(' · '),
-    lines: [
-      for (final l in lines)
-        '${l['qty'] ?? 1} × ${l['name'] ?? 'Ürün'}'
-            '${(l['options'] is List && (l['options'] as List).isNotEmpty) ? ' · ${(l['options'] as List).join(', ')}' : ''}',
-    ],
+    lines: [for (final l in lines) _productLine(l)],
+    details: [
+      if (o['createdAt'] != null && DateTime.tryParse('${o['createdAt']}') != null)
+        'Sipariş saati: ${_hhmm(DateTime.parse('${o['createdAt']}'), 180)}',
+      if ('${o['customerPhone'] ?? ''}'.trim().isNotEmpty) 'Telefon: ${o['customerPhone']}',
+      if ('${o['deliveryAddress'] ?? ''}'.trim().isNotEmpty) 'Adres: ${'${o['deliveryAddress']}'.replaceAll('\n', ' ')}',
+      if (total is int && o['totalKnown'] != false) 'Toplam: ${formatTry(total)}',
+    ].join('\n'),
     note: '${o['customerNote'] ?? ''}'.trim().isEmpty ? '' : 'Müşteri notu: ${o['customerNote']}',
     openLabel: 'Siparişi Aç',
     payload: {'platform': platform},
@@ -128,51 +153,28 @@ class PosEventPopup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final tint = event.urgent ? const Color(0xffFBEDCE) : const Color(0xffE7F3EA);
-    final ink = event.urgent ? const Color(0xff8A5000) : NohutBrand.green;
     return AlertDialog(
       key: Key('event-popup-${event.kind}'),
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 10),
       contentPadding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
       actionsPadding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-      title: Row(children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(14)),
-          child: Icon(event.icon, color: ink, size: 28),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(event.kicker, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink)),
-            Text(event.title,
-                style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 22, color: NohutBrand.green)),
-          ]),
-        ),
-      ]),
+      title: NoticeTitle(event.title, kicker: event.kicker, icon: event.icon,
+        tone: event.urgent ? NoticeTone.warning : NoticeTone.ask),
       content: SizedBox(
         width: width < 550 ? width - 95 : 470,
         child: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (event.subtitle.isNotEmpty)
               Text(event.subtitle, style: const TextStyle(fontWeight: FontWeight.w700)),
-            if (event.lines.isNotEmpty || event.note.isNotEmpty) ...[
+            if (event.lines.isNotEmpty || event.note.isNotEmpty || event.details.isNotEmpty) ...[
               const SizedBox(height: 8),
               const Divider(),
             ],
-            for (final line in event.lines)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 6),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: NohutBrand.cream),
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                child: Text(line, style: const TextStyle(fontSize: 15)),
-              ),
+            for (final line in event.lines) NoticeItem(line),
+            if (event.details.isNotEmpty) NoticeDetails(event.details),
             if (event.note.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(event.note, style: const TextStyle(color: NohutBrand.muted)),
               ),
           ]),

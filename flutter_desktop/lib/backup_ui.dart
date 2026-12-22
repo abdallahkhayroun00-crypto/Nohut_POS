@@ -14,6 +14,7 @@ import 'integration_secrets.dart';
 import 'ledger_ui.dart';
 import 'backup_service.dart';
 import 'operations_ui.dart';
+import 'notice.dart';
 
 String _mb(int bytes) => '${(bytes / 1000000).toStringAsFixed(2)} MB';
 
@@ -60,7 +61,7 @@ class _BackupPanelState extends State<BackupPanel> {
   void _say(String text) {
     if (!mounted) return;
     setState(() => message = text);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(noticeBar(text));
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -433,7 +434,7 @@ class _Tile extends StatelessWidget {
       decoration: BoxDecoration(border: Border(left: BorderSide(
         color: ok ? Ledger.rule : Ledger.debit, width: ok ? 1 : 2))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label.toUpperCase(), style: Ledger.caps, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(trUpper(label), style: Ledger.caps, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 6),
         Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: Ledger.figure(17, color: ok ? Ledger.ink : Ledger.debit)),

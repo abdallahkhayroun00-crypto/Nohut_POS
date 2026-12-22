@@ -16,6 +16,8 @@ import 'package:flutter/services.dart';
 
 import 'local_accounts.dart';
 import 'brand.dart';
+import 'nohut_ui.dart';
+import 'notice.dart' show NoticeTone;
 
 enum PinResult { ok, wrong, locked }
 
@@ -233,9 +235,9 @@ class _PinScreenState extends State<_PinScreen> {
             if (message != null)
               Container(
                 margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: const Color(0xffFFF0ED), borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: NohutBrand.dangerSoft, borderRadius: BorderRadius.circular(10)),
                 child: Semantics(liveRegion: true, child: Text(message!, key: const ValueKey('pin-message'),
-                  textAlign: TextAlign.center, style: const TextStyle(color: Color(0xff982F24)))),
+                  textAlign: TextAlign.center, style: const TextStyle(color: NohutBrand.danger))),
               ),
             const SizedBox(height: 18),
             SizedBox(width: 260, height: 48, child: FilledButton.icon(
@@ -298,9 +300,8 @@ class _PinChangeCardState extends State<PinChangeCard> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('PIN Değiştir', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 4),
-            const Text('Bu bilgisayarı açan 4 haneli PIN. Telefon ve web PIN’lerinden ayrıdır.'),
+            const NohutCardHead('PIN Değiştir', icon: Icons.lock_outline,
+              subtitle: 'Bu bilgisayarı açan 4 haneli PIN. Telefon ve web PIN’lerinden ayrıdır.'),
             const SizedBox(height: 12),
             Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
               _f(cur, 'Mevcut PIN', 'pin-change-current'),
@@ -310,8 +311,8 @@ class _PinChangeCardState extends State<PinChangeCard> {
             ]),
             if (message != null)
               Padding(padding: const EdgeInsets.only(top: 10),
-                  child: Text(message!, key: const ValueKey('pin-change-message'),
-                      style: TextStyle(color: ok ? const Color(0xff2E7D32) : const Color(0xffB3261E)))),
+                  child: NohutNote(message!, textKey: const ValueKey('pin-change-message'),
+                      tone: ok ? NoticeTone.success : NoticeTone.danger)),
           ]),
         ),
       );
