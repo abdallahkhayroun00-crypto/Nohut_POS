@@ -1,4 +1,13 @@
-22 Aralık 2026
+22 Aralık 2026 · Ürünler & Stok
+Yeni bölüm Ürünler & Stok: en çok ve en az satan ürünler Masa, Gel-Al, Trendyol, Yemeksepeti ve Migros birlikte.
+Online ürün adları Nohut ürünlerine bağlanır: program önerir, siz bir kez onaylarsınız.
+Stok: malzeme ve tarif yazınca her siparişten sonra kendiliğinden düşer, azalınca uyarır.
+QR Menü Yönetimi’nde “Toplu Fiyat”: bir kategoriye zam veya indirim, kaydetmeden önce liste.
+Sipariş ekranında “Bugün tükenenler”: ürün bugün satılmaz, yarın kendiliğinden açılır.
+Personel › Görevler: açılış ve kapanış işleri, kim ne zaman yaptı.
+Market fiyatlarında her ürünün fiyat çizgisi.
+
+22 Aralık 2026 · yeni özellikler
 Program kendi içinden güncellenir: indirme ve kurma ayrı ayrı kendiliğinden veya düğmeyle olur. Köşedeki küçük kartta görünür, işinizi bölmez. Ayarlar › Durum.
 Üst çubuktaki yıldızlı düğme programa eklenen yenilikleri gösterir.
 Müşteri fişlerinin altında Google yorum kodu: Masa, Gel-Al, online ve açık hesap. Ayarlar › Yazıcı & Fiş’ten kapatılır.

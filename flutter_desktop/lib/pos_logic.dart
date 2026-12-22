@@ -1,5 +1,6 @@
 import 'campaign_menu.dart';
 import 'order_reporting.dart';
+import 'sold_out.dart';
 
 import 'dart:convert';
 
@@ -179,7 +180,11 @@ void validateVisibleProductLines(Json state, List<Json> lines) {
       .where((p) => p['active'] == false && p['id'] is int)
       .map((p) => p['id'] as int)
       .toSet();
+  final out = soldOutToday(state);
   for (final line in lines) {
+    if (line['customItem'] != true && isSoldOut(out, {...line, 'id': line['productId']})) {
+      throw FormatException('${line['name'] ?? 'Ürün'} bugün tükendi. Siparişten çıkarın.');
+    }
     if (line['campaignId'] != null ||
         (line['productId'] is int && (line['productId'] as int) < 0))
       prepareCampaignLine(state, line);

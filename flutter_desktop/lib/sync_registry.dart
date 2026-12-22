@@ -218,6 +218,23 @@ const syncEntityRegistry = <String, SyncEntity>{
     policy: 'Tracked market products, alerts and refresh status',
   ),
 
+  // Owner 2026-12-22, Windows only.
+  'productLinks': SyncEntity(
+    classes: {DataClass.internal},
+    cloudTarget: null,
+    policy: 'Which POS product a platform product name is; stays on this PC',
+  ),
+  'stock': SyncEntity(
+    classes: {DataClass.internal},
+    cloudTarget: null,
+    policy: 'Ingredients, amounts per dish and counts; stays on this PC',
+  ),
+  'dailyTasks': SyncEntity(
+    classes: {DataClass.internal},
+    cloudTarget: null,
+    policy: 'Opening/closing tasks and who did them; stays on this PC',
+  ),
+
   // Delivery platforms.
   'integrations': SyncEntity(
     classes: {DataClass.internal, DataClass.financial},
@@ -358,4 +375,8 @@ const syncRegistryScannerFalsePositives = <String, String>{
   'breakMinutes': 'shifts row (Mesai import / manager correction)',
   'corrections': 'shifts row audit list',
   'employeeId': 'shifts row',
+  'items': 'stock ingredients',
+  'moves': 'stock counts and purchases',
+  'day': 'settings.soldOutToday value',
+  'ids': 'settings.soldOutToday value',
 };

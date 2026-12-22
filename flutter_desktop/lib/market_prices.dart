@@ -219,6 +219,50 @@ void addTrackedMarketQuote(Json state, MarketQuote quote, {String? storeId}) {
     if (quote.imageUrl != null) 'imageUrl': quote.imageUrl,
   });
   editMarketPriceState(state, (s) => s['tracked'] = products);
+  keepMarketPrice(state, quote.key, quote.priceCents, quote.observedAt);
+}
+
+/// Every price a product had, oldest first. Before 22 Dec 2026 only changes
+/// were kept (as alerts): those fill the beginning.
+List<({DateTime at, int cents})> marketPriceHistory(Json state, String key) {
+  final all = marketPriceState(state)['priceHistory'];
+  final points = <({DateTime at, int cents})>[
+    for (final a in marketPriceAlerts(state).reversed)
+      if (a['key'] == key && a['newPriceCents'] is int && DateTime.tryParse('${a['createdAt']}') != null)
+        (at: DateTime.parse('${a['createdAt']}'), cents: a['newPriceCents'] as int),
+  ];
+  final kept = all is Map && all[key] is List ? [
+    for (final p in (all[key] as List).whereType<Map>())
+      if (p['cents'] is int && DateTime.tryParse('${p['at']}') != null)
+        (at: DateTime.parse('${p['at']}'), cents: p['cents'] as int)] : const <({DateTime at, int cents})>[];
+  final first = kept.firstOrNull?.at;
+  final merged = [for (final p in points) if (first == null || p.at.isBefore(first)) p, ...kept]
+    ..sort((a, b) => a.at.compareTo(b.at));
+  final item = trackedMarketProducts(state).where((p) => p['key'] == key).firstOrNull;
+  // The price before the first known change.
+  final before = marketPriceAlerts(state).where((a) => a['key'] == key).lastOrNull?['oldPriceCents'];
+  if (merged.isNotEmpty && before is int && first == null) {
+    merged.insert(0, (at: merged.first.at.subtract(const Duration(days: 1)), cents: before));
+  }
+  final checked = DateTime.tryParse('${item?['lastCheckedAt']}');
+  if (item?['priceCents'] is int && checked != null && (merged.isEmpty || checked.isAfter(merged.last.at))) {
+    merged.add((at: checked, cents: item!['priceCents'] as int));
+  }
+  return merged;
+}
+
+/// One point a day, and every change. About two years per product.
+void keepMarketPrice(Json state, String key, int cents, String at) {
+  if (DateTime.tryParse(at) == null || cents <= 0) return;
+  editMarketPriceState(state, (settings) {
+    final all = settings['priceHistory'] is Map ? Map<String, dynamic>.from(settings['priceHistory'] as Map) : <String, dynamic>{};
+    final rows = [if (all[key] is List) ...(all[key] as List).whereType<Map>()];
+    final last = rows.lastOrNull;
+    if (last != null && last['cents'] == cents && '${last['at']}'.length >= 10 && '${last['at']}'.substring(0, 10) == at.substring(0, 10)) return;
+    rows.add({'at': at, 'cents': cents});
+    all[key] = rows.length > 730 ? rows.sublist(rows.length - 730) : rows;
+    settings['priceHistory'] = all;
+  });
 }
 
 /// Persistent price events. Only actual changes create alerts; first prices,
@@ -314,6 +358,7 @@ bool applyMarketQuote(Json state, MarketQuote quote) {
     item['discount'] = quote.discount;
     if (quote.imageUrl != null) item['imageUrl'] = quote.imageUrl;
     editMarketPriceState(state, (s) => s['tracked'] = products);
+    keepMarketPrice(state, quote.key, quote.priceCents, quote.observedAt);
     break;
   }
   return changed;

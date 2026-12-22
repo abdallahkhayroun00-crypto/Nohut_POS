@@ -97,6 +97,9 @@ Every key below is registered in `lib/sync_registry.dart`. CI fails if a new key
 | `finance.payrollPayments` | `payroll.dart` (V6.0 W3) | `[{id, employeeId, employeeName, weekStart, kind (Ödeme/Avans/Düzeltme), method (Nakit/Havale-EFT/Karma), cashCents, bankCents, amountCents, paidOn, note, createdAt, createdBy, reverses?}]` | FINANCIAL, PERSONAL_PII | `payroll_payments` | Immutable record of payments made outside the POS; corrections are reversal rows; status derived. Expense = net payments by week's Sunday month. | IMPLEMENTED_TESTED_PR39 (not merged/deployed) |
 | `finance.payrollReviews` | `payroll.dart` (V6.1 W4) | `[{employeeId, weekStart, state, note, at, by}]` | INTERNAL | `payroll_reviews` | Explicit "Ödenmedi" acknowledgement; no money moves. | IMPLEMENTED_TESTED_PR39 (not merged/deployed) |
 | `staffNotices` | `recordStaffNotice` | Rolling last 100 `{id, orderId, staff, action, table, at}`. | INTERNAL | `audit_logs` | Operational audit. | VERIFIED_EXISTING |
+| `productLinks` | `saveProductLink` | Platform product name → POS product ids. | INTERNAL | never | Stays on this PC. | VERIFIED_EXISTING |
+| `stock` | `stock.dart` | Ingredients, amounts per dish, counts, purchases, waste. | INTERNAL | never | Stays on this PC. | VERIFIED_EXISTING |
+| `dailyTasks` | `daily_tasks.dart` | Opening/closing task list, who ticked what and when. | INTERNAL | never | Stays on this PC. | VERIFIED_EXISTING |
 | `floorPositions` | floor plan editor | Table rectangles by table number. | INTERNAL | `pos_tables` | Owner command. | VERIFIED_EXISTING |
 | `combinedPayments` | `group_payments.dart` | `{id(ref), accountKey, orderIds, amount, cash, card, received, method, createdAt}`. | FINANCIAL | `payments` (group link) | Append-only. | VERIFIED_EXISTING |
 | `terminalAttempts` | `card_terminal.dart` | `{reference, orderId, amountCents, terminalReference, transactionId, …}`. No PAN. | FINANCIAL | `payments` (terminal attempts) | Append-only. No card data, ever. | VERIFIED_EXISTING |
@@ -191,6 +194,7 @@ Fields:
 | Fişteki Google yorum kodu | `receiptReviewQr`, `receiptReviewUrl` | DEVICE_LOCAL | never (what this PC prints under a slip) |
 | Bekleme süreleri | `lateOrderAlert`, `lateOrderMinutes`, `lateOnlineMinutes`, `tableTimeAlert`, `tableWarnMinutes`, `tableLongMinutes` | DEVICE_LOCAL | never (warnings on this screen) |
 | Program sürümü | `seenBuild`, `autoDownload`, `autoUpdate`, `autoUpdateTried`, `skippedUpdate` | DEVICE_LOCAL | never (last program version whose news were shown; fetches / installs by itself; last version it tried by itself; version the owner skipped) |
+| Bugün tükenenler | `soldOutToday` | INTERNAL | only its ids, in the `ordering_menu` projection |
 | Saat ve maaş fişi | `staffSlip` {auto, from, pay, days, sign, team, lastWeek, error} | DEVICE_LOCAL | never (printed by the PC with the receipt printer) |
 
 ---

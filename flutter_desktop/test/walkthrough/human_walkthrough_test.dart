@@ -89,7 +89,7 @@ String look(WidgetTester t) {
 }
 
 const sections = ['dashboard', 'tables', 'reservations', 'online', 'platform', 'reviews', 'google', 'qr-menu',
-  'open-accounts', 'finance', 'all-orders', 'staff', 'market-prices', 'settings'];
+  'open-accounts', 'finance', 'all-orders', 'staff', 'products', 'market-prices', 'settings'];
 
 void main() {
   late Directory dir;
