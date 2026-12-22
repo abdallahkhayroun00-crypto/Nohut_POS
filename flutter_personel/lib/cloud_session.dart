@@ -69,6 +69,7 @@ const authMessages = <String, String>{
   'too_many_attempts': 'Çok fazla deneme. Bir süre sonra tekrar deneyin.',
   'weak_pin': 'PIN 5 haneli rakam olmalı.',
   'invalid_username': 'Kullanıcı adı en az 3 harf olmalı (harf, rakam, nokta, tire).',
+  'username_taken': 'Bu kullanıcı adı kullanılıyor. Başka bir ad deneyin.',
   'link_rejected': 'Giriş isteği reddedildi. Aynı kullanıcı adı ve PIN ile 2 dakika sonra yeniden onay isteyebilirsiniz.',
   'wrong_code': 'Kod hatalı. Nohut POS ekranındaki 6 haneli kodu girin.',
   'code_expired': 'Kodun süresi doldu veya çok fazla deneme yapıldı. Yeniden giriş yapıp tekrar onay isteyin.',
@@ -269,6 +270,20 @@ class CloudSession {
       });
 
   Future<AuthOutcome> unlock(String pin) => _call('unlock', {'pin': pin.trim()});
+  /// New PIN and / or username (owner 2026-12-22); the current PIN is checked
+  /// by the server. After a rename the phone id moves with the person.
+  Future<AuthOutcome> account(String currentPin, {String? pin, String? username}) async {
+    final name = username?.trim().toLowerCase();
+    final out = await _call('account', {'currentPin': currentPin.trim(),
+      if (pin != null) 'pin': pin.trim(), if (name != null) 'username': name}, bearer: true);
+    if (out is AuthOk && deviceUser != null && out.session.username.toLowerCase() != deviceUser) {
+      final id = await deviceId(), old = _deviceSlot;
+      deviceUser = out.session.username.toLowerCase();
+      await store.write(_deviceSlot, id);
+      await store.write(old, null);
+    }
+    return out;
+  }
   Future<AuthOutcome> setPin(String pin, {String? currentPin}) =>
       _call('pin', {'pin': pin.trim(), if (currentPin != null) 'currentPin': currentPin.trim()}, bearer: true);
 

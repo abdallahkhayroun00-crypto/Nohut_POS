@@ -9,6 +9,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'duty_card.dart';
+import 'menu_qr_page.dart';
+import 'money_page.dart';
 import 'my_work_stats.dart';
 import 'performance_page.dart';
 import 'pos_api.dart';
@@ -165,6 +168,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     (Icons.add_shopping_cart, 'Sipariş Al', widget.onNewOrder, null),
     (Icons.receipt_long_outlined, 'Siparişler', widget.onOrders,
         widget.openOrders == 0 ? null : '${widget.openOrders} açık'),
+    // Owner 2026-12-22: shown to a guest from the phone.
+    (Icons.qr_code_2, 'QR Menü', () => openMenuQr(context), null),
   ];
   List<(IconData, String, VoidCallback, String?)> get _work => [
     (Icons.more_time, 'Mesai Ekle', () => widget.onWork(0), null),
@@ -198,6 +203,12 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         ])),
       ]),
       const SizedBox(height: 12),
+      if (_canWork && widget.api.cloudMode) ...[
+        DutyCard(api: widget.api, onChanged: _load),
+        const SizedBox(height: 12),
+        MoneyCard(link: widget.api.cloud!),
+        const SizedBox(height: 12),
+      ],
       _weekCard(context),
       const SizedBox(height: 16),
       Text('HIZLI İŞLEMLER', style: _label(context)),

@@ -480,8 +480,6 @@ class ReceiptSplit {
   int get maxDots => (maxPartMm * 8).floor();
 }
 
-const _labelDots = 34;
-
 bool _blankRow(ReceiptArtwork art, int y) {
   for (var x = 0; x < art.width; x++) {
     final i = (y * art.width + x) * 4;
@@ -496,7 +494,7 @@ bool _blankRow(ReceiptArtwork art, int y) {
 /// Row ranges `[start, end)` of [art] for each part. Pure, for tests.
 List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots) {
   final cuts = <(int, int)>[];
-  final edge = gapDots + _labelDots;
+  final edge = gapDots;
   var start = 0;
   while (true) {
     final header = start == 0 ? 0 : edge;
@@ -526,7 +524,6 @@ List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots) {
 Future<List<ReceiptArtwork>> splitReceipt(
   ReceiptArtwork art, {
   Map? settings,
-  String reference = '',
 }) async {
   final split = ReceiptSplit(settings);
   if (!split.enabled || art.height <= split.maxDots) return [art];
@@ -542,37 +539,15 @@ Future<List<ReceiptArtwork>> splitReceipt(
       final first = i == 0, last = i == cuts.length - 1;
       final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
       final height =
-          (first ? 0 : gap + _labelDots) +
+          (first ? 0 : gap) +
           (bottom - top) +
-          (last ? 0 : _labelDots + gap);
+          (last ? 0 : gap);
       canvas.drawRect(
         Rect.fromLTWH(0, 0, art.width.toDouble(), height.toDouble()),
         Paint()..color = Colors.white,
       );
-      void label(String text, double y) {
-        final p = TextPainter(
-          text: TextSpan(
-            text: text,
-            style: const TextStyle(
-              color: Colors.black,
-              fontFamily: NohutBrand.bodyFont,
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              height: 1.16,
-            ),
-          ),
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.ltr,
-        )..layout(minWidth: art.width.toDouble(), maxWidth: art.width.toDouble());
-        p.paint(canvas, Offset(0, y + (_labelDots - p.height) / 2));
-        p.dispose();
-      }
-      var y = 0.0;
-      if (!first) {
-        y = gap.toDouble();
-        label('— ${reference.isEmpty ? '' : '$reference · '}Devam · ${i + 1}/${cuts.length} —', y);
-        y += _labelDots;
-      }
+      // No "Devam 1/2" lines (owner 2026-12-22): the parts follow each other.
+      final y = first ? 0.0 : gap.toDouble();
       canvas.drawImageRect(
         source,
         Rect.fromLTWH(0, top.toDouble(), art.width.toDouble(),
@@ -580,8 +555,6 @@ Future<List<ReceiptArtwork>> splitReceipt(
         Rect.fromLTWH(0, y, art.width.toDouble(), (bottom - top).toDouble()),
         Paint()..filterQuality = FilterQuality.none,
       );
-      y += bottom - top;
-      if (!last) label('— Devamı var · ${i + 1}/${cuts.length} —', y);
       final picture = recorder.endRecording();
       final image = await picture.toImage(art.width, height);
       final png = await image.toByteData(format: ui.ImageByteFormat.png),

@@ -242,47 +242,22 @@ class _OrderComposerState extends State<_OrderComposer> {
           'note': '',
           'removed': <String>[],
         };
-    // Two or more of the same product share one line, so removals and notes
-    // would apply to all of them. Offer to edit a single unit on its own.
-    var splitOne = false;
-    if (line != null && (line['qty'] as int? ?? 1) > 1) {
-      final choice = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => SimpleDialog(
-          title: Text('${line['name']} · ${line['qty']} adet'),
-          children: [
-            SimpleDialogOption(
-              key: const ValueKey('customize-one-unit'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sadece 1 adedi ayrı düzenle'),
-            ),
-            SimpleDialogOption(
-              key: const ValueKey('customize-all-units'),
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Hepsini birlikte düzenle'),
-            ),
-          ],
-        ),
-      );
-      if (choice == null || !mounted) return;
-      splitOne = choice;
-    }
-    final result = await customizeLineDialog(
-      context,
-      splitOne ? (copyJson(line!)..['qty'] = 1) : original,
-      description: p.descriptionTr ?? '',
-    );
-    if (result == null || !mounted) return;
-    if (splitOne) {
+    // Several pieces share one line: each is a tab, so one Dürüm can be
+    // without tomato and the other hot. A campaign has a section per product.
+    if (line != null && (line['qty'] as int? ?? 1) > 1 && (line['qty'] as int) <= UnitChoices.maxPieces) {
+      final lines = asMaps(line['components']).isNotEmpty ? await customizeMenuDialog(context, line)
+          : await customizeUnitsDialog(context, line, description: p.descriptionTr ?? '');
+      final at = draft.indexOf(line);
+      if (lines == null || !mounted || at < 0) return;
+      if (draft.length + lines.length - 1 > 200) return;
       setState(() {
-        line!['qty'] = (line['qty'] as int) - 1;
-        if (result['qty'] != 0) {
-          draft.insert(draft.indexOf(line) + 1,
-              {...result, '_draftId': nextLine++});
-        }
+        line.addAll(lines.first);
+        draft.insertAll(at + 1, [for (final l in lines.skip(1)) {...l, '_draftId': nextLine++}]);
       });
       return;
     }
+    final result = await customizeLineDialog(context, original, description: p.descriptionTr ?? '');
+    if (result == null || !mounted) return;
     if (line == null) {
       if (result['qty'] == 0 || draft.length >= 200) return;
       add(p);
@@ -652,7 +627,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                   final unavailable = line['_unavailable'] == true;
                   final details = [
                     for (final component in asMaps(line['components']))
-                      '${component['name']} · ${campaignComponentDetails(component)}',
+                      [component['name'], campaignComponentDetails(component)].where((x) => '$x'.isNotEmpty).join(' · '),
                     if ('${line['note']}'.isNotEmpty) 'Not: ${line['note']}',
                     if ((line['removed'] as List).isNotEmpty)
                       'Çıkar: ${(line['removed'] as List).join(', ')}',
@@ -828,9 +803,9 @@ class _OrderComposerState extends State<_OrderComposer> {
                       child: DropdownButtonFormField<int>(
                         isExpanded: true,
                         initialValue: selectedEmployeeId,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Siparişi Alan Personel *',
-                          prefixIcon: Icon(Icons.person_outline),
+                          prefixIcon: selectedEmployeeId == null ? const Icon(Icons.person_outline) : null,
                         ),
                         hint: const Text('Personel seçin'),
                         items: [
@@ -838,8 +813,12 @@ class _OrderComposerState extends State<_OrderComposer> {
                             if (employee['id'] is int)
                               DropdownMenuItem<int>(
                                 value: employee['id'] as int,
-                                child: Text((employee['name'] ?? '').toString(),
-                                  overflow: TextOverflow.ellipsis),
+                                child: Row(children: [
+                                  nohutAvatar(employee, size: 28),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text((employee['name'] ?? '').toString(),
+                                    overflow: TextOverflow.ellipsis)),
+                                ]),
                               ),
                         ],
                         onChanged: widget.employees.isEmpty
@@ -860,6 +839,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                         children: [
                           const Icon(Icons.lock_outline, color: NohutBrand.green, size: 18),
                           const SizedBox(width: 8),
+                          StaffFace(lockedStaff, size: 26),
                           Flexible(child: Text(
                             'Siparişi Alan Personel: ' + lockedStaff + ' · Değiştirilemez',
                             style: const TextStyle(
@@ -995,6 +975,8 @@ class _OrderComposerState extends State<_OrderComposer> {
                                     }
                                   }
                                   line['basePrice'] = product.price;
+                                  final price = priceOfNote('${line['note'] ?? ''}');
+                                  if (price.changesPrice) line['adjustmentCents'] = price.delta(cents(product.price));
                                   line['price'] = fromCents(
                                     cents(product.price) +
                                         (line['adjustmentCents'] as int? ?? 0) +

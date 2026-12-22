@@ -76,7 +76,7 @@ void main() {
     expect((jsonDecode(seen.last.body) as Map)['p_request_id'], request);
   });
 
-  test('pending order keeps the same request id; retry is a duplicate, contact never sent', () async {
+  test('pending order keeps the same request id; retry is a duplicate, the phone number is never sent', () async {
     final states = ['pending', 'pending', 'confirmed'];
     final enqueued = <Map>[];
     final mock = MockClient((r) async {
@@ -110,7 +110,8 @@ void main() {
     await link.enqueue('create_order', order); // user pressed again
     expect(enqueued.map((b) => b['p_request_id']).toSet(), {id}, reason: 'one command, never a second order');
     final payload = enqueued.first['p_payload'] as Map;
-    expect(payload['customer'], {'time': '12:30'});
+    // Owner 2026-12-22: the name goes to Açık Hesaplar; the number stays here.
+    expect(payload['customer'], {'time': '12:30', 'name': 'Ayşe'});
     expect(payload['serviceMode'], 'Yerinde');
     expect((await link.confirmOrder(id))['orderNumber'], '7');
   });

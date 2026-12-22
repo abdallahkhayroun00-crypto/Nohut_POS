@@ -1,4 +1,4 @@
-// Windows Finans › Haftalık Maaşlar with data: rate change inside the week,
+// Windows Personel › Maaşlar with data: rate change inside the week,
 // partial payment (Kısmen Ödendi). Synthetic names and numbers only. PNGs
 // only when NOHUT_RENDER_DIR is set.
 import 'dart:io';
@@ -62,8 +62,8 @@ void main() {
     });
     await t.pumpWidget(NohutFalafelApp(databaseFile: file, startServer: false));
     await t.pumpAndSettle();
-    await click(t, find.text('Finans').first);
-    await click(t, find.text('Haftalık Maaşlar').first);
+    await click(t, find.byKey(const ValueKey('navigation-staff')));
+    await click(t, find.byKey(const ValueKey('staff-tab-Maaşlar')));
     for (var i = 0; i < 4; i++) {
       await t.pump(const Duration(milliseconds: 250));
     }

@@ -233,30 +233,51 @@ void main() {
         expect(t.takeException(), isNull, reason: '$label at $name');
       }
 
-      await open('Finans');
+      await open('Finans & Raporlar');
       await shot(t, 'data-$name-finans');
       for (final (key, label) in const [
-        ('malzeme', 'Günlük Malzeme'), ('maas', 'Haftalık Maaşlar'),
+        ('malzeme', 'Günlük Malzeme'),
         ('sabit', 'Sabit Giderler'), ('diger', 'Diğer Giderler'),
       ]) {
-        await t.tap(find.text(label).first);
+        await t.ensureVisible(find.byKey(ValueKey('finance-tab-$label')));
+        await t.tap(find.byKey(ValueKey('finance-tab-$label')));
         await settle(t);
         expect(t.takeException(), isNull, reason: 'Finans $label at $name');
         await shot(t, 'data-$name-finans-$key');
       }
-      await open('Raporlar');
+      await t.ensureVisible(find.byKey(const ValueKey('finance-tab-Satış Raporu')));
+      await t.tap(find.byKey(const ValueKey('finance-tab-Satış Raporu')));
+      await settle(t);
       await shot(t, 'data-$name-raporlar');
-      // Not "Bu Ay": that label is also the Finans month shortcut.
+      await t.ensureVisible(find.byKey(const ValueKey('report-preset-chip-Son 30 Gün')));
       await t.tap(find.byKey(const ValueKey('report-preset-chip-Son 30 Gün')));
       await settle(t);
       for (final (key, label) in const [
         ('satislar', 'Satışlar'), ('urunler', 'Ürünler'),
         ('trendyol', 'Trendyol Analitik'), ('genel', 'Genel Bakış'),
       ]) {
+        await t.ensureVisible(find.byKey(ValueKey('report-tab-$label')));
         await t.tap(find.byKey(ValueKey('report-tab-$label')));
         await settle(t);
         expect(t.takeException(), isNull, reason: 'Raporlar $label at $name');
         await shot(t, 'data-$name-raporlar-$key');
+      }
+      await t.tap(find.byKey(const ValueKey('navigation-staff')));
+      await settle(t);
+      await shot(t, 'data-$name-personel');
+      for (final (key, label) in const [('maas', 'Maaş'), ('bilgi', 'Bilgiler'), ('ayar', 'Hesap & Ayarlar')]) {
+        await t.ensureVisible(find.byKey(ValueKey('staff-person-tab-$label')));
+        await t.tap(find.byKey(ValueKey('staff-person-tab-$label')));
+        await settle(t);
+        expect(t.takeException(), isNull, reason: 'Personel $label at $name');
+        await shot(t, 'data-$name-personel-$key');
+      }
+      for (final (key, label) in const [('cizelge', 'Haftalık Çizelge'), ('maaslar', 'Maaşlar')]) {
+        await t.ensureVisible(find.byKey(ValueKey('staff-tab-$label')));
+        await t.tap(find.byKey(ValueKey('staff-tab-$label')));
+        await settle(t);
+        expect(t.takeException(), isNull, reason: 'Personel $label at $name');
+        await shot(t, 'data-$name-personel-$key');
       }
       await open('Geri Bildirimler');
       await shot(t, 'data-$name-geri-bildirim');

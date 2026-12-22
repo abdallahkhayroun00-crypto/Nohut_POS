@@ -29,7 +29,7 @@ void main() {
   test('no owner link and no legacy profile fails closed with guidance', () {
     final s = state([{'id': 2, 'name': 'Test Personel', 'active': true}]);
     expect(() => FinanceSyncServer.owner(s), throwsA(isA<FormatException>()
-        .having((e) => e.message, 'message', contains('Kullanıcılar'))));
+        .having((e) => e.message, 'message', contains('Personel › Hesaplar & Yetkiler'))));
     // A deactivated owner profile is not an owner.
     final off = state([{'id': 4, 'name': 'Test Sahip', 'active': false}]);
     expect(() => FinanceSyncServer.owner(off, ownerIds: [4]), throwsFormatException);

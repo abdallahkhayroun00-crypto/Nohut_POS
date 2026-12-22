@@ -133,6 +133,8 @@ void main() {
     await t.tap(find.text('Daha Fazla').last);
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('change-pin')), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.byKey(const ValueKey('change-pin')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('change-pin')));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('pin-password')), '11111');

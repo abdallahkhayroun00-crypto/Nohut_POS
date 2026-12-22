@@ -68,7 +68,7 @@ void main() {
     final parts = (await t.runAsync(() async {
       final art = await renderReceipt(billText(group), settings: settings);
       expect(art.height, greaterThan(200 * 8));
-      return splitReceipt(art, settings: settings, reference: '#7');
+      return splitReceipt(art, settings: settings);
     }))!;
     expect(parts.length, greaterThanOrEqualTo(2));
     for (final p in parts) {

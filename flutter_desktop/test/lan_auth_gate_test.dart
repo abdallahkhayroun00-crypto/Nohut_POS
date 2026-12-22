@@ -78,6 +78,31 @@ void main() {
     expect((await call('GET', '/api/state')).$1, 401);
   });
 
+  test('the cloud PIN opens the website for Personel and becomes the local PIN', () async {
+    final asked = <String>[];
+    final other = LanAuthGate(auth, cloudPin: (name, pin) async { asked.add(name); return pin == '48263'; });
+    final web = PosLanServer(store, port: 0, staffHtml: '<h1>P</h1>', authGate: other);
+    await web.start();
+    addTearDown(() async { await web.stop(); web.dispose(); });
+    Future<int> login(String name, String pin) async {
+      final client = HttpClient();
+      try {
+        final req = await client.postUrl(Uri.parse('http://127.0.0.1:${web.port}/api/auth/login'));
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode({'username': name, 'password': pin, 'client': 'personel', 'deviceId': device}));
+        final res = await req.close();
+        await res.drain<void>();
+        return res.statusCode;
+      } finally { client.close(force: true); }
+    }
+    expect(await login('ayse', '11111'), 401);
+    expect(await login('ayse', '48263'), 200);
+    asked.clear();
+    expect(await login('ayse', '48263'), 200);
+    expect(asked, isEmpty, reason: 'the second time it is the local PIN');
+    expect(await login('sahip', '48263'), 401, reason: 'never for the owner');
+  });
+
   test('legacy mode keeps the shared panel working when the owner turns it off', () async {
     auth.setSetting('lan_login_required', '0');
     final (status, _, _) = await call('GET', '/api/state');
@@ -195,8 +220,8 @@ void main() {
   test('no QR, no password: username + PIN signs in and pairs the phone; nothing pairs without a session', () async {
     final deniz = await auth.createUser(username: 'deniz', password: '58291', role: 'Personel', employeeId: 3);
     expect(deniz, isNotEmpty);
-    expect(() => auth.createUser(username: 'weak', password: '12345', role: 'Personel'), throwsA(isA<LocalAuthException>()),
-        reason: 'a PIN that is easy to guess is refused');
+    expect(() => auth.createUser(username: 'weak', password: '1234', role: 'Personel'), throwsA(isA<LocalAuthException>()),
+        reason: 'a PIN has 5 digits; any 5 are allowed (owner 2026-12-19)');
     auth.setSetting('lan_login_required', '1');
     // No session: pairing without the 6-digit code is refused.
     final (noSession, _, _) = await call('POST', '/api/mobile/pair', body: {'deviceName': 'Test Android'});

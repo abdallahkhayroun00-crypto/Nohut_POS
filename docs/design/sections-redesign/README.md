@@ -82,5 +82,35 @@ The owner asked on 2026-12-19 for each section's logic to be read before its des
 
 **What changed:** such tables showed "0,00 ₺". The plan tile and the open-order card now show the paid amount, and the status still says Ödendi.
 
+## 6. Finans & Raporlar (one section, 2026-12-22)
+
+- Logic: sales, minus the month's costs, leaves what is kept. The page opens with that line and a bar of where the money went; nothing is recalculated for the page.
+- Tabs: Özet, Satış Raporu, Günlük Malzeme, Sabit Giderler, Diğer Giderler. A line in Özet opens its own list; wages open Personel › Maaşlar.
+- "Kalan" stays out of the bar while a commission rate is missing.
+
+## 7. Personel (new section, 2026-12-22)
+
+- Everything about a person is here, not in Ayarlar or Finans: photo, Mesai, Vardiya, Maaş, details, account and phone access.
+- The week arrows reach old weeks. Their hours, plans and payments can be corrected; a correction asks for a reason and is audited.
+- Changes use the same rules as the phones (workforce.dart) and are tried on a copy first, so an error shows in the form.
+- Details (phone, IBAN, birthday, photo link) are saved in the cloud with the value that was read. If the person changed them meanwhile, nothing is overwritten.
+
 ## Checked, no change needed now
 Genel Bakış, Online Siparişler, Finans, Raporlar, Geri Bildirimler, Google İşletme Profili, Market Fiyat Takibi, Ayarlar. Finans, Raporlar, Geri Bildirimler and Google were redesigned and accepted in PR #138. Rendered with data by `test/visual/all_sections_data_render_test.dart`.
+
+## 8. Ayarlar, bell and sync alert (owner 2026-12-22)
+
+- Pages: Durum, Yazıcı & Fiş, Bildirimler & Sesler, Entegrasyonlar, Güvenlik (only with a PIN), Bulut & Senkronizasyon,
+  Yedekleme. Staff left for the Personel section. Durum lists what needs attention; a row opens the page that fixes it.
+- Removed: quick tiles, advice texts, the Migros checklist, a second test print, notification history (now behind the bell).
+- Added: review sound, payroll reminder times and payday, the platform cut (read here, changed in Satış Raporu).
+- `sync_alert.dart` shows a notice on Genel Bakış only when sync stopped or the network has been away for 5 minutes.
+- Phones: Ayarlar holds only what the phone can change. Genel Bakış says so when Nohut POS sent nothing for an hour.
+
+## 9. Order options (owner 2026-12-22)
+
+- `Yarım porsiyon` (half price) and `İndirim %n` on one product are the first parts of the line's note
+  (`PriceNote` in `nohut_core/dish_options.dart`), so the kitchen reads them and the POS derives the price from the note.
+- A campaign has one section per product (removals, heat, note, discount) plus "Tüm menü"; two menus may differ.
+- İndirim asks "Tüm hesap" or "Yalnız ürün". The price rules of the whole-bill discount apply to both.
+- `ordering_menu` also carries dish descriptions; a taken order shows its campaign parts (migration `20261222120000`).

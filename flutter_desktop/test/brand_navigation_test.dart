@@ -12,7 +12,7 @@ import 'package:nohut_falafel_desktop/order_reporting.dart';
 
 void main() {
   testWidgets(
-    'fourteen branded destinations include reservations, finance, QR management, platforms, orders and reviews',
+    'fourteen branded destinations include reservations, finance, staff, QR management, platforms, orders and reviews',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('nohut-brand-');
       final file = '${dir.path}/db';
@@ -109,9 +109,19 @@ void main() {
       });
       await t.tap(find.byKey(const ValueKey('navigation-finance')));
       await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('finance-tab-Haftalık Maaşlar')), findsOneWidget);
+      // Raporlar lives here now; wages moved to the Personel section.
+      expect(find.byKey(const ValueKey('finance-tab-Satış Raporu')), findsOneWidget);
       expect(find.byKey(const ValueKey('finance-tab-Günlük Malzeme')), findsOneWidget);
+      expect(find.byKey(const ValueKey('finance-tab-Haftalık Maaşlar')), findsNothing);
+      expect(find.byKey(const ValueKey('navigation-reports')), findsNothing);
       expect(t.takeException(), isNull);
+      await t.tap(find.byKey(const ValueKey('navigation-staff')));
+      await t.pumpAndSettle();
+      for (final tab in ['Haftalık Çizelge', 'Maaşlar', 'Hesaplar & Yetkiler', 'Telefon Bağlantısı', 'Ekip']) {
+        await t.tap(find.text(tab).first);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull, reason: tab);
+      }
       await t.tap(find.byKey(const ValueKey('navigation-online')));
       await t.pumpAndSettle();
       expect(
@@ -180,13 +190,14 @@ void main() {
       expect(find.text('Partner Panelini Aç'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('navigation-settings')));
       await t.pumpAndSettle();
-      for (final tab in ['Personel', 'Telefon Bağlantısı', 'Yazıcı & Fiş']) {
+      expect(find.text('Telefon Bağlantısı'), findsNothing);
+      for (final tab in ['Entegrasyonlar', 'Yazıcı & Fiş']) {
         await t.tap(find.text(tab).first);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
       }
       expect(find.text('Windows · Fiş görseli'), findsOneWidget);
-      expect(find.text('Hizalama Testi Yazdır'), findsOneWidget);
+      expect(find.byKey(const ValueKey('printer-test')), findsOneWidget);
     },
   );
 }

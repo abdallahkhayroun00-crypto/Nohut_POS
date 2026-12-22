@@ -9,7 +9,9 @@ import 'package:http/http.dart' as http;
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
+import 'demand_page.dart' show cloudDemand;
 import 'pos_api.dart';
+import 'trendyol_live.dart' show cloudPlatformReviews;
 
 /// Owner-only native client. No staff PIN, staff bearer or employee selector.
 const _financeCloud = {'other_create', 'other_void', 'fixed_save', 'fixed_paid', 'manual_save', 'manual_void',
@@ -149,6 +151,13 @@ class OwnerApi extends NohutApi {
     return CloudNotificationFeed.parse(await cloud!.read('nohut_notifications_list', {'p_limit': 50}));
   }
 
+  /// Marks the given notifications read for this user (server keeps read state).
+  Future<int> markNotificationsRead(List<String> ids) async {
+    if (!cloudMode || ids.isEmpty) return 0;
+    final r = await cloud!.read('nohut_notification_mark_read', {'p_notification_ids': ids});
+    return r['marked'] is int ? r['marked'] as int : 0;
+  }
+
   /// Display name from the Windows owner profile (never hardcoded).
   String? ownerName;
   bool get ownerLanPaired => kIsWeb ? webSignedIn : host != null && serverId != null && employeeId != null;
@@ -278,6 +287,43 @@ class OwnerApi extends NohutApi {
               : throw const FormatException('Bu işlem bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
       return {...r, 'queued': true};
     }
+    if (op == 'ownerGoogleReply') {
+      // Nohut POS holds the Google sign-in and publishes the reply; the phone
+      // only queues it (reviews.reply is checked by the server and by Windows).
+      final id = '${payload['reviewId'] ?? ''}';
+      final comment = '${payload['comment'] ?? ''}'.trim();
+      if (id.isEmpty || comment.isEmpty) throw const FormatException('Yanıt boş olamaz.');
+      final r = await c.enqueue('google_review_reply', {'reviewId': id, 'comment': comment, 'confirmed': true});
+      return {...r, 'queued': true};
+    }
+    if (op == 'ownerPlatformReviews') return cloudPlatformReviews(c);
+    if (op == 'ownerGoogle' || op == 'ownerMarket') {
+      final kind = switch (op) {
+        'ownerGoogle' => 'google_profile', _ => 'market_prices'};
+      final r = await c.read('nohut_owner_projection_view', {'p_kind': kind});
+      final status = r['status'];
+      if (status == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+      if (status == 'empty') {
+        return {'ok': true, 'connected': false, 'empty': true, if (kind == 'market_prices') 'items': const []};
+      }
+      if (status != 'ok' || r['payload'] is! Map) throw const FormatException('Bulut verisi alınamadı.');
+      return {...Map<String, dynamic>.from(r['payload'] as Map), 'ok': true, 'connected': true,
+          'canReply': r['canReply'] == true, 'updatedAt': r['updatedAt']};
+    }
+    if (op == 'ownerDemand') {
+      final now = DateTime.now().toUtc().add(const Duration(hours: 3)), today = DateTime.utc(now.year, now.month, now.day);
+      final range = '${payload['range']}';
+      String iso(DateTime d) => d.toIso8601String().substring(0, 10);
+      final from = iso(switch (range) {
+        'last4' => today.subtract(const Duration(days: 27)),
+        'month' => DateTime.utc(today.year, today.month),
+        _ => today.subtract(Duration(days: today.weekday - 1)),
+      });
+      final r = await c.read('nohut_owner_orders_view', {'p_from': from, 'p_to': iso(today)});
+      if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+      if (r['status'] != 'ok' || r['orders'] is! List) throw const FormatException('Siparişler alınamadı.');
+      return {'ok': true, 'demand': cloudDemand(rows(r['orders']), range, from, iso(today))};
+    }
     String? range() { final r = '${payload['range'] ?? ''}'; return r.isEmpty ? null : r; }
     Json args;
     String fn;
@@ -296,13 +342,6 @@ class OwnerApi extends NohutApi {
       case 'ownerTeamPerformance':
         fn = 'nohut_team_performance_view';
         args = {if (range() != null) 'p_range': range()};
-      case 'ownerDemand':
-        // Same 7×24 matrix the Windows reporter publishes with the sales projection.
-        final r = await c.read('nohut_sales_analytics_view', {if (range() != null) 'p_range': range()});
-        if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
-        final sales = r['sales'];
-        if (sales is! Map) return {'ok': false, 'message': 'Bulutta henüz veri yok. İlk eşitleme sonrası görünür.'};
-        return {'ok': true, 'demand': demandFromHeatmap(sales['heatmap'], range() ?? 'week')};
       case 'ownerPlatform':
         // Windows does not yet execute platform_store_status_* commands; queuing
         // one would hold the provider's pending lock without any provider call.
@@ -318,9 +357,6 @@ class OwnerApi extends NohutApi {
       case 'ownerMenuImage':
         // Read works from anywhere; edits wait for the Windows qr_menu_* executor.
         throw const FormatException('Menü düzenleme şimdilik restoran Wi-Fi’sinde Windows ile yapılır.');
-      case 'ownerGoogle':
-        // Google tokens stay on Windows; no cloud copy of reviews exists yet.
-        return {'ok': true, 'connected': false, 'message': 'Google yorumları şimdilik Windows bağlantısıyla görünür.'};
       default:
         throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
     }
@@ -377,9 +413,6 @@ class OwnerApi extends NohutApi {
   @override
   Future<Json> submitPlatform(Json payload) => cloudMode ? super.submitPlatform(payload)
     : request({'operation':'ownerPlatformAct','data':payload});
-
-  /// Aç/Kapat through the server-checked platform command (fresh verified
-  /// state, one pending mutation); Windows calls the provider and reports.
 
   @override
   Future<bool> discover() async {
@@ -454,28 +487,4 @@ class OwnerApi extends NohutApi {
     await _ownerStorage.delete(key:'owner_pairing_v1');
     host=null;serverId=null;employeeId=null;
   }
-}
-
-/// Turns the cloud 7×24 sales heatmap into the Windows `demandView` shape
-/// (peak hour, busiest weekday) so the Yoğunluk page reads the same keys.
-Map<String, dynamic> demandFromHeatmap(Object? raw, String range) {
-  final heat = <List<int>>[
-    for (final row in raw is List ? raw : const [])
-      [for (final v in row is List ? row : const []) v is num ? v.toInt() : 0],
-  ];
-  if (heat.length != 7 || heat.any((r) => r.length != 24)) {
-    throw const FormatException('Yoğunluk verisi geçersiz.');
-  }
-  var peak = 0, peakDay = -1, peakHour = -1, busiest = -1, orders = 0;
-  final perDay = [for (final r in heat) r.fold<int>(0, (a, b) => a + b)];
-  for (var d = 0; d < 7; d++) {
-    orders += perDay[d];
-    if (perDay[d] > 0 && (busiest < 0 || perDay[d] > perDay[busiest])) busiest = d;
-    for (var h = 0; h < 24; h++) {
-      if (heat[d][h] > peak) { peak = heat[d][h]; peakDay = d; peakHour = h; }
-    }
-  }
-  return {'range': range, 'orders': orders, 'heatmap': heat, 'perDay': perDay,
-    'peak': peak == 0 ? null : {'weekday': peakDay, 'hour': peakHour, 'orders': peak},
-    'busiestWeekday': busiest < 0 ? null : busiest, 'source': 'cloud'};
 }

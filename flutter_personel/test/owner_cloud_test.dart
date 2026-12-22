@@ -38,6 +38,16 @@ CloudLink link(bool owner) => CloudLink(
       case 'nohut_enqueue_command':
         enqueued.add(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
         return http.Response(jsonEncode({'status': 'accepted', 'request_id': (jsonDecode(r.body) as Map)['p_request_id']}), 200);
+      case 'nohut_owner_projection_view':
+        final kind = (jsonDecode(r.body) as Map)['p_kind'];
+        if (kind == 'platform_reviews') {
+          return http.Response(jsonEncode({'status': 'empty'}), 200);
+        }
+        return http.Response(jsonEncode(kind == 'market_prices'
+            ? {'status': 'ok', 'updatedAt': '2026-12-21T19:00:00Z', 'payload': {'items': [
+                {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990}]}}
+            : {'status': 'ok', 'canReply': true, 'payload': {'averageRating': 4.7, 'totalReviewCount': 12,
+                'reviews': [{'reviewId': 'rev-1', 'starRating': 'FIVE', 'comment': 'Harika'}]}}), 200);
       case 'nohut_platform_cards_view':
         return http.Response(jsonEncode({'cards': [{'platform': 'Trendyol Go'}]}), 200);
       case 'nohut_sales_analytics_view':
@@ -82,23 +92,13 @@ void main() {
     expect(cards['canToggle'], false, reason: 'live provider writes never go through the cloud read');
     expect((cards['cards'] as List), hasLength(1));
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
-    final demand = await api.request({'operation': 'ownerDemand'});
-    expect(demand['ok'], false, reason: 'no projection yet is said, not shown as zero');
+    await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
+        .having((e) => e.message, 'message', contains('Bulut verisi'))));
     await expectLater(api.request({'operation': 'ownerMenuWrite', 'data': {}}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Wi-Fi'))));
     enqueued.clear();
     await api.submitOrder({'requestId': '00000000-0000-4000-8000-000000000001', 'source': 'Gel-Al', 'lines': []});
     expect(enqueued.single['p_action'], 'create_order', reason: 'owner orders use the Windows-acknowledged cloud command');
-  });
-
-  test('demand view is rebuilt from the cloud heatmap', () {
-    final heat = List.generate(7, (d) => List.generate(24, (h) => d == 4 && h == 13 ? 9 : (d == 1 && h == 12 ? 2 : 0)));
-    final v = demandFromHeatmap(heat, 'week');
-    expect(v['orders'], 11);
-    expect(v['peak'], {'weekday': 4, 'hour': 13, 'orders': 9});
-    expect(v['busiestWeekday'], 4);
-    expect(demandFromHeatmap(List.generate(7, (_) => List.filled(24, 0)), 'week')['peak'], isNull);
-    expect(() => demandFromHeatmap([[1]], 'week'), throwsFormatException);
   });
 
   test('an authenticated owner uses cloud even with a remembered LAN pairing', () async {
@@ -169,5 +169,30 @@ void main() {
     await expectLater(api.request({'operation': 'managerWrite', 'requestId': 'x', 'action': 'drop_all', 'data': {}}),
         throwsA(isA<FormatException>()));
   });
-}
 
+  test('Yönetici reads Market Fiyat and Google from the cloud and queues a review reply', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    enqueued.clear();
+    final api = OwnerApi();
+    await api.enableCloud('yonetici', link: link(true));
+    await api.login('omer', '47302');
+    final market = await api.request({'operation': 'ownerMarket'});
+    expect(market['connected'], true);
+    expect(((market['items'] as List).single as Map)['priceCents'], 8950);
+    expect(market['updatedAt'], '2026-12-21T19:00:00Z');
+    final google = await api.request({'operation': 'ownerGoogle'});
+    expect(google['connected'], true);
+    expect(google['canReply'], true);
+    expect(((google['reviews'] as List).single as Map)['reviewId'], 'rev-1');
+    final tgo = await api.request({'operation': 'ownerPlatformReviews'});
+    expect(tgo['empty'], true);
+    expect(tgo['reviews'], isEmpty);
+    final r = await api.request({'operation': 'ownerGoogleReply', 'reviewId': 'rev-1', 'comment': '  Teşekkürler  ', 'confirmed': true});
+    expect(r['queued'], true);
+    final sent = enqueued.single;
+    expect(sent['p_action'], 'google_review_reply');
+    expect(sent['p_payload'], {'reviewId': 'rev-1', 'comment': 'Teşekkürler', 'confirmed': true});
+    await expectLater(api.request({'operation': 'ownerGoogleReply', 'reviewId': 'rev-1', 'comment': ' '}),
+        throwsA(isA<FormatException>()));
+  });
+}

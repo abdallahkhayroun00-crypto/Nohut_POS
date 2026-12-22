@@ -67,7 +67,8 @@ void main() {
         for (final label in [
           'Masalar & Siparişler',
           'Online Siparişler',
-          'Raporlar',
+          'Finans & Raporlar',
+          'Personel',
           'Ayarlar',
         ]) {
           await tester.ensureVisible(find.text(label).first);
@@ -76,7 +77,11 @@ void main() {
           expect(tester.takeException(), isNull, reason: label);
           expect(find.text(label), findsAtLeastNWidgets(2));
         }
-        for (final tab in ['Personel', 'Telefon Bağlantısı']) {
+        // Staff, their accounts and phones are no longer in Ayarlar.
+        expect(find.text('Telefon Bağlantısı'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('navigation-staff')));
+        await tester.pumpAndSettle();
+        for (final tab in ['Haftalık Çizelge', 'Maaşlar', 'Hesaplar & Yetkiler', 'Telefon Bağlantısı']) {
           await tester.ensureVisible(find.text(tab).first);
           await tester.tap(find.text(tab).last);
           await tester.pumpAndSettle();

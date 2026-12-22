@@ -87,4 +87,45 @@ void main() {
     await r.push();
     expect(sent, isEmpty, reason: 'unchanged cards are not resent');
   });
+
+  test('owner projections: market prices on change, Google at most every 10 minutes', () async {
+    final sent = <String>[];
+    var clock = now;
+    var googleCalls = 0;
+    final data = {...state, 'marketPrices': {'tracked': [
+      {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Synthetic Market', 'priceCents': 8950, 'previousPriceCents': 7990},
+    ]}, 'platformReviews': [
+      {'platform': 'trendyol_go', 'reviewId': 't-1', 'createdAt': '2026-12-21T10:00:00.000Z',
+        'rating': {'average': 45, 'flavor': 45}, 'comment': 'Lezzetli', 'products': ['Falafel Dürüm']},
+    ]};
+    final r = CloudProjectionReporter(
+      state: () => (data: data, revision: 3), clock: () => clock,
+      sink: (m, p) async => 'ok',
+      ownerSink: (kind, payload) async => sent.add(kind),
+      googleSnapshot: () async { googleCalls++; return {'averageRating': 4.7, 'reviews': [{'reviewId': 'r$googleCalls'}]}; },
+    );
+    await r.push();
+    expect(sent, ['market_prices', 'platform_reviews', 'google_profile']);
+    sent.clear();
+    clock = now.add(const Duration(minutes: 2));
+    await r.push();
+    expect(sent, isEmpty, reason: 'market unchanged, Google not due');
+    r.refreshGoogleSoon();
+    await r.push();
+    expect(sent, ['google_profile'], reason: 'a phone reply asks for a fresh Google state');
+    expect(googleCalls, 2);
+  });
+
+  test('platform reviews payload: same rows as Geri Bildirimler, no identity fields', () {
+    final p = platformReviewsPayload({'platformReviews': [
+      {'platform': 'trendyol_go', 'reviewId': 't-1', 'createdAt': '2026-12-21T10:00:00.000Z', 'orderNumber': '123',
+        'rating': {'average': 45, 'flavor': 45}, 'comment': 'Lezzetli', 'products': ['Falafel'],
+        'reply': {'text': 'Teşekkürler', 'status': 'APPROVED'}},
+    ]}, 4, now);
+    final r = (p['reviews'] as List).single as Map;
+    expect(p['total'], 1);
+    expect(r['replyStatus'], 'answered');
+    expect(r['replyText'], 'Teşekkürler');
+    expect(r.containsKey('orderNumber'), false);
+  });
 }

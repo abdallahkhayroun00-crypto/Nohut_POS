@@ -38,6 +38,12 @@ permissions = (
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
     '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
     '    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\n'
+    # Owner 2026-12-22: notifications also while the app is in the background.
+    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n'
+    '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
+    '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n'
+    '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n'
 )
 raw = raw.replace("<application", permissions + "    <application", 1)
 raw = raw.replace('android:label="nohut_personel"',
@@ -48,8 +54,39 @@ raw = raw.replace("<application", '<application android:usesCleartextTraffic="tr
 # every sign-in failed with "Sunucuya ulaşılamadı" (owner 2026-12-20).
 if 'android:allowBackup' not in raw:
     raw = raw.replace("<application", '<application android:allowBackup="false" android:fullBackupContent="false"', 1)
+# specialUse has no daily time limit (dataSync stops after 6 hours on Android 15).
+raw = raw.replace("</application>", '''    <service
+            android:name="com.nohutfalafel.nohut_personel.NohutAlertService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Restaurant order alerts for signed-in staff" />
+        </service>
+    </application>''', 1)
+# The status bar shows only the shape of an icon: a full-colour app icon is a
+# plain white square there. This is a bowl with steam, in one colour.
+drawable = manifest.parent / "res" / "drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_nohut_alert.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2,12h20c0,4.1 -2.5,7.6 -6,9.2V22H8v-0.8C4.5,19.6 2,16.1 2,12z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,3h1.6v6H8zM11.2,2h1.6v7h-1.6zM14.4,3H16v6h-1.6z"/>
+</vector>
+''', encoding="utf-8")
 # Cleartext is LAN-only. Dart validates that all QR hosts are private IPv4.
 manifest.write_text(raw)
+
+# The activity and the background service replace Flutter's empty activity.
+activities = list((android / "app/src/main/kotlin").rglob("MainActivity.kt"))
+if len(activities) != 1:
+    raise SystemExit("Flutter generated an unknown MainActivity")
+package = activities[0].read_text().split("package ", 1)[1].split()[0]
+if f'"{package}.NohutAlertService"' not in raw:
+    raise SystemExit(f"Unexpected Android package {package}")
+for source_file in Path("tool/android").glob("*.kt"):
+    (activities[0].parent / source_file.name).write_text(
+        source_file.read_text().replace("__PACKAGE__", package))
 
 gradle = android / "app/build.gradle.kts"
 if not gradle.exists():

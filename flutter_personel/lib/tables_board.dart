@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'open_accounts.dart';
 import 'pos_api.dart' show Json, money;
 import 'style.dart';
 
@@ -15,7 +16,7 @@ int boardMinutes(Json o, DateTime now) {
   return m < 0 ? 0 : m;
 }
 
-String boardDuration(int m) => m < 60 ? '$m dk' : '${m ~/ 60} sa ${(m % 60).toString().padLeft(2, '0')} dk';
+String boardDuration(int m) => m >= 2880 ? '${m ~/ 1440} gün' : m < 60 ? '$m dk' : '${m ~/ 60} sa ${(m % 60).toString().padLeft(2, '0')} dk';
 
 int boardDue(Json o) {
   final due = o['dueCents'];
@@ -81,14 +82,20 @@ class TablesSummary extends StatelessWidget {
 
 /// "Açık Masalar" and "Bekleyen Gel-Al" rows, oldest first.
 class OpenOrderLists extends StatelessWidget {
-  const OpenOrderLists({super.key, required this.orders, required this.now, required this.onTap});
+  const OpenOrderLists({super.key, required this.orders, required this.now, required this.onTap,
+    this.accounts = const [], this.onAccount});
   final List<Json> orders;
+  /// Named Gel-Al accounts; their orders are not "Bekleyen Gel-Al".
+  final List<OpenAccount> accounts;
+  final ValueChanged<OpenAccount>? onAccount;
   final DateTime now;
   final ValueChanged<Json> onTap;
 
   @override
   Widget build(BuildContext context) {
-    final masa = openOf(orders, 'Masa'), gelAl = openOf(orders, 'Gel-Al');
+    final onAccountIds = {for (final a in accounts) for (final o in a.orders) o['id']};
+    final masa = openOf(orders, 'Masa');
+    final gelAl = [for (final o in openOf(orders, 'Gel-Al')) if (!onAccountIds.contains(o['id'])) o];
     final nc = context.nohut;
     Widget head(String t, int n) => Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -106,6 +113,11 @@ class OpenOrderLists extends StatelessWidget {
       head('Bekleyen Gel-Al', gelAl.length),
       if (gelAl.isEmpty) _empty(context, 'Bekleyen Gel-Al yok.'),
       for (final o in gelAl) OpenOrderRow(order: o, now: now, onTap: () => onTap(o)),
+      if (accounts.isNotEmpty || onAccount != null) ...[
+        head('Açık Hesaplar', accounts.length),
+        if (accounts.isEmpty) _empty(context, 'İsimli açık hesap yok. Gel-Al siparişine isim yazınca burada durur.'),
+        for (final a in accounts) OpenAccountRow(account: a, onTap: () => onAccount?.call(a)),
+      ],
     ]);
   }
 

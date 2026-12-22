@@ -1,20 +1,30 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:nohut_core/dish_options.dart';
 
+import 'account_page.dart';
+import 'app_prefs.dart';
 import 'expense_drafts.dart';
 import 'performance_page.dart';
 import 'personel_dashboard.dart';
 import 'activation_page.dart';
 import 'staff_expense_page.dart';
+import 'custom_product.dart';
 import 'customer_pages.dart';
+import 'dish_options_view.dart';
+import 'event_alert.dart';
 import 'floor_plan_view.dart';
 import 'models.dart';
+import 'open_accounts.dart';
+import 'phone_alerts.dart';
 import 'pos_api.dart';
+import 'profile_pages.dart' show MyPhoto;
 import 'reservations_page.dart';
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
+import 'order_payments.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
 
@@ -46,6 +56,8 @@ class _StaffHomeState extends State<StaffHome> {
   final name = TextEditingController();
   final phone = TextEditingController();
   final pickupTime = TextEditingController();
+  /// Gel-Al for a person who already has an open account.
+  OpenAccount? joinAccount;
   Json? _pendingRequest;
   bool _pendingCloudOrder = false;
   bool sending = false;
@@ -83,6 +95,8 @@ class _StaffHomeState extends State<StaffHome> {
         if (cat == 'reservation') {
           Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff)));
+        } else if (cat == 'review' && _cloud && !widget.ownerMode) {
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api)));
         } else if (cat.startsWith('order')) {
           setState(() => tab = 3);
         }
@@ -113,8 +127,7 @@ class _StaffHomeState extends State<StaffHome> {
     setState(() {
       _dirty();
       final id = product['id'];
-      final index = cart.indexWhere((e) => e.productId == id &&
-          e.note.isEmpty && e.removed.isEmpty);
+      final index = cart.indexWhere((e) => e.productId == id && e.plain);
       if (index >= 0) {
         cart[index].qty++;
       } else {
@@ -125,6 +138,17 @@ class _StaffHomeState extends State<StaffHome> {
       duration: const Duration(milliseconds: 700),
       content: Text('${product['name']} · sepete eklendi'),
     ));
+  }
+
+  int _customId = 0;
+
+  /// "Özel Ürün" as on Nohut POS: own name and price, only for this order.
+  Future<void> _addCustom() async {
+    final v = await showModalBottomSheet<CartEntry>(context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (_) => CustomProductSheet(id: _customId - 1));
+    if (v == null || !mounted) return;
+    setState(() { _customId--; _dirty(); cart.add(v); });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(milliseconds: 700), content: Text('${v.name} · sepete eklendi')));
   }
 
   /// "−" on a product card: one less of the latest plain line of it.
@@ -179,68 +203,79 @@ class _StaffHomeState extends State<StaffHome> {
     if (selection == 'add') _target(n, existing);
   }
 
-  /// Edit a cart line. With several units the staff chooses whether the note
-  /// and removed ingredients apply to one unit or to all of them.
+  /// Edit a cart line. With several units each one is a tab (1, 2, … Hepsi),
+  /// so one Dürüm can be without tomato and the other hot, in one go.
   Future<void> _edit(CartEntry line) async {
-    var single = false;
-    if (line.qty > 1) {
-      final choice = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => SimpleDialog(
-          title: Text('${line.name} · ${line.qty} adet'),
-          children: [
-            SimpleDialogOption(
-              key: const ValueKey('customize-one-unit'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sadece 1 adedi ayrı düzenle')),
-            SimpleDialogOption(
-              key: const ValueKey('customize-all-units'),
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Hepsini birlikte düzenle')),
-          ],
-        ),
-      );
-      if (choice == null || !mounted) return;
-      single = choice;
+    if (line.partsEditable) {
+      final lines = await editMenuLine(context, line, allowCut: _can('payments.take'));
+      final at = cart.indexOf(line);
+      if (lines == null || !mounted || at < 0) return;
+      setState(() {
+        _dirty();
+        cart..removeAt(at)..insertAll(at, lines);
+      });
+      return;
     }
-    final target = single
-        ? CartEntry(line.product, qty: 1, note: line.note, removed: [...line.removed])
-        : line;
-    final note = TextEditingController(text: target.note);
-    final removed = TextEditingController(text: target.removed.join(', '));
+    final wrap = isWrap(line.name, line.product['category']);
+    final each = line.qty > 1 && line.qty <= UnitChoices.maxPieces;
+    final u = UnitChoices(each ? line.qty : 1, () {
+      final c = UnitChoice.ofLine(note: line.note, removed: wrap ? line.removed : const [], wrap: wrap);
+      return wrap ? c : (c..other = line.removed.join(', '));
+    });
+    final note = TextEditingController(text: u.note), removed = TextEditingController(text: u.other);
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 18, 20,
-            MediaQuery.viewInsetsOf(ctx).bottom + 22),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(single ? '${line.name} · 1 adet' : line.name,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, redraw) => SafeArea(child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.viewInsetsOf(ctx).bottom + 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(line.qty > 1 ? '${line.name} · ${line.qty} adet' : line.name, textAlign: TextAlign.center,
             style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
-          const SizedBox(height: 16),
-          TextField(key: const ValueKey('edit-note'), controller: note, maxLength: 500,
+          if (dishText(line.product['description']).isNotEmpty)
+            Text(dishText(line.product['description']), textAlign: TextAlign.center, style: TextStyle(color: ctx.nohut.muted)),
+          const SizedBox(height: 10),
+          if (each) ...[
+            const Text('Hangisi?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            const SizedBox(height: 6),
+            UnitTabs(choices: u, onPick: (i) => redraw(() {
+              u.at = i;
+              note.text = u.note;
+              removed.text = u.other;
+            })),
+            const SizedBox(height: 8),
+          ],
+          if (wrap) WrapOptions(
+            removed: {for (final r in {for (final c in u.units) ...c.removed}) if (u.removedNow(r)) r}, spice: u.spice,
+            onSpice: (s) => redraw(() => u.setSpice(s)), onRemoved: (r, on) => redraw(() => u.setRemoved(r, on))),
+          const SizedBox(height: 8),
+          PriceOptions(half: u.half, cut: u.cut, allowHalf: line.parts.isEmpty, allowCut: _can('payments.take'),
+            onHalf: (v) => redraw(() => u.setHalf(v)), onCut: (v) => redraw(() => u.setCut(v))),
+          const SizedBox(height: 10),
+          TextField(key: const ValueKey('edit-note'), controller: note, maxLength: 480, onChanged: u.setNote,
             decoration: const InputDecoration(labelText: 'Ürün notu')),
           const SizedBox(height: 8),
-          TextField(key: const ValueKey('edit-removed'), controller: removed,
-            decoration: const InputDecoration(
-              labelText: 'Çıkarılacak malzemeler (virgülle ayırın)')),
-          const SizedBox(height: 14),
+          TextField(key: const ValueKey('edit-removed'), controller: removed, onChanged: u.setOther,
+            decoration: InputDecoration(
+              labelText: wrap ? 'Başka çıkarılacak (virgülle ayırın)' : 'Çıkarılacak malzemeler (virgülle ayırın)')),
+          ]))),
+          const SizedBox(height: 12),
           FilledButton(key: const ValueKey('edit-save'),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Kaydet')),
         ]),
-      ),
+      ))),
     );
     if (result == true && mounted) {
       setState(() {
         _dirty();
-        target.note = note.text.trim();
-        target.removed = removed.text.split(',').map((s) => s.trim())
-            .where((s) => s.isNotEmpty).toList();
-        if (single) {
-          line.qty--;
-          cart.insert(cart.indexOf(line) + 1, target);
-        }
+        final groups = u.groups, at = cart.indexOf(line);
+        if (at < 0) return;
+        line.note = groups.first.choice.fullNote;
+        line.removed = groups.first.choice.allRemoved;
+        if (each) line.qty = groups.first.qty;
+        cart.insertAll(at + 1, [for (final g in groups.skip(1))
+          CartEntry(line.product, qty: g.qty, note: g.choice.fullNote, removed: g.choice.allRemoved)]);
       });
     }
     // Not disposed here: the sheet is still animating out and would read them.
@@ -373,8 +408,9 @@ class _StaffHomeState extends State<StaffHome> {
   }
 
   String _signedInLabel() {
-    final id = c.api.sessionEmployeeId;
-    final name = c.employees.where((e) => e['id'] == id).map((e) => '${e['name']}').firstOrNull;
+    final id = c.api.sessionEmployeeId, own = c.api.cloud?.shownName ?? '';
+    if (own.isNotEmpty) return own;
+    final name = c.employees.where((e) => (e['localId'] ?? e['id']) == id).map((e) => '${e['name']}').firstOrNull;
     return name ?? c.api.sessionUser ?? 'Hesabım';
   }
 
@@ -454,6 +490,32 @@ class _StaffHomeState extends State<StaffHome> {
   /// the picker (the server ignores it whenever a session exists).
   int? get _actingStaff => c.api.signedIn ? c.api.sessionEmployeeId : selectedStaff;
 
+  /// Gel-Al without a chosen account while people have an open one (owner
+  /// 2026-12-22): add it to that person, or not. False: back to the cart.
+  Future<bool> _askAccount() async {
+    final typed = name.text.trim(), key = accountNameKey(typed);
+    final accounts = [for (final a in c.accounts) if (a.named) a];
+    if (source != 'Gel-Al' || joinAccount != null || accounts.isEmpty) return true;
+    if (typed.isNotEmpty && !accounts.any((a) => accountNameKey(a.name) == key)) return true;
+    final pick = await showModalBottomSheet<Object>(context: context, isScrollControlled: true, showDragHandle: true, builder: (ctx) => SafeArea(
+      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .8), child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Açık hesaba eklensin mi?', style: Theme.of(ctx).textTheme.headlineSmall),
+          Text(typed.isEmpty ? 'Kişiye dokunun ya da normal Gel-Al olarak gönderin.' : '$typed adında açık bir hesap var.',
+              style: TextStyle(color: ctx.nohut.muted)),
+          const SizedBox(height: 10),
+          Flexible(child: ListView(shrinkWrap: true, children: [
+            for (final a in accounts) if (typed.isEmpty || accountNameKey(a.name) == key) OpenAccountRow(account: a, onTap: () => Navigator.pop(ctx, a)),
+          ])),
+          const SizedBox(height: 8),
+          OutlinedButton(key: const ValueKey('account-none'), onPressed: () => Navigator.pop(ctx, 'none'),
+              child: Text(typed.isEmpty ? 'Hayır, normal Gel-Al' : 'Hayır, yeni hesap: $typed')),
+        ])))));
+    if (pick == null || !mounted) return false;
+    if (pick is OpenAccount) setState(() { joinAccount = pick; name.clear(); _dirty(); });
+    return true;
+  }
+
   Future<void> _send() async {
     if (!_pendingCloudOrder && source == 'Rezervasyon') return _sendReservation();
     if (sending || (!_pendingCloudOrder && cart.isEmpty)) return;
@@ -471,6 +533,8 @@ class _StaffHomeState extends State<StaffHome> {
       _message(_cloud ? 'İnternet bağlantısı yok. Sipariş sepeti korundu.' : 'Laptop bağlantısı kesildi. Sipariş sepeti korundu.');
       return;
     }
+    if (_pendingRequest == null && !await _askAccount()) return;
+    if (!mounted || sending) return;
     _pendingRequest ??= {
       'requestId': requestId(),
       'expectedRevision': c.revision,
@@ -484,11 +548,12 @@ class _StaffHomeState extends State<StaffHome> {
       if (source == 'Gel-Al') 'serviceMode': serviceMode,
       if (source == 'Gel-Al')
         'customer': {
-          if (!_cloud) 'name': name.text.trim(),
-          if (!_cloud) 'phone': phone.text.trim(),
+          if (joinAccount case final a?) 'accountOrderId': a.anyOrderId
+          else 'name': name.text.trim(),
+          if (!_cloud && joinAccount == null) 'phone': phone.text.trim(),
           'time': pickupTime.text.trim(),
         },
-      'lines': cart.map((x) => x.asOrderLine()).toList(),
+      'lines': cart.map((x) => x.asOrderLine(cloud: _cloud)).toList(),
     };
     setState(() { sending = true; if (_cloud) _pendingCloudOrder = true; });
     try {
@@ -497,11 +562,15 @@ class _StaffHomeState extends State<StaffHome> {
       setState(() {
         cart.clear();
         targetOrderId = null;
+        joinAccount = null;
+        name.clear();
+        phone.clear();
+        pickupTime.clear();
         _pendingRequest = null;
         _pendingCloudOrder = false;
         tab = 3;
       });
-      _message('Sipariş #$number laptopa kaydedildi ✓');
+      _message('Sipariş #$number kaydedildi ✓');
     } catch (e) {
       if (!mounted) return;
       if (_cloud && !('$e'.contains('order_pending'))) {
@@ -547,111 +616,343 @@ class _StaffHomeState extends State<StaffHome> {
       content: Text(message), duration: const Duration(seconds: 4)));
   }
 
+  Future<void> _showAccount(OpenAccount account) => showOpenAccount(context, account,
+    onOrder: _showOrder,
+    onPrint: () async {
+      final error = await c.orderAction({
+        'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff, 'action': 'printAccount',
+        'orderId': account.anyOrderId, 'expectedDueCents': account.posDueCents});
+      _message(error ?? '${account.name} · hesap fişi yazıcıya gönderildi ✓');
+    });
+
+  /// A name puts the order in Açık Hesaplar until it is paid. While typing,
+  /// people with an open account are offered so both orders are one account.
+  Widget _customerFields() {
+    final nc = context.nohut;
+    final joined = joinAccount;
+    if (joined != null) {
+      return Card(key: const ValueKey('cart-account'), child: ListTile(
+        leading: const Icon(Icons.account_balance_wallet_outlined),
+        title: Text(joined.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('Açık hesabına eklenir · şu an ${money(joined.dueCents)}'),
+        trailing: IconButton(key: const ValueKey('cart-account-clear'), tooltip: 'Vazgeç', icon: const Icon(Icons.close),
+          onPressed: () => setState(() { joinAccount = null; _dirty(); }))));
+    }
+    final typed = accountNameKey(name.text);
+    final matches = [for (final a in c.accounts) if (a.named) if (typed.isEmpty || accountNameKey(a.name).contains(typed)) a].take(6);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(key: const ValueKey('cart-customer'), controller: name, maxLength: 80,
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) => setState(_dirty),
+        decoration: const InputDecoration(labelText: 'Müşteri adı (isteğe bağlı)', counterText: '',
+          helperText: 'İsim yazılırsa ödenene kadar Açık Hesaplar’da durur.')),
+      if (matches.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Açık hesabı olanlar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: nc.muted)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final a in matches)
+            ActionChip(key: ValueKey('cart-account-${a.anyOrderId}'), label: Text('${a.name} · ${money(a.dueCents)}'),
+              onPressed: () => setState(() { joinAccount = a; name.clear(); _dirty(); })),
+        ]),
+      ],
+      if (!_cloud) ...[
+        const SizedBox(height: 8),
+        TextField(controller: phone, keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Telefon')),
+      ],
+    ]);
+  }
+
   Future<void> _showOrder(Json order) async {
-    final lines = orderLines(order);
+    final lines = billLines(order);
+    final canEdit = _canEditLines;
+    final discounted = billDiscounted(order);
+    final total = orderTotal(order);
+    final paid = boardPaid(order);
+    final due = boardDue(order);
+    final local = order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']);
+    final masa = order['source'] == 'Masa' && order['id'] is int;
+    final settled = local && total > 0 && due == 0;
+    final opened = DateTime.tryParse('${order['createdAt'] ?? ''}');
+    Future<void> act(BuildContext ctx, Json payload, String ok) async {
+      Navigator.pop(ctx);
+      final error = await c.orderAction({
+        'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+        'orderId': order['id'], ...payload});
+      _message(error ?? ok);
+    }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      builder: (ctx) {
+        final nc = ctx.nohut;
+        Widget sumRow(String label, int cents, {Color? color, bool big = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(label, style: TextStyle(color: nc.muted, fontSize: big ? 15 : 13.5))),
+            Text(money(cents), style: TextStyle(fontWeight: FontWeight.w800, fontSize: big ? 22 : 15, color: color ?? nc.heading)),
+          ]));
+        Widget secondary(Key key, IconData icon, String label, VoidCallback onTap) => SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(key: key, onPressed: onTap,
+            style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            icon: Icon(icon, size: 19), label: Text(label, overflow: TextOverflow.ellipsis)));
+        return SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.78),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
           child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(orderLabel(order), style: const TextStyle(
-                fontFamily: 'Bree', fontSize: 27)),
-              const Divider(height: 22),
-              for (final line in lines)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${line['qty'] ?? 1} × ${line['name'] ?? 'Ürün'}'),
-                  subtitle: '${line['note'] ?? ''}'.trim().isEmpty
-                      ? null : Text('${line['note']}'),
-                ),
-              const Divider(),
+              Row(children: [
+                Icon(order['source'] == 'Masa' ? Icons.table_restaurant : Icons.shopping_bag_outlined, color: NohutStyle.gold),
+                const SizedBox(width: 10),
+                Expanded(child: Text(orderLabel(order), overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontFamily: 'Bree', fontSize: 22))),
+                if (opened != null) Text(boardDuration(DateTime.now().difference(opened).inMinutes.clamp(0, 1 << 30)),
+                  style: TextStyle(color: nc.muted, fontWeight: FontWeight.w700)),
+              ]),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(color: nc.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: nc.outline)),
+                child: Column(children: [
+                  for (final line in lines)
+                    InkWell(
+                      key: ValueKey('bill-line-${line.key}'),
+                      onTap: local && canEdit && line.editable ? () async {
+                        final edit = await editBillLine(ctx, line, allowPrice: paid == 0 && _can('payments.take'));
+                        if (edit != null && ctx.mounted) await act(ctx, edit, edit['qty'] == 0 ? '${line.name} iptal edildi ✓' : '${line.name} güncellendi ✓');
+                      } : null,
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(width: 30, alignment: Alignment.center, padding: const EdgeInsets.symmetric(vertical: 2),
+                        decoration: BoxDecoration(color: NohutStyle.goldSoft, borderRadius: BorderRadius.circular(8)),
+                        child: Text('${line.qty}×', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xff3d300b)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(line.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        for (final p in line.parts)
+                          Text('› ${menuPartText(p)}', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                        if (line.parts.isEmpty && _dishOf(line.name).isNotEmpty)
+                          Text(_dishOf(line.name), style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                        if (line.removed.isNotEmpty)
+                          Text('Çıkarılan: ${line.removed.join(', ')}', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                        if (line.note.trim().isNotEmpty)
+                          Text(line.note, style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                      ])),
+                      Text(money(line.total), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      if (local && canEdit && line.editable)
+                        Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.muted)),
+                    ]))),
+                ]),
+              ),
+              const SizedBox(height: 12),
               if (order['discount'] is Map && order['grossCents'] is int)
-                Text('İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - orderTotal(order))}'
-                    '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text('Toplam: ${money(orderTotal(order))}',
-                style: const TextStyle(fontSize: 22,
-                    fontWeight: FontWeight.w800)),
-              if (order['id'] is int && order['deliveredAt'] == null &&
-                  const {'Masa', 'Gel-Al'}.contains(order['source']))
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('deliver-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final error = await c.orderAction({
-                        'requestId': requestId(),
-                        'expectedRevision': c.revision,
-                        'staffId': _actingStaff,
-                        'action': 'status',
-                        'orderId': order['id'],
-                        'status': 'Teslim Edildi',
-                      });
-                      _message(error ?? 'Teslim Edildi olarak işaretlendi ✓');
-                    },
-                    icon: const Icon(Icons.done),
-                    label: const Text('Teslim Edildi'),
-                  ),
-                ),
-              if (order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']) &&
-                  (order['paidCents'] ?? 0) == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('discount-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await _discount(order);
-                    },
-                    icon: const Icon(Icons.percent),
-                    label: Text(order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %'),
-                  ),
-                ),
-              if (order['id'] is int)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('print-order'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final error = await c.orderAction({
-                        'requestId': requestId(),
-                        'expectedRevision': c.revision,
-                        'staffId': _actingStaff,
-                        'action': 'printOrder',
-                        'orderId': order['id'],
-                      });
-                      _message(error ?? 'Fiş yazıcıya gönderildi ✓');
-                    },
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('Fiş Yazdır'),
-                  ),
-                ),
-              if (order['source'] == 'Masa' && order['id'] is int)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: FilledButton.icon(
-                    onPressed: () {
+                Padding(padding: const EdgeInsets.only(bottom: 4), child: NohutPill(
+                  'İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - total)}'
+                  '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
+                  tone: NohutTone.warning)),
+              sumRow('Toplam', total, big: true),
+              if (local) ...[
+                sumRow('Ödenen', paid, color: nc.success),
+                sumRow('Kalan', due, color: due > 0 ? nc.danger : nc.success),
+              ],
+              const SizedBox(height: 14),
+              // Owner 2026-12-22: easy to find; starts the delivery time card.
+              if (local && order['deliveredAt'] == null) ...[
+                SizedBox(height: 52, child: FilledButton.tonalIcon(
+                  key: const ValueKey('deliver-order'),
+                  style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () => act(ctx, {'action': 'status', 'status': 'Teslim Edildi'}, 'Teslim Edildi olarak işaretlendi ✓'),
+                  icon: const Icon(Icons.room_service_outlined),
+                  label: const Text('Teslim Edildi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                const SizedBox(height: 10),
+              ] else if (local) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [
+                Icon(Icons.check_circle, size: 18, color: nc.success), const SizedBox(width: 6),
+                Text('Teslim edildi', style: TextStyle(color: nc.success, fontWeight: FontWeight.w700)),
+              ])),
+              if (local && due > 0)
+                SizedBox(height: 58, child: FilledButton.icon(
+                  key: const ValueKey('pay-order'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xff1F7A52), foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () async { Navigator.pop(ctx); await _pay(order); },
+                  icon: const Icon(Icons.payments_outlined),
+                  label: Text('Ödeme Al · ${money(due)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))),
+              if (masa && settled) ...[
+                const SizedBox(height: 10),
+                SizedBox(height: 56, child: FilledButton.icon(
+                  key: const ValueKey('close-order'),
+                  style: FilledButton.styleFrom(backgroundColor: NohutStyle.gold, foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () => act(ctx, {'action': 'close'}, 'Hesap kapatıldı, masa boşaldı ✓'),
+                  icon: const Icon(Icons.task_alt),
+                  label: const Text('Hesabı Kapat · Masayı Boşalt', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+              ],
+              const SizedBox(height: 10),
+              GridView.count(
+                crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 3.2,
+                children: [
+                  if (masa)
+                    secondary(const ValueKey('add-to-table'), Icons.add, 'Ürün Ekle', () {
                       Navigator.pop(ctx);
                       _target(order['table'] as int, order);
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Bu Masaya Ürün Ekle'),
-                  ),
-                ),
+                    }),
+                  if (local && due > 0 && !discounted)
+                    secondary(const ValueKey('pay-products'), Icons.checklist, 'Ürün Seçerek Öde', () async {
+                      final shares = await pickProductsToPay(ctx, order);
+                      if (shares == null || !ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      await _pay(order, shares: shares);
+                    }),
+                  if (local && due > 0 && !discounted)
+                    secondary(const ValueKey('split-bill'), Icons.groups_outlined, 'Hesabı Böl',
+                      () { Navigator.pop(ctx); unawaited(_split(order)); }),
+                  if (masa && order['table'] is int)
+                    secondary(const ValueKey('move-table'), Icons.swap_horiz, 'Masa Değiştir', () async {
+                      final to = await pickFreeTable(ctx, c.orders, order['table'] as int);
+                      if (to != null && ctx.mounted) await act(ctx, {'action': 'move', 'table': to}, 'Hesap Masa $to’e taşındı ✓');
+                    }),
+                  if (local && paid == 0 && (order['guestChecks'] as List? ?? const []).isEmpty)
+                    secondary(const ValueKey('discount-order'), Icons.percent,
+                      order['discount'] is Map ? 'İndirim %${(order['discount'] as Map)['percent']}' : 'İndirim %',
+                      () async { Navigator.pop(ctx); await _discount(order); }),
+                  if (order['id'] is int)
+                    secondary(const ValueKey('print-order'), Icons.print_outlined, 'Fiş Yazdır',
+                      () => act(ctx, {'action': 'printOrder'}, 'Fiş yazıcıya gönderildi ✓')),
+                ],
+              ),
             ],
           )),
         ),
-      )),
+      ));
+      },
     );
+  }
+
+  /// Ödeme Al (owner 2026-12-21): Personel with payments.take records a cash
+  /// or card payment; Nohut POS confirms it (a card is the physical terminal).
+  Future<bool> _pay(Json order, {Map<String, int>? shares, Json? guest}) async {
+    // Chosen products are paid exactly; a person pays at most their share.
+    final due = shares?.values.fold<int>(0, (n, v) => n + v) ?? (guest == null ? boardDue(order) : guestDue(guest));
+    final amount = TextEditingController(text: (due / 100).toStringAsFixed(2).replaceAll('.', ','));
+    final received = TextEditingController();
+    final cashPart = TextEditingController();
+    var method = 'Nakit';
+    var print = true;
+    int? cents(String t) {
+      final v = double.tryParse(t.trim().replaceAll('.', '').replaceAll(',', '.'));
+      return v == null ? null : (v * 100).round();
+    }
+    final ok = await showDialog<bool>(context: context, builder: (dctx) => StatefulBuilder(builder: (dctx, setLocal) {
+      final a = cents(amount.text);
+      final r = method == 'Nakit' ? cents(received.text) : null;
+      final cash = method == 'Karışık' ? cents(cashPart.text) : null;
+      final valid = a != null && a > 0 && a <= due && (r == null || r >= a) &&
+          (method != 'Karışık' || cash != null && cash > 0 && cash < a);
+      return AlertDialog(
+        title: Text('Ödeme Al · ${guest == null ? orderLabel(order) : guest['name'] ?? 'Kişi'}'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${shares == null ? 'Kalan' : 'Seçilen ürünler'}: ${money(due)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            key: const ValueKey('pay-method'),
+            segments: const [
+              ButtonSegment(value: 'Nakit', icon: Icon(Icons.payments_outlined), label: Text('Nakit')),
+              ButtonSegment(value: 'Kart', icon: Icon(Icons.credit_card), label: Text('Kart')),
+              ButtonSegment(value: 'Karışık', icon: Icon(Icons.call_split), label: Text('Karışık')),
+            ],
+            showSelectedIcon: false,
+            selected: {method}, onSelectionChanged: (v) => setLocal(() => method = v.first)),
+          const SizedBox(height: 10),
+          TextField(key: const ValueKey('pay-amount'), controller: amount, readOnly: shares != null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Tutar (₺)'), onChanged: (_) => setLocal(() {})),
+          if (method == 'Nakit') ...[
+            const SizedBox(height: 10),
+            TextField(key: const ValueKey('pay-received'), controller: received,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Alınan nakit (isteğe bağlı)'), onChanged: (_) => setLocal(() {})),
+            if (a != null && r != null && r >= a)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text('Para üstü: ${money(r - a)}',
+                key: const ValueKey('pay-change'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          ],
+          if (method == 'Karışık') ...[
+            const SizedBox(height: 10),
+            TextField(key: const ValueKey('pay-cash-part'), controller: cashPart,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Nakit kısmı (₺)'), onChanged: (_) => setLocal(() {})),
+            if (valid) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Nakit ${money(cash!)} · Kart ${money(a - cash)}',
+              key: const ValueKey('pay-mixed'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+          ],
+          if (method != 'Nakit')
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('Kartı POS cihazından çekip onaylandıktan sonra kaydedin.')),
+          if (a != null && a > due) const Text('Tutar kalan borçtan fazla olamaz.', style: TextStyle(color: Color(0xffB3261E))),
+          SwitchListTile(contentPadding: EdgeInsets.zero, value: print, onChanged: (v) => setLocal(() => print = v),
+            title: const Text('Fiş yazdır')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Vazgeç')),
+          FilledButton(key: const ValueKey('pay-confirm'), onPressed: valid ? () => Navigator.pop(dctx, true) : null,
+            child: Text(a == null ? 'Kaydet' : '${money(a)} $method Kaydet')),
+        ],
+      );
+    }));
+    if (ok != true) return false;
+    final a = cents(amount.text)!;
+    final r = method == 'Nakit' ? cents(received.text) : null;
+    final cash = method == 'Karışık' ? cents(cashPart.text) : null;
+    final id = requestId();
+    final error = await c.orderAction({
+      'requestId': id, 'expectedRevision': c.revision, 'staffId': _actingStaff,
+      'orderId': order['id'], 'amountCents': a, 'confirmed': true,
+      if (shares != null) ...{'action': 'payProducts', 'method': method, 'shares': shares}
+      else if (cash != null) ...{'action': 'payMixed', 'printReceipt': print}
+      else ...{'action': 'pay', 'method': method, 'printReceipt': print},
+      if (guest != null) 'guestId': guest['id'],
+      if (cash != null) 'cashCents': cash,
+      if (r != null) 'receivedCents': r,
+    });
+    String? printError;
+    if (error == null && shares != null && print) {
+      // The slip of only these products; the payment itself is already saved.
+      printError = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+        'action': 'printProductPayment', 'orderId': order['id'], 'paymentId': id});
+    }
+    _message(error ?? '${money(a)} $method ödeme alındı ✓${printError != null ? ' · Fiş yazdırılamadı: $printError'
+        : a == boardDue(order) && order['source'] == 'Masa' ? ' · Hesabı kapatabilirsiniz' : ''}');
+    return error == null;
+  }
+
+  /// Correcting a taken order needs "Siparişi düzeltme", as on the server.
+  bool get _canEditLines => _can('orders.edit');
+  bool _can(String grant) {
+    final info = c.api.cloud?.info;
+    if (info != null) return info.isOwner || info.grants.contains(grant);
+    final session = c.api.sessionInfo['session'];
+    if (session is Map && session['grants'] is List) return (session['grants'] as List).contains(grant);
+    return !c.api.loginRequired;
+  }
+
+  /// Hesabı Böl: stays open after each step, with the bill as the POS has it.
+  Future<void> _split(Json first) async {
+    Json? order = first;
+    while (order != null && mounted && boardDue(order) > 0) {
+      final choice = await showSplitBill(context, order);
+      if (choice == null || !mounted) return;
+      if (choice.guest != null) {
+        if (!await _pay(order, guest: choice.guest)) return;
+      } else {
+        final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+          'orderId': order['id'], ...choice.payload!});
+        _message(error ?? choice.done);
+        if (error != null) return;
+      }
+      order = c.orders.where((o) => o['id'] == first['id']).firstOrNull;
+    }
   }
 
   /// Owner rule 2026-12-18: everyone allowed to take payment may give a %
@@ -660,15 +961,34 @@ class _StaffHomeState extends State<StaffHome> {
     final current = order['discount'] is Map ? order['discount'] as Map : null;
     final percent = TextEditingController(text: '${current?['percent'] ?? ''}');
     final reason = TextEditingController(text: '${current?['reason'] ?? ''}');
+    // One product instead of the whole bill (owner 2026-12-22): written into
+    // the line's note, and Nohut POS works out the price.
+    final lines = _canEditLines ? billLines(order).where((l) => l.editable).toList() : const <BillLine>[];
+    BillLine? only;
+    var byProduct = false;
     final result = await showDialog<int>(
       context: context,
       builder: (dctx) => StatefulBuilder(builder: (dctx, setLocal) {
         final p = int.tryParse(percent.text.trim());
-        final gross = order['grossCents'] is int ? order['grossCents'] as int : orderTotal(order);
-        final valid = p != null && p >= 1 && p <= 100 && reason.text.trim().length >= 2;
+        final gross = byProduct ? only?.total ?? 0 : order['grossCents'] is int ? order['grossCents'] as int : orderTotal(order);
+        final valid = p != null && p >= 1 && p <= 100 && reason.text.trim().length >= 2 && (!byProduct || only != null);
         return AlertDialog(
           title: const Text('İndirim %'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (lines.isNotEmpty) ...[
+              SegmentedButton<bool>(showSelectedIcon: false, segments: const [
+                ButtonSegment(value: false, label: Text('Tüm hesap')), ButtonSegment(value: true, label: Text('Yalnız ürün')),
+              ], selected: {byProduct}, onSelectionChanged: (v) => setLocal(() => byProduct = v.first)),
+              const SizedBox(height: 10),
+            ],
+            if (byProduct) ...[
+              for (final l in lines) ListTile(key: ValueKey('discount-line-${l.key}'), dense: true, contentPadding: EdgeInsets.zero,
+                leading: Icon(only?.key == l.key ? Icons.radio_button_checked : Icons.radio_button_off, color: dctx.nohut.heading),
+                title: Text('${l.qty} × ${l.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: priceOfNote(l.note).changesPrice ? Text(priceOfNote(l.note).full) : null,
+                trailing: Text(money(l.total)), onTap: () => setLocal(() => only = l)),
+              const SizedBox(height: 8),
+            ],
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (final n in const [5, 10, 15, 20, 25, 50, 100])
                 ChoiceChip(label: Text('%$n'), selected: p == n,
@@ -677,13 +997,14 @@ class _StaffHomeState extends State<StaffHome> {
             const SizedBox(height: 10),
             TextField(key: const ValueKey('discount-percent'), controller: percent, keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Yüzde'), onChanged: (_) => setLocal(() {})),
+            const SizedBox(height: 10),
             TextField(key: const ValueKey('discount-reason'), controller: reason, maxLength: 120,
                 decoration: const InputDecoration(labelText: 'Sebep (zorunlu)'), onChanged: (_) => setLocal(() {})),
-            if (p != null && p >= 1 && p <= 100)
+            if (p != null && p >= 1 && p <= 100 && !(byProduct && (only == null || priceOfNote(only!.note).cut > 0)))
               Text('${money(gross)} − ${money((gross * p / 100).round())} = ${money(gross - (gross * p / 100).round())}'),
-          ]),
+          ])),
           actions: [
-            if (current != null) TextButton(onPressed: () => Navigator.pop(dctx, 0), child: const Text('İndirimi Kaldır')),
+            if (byProduct ? only != null && priceOfNote(only!.note).cut > 0 : current != null) TextButton(onPressed: () => Navigator.pop(dctx, 0), child: const Text('İndirimi Kaldır')),
             TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Vazgeç')),
             FilledButton(onPressed: valid ? () => Navigator.pop(dctx, p) : null, child: const Text('Uygula')),
           ],
@@ -691,14 +1012,17 @@ class _StaffHomeState extends State<StaffHome> {
       }),
     );
     if (result == null) return;
+    final line = byProduct ? only : null, why = reason.text.trim();
+    final before = line == null ? const PriceNote() : priceOfNote(line.note);
     final error = await c.orderAction({
       'requestId': requestId(),
       'expectedRevision': c.revision,
       'staffId': _actingStaff,
-      'action': 'discount',
       'orderId': order['id'],
-      'percent': result,
-      'reason': reason.text.trim(),
+      if (line == null) ...{'action': 'discount', 'percent': result, 'reason': why}
+      else ...{'action': 'editLine', 'key': line.key, 'qty': line.qty, 'removed': line.removed,
+        'note': noteWithSpice(PriceNote(half: before.half, cut: result, text: result == 0 || before.text.contains(why) ? before.text
+            : [why, if (before.text.isNotEmpty) before.text].join(' · ')).full, spiceOf(line.note))},
     });
     _message(error ?? (result == 0 ? 'İndirim kaldırıldı ✓' : 'İndirim %$result uygulandı ✓'));
   }
@@ -723,7 +1047,7 @@ class _StaffHomeState extends State<StaffHome> {
         icon: const Icon(Icons.takeout_dining_outlined),
         label: const Text('Gel-Al Siparişi Oluştur'),
       ),
-      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder),
+      OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder, accounts: c.accounts, onAccount: _showAccount),
     ]);
   }
 
@@ -734,7 +1058,9 @@ class _StaffHomeState extends State<StaffHome> {
       return text.contains(query.toLowerCase()) &&
           (category == 'Tümü' || group == category);
     }).toList();
-    final categories = ['Tümü', ...menuCategoriesOf(c.products)];
+    final found = menuCategoriesOf(c.products);
+    // Always there, so a missing campaign list is explained, not silent.
+    final categories = ['Tümü', if (!found.contains('campaign')) 'campaign', ...found];
     final columns = width >= 1100 ? 4 : width >= 750 ? 3 :
         width >= 480 ? 2 : 1;
     return ListView(children: [
@@ -769,7 +1095,10 @@ class _StaffHomeState extends State<StaffHome> {
               isDense: true),
             onChanged: (s) => setState(() => query = s),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(key: const ValueKey('custom-product'), onPressed: _addCustom,
+              icon: const Icon(Icons.post_add), label: const Text('Özel Ürün Ekle')),
+          const SizedBox(height: 8),
           SizedBox(height: 48, child: ListView(
             scrollDirection: Axis.horizontal,
             children: [for (final group in categories)
@@ -783,15 +1112,17 @@ class _StaffHomeState extends State<StaffHome> {
         ]),
       ),
       if (items.isEmpty)
-        const Padding(padding: EdgeInsets.all(16),
-          child: Center(child: Text('Ürün bulunamadı.')))
+        Padding(padding: const EdgeInsets.all(16), child: category == 'campaign' && query.isEmpty
+          ? const Card(child: NohutEmpty(icon: Icons.local_offer_outlined, message: 'Şu an satışta kampanya yok. '
+              'Kampanyalar Nohut POS’taki listeden gelir; tarihi geçen veya kapalı olan burada görünmez.'))
+          : const Center(child: Text('Ürün bulunamadı.')))
       else GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.all(13),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisExtent: cart.isEmpty ? 113 : 124,
+                mainAxisExtent: items.any((p) => dishText(p['description']).isNotEmpty) ? 140 : cart.isEmpty ? 113 : 124,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10),
               itemCount: items.length,
@@ -809,6 +1140,10 @@ class _StaffHomeState extends State<StaffHome> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 16)),
+                          if (dishText(product['description']).isNotEmpty)
+                            GestureDetector(key: ValueKey('dish-${product['id']}'), onTap: () => _showDish(product),
+                              child: Text(dishText(product['description']), maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: context.nohut.muted))),
                           const SizedBox(height: 5),
                           Text(money(asCents(product['price'])),
                             style: TextStyle(
@@ -842,6 +1177,20 @@ class _StaffHomeState extends State<StaffHome> {
     ]);
   }
 
+  String _dishOf(String name) => dishText(c.products.where((p) => p['name'] == name).firstOrNull?['description']);
+
+  /// The whole description of a dish, with one tap to add it.
+  Future<void> _showDish(Json product) => showModalBottomSheet<void>(context: context, builder: (ctx) => SafeArea(child: Padding(
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('${product['name']}', style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
+      const SizedBox(height: 8),
+      Text(dishText(product['description']), style: const TextStyle(fontSize: 16, height: 1.4)),
+      const SizedBox(height: 14),
+      FilledButton.icon(onPressed: () { Navigator.pop(ctx); _add(product); }, icon: const Icon(Icons.add),
+        label: Text('Sepete Ekle · ${money(asCents(product['price']))}')),
+    ]))));
+
   Widget _cartLine(CartEntry line) {
     final nc = context.nohut;
     final nth = cart.where((e) => e.productId == line.productId).toList().indexOf(line);
@@ -850,6 +1199,7 @@ class _StaffHomeState extends State<StaffHome> {
       if (line.removed.isNotEmpty) 'Çıkar: ${line.removed.join(', ')}',
       if (line.note.trim().isNotEmpty) line.note.trim(),
     ];
+    final dish = line.parts.isEmpty ? dishText(line.product['description']) : '';
     return Card(margin: const EdgeInsets.only(bottom: 8), child: Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -863,6 +1213,10 @@ class _StaffHomeState extends State<StaffHome> {
           Padding(padding: const EdgeInsets.only(right: 6), child: Text(money(line.totalCents),
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
         ]),
+        for (final p in line.parts)
+          Padding(padding: const EdgeInsets.only(top: 3), child: Text('› ${menuPartText(p)}', style: TextStyle(color: nc.muted, fontSize: 13))),
+        if (dish.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 3), child: Text(dish, style: TextStyle(color: nc.muted, fontSize: 13))),
         if (details.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(details.join(' · '),
             key: ValueKey('cart-details-$kid'),
@@ -899,7 +1253,7 @@ class _StaffHomeState extends State<StaffHome> {
           Expanded(child: Align(alignment: Alignment.centerRight, child: TextButton.icon(
             onPressed: () => _edit(line),
             icon: const Icon(Icons.edit_note_outlined),
-            label: Text(details.isEmpty ? 'Not / Malzeme' : 'Düzenle', overflow: TextOverflow.ellipsis)))),
+            label: Text(details.isNotEmpty ? 'Düzenle' : line.partsEditable ? 'Ürünleri düzenle' : isWrap(line.name, line.product['category']) ? 'Çıkar / Acı / Not' : 'Not / Malzeme', overflow: TextOverflow.ellipsis)))),
         ]),
       ]),
     ));
@@ -978,20 +1332,7 @@ class _StaffHomeState extends State<StaffHome> {
           }),
         ),
         const SizedBox(height: 9),
-        // Customer contact never crosses the cloud queue (privacy rule):
-        // from the cloud app only the pickup time is sent; name/phone are
-        // added on the Nohut POS when needed.
-        if (!_cloud) ...[
-          TextField(controller: name,
-            decoration: const InputDecoration(labelText: 'Müşteri adı')),
-          const SizedBox(height: 8),
-          TextField(controller: phone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Telefon')),
-        ] else
-          Text('Müşteri adı ve telefonu gizlilik için yalnız Nohut POS’ta girilir.',
-            key: const ValueKey('cloud-contact-hint'),
-            style: TextStyle(color: nc.muted, fontSize: 13)),
+        _customerFields(),
         const SizedBox(height: 8),
         TextField(controller: pickupTime,
           keyboardType: TextInputType.datetime,
@@ -1064,7 +1405,8 @@ class _StaffHomeState extends State<StaffHome> {
       const SizedBox(height: 10),
       if (c.orders.isEmpty && platforms.isEmpty)
         const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Açık sipariş yok.')),
-      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder),
+      if (c.orders.isNotEmpty) OpenOrderLists(orders: c.orders, now: DateTime.now(), onTap: _showOrder,
+        accounts: c.accounts, onAccount: _showAccount),
       if (platforms.isNotEmpty) ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -1073,10 +1415,6 @@ class _StaffHomeState extends State<StaffHome> {
       ],
     ]);
   }
-
-  static const _tgoNames = {'created': 'Yeni', 'picking': 'Hazırlanıyor', 'invoiced': 'Hazır', 'shipped': 'Yolda'};
-  String _tgoStatus(Json o) =>
-      _tgoNames['${o['status'] ?? ''}'.trim().toLowerCase()] ?? '${o['status'] ?? ''}';
 
   Future<void> _platformAct(Json order, String action) async {
     final error = await c.platformAction({
@@ -1090,58 +1428,13 @@ class _StaffHomeState extends State<StaffHome> {
         ? 'Kabul edildi ✓ Sipariş fişi yazdırılacak.' : 'Hazır olarak işaretlendi ✓'));
   }
 
-  Future<void> _showPlatformOrder(Json order) async {
-    final status = '${order['status'] ?? ''}'.trim().toLowerCase();
-    final canWrite = c.state['tgoCanWrite'] == true && '${order['packageId'] ?? ''}'.isNotEmpty;
-    final lines = rows(order['lines']);
-    await showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (ctx) => SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.78),
-          child: SingleChildScrollView(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Trendyol Go #${order['dailyNumber'] ?? order['orderNumber']}',
-                style: const TextStyle(fontFamily: 'Bree', fontSize: 27)),
-              Text('Platform no: ${order['orderNumber']} · ${_tgoStatus(order)}'),
-              const Divider(height: 22),
-              for (final line in lines)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${line['qty'] ?? 1} × ${line['name'] ?? 'Ürün'}'),
-                ),
-              if ('${order['customerNote'] ?? ''}'.trim().isNotEmpty) Text('Not: ${order['customerNote']}'),
-              const Divider(),
-              Text('Toplam: ${money((order['totalCents'] as num?)?.toInt() ?? 0)}',
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              if (!canWrite)
-                const Padding(
-                  padding: EdgeInsets.only(top: 14),
-                  child: Text('Kabul Et / Hazır şu an laptopta kapalı.')),
-              if (canWrite && status == 'created')
-                Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
-                  key: const ValueKey('tgo-accept'),
-                  onPressed: () { Navigator.pop(ctx); _platformAct(order, 'accept'); },
-                  icon: const Icon(Icons.check), label: const Text('Kabul Et'))),
-              if (canWrite && status == 'picking')
-                Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
-                  key: const ValueKey('tgo-ready'),
-                  onPressed: () { Navigator.pop(ctx); _platformAct(order, 'ready'); },
-                  icon: const Icon(Icons.done_all), label: const Text('Hazır'))),
-            ],
-          )),
-        ),
-      )),
-    );
-  }
+  Future<void> _showPlatformOrder(Json order) => showPlatformOrder(context, order,
+      canWrite: c.state['tgoCanWrite'] == true, cloud: _cloud, onAct: (action) => _platformAct(order, action));
 
   Widget _settingsPage({required bool hasDrafts}) {
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', 'Android yerel uygulama'),
+      _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', c.api.signedIn ? _signedInLabel() : 'Ayarlar ve hesabınız'),
       if (!widget.ownerMode && canWork) ...[
         const NohutSection('Çalışmam'),
         Card(child: Column(children: [
@@ -1181,17 +1474,29 @@ class _StaffHomeState extends State<StaffHome> {
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
       ],
-      // Cloud app (owner 2026-12-20): these three pages read the Windows POS
-      // over the restaurant Wi-Fi; in the cloud they only showed an error.
+      // Owner 2026-12-22: Personel reads the Trendyol Go feedback too.
       if (!widget.ownerMode && _cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: ListTile(
-          key: const ValueKey('more-cloud-lan-note'),
-          leading: const Icon(Icons.wifi_outlined),
-          title: const Text('Geri Bildirimler, Google ve QR Menü'),
-          subtitle: const Text('Yönetici bölümünde veya restoran Wi-Fi’sinde açılır.'),
+          key: const ValueKey('more-reviews'),
+          leading: const Icon(Icons.star_outline),
+          title: const Text('Geri Bildirimler'),
+          subtitle: const Text('Trendyol Go yorumları ve puanı'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api))),
         )),
       ],
+      if (!widget.ownerMode && _cloud) ...[
+        const NohutSection('Hesabım'),
+        AccountCard(link: c.api.cloud!, name: _signedInLabel(), onChanged: () => c.refresh()),
+        Card(child: ListTile(key: const ValueKey('more-logout'),
+          leading: Icon(Icons.logout, color: context.nohut.danger),
+          title: Text('Çıkış Yap', style: TextStyle(color: context.nohut.danger, fontWeight: FontWeight.w700)),
+          onTap: _logout)),
+        AlertSettings(link: c.api.cloud),
+      ],
+      const NohutSection('Görünüm'),
+      const Card(child: ThemePicker()),
       if (!widget.ownerMode && !_cloud) ...[
         const NohutSection('Müşteri'),
         Card(child: Column(children: [
@@ -1261,12 +1566,6 @@ class _StaffHomeState extends State<StaffHome> {
         ListTile(leading: const Icon(Icons.refresh),
           title: const Text('Bağlantıyı Yenile'),
           onTap: () => c.refresh()),
-        ListTile(leading: const Icon(Icons.notifications_active_outlined),
-          title: const Text('Bildirim İznini Kontrol Et'),
-          onTap: () async {
-            await c.notifications.init();
-            _message('Android bildirim izinlerini kontrol edin.');
-          }),
         if (!_cloud) ListTile(
           leading: Icon(Icons.phonelink_erase_outlined,
             color: context.nohut.danger),
@@ -1312,7 +1611,7 @@ class _StaffHomeState extends State<StaffHome> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: c,
+      animation: Listenable.merge([c, c.api.cloud?.card]),
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
         final height = MediaQuery.sizeOf(context).height;
@@ -1390,7 +1689,7 @@ class _StaffHomeState extends State<StaffHome> {
                     const PopupMenuItem(value: 'logout', child: Text('Çıkış Yap')),
                   ],
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: CircleAvatar(radius: 18,
+                    child: c.api.cloud != null ? MyPhoto(link: c.api.cloud!, name: _signedInLabel()) : CircleAvatar(radius: 18,
                       backgroundColor: Theme.of(context).colorScheme.primary,
                       child: Text(_initial(), style: TextStyle(fontFamily: 'Bree', fontSize: 16,
                         color: Theme.of(context).colorScheme.onPrimary)))),
@@ -1488,65 +1787,4 @@ class _StaffHomeState extends State<StaffHome> {
   }
 }
 
-
-/// Centred card for a new booking, order or review (same as on Windows).
-class EventPopup extends StatelessWidget {
-  const EventPopup({super.key, required this.event, this.more = 0});
-  final Json event;
-  final int more;
-
-  static (IconData, String) kind(String category) => switch (category) {
-        'reservation' => (Icons.event_available_outlined, 'REZERVASYON'),
-        'order.platform' => (Icons.delivery_dining_outlined, 'ONLINE SİPARİŞ'),
-        'order.table' => (Icons.table_restaurant_outlined, 'MASA SİPARİŞİ'),
-        'order.pickup' => (Icons.takeout_dining_outlined, 'GEL-AL SİPARİŞİ'),
-        'review' => (Icons.rate_review_outlined, 'YENİ YORUM'),
-        'print.error' => (Icons.print_disabled_outlined, 'YAZICI'),
-        'payment.error' => (Icons.error_outline, 'ÖDEME'),
-        _ => (Icons.notifications_active_outlined, 'BİLDİRİM'),
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final cat = '${event['category']}';
-    final (icon, label) = kind(cat);
-    final urgent = const {'reservation', 'order.platform', 'print.error', 'payment.error'}.contains(cat);
-    final ink = urgent ? const Color(0xff8A5000) : const Color(0xff2E7D4F);
-    final canOpen = cat == 'reservation' || cat.startsWith('order') || cat == 'review';
-    return AlertDialog(
-      key: const ValueKey('event-popup'),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
-      title: Row(children: [
-        Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-              color: urgent ? const Color(0xffFBEDCE) : const Color(0xffE7F3EA), borderRadius: BorderRadius.circular(14)),
-          child: Icon(icon, color: ink, size: 26),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: ink)),
-          Text('${event['title']}', style: const TextStyle(fontFamily: 'Bree', fontSize: 20)),
-        ])),
-        IconButton(key: const ValueKey('event-popup-minimize'), tooltip: 'Küçült',
-            onPressed: () => Navigator.pop(context, 'later'), icon: const Icon(Icons.remove)),
-      ]),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if ('${event['body'] ?? ''}'.isNotEmpty)
-          Text('${event['body']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        if (more > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text('+$more bildirim daha')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, 'ok'), child: const Text('Tamam')),
-        if (canOpen)
-          FilledButton.icon(
-              key: const ValueKey('event-popup-open'),
-              onPressed: () => Navigator.pop(context, 'open'),
-              icon: Icon(icon),
-              label: Text(cat == 'reservation' ? 'Rezervasyonlar' : cat == 'review' ? 'Yorumlar' : 'Siparişler')),
-      ],
-    );
-  }
-}
 

@@ -191,4 +191,36 @@ void main() {
       expect(executeRemoteCommand(store, accept(), now: now).code, 'async_required');
     });
   });
+
+  group('google_review_reply', () {
+    Map<String, dynamic> reply({String id = 'cmd_g_0001', bool confirmed = true, List<String> grants = const ['reviews.reply']}) =>
+        env('google_review_reply', {'reviewId': 'rev-1', 'comment': ' Teşekkürler ', 'confirmed': confirmed}, id: id, grants: grants)
+          ..['client'] = 'yonetici';
+
+    test('POS publishes once with its own Google sign-in; a retry does not call again', () async {
+      final calls = <String>[];
+      Future<void> google(String id, String comment) async => calls.add('$id:$comment');
+      final r = await executeRemoteCommandAsync(store, reply(), google: google, now: now);
+      expect(r.outcome, CommandOutcome.confirmed);
+      expect((await executeRemoteCommandAsync(store, reply(), google: google, now: now)).outcome, CommandOutcome.confirmed);
+      expect(calls, ['rev-1:Teşekkürler']);
+    });
+
+    test('needs reviews.reply, confirmation and a connected Google', () async {
+      expect((await executeRemoteCommandAsync(store, reply(grants: const []), google: (a, b) async {}, now: now)).code, 'forbidden');
+      expect((await executeRemoteCommandAsync(store, reply(id: 'cmd_g_0002', confirmed: false), google: (a, b) async {}, now: now)).outcome,
+          CommandOutcome.rejected);
+      expect((await executeRemoteCommandAsync(store, reply(id: 'cmd_g_0003'), now: now)).code, 'google_unavailable');
+      expect(executeRemoteCommand(store, reply(id: 'cmd_g_0004'), now: now).outcome, CommandOutcome.rejected,
+          reason: 'the synchronous path never calls Google');
+    });
+
+    test('a failed Google call is reported for checking, not silently retried', () async {
+      var calls = 0;
+      final r = await executeRemoteCommandAsync(store, reply(), google: (a, b) async { calls++; throw StateError('offline'); }, now: now);
+      expect(r.outcome, CommandOutcome.reconciliationRequired);
+      await executeRemoteCommandAsync(store, reply(), google: (a, b) async { calls++; }, now: now);
+      expect(calls, 1);
+    });
+  });
 }

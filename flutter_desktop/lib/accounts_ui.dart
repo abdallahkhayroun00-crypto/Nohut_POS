@@ -1,4 +1,4 @@
-/// Ayarlar › Güvenlik › Kullanıcılar & Yetkiler (spec §23.3, task A3/A4).
+/// Personel › Hesaplar & Yetkiler (spec §23.3, task A3/A4).
 ///
 /// Runs only on the Windows POS, which is the authority for local accounts.
 /// Every change goes through [LocalAuth] (validated, audited); no password,
@@ -13,6 +13,7 @@ import 'brand.dart';
 import 'cloud_account_link_plan.dart';
 import 'local_accounts.dart';
 import 'permission_catalogue.g.dart';
+import 'staff_stats.dart';
 import 'pos_logic.dart';
 import 'staff_cloud_invite_dialog.dart';
 import 'staff_cloud_invite_inspection.dart';
@@ -61,7 +62,7 @@ const operationNames = {
 
 class AccountsPanel extends StatefulWidget {
   const AccountsPanel({super.key, required this.auth, required this.employees,
-    this.yoneticiUrl, this.staffCloudInviteIssuer, this.staffCloudInviteInspector, this.staffCloudInviteRenewal});
+    this.employeeId, this.yoneticiUrl, this.staffCloudInviteIssuer, this.staffCloudInviteInspector, this.staffCloudInviteRenewal});
   final StaffCloudInviteRenewal? staffCloudInviteRenewal;
   final StaffCloudInviteInspector? staffCloudInviteInspector;
   /// Unset in production until the reviewed server contract and recovery gates
@@ -69,6 +70,8 @@ class AccountsPanel extends StatefulWidget {
   final StaffCloudInviteIssuer? staffCloudInviteIssuer;
   final LocalAuth auth;
   final List<Json> employees;
+  /// Only this person's sign-in and phones (Personel › a person).
+  final int? employeeId;
   /// Address of the local Yönetici browser app, shown to the owner.
   final String? yoneticiUrl;
   @override
@@ -604,9 +607,12 @@ class _AccountsPanelState extends State<AccountsPanel> {
       ]);
     }
     final idle = auth.idleLock.inMinutes;
-    final devices = auth.devices();
+    final one = widget.employeeId;
+    final shown = one == null ? users : users.where((u) => u['employeeId'] == one).toList();
+    final devices = one == null ? auth.devices()
+        : [for (final u in shown) ...auth.devices(userId: u['userId'] as String)];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _card('Giriş kuralları', 'Personel ve Yönetici tarayıcı uygulamaları için.', [
+      if (one == null) _card('Giriş kuralları', 'Personel ve Yönetici tarayıcı uygulamaları için.', [
         SwitchListTile(
           key: const ValueKey('lan-login-required'),
           contentPadding: EdgeInsets.zero,
@@ -656,13 +662,19 @@ class _AccountsPanelState extends State<AccountsPanel> {
           ),
         ]),
       ]),
-      _card('Kullanıcılar', 'Her kişi kendi hesabıyla girer; yetkiler kişiye göre ayarlanır.', [
-        for (final u in users)
+      _card(one == null ? 'Kullanıcılar' : 'Giriş hesabı',
+          one == null ? 'Her kişi kendi hesabıyla girer; yetkiler kişiye göre ayarlanır.'
+              : 'Kullanıcı adı, rol, yetkiler ve PIN; sağdaki menüden değiştirilir.', [
+        if (shown.isEmpty) const Text('Henüz giriş hesabı yok.'),
+        for (final u in shown)
           ListTile(
             key: ValueKey('user-${u['username']}'),
             contentPadding: EdgeInsets.zero,
-            leading: Icon(u['isOwner'] == true ? Icons.verified_user_outlined : Icons.person_outline,
-                color: u['active'] == true ? NohutBrand.green : NohutBrand.muted),
+            leading: _employeeName(u['employeeId']).isNotEmpty
+                ? Opacity(opacity: u['active'] == true ? 1 : .45,
+                    child: nohutAvatar({'id': u['employeeId'], 'name': _employeeName(u['employeeId'])}, size: 36))
+                : Icon(u['isOwner'] == true ? Icons.verified_user_outlined : Icons.person_outline,
+                    color: u['active'] == true ? NohutBrand.green : NohutBrand.muted),
             title: Text('${u['username']}${u['active'] == true ? '' : ' (devre dışı)'}'),
             subtitle: Text([
               u['isOwner'] == true ? 'İşletme sahibi' : '${u['role']}',
@@ -701,7 +713,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
               ],
             ),
           ),
-        Wrap(spacing: 10, runSpacing: 8, children: [
+        if (one == null || shown.isEmpty) Wrap(spacing: 10, runSpacing: 8, children: [
           OutlinedButton.icon(
             key: const ValueKey('add-user'),
             onPressed: _userDialog,
@@ -732,7 +744,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
             ),
           ),
       ]),
-      _card('Son güvenlik olayları', 'Girişler, yetki değişiklikleri ve kaldırılan cihazlar.', [
+      if (one == null) _card('Son güvenlik olayları', 'Girişler, yetki değişiklikleri ve kaldırılan cihazlar.', [
         for (final a in auth.audit(limit: 15))
           Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(
             auditLine(a, {for (final u in users) '${u['userId']}': '${u['username']}'}),

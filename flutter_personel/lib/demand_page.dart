@@ -1,4 +1,4 @@
-// Yoğunluk (Yönetici): weekday × hour order counts from Windows
+// Yoğunluk (Yönetici): weekday × hour order counts, from
 // `ownerDemand`, the same numbers as Windows Raporlar › Yoğunluk.
 import 'package:flutter/material.dart';
 
@@ -8,6 +8,30 @@ import 'work_page.dart' show WorkFormat;
 
 const _days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const _dayNames = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+/// The same counts from the cloud orders, so the page works while Nohut POS is
+/// closed (owner 2026-12-22: Yönetici works from the cloud).
+Json cloudDemand(Iterable<Json> orders, String range, String from, String to) {
+  final heat = [for (var d = 0; d < 7; d++) List.filled(24, 0)];
+  var count = 0;
+  for (final o in orders) {
+    final day = DateTime.tryParse('${o['day']}T00:00:00Z'), hour = int.tryParse('${o['time']}'.split(':').first);
+    if (o['cancelled'] == true || day == null || hour == null || hour < 0 || hour > 23) continue;
+    heat[day.weekday - 1][hour]++;
+    count++;
+  }
+  Json? peak;
+  for (var d = 0; d < 7; d++) {
+    for (var h = 0; h < 24; h++) {
+      if (heat[d][h] > (peak?['orders'] as int? ?? 0)) peak = {'weekday': d, 'hour': h, 'orders': heat[d][h]};
+    }
+  }
+  final perDay = [for (final row in heat) row.fold<int>(0, (n, v) => n + v)];
+  final most = perDay.fold<int>(0, (m, v) => v > m ? v : m);
+  return {'range': range, 'from': from, 'to': to, 'orders': count, 'heatmap': heat, 'perDay': perDay, 'peak': peak,
+    'busiestWeekday': most == 0 ? null : perDay.indexOf(most),
+    'note': 'İptal edilenler hariç; masa, gel-al ve online siparişler dahil.'};
+}
 
 class DemandPage extends StatefulWidget {
   const DemandPage({super.key, required this.request, this.initialRange = 'last4'});
@@ -43,7 +67,7 @@ class _DemandPageState extends State<DemandPage> {
         }
       });
     } on Object catch (e) {
-      if (mounted) setState(() => error = e is FormatException ? e.message : 'Windows’a ulaşılamadı.');
+      if (mounted) setState(() => error = e is FormatException ? e.message : 'Bağlantı kurulamadı. İnternetinizi kontrol edin.');
     } finally {
       if (mounted && asked == range) setState(() => loading = false);
     }

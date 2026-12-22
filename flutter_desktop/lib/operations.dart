@@ -725,6 +725,17 @@ void saveEmployee(Json state, int? id, String name, String role, bool active) {
   }
 }
 
+/// The employee's own correction of their name; role and access stay.
+void renameEmployee(Json state, int id, String raw) {
+  final name = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (name.length < 2 || name.length > 60) throw const FormatException('Ad 2–60 karakter olmalı');
+  final all = (state['employees'] as List).cast<Map>();
+  if (all.any((e) => e['id'] != id && '${e['name']}'.toLowerCase() == name.toLowerCase())) {
+    throw const FormatException('Bu ad zaten var');
+  }
+  all.firstWhere((e) => e['id'] == id)['name'] = name;
+}
+
 /// "Masa 3", "Gel-Al · Telefon" or the platform name, for both slips.
 String receiptService(Map o) {
   if (o['source'] == 'Masa') return 'Masa ${o['table'] ?? '?'}';

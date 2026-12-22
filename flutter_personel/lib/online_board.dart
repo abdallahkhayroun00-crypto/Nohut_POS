@@ -222,3 +222,62 @@ class OnlineOrderRow extends StatelessWidget {
     );
   }
 }
+
+/// One platform order: items, choices, note, total; Kabul Et / Hazır where the
+/// POS allows it.
+Future<void> showPlatformOrder(BuildContext context, Json order,
+    {bool canWrite = false, bool cloud = false, void Function(String action)? onAct}) {
+  final status = '${order['status'] ?? ''}'.trim().toLowerCase();
+  final act = canWrite && onAct != null && '${order['packageId'] ?? ''}'.isNotEmpty;
+  final lines = [if (order['lines'] is List) for (final l in order['lines'] as List) if (l is Map) l];
+  String join(Object? v) => v is List ? v.join(', ') : '';
+  String choices(Map l) => [
+        if (join(l['options']).isNotEmpty) join(l['options']),
+        if (join(l['removed']).isNotEmpty) 'Çıkar: ${join(l['removed'])}',
+        if (join(l['extras']).isNotEmpty) 'Ekstra: ${join(l['extras'])}',
+      ].join(' · ');
+  return showModalBottomSheet<void>(
+    context: context, isScrollControlled: true, showDragHandle: true,
+    builder: (ctx) => SafeArea(child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.78),
+        child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('${order['source'] ?? 'Trendyol Go'} #${order['dailyNumber'] ?? order['orderNumber'] ?? ''}',
+              style: const TextStyle(fontFamily: 'Bree', fontSize: 27)),
+            Text([if (order['orderNumber'] != null) 'Platform no: ${order['orderNumber']}', onlineStatusLabel(order)].join(' · ')),
+            const Divider(height: 22),
+            for (final line in lines)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${line['qty'] ?? 1} × ${line['name'] ?? 'Ürün'}'),
+                subtitle: choices(line).isEmpty ? null : Text(choices(line)),
+              ),
+            if (lines.isEmpty) Text('Ürünler Nohut POS’ta.', style: TextStyle(color: ctx.nohut.muted)),
+            if ('${order['customerNote'] ?? ''}'.trim().isNotEmpty) Text('Not: ${order['customerNote']}'),
+            const Divider(),
+            Text('Toplam: ${money(_cents(order))}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            if (!act && const {'created', 'picking'}.contains(status))
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Text(cloud ? 'Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.'
+                    : 'Kabul Et / Hazır şu an laptopta kapalı.')),
+            if (act && status == 'created')
+              Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
+                key: const ValueKey('tgo-accept'),
+                onPressed: () { Navigator.pop(ctx); onAct('accept'); },
+                icon: const Icon(Icons.check), label: const Text('Kabul Et'))),
+            if (act && status == 'picking')
+              Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
+                key: const ValueKey('tgo-ready'),
+                onPressed: () { Navigator.pop(ctx); onAct('ready'); },
+                icon: const Icon(Icons.done_all), label: const Text('Hazır'))),
+          ],
+        )),
+      ),
+    )),
+  );
+}

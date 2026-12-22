@@ -371,7 +371,7 @@ void main() {
     }
     auth.setSetting('lan_login_required', '0');
     final staff = await login('ayse', 'staff-pass-1');
-    expect((await call('/api/work/reviews', staff)).$1, 403);
+    expect((await call('/api/work/reviews', staff)).$1, 200, reason: 'owner 2026-12-22: Personel reads them too');
     expect((await call('/api/work/google', staff)).$1, 403);
     final mudur = await login('mudur', 'mudur-pass-1');
     final (rs, rb) = await call('/api/work/reviews', mudur);

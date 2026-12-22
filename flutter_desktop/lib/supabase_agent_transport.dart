@@ -234,6 +234,40 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '$status';
   }
 
+  /// Owner read model (market_prices / google_profile) for the cloud Yönetici.
+  Future<void> reportOwnerProjection(String kind, Map<String, Object?> payload) async {
+    if (!const {'market_prices', 'google_profile', 'platform_reviews', 'ordering_menu', 'open_accounts'}.contains(kind)) throw ArgumentError.value(kind, 'kind');
+    final r = await _rpc('nohut_agent_report_owner_projection', {'p_kind': kind, 'p_payload': payload});
+    if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
+  }
+
+  /// What the staff wrote in Bilgilerim, for the POS screens.
+  Future<List<Object?>> staffProfiles() async {
+    final r = await _rpc('nohut_agent_staff_profiles', {});
+    if (r is! Map || r['status'] != 'ok' || r['profiles'] is! List) throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['profiles'] as List;
+  }
+
+  /// Saves a person's details from the Personel section. `status`: ok,
+  /// changed (edited on the phone meanwhile), invalid, invalid_iban, no_account.
+  Future<Map<String, dynamic>> saveStaffProfile(int employeeId, Map<String, Object?> profile, {String? expected}) async {
+    final r = await _rpc('nohut_agent_staff_profile_save',
+        {'p_employee_id': employeeId, 'p_profile': profile, 'p_expected': expected});
+    if (r is! Map) throw const AgentTransportException('invalid_response');
+    return r.cast<String, dynamic>();
+  }
+
+  /// New notification history rows for the phones. Returns how many of them
+  /// are queued for push.
+  Future<int> reportNotifications(Map<String, Object?> payload) async {
+    final r = await _rpc('nohut_agent_report_notifications', {'p_payload': payload});
+    if (r is! Map || r['status'] != 'ok') throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['queued'] is int ? r['queued'] as int : 0;
+  }
+
+  /// Sends the queued app notifications (Web Push). Best effort.
+  Future<void> flushAppPush() => _flush('staff-push', {'token': credentials.token});
+
   /// One provider card for the Platform kartları view (read-only status; never
   /// a store toggle). Arguments are the RPC's named parameters.
   Future<void> reportPlatformState(Map<String, Object?> args) async {
@@ -264,14 +298,17 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return '${r is Map ? r['status'] : 'invalid'}';
   }
 
-  Future<void> flushReservationPush() async {
+  Future<void> flushReservationPush() =>
+      _flush('reservation-push', {'action': 'flush', 'token': credentials.token});
+
+  Future<void> _flush(String function, Map<String, Object?> body) async {
     HttpClientRequest? request;
     try {
-      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/reservation-push')).timeout(timeout);
+      request = await _client.postUrl(credentials.url.replace(path: '/functions/v1/$function')).timeout(timeout);
       request.followRedirects = false;
       request.headers.set('apikey', credentials.publishableKey);
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({'action': 'flush', 'token': credentials.token}));
+      request.write(jsonEncode(body));
       final response = await request.close().timeout(timeout);
       await response.drain<void>();
     } on TimeoutException {

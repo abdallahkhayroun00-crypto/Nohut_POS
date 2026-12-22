@@ -749,6 +749,7 @@
       "section": "integrations",
       "sensitivity": "normal",
       "defaults": [
+        "Personel",
         "Müdür",
         "Yönetici"
       ],

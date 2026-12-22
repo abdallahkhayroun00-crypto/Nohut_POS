@@ -243,7 +243,6 @@ Future<void> _windowsPrintOnce(String text, String printer, {Map? settings}) asy
     final parts = await splitReceipt(
       artwork,
       settings: settings,
-      reference: RegExp(r'#\d+').firstMatch(text)?.group(0) ?? '',
     );
     final images = <String>[], raws = <String>[];
     for (var i = 0; i < parts.length; i++) {

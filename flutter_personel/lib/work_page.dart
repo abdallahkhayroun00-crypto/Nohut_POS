@@ -23,11 +23,31 @@ class WorkFormat {
       int.parse(day.substring(0, 4)), int.parse(day.substring(5, 7)), int.parse(day.substring(8, 10)));
   static String iso(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  static String mondayOf(String day) => addDays(day, 1 - parse(day).weekday);
   static String addDays(String day, int n) => iso(parse(day).add(Duration(days: n)));
   static String day(String day) {
     final d = parse(day);
     return '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
   }
+  static String failedTitle(Json f) {
+    final day = '${f['date'] ?? ''}', plan = '${f['action']}'.startsWith('plan');
+    final what = switch ('${f['action']}') {
+      'work_void' => 'Mesai iptali', 'plan_cancel' => 'Vardiya silme', 'plan_copy_week' => 'Vardiya kopyalama',
+      'week_submit' => 'Haftalık gönderim', _ => plan ? 'Vardiya' : 'Mesai'};
+    if (day.isEmpty) return what;
+    final end = '${f['end'] ?? ''}';
+    return '$what ${WorkFormat.day(day)} · ${f['start']}–${end.isEmpty ? '…' : end}';
+  }
+  static String failedWhy(Json f) {
+    final why = '${f['message'] ?? ''}'.trim();
+    if (why.isNotEmpty) return why.endsWith('.') ? why : '$why.';
+    return switch ('${f['state']}') {
+      'expired' => 'Nohut POS uzun süre kapalı kaldı.',
+      'conflict' => 'Kayıt bu arada değişmiş.',
+      _ => 'Nohut POS kabul etmedi.',
+    };
+  }
+
   static bool isOpen(Json x) => x['voided'] != true && x['to'] == null && x['start'] != null;
 
   /// Minutes of an open record so far (Istanbul now − start − break).
@@ -120,20 +140,39 @@ class _WorkPageState extends State<WorkPage> {
     }
   }
 
+  /// Set when Nohut POS has not saved the last write yet; its text replaces
+  /// the "✓ kaydedildi" one, which would not be true.
+  String? _waiting;
+
   void _toast(String text) => ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+      ..showSnackBar(SnackBar(content: Text(text.startsWith('✓') ? _waiting ?? text : text), behavior: SnackBarBehavior.floating));
+
+  /// The own record the last refused Mesai overlaps, to correct it instead.
+  Json? clash;
+
+  /// Giriş / Çıkış written here switch Varım like the card on Ana Sayfa.
+  Future<void> _varim(Json body) async {
+    if (body['action'] != 'work_save' || body['date'] != today || widget.api.cloud == null) return;
+    final entering = '${body['end'] ?? ''}'.isEmpty;
+    final wasOpen = rows(week['work']).any((x) => x['id'] == body['id'] && WorkFormat.isOpen(x));
+    if (!entering && !wasOpen) return;
+    try { await widget.api.cloud!.syncPresence(entering); } catch (_) {/* the switch on Ana Sayfa stays */}
+  }
 
   /// Sends one write. Returns null on success, otherwise the message to show.
   Future<String?> _write(Json body) async {
     try {
       final rid = ids.forPayload(body);
       final (st, b) = await widget.api.work('POST', 'write', body: {'requestId': rid, ...body});
+      clash = b['existing'] is Map ? Map<String, dynamic>.from(b['existing'] as Map) : null;
       if (st == 200) {
         ids.done(body);
         HapticFeedback.lightImpact();
+        await _varim(body);
         await _load();
         // Cloud: the Nohut POS saves it within seconds; show it then.
+        _waiting = b['queued'] == true ? '${b['message']}' : null;
         if (b['queued'] == true) {
           Future.delayed(const Duration(seconds: 8), () { if (mounted) _load(); });
         }
@@ -176,15 +215,15 @@ class _WorkPageState extends State<WorkPage> {
       length: 3,
       initialIndex: widget.initialTab,
       child: Builder(builder: (context) => Scaffold(
-        floatingActionButton: data == null ? null : AnimatedBuilder(
+        // Its own bar, not a floating button: that one covered "Haftalık
+        // Mesailerimi Gönder" (owner 2026-12-22).
+        bottomNavigationBar: data == null ? null : AnimatedBuilder(
           animation: DefaultTabController.of(context),
           builder: (context, _) => switch (DefaultTabController.of(context).index) {
-            0 => FloatingActionButton.extended(heroTag: 'add-work',
-                onPressed: () => WorkForm.open(context, this),
-                icon: const Icon(Icons.more_time), label: const Text('Mesai Ekle')),
-            1 when WorkFormat.addDays(weekStart!, 6).compareTo(today) >= 0 => FloatingActionButton.extended(
-                heroTag: 'add-plan', onPressed: () => PlanForm.open(context, this),
-                icon: const Icon(Icons.edit_calendar_outlined), label: const Text('Vardiya Ekle')),
+            0 => _AddBar(key: const ValueKey('add-work'), icon: Icons.more_time, label: 'Mesai Ekle',
+                onPressed: () => WorkForm.open(context, this)),
+            1 when WorkFormat.addDays(weekStart!, 6).compareTo(today) >= 0 => _AddBar(key: const ValueKey('add-plan'),
+                icon: Icons.edit_calendar_outlined, label: 'Vardiya Ekle', onPressed: () => PlanForm.open(context, this)),
             _ => const SizedBox.shrink(),
           }),
         appBar: AppBar(
@@ -219,6 +258,18 @@ class _WorkPageState extends State<WorkPage> {
       )),
     );
   }
+}
+
+class _AddBar extends StatelessWidget {
+  const _AddBar({super.key, required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(color: context.nohut.card, border: Border(top: BorderSide(color: context.nohut.outline))),
+    child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: SizedBox(height: 50,
+      child: FilledButton.tonalIcon(onPressed: onPressed, icon: Icon(icon), label: Text(label))))));
 }
 
 class _ErrorState extends StatelessWidget {
@@ -299,7 +350,7 @@ class _MesaiTab extends StatelessWidget {
     final days = [for (var i = 0; i < 7; i++) WorkFormat.addDays('${w['weekStart']}', i)];
     return RefreshIndicator(
       onRefresh: state._load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 20), children: [
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           _StatusChip(status),
           if (st['submittedAt'] != null)
@@ -315,6 +366,8 @@ class _MesaiTab extends StatelessWidget {
           _Stat('Plan', WorkFormat.hours(w['plannedMinutes']), icon: Icons.calendar_month_outlined),
         ]),
         const SizedBox(height: 16),
+        ...failedWrites(context, w, plans: false, onFix: (f) => WorkForm.open(context, state,
+            existing: Map<String, dynamic>.from(f['existing'] as Map), start: '${f['start']}', end: '${f['end'] ?? ''}')),
         for (final d in days) ...[
           for (final x in work.where((x) => x['date'] == d)) _WorkTile(state: state, x: x),
           if (!work.any((x) => x['date'] == d))
@@ -324,11 +377,20 @@ class _MesaiTab extends StatelessWidget {
                   style: TextStyle(color: context.nohut.muted))),
         ],
         const SizedBox(height: 12),
+        if (hasWork && !sendable) _SentCard(at: st['submittedAt'] == null ? '' : _stamp('${st['submittedAt']}')),
+        if (hasWork && !sendable) OutlinedButton.icon(
+            key: const ValueKey('week-update'),
+            icon: const Icon(Icons.edit_outlined), label: const Text('Mesaiyi Güncelle'),
+            onPressed: () => _pickToEdit(context, work)),
+        if (hasWork && status == 'Değişti') Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
+            'Gönderdikten sonra saatleriniz değişti. Yöneticinizin yeni saatleri görmesi için güncelleyin.',
+            style: TextStyle(color: context.nohut.warning, fontWeight: FontWeight.w600))),
         if (sendable && hasWork)
           FilledButton.icon(
-            icon: const Icon(Icons.send_outlined),
-            label: Text(status == 'Değişti' ? 'Değişiklikleri Gönder' : 'Haftalık Mesailerimi Gönder'),
-            onPressed: () => _submit(context, noWork: false)),
+            key: const ValueKey('week-send'),
+            icon: Icon(status == 'Değişti' ? Icons.sync : Icons.send_outlined),
+            label: Text(status == 'Değişti' ? 'Mesaiyi Güncelle' : 'Haftalık Mesailerimi Gönder'),
+            onPressed: () => _submit(context, noWork: false, update: status == 'Değişti')),
         if (sendable && !hasWork)
           OutlinedButton(onPressed: () => _submit(context, noWork: true), child: const Text('Bu hafta çalışmadım')),
         const SizedBox(height: 8),
@@ -345,10 +407,28 @@ class _MesaiTab extends StatelessWidget {
         '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _submit(BuildContext context, {required bool noWork}) async {
+  /// The week is already sent: correct a day; the button then sends it again.
+  Future<void> _pickToEdit(BuildContext context, List<Json> work) async {
+    final x = await showModalBottomSheet<Json>(context: context, showDragHandle: true, isScrollControlled: true,
+      builder: (sheet) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 16), children: [
+        Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: Text('Hangi mesai değişecek?',
+            style: Theme.of(sheet).textTheme.titleLarge)),
+        for (final x in work.where((x) => x['editable'] == true))
+          ListTile(leading: const Icon(Icons.edit_outlined), title: Text(WorkFormat.day('${x['date']}')),
+              trailing: Text('${x['from']}–${x['to'] ?? '…'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              onTap: () => Navigator.pop(sheet, x)),
+        ListTile(leading: const Icon(Icons.more_time), title: const Text('Eksik gün ekle'),
+            onTap: () => Navigator.pop(sheet, <String, dynamic>{})),
+      ])));
+    if (x == null || !context.mounted) return;
+    await WorkForm.open(context, state, existing: x.isEmpty ? null : x);
+  }
+
+  Future<void> _submit(BuildContext context, {required bool noWork, bool update = false}) async {
     final go = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
-      title: Text(noWork ? 'Çalışmadığınızı bildirin' : 'Haftalık mesai'),
+      title: Text(noWork ? 'Çalışmadığınızı bildirin' : update ? 'Mesaiyi güncelle' : 'Haftalık mesai'),
       content: Text(noWork ? 'Bu hafta çalışmadığınız yöneticinize bildirilsin mi?'
+          : update ? 'Değişen saatler yöneticinize yeniden gönderilsin mi?'
           : 'Bu haftanın mesaileri yöneticinize gönderilsin mi?'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
@@ -357,7 +437,7 @@ class _MesaiTab extends StatelessWidget {
     ));
     if (go != true) return;
     final err = await state._write({'action': 'week_submit', 'weekStart': state.weekStart, if (noWork) 'noWork': true});
-    state._toast(err ?? (noWork ? '✓ Bildirildi.' : '✓ Haftalık mesai gönderildi.'));
+    state._toast(err ?? (noWork ? '✓ Bildirildi.' : update ? '✓ Mesai güncellendi.' : '✓ Haftalık mesai gönderildi.'));
   }
 }
 
@@ -373,6 +453,7 @@ class _WorkTile extends StatelessWidget {
       WorkFormat.isOpen(x)
           ? '${WorkFormat.hours(WorkFormat.liveMinutes(x))} · devam ediyor'
           : WorkFormat.hours(x['minutes']),
+      if (x['waiting'] == true) 'Nohut POS bekleniyor',
       if ('${x['note'] ?? ''}'.isNotEmpty) '${x['note']}',
       if (voided) 'iptal: ${x['voidReason']}',
       if (rows(x['corrections']).isNotEmpty) '${rows(x['corrections']).length} değişiklik',
@@ -390,9 +471,46 @@ class _WorkTile extends StatelessWidget {
             PopupMenuItem(value: 'edit', child: Text('Düzenle')),
             PopupMenuItem(value: 'void', child: Text('İptal et')),
           ]) : null,
-        onTap: x['editable'] == true ? () => WorkForm.open(context, state, existing: x) : null,
+        onTap: () => _details(context),
       ),
     );
+  }
+
+  /// Owner 2026-12-22: tap a Mesai to see it, then change or cancel it.
+  Future<void> _details(BuildContext context) async {
+    final open = WorkFormat.isOpen(x), can = x['editable'] == true;
+    final what = await showModalBottomSheet<String>(context: context, showDragHandle: true, isScrollControlled: true,
+      builder: (sheet) {
+        Widget line(IconData icon, String label, String value) => Padding(padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 20, color: sheet.nohut.muted), const SizedBox(width: 12),
+            SizedBox(width: 104, child: Text(label, style: TextStyle(color: sheet.nohut.muted))),
+            Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w700))),
+          ]));
+        return SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(WorkFormat.day('${x['date']}'), key: const ValueKey('work-details'), style: Theme.of(sheet).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            line(Icons.login, 'Başlangıç', '${x['from']}'),
+            line(Icons.logout, 'Bitiş', open ? 'Devam ediyor' : '${x['to'] ?? '—'}'),
+            line(Icons.timer_outlined, 'Süre', WorkFormat.hours(open ? WorkFormat.liveMinutes(x) : x['minutes'])),
+            if ((x['breakMinutes'] ?? 0) != 0) line(Icons.free_breakfast_outlined, 'Kesinti', '${x['breakMinutes']} dk'),
+            if ('${x['note'] ?? ''}'.isNotEmpty) line(Icons.notes, 'Not', '${x['note']}'),
+            line(Icons.sync, 'Durum', x['voided'] == true ? 'İptal edildi: ${x['voidReason'] ?? ''}'
+                : x['waiting'] == true ? 'Alındı, Nohut POS açılınca yazılır' : 'Kaydedildi'),
+            if (can) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(key: const ValueKey('work-edit'), onPressed: () => Navigator.pop(sheet, 'edit'),
+                  icon: const Icon(Icons.edit_outlined), label: const Text('Düzenle')),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: () => Navigator.pop(sheet, 'void'),
+                  icon: const Icon(Icons.delete_outline), label: const Text('İptal et')),
+            ],
+          ])));
+      });
+    if (!context.mounted) return;
+    if (what == 'edit') await WorkForm.open(context, state, existing: x);
+    if (what == 'void' && context.mounted) await _void(context);
   }
 
   Future<void> _void(BuildContext context) async {
@@ -417,12 +535,17 @@ class _WorkTile extends StatelessWidget {
 
 /// Add or edit one actual-hours record (past or today only).
 class WorkForm {
-  static Future<void> open(BuildContext context, _WorkPageState state, {Json? existing}) async {
+  /// [start] / [end] replace the times of [existing] in the form.
+  static Future<void> open(BuildContext context, _WorkPageState state, {Json? existing, String? start, String? end}) =>
+      _open(context, state, existing, start, end);
+
+  static Future<void> _open(BuildContext context, _WorkPageState state, Json? existing, String? newStart, String? newEnd) async {
     final today = state.today, ws = state.weekStart!;
+    Json? clash;
     final lastDay = WorkFormat.addDays(ws, 6);
     var date = '${existing?['date'] ?? (today.compareTo(lastDay) > 0 ? lastDay : today.compareTo(ws) < 0 ? ws : today)}';
-    var start = WorkFormat.parseHm(existing?['from']);
-    var end = WorkFormat.parseHm(existing?['to']);
+    var start = WorkFormat.parseHm(newStart ?? existing?['from']);
+    var end = WorkFormat.parseHm(newEnd ?? existing?['to']);
     final note = TextEditingController(text: '${existing?['note'] ?? ''}');
     String? error;
     var busy = false;
@@ -438,6 +561,7 @@ class WorkForm {
           padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(existing == null ? 'Mesai Ekle' : 'Mesaiyi Düzenle', style: Theme.of(sheet).textTheme.headlineSmall),
+            if (existing != null) Text('Kayıtlı: ${existing!['from']}–${existing!['to'] ?? '…'}', style: TextStyle(color: sheet.nohut.muted)),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               icon: const Icon(Icons.event_outlined), label: Text(WorkFormat.day(date)),
@@ -461,6 +585,11 @@ class WorkForm {
             const SizedBox(height: 12),
             TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'Not (isteğe bağlı)')),
             if (error != null) Text(error!, style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
+            if (clash != null) TextButton.icon(
+              key: const ValueKey('work-fix-existing'),
+              icon: const Icon(Icons.edit_outlined),
+              label: Text('Kayıtlı ${clash!['from']}–${clash!['to'] ?? '…'} mesaisini bu saatlere çevir'),
+              onPressed: busy ? null : () => set(() { existing = clash; clash = null; error = null; })),
             const SizedBox(height: 8),
             FilledButton(onPressed: busy ? null : () async {
               if (start == null) return set(() => error = 'Başlangıç saatini seçin.');
@@ -468,7 +597,7 @@ class WorkForm {
               set(() { busy = true; error = null; });
               final err = await state._write({
                 'action': 'work_save',
-                if (existing != null) ...{'id': existing['id'], 'expectedUpdatedAt': existing['updatedAt']},
+                if (existing != null) ...{'id': existing!['id'], 'expectedUpdatedAt': existing!['updatedAt']},
                 'date': date, 'start': WorkFormat.hm(start!), 'end': end == null ? null : WorkFormat.hm(end!),
                 'breakMinutes': existing?['breakMinutes'] ?? 0, 'note': note.text.trim(),
               });
@@ -476,7 +605,7 @@ class WorkForm {
                 if (sheet.mounted) Navigator.pop(sheet);
                 state._toast(end == null ? '✓ Mesai başladı. Çıkarken Bitiş saatini ekleyin.' : '✓ Mesai kaydedildi.');
               } else {
-                set(() { busy = false; error = err; });
+                set(() { busy = false; error = err; clash = existing == null ? state.clash : null; });
               }
             }, child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Text('Kaydet')),
@@ -487,6 +616,30 @@ class WorkForm {
     note.dispose();
   }
 }
+
+class _SentCard extends StatelessWidget {
+  const _SentCard({required this.at});
+  final String at;
+  @override
+  Widget build(BuildContext context) => Card(
+    key: const ValueKey('week-sent'), margin: const EdgeInsets.only(bottom: 8), color: context.nohut.successSoft,
+    child: ListTile(leading: Icon(Icons.check_circle, color: context.nohut.success),
+      title: const Text('Haftalık mesai gönderildi', style: TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(at.isEmpty ? 'Yöneticiniz görebilir.' : '$at · Yöneticiniz görebilir.')));
+}
+
+/// Writes Nohut POS refused, with its reason, until they are written again.
+List<Widget> failedWrites(BuildContext context, Json week, {required bool plans, void Function(Json f)? onFix}) => [
+  for (final f in rows(week['failed']).where((f) => '${f['action']}'.startsWith('plan') == plans))
+    Card(color: context.nohut.dangerSoft, margin: const EdgeInsets.only(bottom: 8), child: ListTile(
+      leading: Icon(Icons.error_outline, color: context.nohut.danger),
+      title: Text('${WorkFormat.failedTitle(f)} kaydedilmedi', style: const TextStyle(fontWeight: FontWeight.w600)),
+      onTap: f['existing'] is Map && onFix != null ? () => onFix(f) : null,
+      trailing: f['existing'] is Map && onFix != null ? const Icon(Icons.edit_outlined) : null,
+      subtitle: Text(f['existing'] is Map
+          ? 'Bu gün için ${(f['existing'] as Map)['from']}–${(f['existing'] as Map)['to'] ?? '…'} kayıtlı. Düzeltmek için dokunun.'
+          : '${WorkFormat.failedWhy(f)} Tekrar girin.'))),
+];
 
 // ---------------------------------------------------------------- Vardiya
 
@@ -503,16 +656,19 @@ class _VardiyaTab extends StatelessWidget {
         : '${p['start']}–${p['end']}${p['endsNextDay'] == true ? ' (+1)' : ''}';
     return RefreshIndicator(
       onRefresh: state._load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 20), children: [
         NohutSection('Vardiyalarım', action: canPlan ? TextButton.icon(icon: const Icon(Icons.copy_all_outlined),
             label: const Text('Geçen haftayı kopyala'), onPressed: () => _copy(context)) : null),
+        ...failedWrites(context, w, plans: true),
         if (plans.isEmpty) Padding(padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Bu hafta vardiya planınız yok.', style: TextStyle(color: context.nohut.muted))),
         for (final p in plans)
           Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
             title: Text('${WorkFormat.day('${p['date']}')} · ${label(p)}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: '${p['note'] ?? ''}'.isEmpty ? null : Text('${p['note']}'),
-            trailing: '${p['date']}'.compareTo(state.today) >= 0 ? PopupMenuButton<String>(
+            subtitle: p['waiting'] != true && '${p['note'] ?? ''}'.isEmpty ? null : Text([
+              if (p['waiting'] == true) 'Nohut POS bekleniyor',
+              if ('${p['note'] ?? ''}'.isNotEmpty) '${p['note']}'].join(' · ')),
+            trailing: p['locked'] != true && '${p['date']}'.compareTo(state.today) >= 0 ? PopupMenuButton<String>(
               tooltip: 'İşlemler',
               onSelected: (v) => v == 'edit' ? PlanForm.open(context, state, existing: p) : _cancel(context, p),
               itemBuilder: (_) => const [

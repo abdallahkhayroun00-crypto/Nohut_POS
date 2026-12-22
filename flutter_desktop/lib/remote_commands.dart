@@ -29,7 +29,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as hash;
 
 import 'finance_sync_server.dart' show FinanceSyncServer, FinanceVersionConflict;
-import 'payroll.dart' show PayrollConflict;
+import 'operations.dart' show renameEmployee;
+import 'payroll.dart' show PayrollConflict, isPayrollEligible, payrollStatus, recordPayrollPayment, payrollPaymentRow, reversePayrollPayment;
 import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
@@ -82,6 +83,7 @@ class _Route {
   final Duration ttl;
 }
 
+const _untilOpen = Duration(days: 7);
 const _routes = <String, _Route>{
   'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
   'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
@@ -95,17 +97,28 @@ const _routes = <String, _Route>{
   'clock_in_out': _Route('shifts.self', 'shift', actions: {'clockIn', 'clockOut'}, ttl: Duration(minutes: 5)),
   'correct_shift': _Route('shifts.manage', 'shiftCorrect'),
   // Manual workforce operations; cloud admission is a separate review gate.
-  'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}),
-  'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}),
+  // They carry their own dates and times, so they wait until this computer is
+  // on again (owner 2026-12-21: Çıkış sent after closing was lost).
+  'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}, ttl: _untilOpen),
+  'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}, ttl: _untilOpen),
   // Owner 2026-12-20 ("full from cloud"): the rest of Mesai/Vardiya.
-  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}),
-  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}),
-  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}),
-  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}),
+  'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}, ttl: _untilOpen),
+  'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}, ttl: _untilOpen),
+  'plan_copy_week': _Route('shifts.self', 'manualPlan', actions: {'plan_copy_week'}, ttl: _untilOpen),
+  'week_submit': _Route('shifts.self', 'weekSubmit', actions: {'week_submit'}, ttl: _untilOpen),
+  // Owner 2026-12-22: the employee corrects their own name and writes the pay
+  // they received; nobody has to confirm it again.
+  'profile_name': _Route('shifts.self', 'profileName', ttl: _untilOpen),
+  'pay_received': _Route('shifts.self', 'payReceived', ttl: _untilOpen),
   'retry_print': _Route('receipts.print', 'print', ttl: Duration(minutes: 5)),
   'set_product_sale': _Route('menu.stock.toggle', 'menuSale'),
   'platform_action': _Route('online.act', 'platform', actions: {'accept', 'ready'}, ttl: Duration(minutes: 5)),
+  // Owner 2026-12-21: Yönetici answers a Google review from the phone; Nohut
+  // POS (which holds the Google sign-in) sends it.
+  'google_review_reply': _Route('reviews.reply', 'google', ttl: Duration(minutes: 15)),
   'print_payment_receipt': _Route('receipts.print', 'action', actions: {'printProductPayment', 'printOrder'}, ttl: Duration(minutes: 5)),
+  // Owner 2026-12-22: Tümünün Fişini Yazdır for one open account.
+  'print_account': _Route('receipts.print', 'printAccount', ttl: Duration(minutes: 5)),
   // Owner records a payment made outside the POS (same rules as the LAN page).
   'payroll_payment': _Route('payroll.manage', 'financeWrite'),
   // Every other Finans write; the permission follows the sub-action, exactly
@@ -161,6 +174,12 @@ RemoteCommandResult? _expiry(Map<String, dynamic> envelope, _Route route, DateTi
   }
   return null;
 }
+
+/// Mesai/Vardiya are judged and stamped at the time the person wrote them,
+/// however late this computer reads them ("only today without Bitiş", "no
+/// future hours"). The phone therefore knows the version of a waiting record
+/// and can already correct it.
+DateTime? _writtenAt(Map<String, dynamic> envelope) => DateTime.tryParse('${envelope['issued_at']}')?.toUtc();
 
 RemoteCommandResult _reject(String code, String message) =>
     RemoteCommandResult(CommandOutcome.rejected, code, {'message': message});
@@ -275,11 +294,13 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
 
 /// Cloud snapshots currently have revision 0 (not a Windows database revision).
 /// Rebase only new/add order commands with explicit table target and server-
-/// checked product prices; never rebase payment or destructive commands.
+/// checked product prices (or a typed product with its own price, "Özel
+/// ürün"); never rebase payment or destructive commands.
 Map<String, dynamic> _cloudOrderRevision(PosStore store, Map<String, dynamic> body) {
   if (body['expectedRevision'] != 0) return body;
   final lines = body['lines'];
-  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map || l['expectedPriceCents'] is! int || l['customItem'] == true)) return body;
+  if (lines is! List || lines.isEmpty || lines.any((l) => l is! Map ||
+      (l['customItem'] == true ? l['price'] is! num : l['expectedPriceCents'] is! int))) return body;
   if (body['source'] == 'Masa' && (!body.containsKey('expectedTableOrderId') || body['expectedTableOrderId'] != body['orderId'])) return body;
   if (body['source'] != 'Masa' && body['source'] != 'Gel-Al') return body;
   return {...body, 'expectedRevision': store.read().revision};
@@ -310,6 +331,43 @@ Map<String, dynamic> _cloudActionRevision(PosStore store, String type, Map<Strin
   return {...body, 'expectedRevision': current.revision};
 }
 
+/// Also read by the cloud (nohut_private.staff_payments): keep the text.
+const _ownReport = ' (kendi bildirimi)';
+
+/// "Parayı aldım" (owner 2026-12-22): a payroll payment the employee reports
+/// for their own week. The person is the signed-in one, never a field.
+Json _payReceived(PosStore store, Json body, Json employee, DateTime? now) => store.command('${body['requestId']}', body, (s) {
+  const keys = {'weekStart', 'paidOn', 'method', 'kind', 'amountCents', 'note', 'expectedPaidCents',
+    'replaces', 'void', 'requestId', 'staffId'};
+  final method = body['method'], amount = body['amountCents'], id = employee['id'] as int;
+  if (body.keys.any((k) => !keys.contains(k)) || amount is! int || !const {'Nakit', 'Havale/EFT'}.contains(method)) {
+    throw const FormatException('Ödeme bilgisi geçersiz');
+  }
+  if (!isPayrollEligible(employee)) throw const FormatException('Haftalık maaş bordrosuna dahil değilsiniz.');
+  final by = '${employee['name']}$_ownReport';
+  // A correction of the person's own earlier report: the old row is reversed
+  // (kept in the history), then the new one is written, unless it is deleted.
+  if (body['replaces'] != null) {
+    final old = payrollPaymentRow(s, 'pp_${body['replaces']}');
+    if (old == null || old['employeeId'] != id || !'${old['createdBy']}'.endsWith(_ownReport)) {
+      throw const FormatException('Düzeltilecek kaydınız bulunamadı.');
+    }
+    reversePayrollPayment(s, {'id': old['id'], 'reason': body['void'] == true ? 'Personel kaydını sildi' : 'Personel düzeltti'}, by: by, now: now);
+    if (body['void'] == true) return {'ok': true};
+  } else if (body['void'] != null) {
+    throw const FormatException('Ödeme bilgisi geçersiz');
+  }
+  if (body['expectedPaidCents'] != null &&
+      payrollStatus(s, id, '${body['weekStart']}', today: '9999-12-31')['paidCents'] != body['expectedPaidCents']) {
+    throw const PayrollConflict('Bu haftaya başka bir ödeme zaten yazıldı. Yenileyip kontrol edin.');
+  }
+  recordPayrollPayment(s, {
+    'employeeId': id, 'weekStart': body['weekStart'], 'paidOn': body['paidOn'], 'method': method, 'kind': body['kind'],
+    method == 'Nakit' ? 'cashCents' : 'bankCents': amount, 'note': body['note'], 'requestId': body['requestId'],
+  }, by: by, now: now);
+  return {'ok': true};
+});
+
 /// Pure decision + execution for one envelope. Never throws for bad input:
 /// every problem becomes a `rejected`/`expired`/`conflict` result. Commands
 /// with external side effects need [executeRemoteCommandAsync].
@@ -317,7 +375,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
   final checked = _check(store, envelope, now);
   if (checked is RemoteCommandResult) return checked;
   final c = checked as _Checked;
-  if (c.route.kind == 'platform') return _reject('async_required', 'Platform işlemi ayrı yürütülür');
+  if (c.route.kind == 'platform' || c.route.kind == 'google') return _reject('async_required', 'Platform işlemi ayrı yürütülür');
   final body = c.body;
   try {
     final fingerprint = envelopeSha256(envelope);
@@ -332,10 +390,16 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
-          actorName: '${c.employee['name']}', now: now),
+          actorName: '${c.employee['name']}', now: _writtenAt(envelope)),
       'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
-          actorName: '${c.employee['name']}', manager: false, now: now),
-      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: now),
+          actorName: '${c.employee['name']}', manager: false, now: _writtenAt(envelope)),
+      'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: _writtenAt(envelope)),
+      'profileName' => store.command('${body['requestId']}', body, (s) {
+          renameEmployee(s, c.employee['id'] as int, '${body['name'] ?? ''}');
+          return {'ok': true};
+        }),
+      'payReceived' => _payReceived(store, body, c.employee, _writtenAt(envelope)),
+      'printAccount' => printAccountStatement(store, body),
       'print' => retryAmbiguousPrint(store, body),
       'menuSale' => setProductSale(store, body),
       'financeGeneric' => FinanceSyncServer.managerWrite(store, {
@@ -370,6 +434,9 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
 /// malformed response AFTER acceptance and therefore means unknown outcome.
 typedef PlatformCall = Future<bool> Function(Json order, String action, {int? preparationMinutes});
 
+/// Sends one Google review reply through the POS's Google sign-in.
+typedef GoogleReplyCall = Future<void> Function(String reviewId, String comment);
+
 class PlatformPreflightException extends FormatException {
   const PlatformPreflightException(super.message);
 }
@@ -381,12 +448,14 @@ Future<RemoteCommandResult> executeRemoteCommandAsync(
   PosStore store,
   Map<String, dynamic> envelope, {
   PlatformCall? platform,
+  GoogleReplyCall? google,
   DateTime? now,
   bool Function()? executionGuard,
 }) async {
   final checked = _check(store, envelope, now);
   if (checked is RemoteCommandResult) return checked;
   final c = checked as _Checked;
+  if (c.route.kind == 'google') return _googleReply(store, envelope, c, google, now, executionGuard);
   if (c.route.kind != 'platform') return executeRemoteCommand(store, envelope, now: now, executionGuard: executionGuard);
 
   final requestId = '${envelope['request_id']}';
@@ -438,6 +507,50 @@ Future<RemoteCommandResult> executeRemoteCommandAsync(
     return RemoteCommandResult(CommandOutcome.rejected, 'invalid_request', result);
   } catch (_) {
     final result = <String, dynamic>{'message': 'Platform yanıtı alınamadı; platform panelinden durumu kontrol edin'};
+    store.finishPlatformAttempt(requestId, 'reconciliation_required', result);
+    return RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required', result);
+  }
+}
+
+Future<RemoteCommandResult> _googleReply(PosStore store, Map<String, dynamic> envelope, _Checked c,
+    GoogleReplyCall? google, DateTime? now, bool Function()? executionGuard) async {
+  final requestId = '${envelope['request_id']}';
+  final sha = envelopeSha256(envelope);
+  final previous = store.platformAttempt(requestId);
+  if (previous != null) {
+    if (previous['payload_sha256'] != sha) {
+      return _reject('idempotency_payload_mismatch', 'İstek kimliği farklı içerikle tekrar kullanıldı');
+    }
+    final stored = Map<String, dynamic>.from(previous['result'] as Map);
+    return switch (previous['state']) {
+      'confirmed' => RemoteCommandResult(CommandOutcome.confirmed, 'ok', stored),
+      'rejected' => RemoteCommandResult(CommandOutcome.rejected, '${stored['code'] ?? 'invalid_request'}', stored),
+      _ => const RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required',
+          {'message': 'Önceki yanıt denemesi yarıda kaldı; Google İşletme Profili’nden kontrol edin'}),
+    };
+  }
+  final expired = _expiry(envelope, c.route, now);
+  if (expired != null) return expired;
+  final id = c.body['reviewId'], comment = c.body['comment'];
+  if (c.body['confirmed'] != true || id is! String || id.isEmpty || comment is! String ||
+      comment.trim().isEmpty || comment.length > 4096) {
+    return _reject('invalid_request', 'Yanıt metni ve onay gerekli');
+  }
+  if (google == null) return _reject('google_unavailable', 'Google bağlantısı Nohut POS’ta etkin değil');
+  if (!store.remoteExecutionAllowed || executionGuard?.call() == false) {
+    return _reject('execution_fenced', 'Komutun yürütme izni sona erdi');
+  }
+  if (!store.beginPlatformAttempt(requestId, sha)) {
+    return const RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required',
+        {'message': 'Aynı yanıt zaten gönderiliyor'});
+  }
+  try {
+    await google(id, comment.trim());
+    final result = <String, dynamic>{'ok': true, 'by': c.employee['name']};
+    store.finishPlatformAttempt(requestId, 'confirmed', result);
+    return RemoteCommandResult(CommandOutcome.confirmed, 'ok', result);
+  } catch (_) {
+    final result = <String, dynamic>{'message': 'Google yanıtı doğrulanamadı; Google İşletme Profili’nden kontrol edin'};
     store.finishPlatformAttempt(requestId, 'reconciliation_required', result);
     return RemoteCommandResult(CommandOutcome.reconciliationRequired, 'reconciliation_required', result);
   }
@@ -520,7 +633,10 @@ abstract class CommandTransport {
 /// Polls the transport, executes on Windows, reports after COMMIT.
 /// Single-flight; network calls never happen inside a SQLite transaction.
 class RemoteCommandWorker {
-  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform}) : _clock = clock ?? DateTime.now;
+  RemoteCommandWorker(this.store, this.transport, {DateTime Function()? clock, this.platform, this.google}) : _clock = clock ?? DateTime.now;
+
+  /// Google review replies; null while Google is not connected on this POS.
+  final GoogleReplyCall? google;
 
   final PosStore store;
   final CommandTransport transport;
@@ -553,7 +669,7 @@ class RemoteCommandWorker {
         // The validation request can itself use the remainder of a lease.
         if (!_clock().toUtc().isBefore(claim.leaseUntil)) continue;
         final envelope = claim.envelope;
-        final result = await executeRemoteCommandAsync(store, envelope, platform: platform, now: _clock(),
+        final result = await executeRemoteCommandAsync(store, envelope, platform: platform, google: google, now: _clock(),
             executionGuard: () => _clock().toUtc().isBefore(claim.leaseUntil));
         // Local state is committed (or nothing changed) before reporting.
         await transport.complete(claim, result.toJson());

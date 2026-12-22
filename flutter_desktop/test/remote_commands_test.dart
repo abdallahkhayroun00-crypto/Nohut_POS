@@ -102,6 +102,33 @@ void main() {
         id: 'cmd_manual_0002', employeeId: 3)).outcome, CommandOutcome.conflict);
     });
 
+    test('Mesai sent while this computer was off is saved when it opens (owner 2026-12-21)', () {
+      final start = cmd('work_save', {'action': 'work_save', 'date': '2026-11-27', 'start': '05:00', 'end': ''});
+      final issued = DateTime.parse('${start['issued_at']}');
+      Map<String, dynamic> late(Map<String, dynamic> e, [int minutes = 0]) => {...e,
+          'issued_at': issued.add(Duration(minutes: minutes)).toIso8601String(),
+          'expires_at': issued.add(const Duration(days: 7)).toIso8601String()};
+      final opened = issued.add(const Duration(hours: 20));
+      // Opened the next day: "only today without Bitiş" is judged at the tap.
+      expect(run(late(start), now: opened).outcome, CommandOutcome.confirmed);
+      final row = asMaps(store.read().data['shifts']).single;
+      // The phone already knew this id and version and wrote Çıkış on it.
+      expect(row['id'], 'mw_${start['request_id']}');
+      expect(row['updatedAt'], issued.toIso8601String());
+      final out = cmd('work_save', {'action': 'work_save', 'id': row['id'], 'expectedUpdatedAt': '${row['updatedAt']}'.replaceAll('Z', '+00:00'),
+        'date': '2026-11-27', 'start': '05:00', 'end': '14:30'}, id: 'cmd_manual_0008');
+      expect(run(late(out, 45), now: opened).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shifts']).single['end'], '2026-11-27T11:30:00.000Z');
+      final p = late(cmd('plan_save', {...plan(), 'date': '2026-11-27'}, id: 'cmd_plan_late'));
+      expect(run(p, now: opened).outcome, CommandOutcome.confirmed, reason: 'today when it was written');
+      expect(asMaps(store.read().data['shiftPlans']).single['id'], 'vp_cmd_plan_late_0');
+      expect(run(late(cmd('work_save', work(), id: 'cmd_manual_0009')), now: issued.add(const Duration(days: 8))).outcome,
+          CommandOutcome.expired);
+      // Orders never wait like this.
+      expect(run(late(envelope('create_order', {}, id: 'cmd_order_late')), now: issued.add(const Duration(hours: 1))).outcome,
+          CommandOutcome.expired);
+    });
+
     test('plan is not attendance; forged actor and absent grant are refused', () {
       expect(run(cmd('plan_save', {...plan(), 'employeeId': 3})).outcome, CommandOutcome.rejected);
       expect(run(envelope('work_save', work())).code, 'forbidden');
@@ -130,6 +157,64 @@ void main() {
       // A smuggled field is refused before anything runs.
       expect(run(cmd('week_submit', {'action': 'week_submit', 'weekStart': '2026-11-23', 'employeeId': 3},
           id: 'cmd_week_0002')).outcome, CommandOutcome.rejected);
+    });
+  });
+
+  group('own name and "Parayı aldım" from the phone (owner 2026-12-22)', () {
+    setUp(() {
+      final s = state();
+      s['employees'] = [
+        {'id': 2, 'name': 'Personel İki', 'role': 'Personel', 'active': true},
+        {'id': 3, 'name': 'Personel Bir', 'role': 'Personel', 'active': true},
+      ];
+      expect(store.replace(s, store.read().revision).ok, true);
+    });
+    List payments() => (financeBook(store.read().data)['payrollPayments'] as List?) ?? const [];
+    Map<String, dynamic> own(String type, Map<String, dynamic> p, String id) =>
+        envelope(type, p, id: id, grants: const ['shifts.self'], ttl: const Duration(days: 7));
+    Map<String, dynamic> got({int paid = 0, String method = 'Havale/EFT'}) => {'weekStart': '2026-11-16', 'paidOn': '2026-11-23',
+      'method': method, 'kind': 'Ödeme', 'amountCents': 150000, 'expectedPaidCents': paid};
+
+    test('corrects only their own name, still after days', () {
+      final r = executeRemoteCommand(store, own('profile_name', {'name': '  Yeni   İsim '}, 'cmd_name_0001'), now: t0.add(const Duration(days: 3)));
+      expect(r.outcome, CommandOutcome.confirmed);
+      expect([for (final e in asMaps(store.read().data['employees'])) e['name']], ['Yeni İsim', 'Personel Bir']);
+      expect(executeRemoteCommand(store, own('profile_name', {'name': 'personel bir'}, 'cmd_name_0002'), now: t0).outcome, CommandOutcome.rejected);
+    });
+
+    test('received pay is written once for the sender', () {
+      final first = own('pay_received', got(), 'cmd_got_00001');
+      for (var i = 0; i < 2; i++) {
+        expect(executeRemoteCommand(store, first, now: t0).outcome, CommandOutcome.confirmed);
+      }
+      final row = payments().single as Map;
+      expect([row['employeeId'], row['bankCents'], row['cashCents'], row['createdBy']], [2, 150000, 0, 'Personel İki (kendi bildirimi)']);
+      // The manager wrote it too, or it was sent again: not counted twice.
+      expect(executeRemoteCommand(store, own('pay_received', got(), 'cmd_got_00002'), now: t0).outcome, CommandOutcome.conflict);
+      expect(executeRemoteCommand(store, own('pay_received', {...got(paid: 150000), 'employeeId': 3}, 'cmd_got_00003'), now: t0).outcome,
+          CommandOutcome.rejected);
+      expect(executeRemoteCommand(store, own('pay_received', got(paid: 150000, method: 'Kart'), 'cmd_got_00004'), now: t0).outcome,
+          CommandOutcome.rejected);
+      expect(payments(), hasLength(1));
+    });
+
+    test('the sender corrects or deletes only an own report; the history stays', () {
+      int sum() => payments().fold(0, (n, p) => n + ((p as Map)['amountCents'] as int));
+      const one = '11111111-1111-4111-8111-111111111111', two = '11111111-1111-4111-8111-111111111112';
+      expect(executeRemoteCommand(store, own('pay_received', got(), one), now: t0).outcome, CommandOutcome.confirmed);
+      final fixed = {...got(method: 'Nakit')..remove('expectedPaidCents'), 'amountCents': 100000, 'replaces': one};
+      for (var i = 0; i < 2; i++) {
+        expect(executeRemoteCommand(store, own('pay_received', fixed, two), now: t0).outcome, CommandOutcome.confirmed);
+      }
+      expect(payments(), hasLength(3));
+      expect(sum(), 100000);
+      // The first one is already corrected; a payment written by others is not theirs.
+      expect(executeRemoteCommand(store, own('pay_received', fixed, 'cmd_got_00012'), now: t0).outcome, isNot(CommandOutcome.confirmed));
+      expect(executeRemoteCommand(store, own('pay_received', {...fixed, 'replaces': 'baska'}, 'cmd_got_00013'), now: t0).outcome, CommandOutcome.rejected);
+      expect(sum(), 100000);
+      expect(executeRemoteCommand(store, own('pay_received', {...fixed, 'replaces': two, 'void': true}, 'cmd_got_00014'), now: t0).outcome,
+          CommandOutcome.confirmed);
+      expect(sum(), 0);
     });
   });
 
@@ -387,6 +472,19 @@ void main() {
     expect(orderTotalCents(asMaps(store.read().data['orders']).single), 2468);
     expect((payload['lines'] as List).single, isNot(contains('price')));
     expect(run(e).outcome, CommandOutcome.confirmed);
+  });
+
+  test('a phone can order a typed product (Özel ürün); without a price it is not rebased', () {
+    final p = newOrder()
+      ..['expectedRevision'] = 0
+      ..['expectedTableOrderId'] = null
+      ..['lines'] = [{'customItem': true, 'name': 'Doğum günü pastası', 'unitPriceCents': 35050, 'qty': 1, 'removed': <String>[], 'note': 'mumlu'}];
+    expect(run(envelope('create_order', p, id: 'cmd_custom_0001')).outcome, CommandOutcome.confirmed);
+    final line = asMaps(asMaps(asMaps(store.read().data['orders']).single['batches']).single['lines']).single;
+    expect([line['name'], cents(line['price']), line['note']], ['Doğum günü pastası', 35050, 'mumlu']);
+    p['lines'] = [{'customItem': true, 'name': 'Pasta', 'qty': 1, 'removed': <String>[], 'note': ''}];
+    expect(run(envelope('create_order', p, id: 'cmd_custom_0002')).outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
   test('cloud zero revision can create a checked empty table exactly once', () {

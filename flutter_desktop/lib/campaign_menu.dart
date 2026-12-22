@@ -1,3 +1,6 @@
+import 'package:nohut_core/nohut_core.dart' show bestSellersFirst;
+
+import 'order_reporting.dart' show istanbulDay;
 import 'pos_logic.dart';
 
 String campaignText(Object? value) =>
@@ -89,6 +92,55 @@ List<Json> campaignProducts(Json state, {DateTime? now}) {
   }
   return result;
 }
+
+/// Product ids of the last 60 days' Masa / Gel-Al orders, best seller first
+/// (owner 2026-12-22). Today does not count: the tiles must not change place
+/// while orders are being taken.
+List<int> bestSellerIds(Json state, {DateTime? now}) {
+  final today = istanbulDay(now ?? DateTime.now());
+  final from = istanbulDay((now ?? DateTime.now()).subtract(const Duration(days: 60)));
+  final sold = <int, int>{};
+  for (final o in asMaps(state['orders'])) {
+    final day = '${o['numberDay'] ?? ''}';
+    if (day.compareTo(from) < 0 || day.compareTo(today) >= 0 || o['cancelled'] == true ||
+        !const {'Masa', 'Gel-Al'}.contains(o['source'])) {
+      continue;
+    }
+    for (final l in activeLines(o)) {
+      final id = l['productId'];
+      if (id is int && l['customItem'] != true) sold[id] = (sold[id] ?? 0) + ((l['qty'] as num?)?.toInt() ?? 0);
+    }
+  }
+  return (sold.keys.where((id) => sold[id]! > 0).toList()
+    ..sort((a, b) => sold[a] != sold[b] ? sold[b]!.compareTo(sold[a]!) : a.compareTo(b)));
+}
+
+/// [orderingProducts] for the order screens: best sellers first, the rest in
+/// menu order.
+List<Json> productsBySales(Json state, {DateTime? now}) =>
+    bestSellersFirst(orderingProducts(state), bestSellerIds(state, now: now));
+
+/// The rows of [orderingProducts] that the cloud menu does not have (it holds
+/// the catalogue only): campaigns valid now, internal products, Ek Lavaş.
+List<Json> orderingExtras(Json state, {DateTime? now}) => [
+  for (final p in [...campaignProducts(state, now: now), ...orderingProducts({...state, 'qrCampaigns': const []})
+      .skip(asMaps(state['localMenu']).length)])
+    if (p['active'] != false && p['price'] is num)
+      {
+        for (final k in ['id', 'name', 'category', 'price', 'active', 'description', 'startsAt', 'endsAt'])
+          if (p[k] != null) k: p[k],
+        if (p['components'] is List)
+          'components': [for (final c in asMaps(p['components'])) 
+            {for (final k in ['slot', 'productId', 'name', 'qty', 'price', 'description']) if (c[k] != null) k: c[k]}],
+      },
+];
+
+/// What is in each dish, by product id, for the phones (the cloud menu has
+/// names and prices only; owner 2026-12-22).
+Map<String, String> menuDescriptions(Json state) => {
+  for (final p in asMaps(state['localMenu']))
+    if (p['active'] != false && campaignText(p['description']).trim().isNotEmpty) '${p['id']}': campaignText(p['description']).trim(),
+};
 
 List<Json> orderingProducts(Json state) => [
   ...campaignProducts(state),

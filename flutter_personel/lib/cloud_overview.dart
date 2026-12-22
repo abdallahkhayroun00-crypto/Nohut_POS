@@ -61,6 +61,7 @@ class CloudOverview extends StatelessWidget {
     final totalTile = _TotalTile(
       label: '$dayWord TOPLAM',
       total: t.total,
+      net: t.net,
       orders: t.orders,
       change: vs(t.total, y?.total),
       parts: [
@@ -140,14 +141,6 @@ class CloudOverview extends StatelessWidget {
           builder: (context, box) {
             final kpis = <Widget>[
               _Kpi(
-                icon: Icons.payments_outlined,
-                label: isToday ? 'Bugünkü Ciro · Brüt' : 'Ciro · Brüt',
-                value: money(t.total),
-                yesterday: vs(t.total, y?.total),
-                lastWeek: vs(t.total, w?.total),
-                highlight: true,
-              ),
-              _Kpi(
                 icon: Icons.receipt_long_outlined,
                 label: 'Sipariş',
                 value: '${t.orders}',
@@ -162,15 +155,11 @@ class CloudOverview extends StatelessWidget {
                 lastWeek: vs(t.average, w?.average),
               ),
             ];
-            if (box.maxWidth >= 600) return _Grid(minTileWidth: 210, children: kpis);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                kpis[0],
-                const SizedBox(height: 12),
-                _Grid(minTileWidth: 150, children: kpis.sublist(1)),
-              ],
-            );
+            // Owner 2026-12-22: one card split in Kart | Nakit.
+            final paid = _CardCash(card: t.card, cash: t.cash, onTap: () => onNavigate('payments'));
+            if (box.maxWidth >= 600) return _Grid(minTileWidth: 210, children: [paid, ...kpis]);
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              paid, const SizedBox(height: 12), _Grid(minTileWidth: 150, children: kpis)]);
           },
         ),
         const SizedBox(height: 12),
@@ -202,11 +191,12 @@ class CloudOverview extends StatelessWidget {
               key: const ValueKey('overview-month'),
               icon: Icons.calendar_month_outlined,
               label: 'Bu Ay',
-              value: t.monthCents == null ? '—' : money(t.monthCents!),
+              value: t.monthCents == null ? '—' : 'Brüt ${money(t.monthCents!)}',
+              second: t.monthCents == null ? null : 'Net ${t.monthNetCents == null ? '—' : money(t.monthNetCents!)}',
               detail: t.monthCents == null
                   ? 'Bulut özeti bekleniyor'
                   : '${t.monthOrders} sipariş · ayın 1\'inden ${isToday ? 'bugüne' : 'bu güne'}',
-              onTap: () => onNavigate('reports'),
+              onTap: () => onNavigate('all-orders'),
             ),
           ],
         ),
@@ -239,16 +229,15 @@ class CloudOverview extends StatelessWidget {
               alert: t.onlineActive > 0,
               onTap: () => onNavigate('online'),
             ),
-            _Live(
-              icon: Icons.money_outlined,
-              label: isToday ? 'Bugün Nakit Tahsilat' : 'Nakit Tahsilat',
-              value: t.cash == null ? '—' : money(t.cash!),
-              detail: 'Kart ${t.card == null ? '—' : money(t.card!)} · iade düşülmüş',
-              onTap: () => onNavigate('reports'),
-            ),
           ],
         ),
         const SizedBox(height: 18),
+        if (t.service != null) ...[
+          const _SectionLabel('Servis Süreleri'),
+          const SizedBox(height: 8),
+          _Service(t.service!, isToday: isToday),
+          const SizedBox(height: 18),
+        ],
         if (platformPanel != null) ...[platformPanel!, const SizedBox(height: 16)],
         const _SectionLabel('Satış Analizi'),
         const SizedBox(height: 8),
@@ -285,7 +274,7 @@ class CloudOverview extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Masa ve Gel-Al yalnız ödenen tutarla, online siparişler teslim edildiğinde sayılır. '
-          'Tutarlar brüttür; platform komisyonu düşülmemiştir. '
+          'Net, platform kesintisi düşüldükten sonraki tahmindir. '
           'Dün ve geçen hafta karşılaştırması aynı saate kadardır.',
           style: TextStyle(fontSize: 12, color: nc.muted),
         ),
@@ -310,6 +299,21 @@ class DaySummary {
   int? cash, card;
   /// From nohut_owner_overview_totals; null when not available.
   int? monthCents, monthOrders, openAccountCents, openAccountOrders;
+  /// Owner 2026-12-22: platform cut as a fraction, by channel name.
+  final cuts = <String, double>{};
+  int? monthNetCents;
+  Json? service;
+  /// Brüt minus the platforms' cut; null while a selling platform's cut is unknown.
+  int? get net {
+    var n = total;
+    for (final c in CloudOverview.online) {
+      final sold = cents[c] ?? 0;
+      if (sold == 0) continue;
+      if (cuts[c] == null) return null;
+      n -= (sold * cuts[c]!).round();
+    }
+    return n;
+  }
   int? get average => orders == 0 ? null : booked ~/ orders;
   static const _finished = {'Delivered', 'Cancelled', 'UnSupplied', 'closed'};
 
@@ -376,6 +380,13 @@ class DaySummary {
     if (totals is Map) {
       int? n(Object? v) => v is num ? v.toInt() : null;
       s.monthCents = n(totals['monthCents']);
+      s.monthNetCents = n(totals['monthNetCents']);
+      if (totals['cuts'] is Map) {
+        for (final e in (totals['cuts'] as Map).entries) {
+          if (e.value is num) s.cuts['${e.key}'] = (e.value as num).toDouble();
+        }
+      }
+      if (totals['service'] is Map) s.service = Map<String, dynamic>.from(totals['service'] as Map);
       s.monthOrders = n(totals['monthOrders']);
       s.openAccountCents = n(totals['openAccountCents']);
       s.openAccountOrders = n(totals['openAccountOrders']);
@@ -466,30 +477,29 @@ class _Delta extends StatelessWidget {
 }
 
 class _Kpi extends StatelessWidget {
-  const _Kpi({required this.icon, required this.label, required this.value, this.yesterday, this.lastWeek, this.highlight = false});
+  const _Kpi({required this.icon, required this.label, required this.value, this.yesterday, this.lastWeek});
   final IconData icon;
   final String label, value;
   final double? yesterday, lastWeek;
-  final bool highlight;
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
-    final fg = highlight ? Colors.white : nc.ink;
-    final muted = highlight ? const Color(0xffBFD6C8) : nc.muted;
+    final fg = nc.ink;
+    final muted = nc.muted;
     return Container(
       constraints: const BoxConstraints(minHeight: 128),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: highlight ? NohutStyle.green : nc.card,
+        color: nc.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: highlight ? NohutStyle.green : _border(context)),
+        border: Border.all(color: _border(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: highlight ? const Color(0xffE2C47E) : nc.heading),
+              Icon(icon, size: 18, color: nc.heading),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -515,8 +525,8 @@ class _Kpi extends StatelessWidget {
           Wrap(
             spacing: 12,
             children: [
-              _Delta('Dün', yesterday, onDark: highlight),
-              _Delta('Geçen hafta', lastWeek, onDark: highlight),
+              _Delta('Dün', yesterday),
+              _Delta('Geçen hafta', lastWeek),
             ],
           ),
         ],
@@ -534,7 +544,10 @@ class _Live extends StatelessWidget {
     required this.detail,
     required this.onTap,
     this.alert = false,
+    this.second,
   });
+  /// A second amount under the first (Brüt / Net).
+  final String? second;
   final IconData icon;
   final String label, value, detail;
   final VoidCallback onTap;
@@ -579,6 +592,9 @@ class _Live extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: alert ? alertColor : nc.ink),
                     ),
+                    if (second != null)
+                      Text(second!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: nc.heading)),
                     Text(
                       detail,
                       maxLines: 1,
@@ -771,11 +787,20 @@ class _ChannelMixState extends State<_ChannelMix> {
 }
 
 class _TotalTile extends StatelessWidget {
-  const _TotalTile({required this.label, required this.total, required this.orders, required this.change, required this.parts});
+  const _TotalTile({required this.label, required this.total, required this.net, required this.orders, required this.change, required this.parts});
   final String label;
   final int total, orders;
+  final int? net;
   final double? change;
   final List<(Color, int)> parts;
+
+  Widget _side(String label, String value, String key, Color color) => Expanded(child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontSize: 12.5, color: Color(0xffBFD6C8), fontWeight: FontWeight.w700)),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+        child: Text(value, key: ValueKey(key), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: color))),
+    ]));
+
   @override
   Widget build(BuildContext context) {
     final sum = parts.fold<int>(0, (n, p) => n + p.$2);
@@ -806,15 +831,13 @@ class _TotalTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              money(total),
-              key: const ValueKey('overview-total'),
-              style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, color: Colors.white),
-            ),
-          ),
+          // Owner 2026-12-22: one card, Brüt and Net side by side.
+          Row(children: [
+            _side('Brüt', money(total), 'overview-total', Colors.white),
+            Container(width: 1, height: 46, margin: const EdgeInsets.symmetric(horizontal: 14), color: const Color(0x44FFFFFF)),
+            _side('Net · tahmini', net == null ? '—' : money(net!), 'overview-net', const Color(0xffE2C47E)),
+          ]),
+          const SizedBox(height: 6),
           Text(
             '$orders sipariş · tüm kanallar',
             style: const TextStyle(fontSize: 13, color: Color(0xffBFD6C8), fontWeight: FontWeight.w600),
@@ -1022,5 +1045,83 @@ class _ChannelList extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Kart how much | Nakit how much, in one card (owner 2026-12-22).
+class _CardCash extends StatelessWidget {
+  const _CardCash({required this.card, required this.cash, required this.onTap});
+  final int? card, cash;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    Widget side(IconData icon, String label, int? v, String key) => Expanded(child: Padding(
+      padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Icon(icon, size: 18, color: nc.heading), const SizedBox(width: 8),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: nc.muted)))]),
+        const SizedBox(height: 8),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(v == null ? '—' : money(v), key: ValueKey(key),
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: nc.ink))),
+      ])));
+    return Material(color: nc.card, borderRadius: BorderRadius.circular(16), child: InkWell(
+      key: const ValueKey('overview-card-cash'), borderRadius: BorderRadius.circular(16), onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: _border(context))),
+        child: IntrinsicHeight(child: Row(children: [
+          side(Icons.credit_card, 'Kart', card, 'overview-card'),
+          VerticalDivider(width: 1, color: _border(context)),
+          side(Icons.payments_outlined, 'Nakit', cash, 'overview-cash'),
+        ])))));
+  }
+}
+
+String minutesText(Object? v) {
+  if (v is! num) return '—';
+  final m = v.round();
+  return m < 60 ? '$m dk' : '${m ~/ 60} sa${m % 60 == 0 ? '' : ' ${m % 60} dk'}';
+}
+
+/// Teslim süresi, masada kalma and the busiest table (owner 2026-12-22).
+class _Service extends StatelessWidget {
+  const _Service(this.data, {required this.isToday});
+  final Json data;
+  final bool isToday;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    Map part(String k) => data[k] is Map ? data[k] as Map : const {};
+    final d = part('today'), m = part('month');
+    final word = isToday ? 'Bugün' : 'Gün';
+    Widget card(String key, IconData icon, String label, String value, String detail) => Container(
+      key: ValueKey(key), padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: nc.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border(context))),
+      child: Row(children: [
+        Container(width: 40, height: 40, decoration: BoxDecoration(color: nc.heading.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(10)), child: Icon(icon, size: 21, color: nc.heading)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: TextStyle(fontSize: 12, color: nc.muted, fontWeight: FontWeight.w600)),
+          Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: nc.ink)),
+          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: nc.muted)),
+        ])),
+      ]));
+    Map? top(Map p) => p['tables'] is List && (p['tables'] as List).isNotEmpty ? (p['tables'] as List).first as Map : null;
+    String name(Object? t) => '$t'.startsWith('Masa') ? '$t' : 'Masa $t';
+    final dayTop = top(d), monthTop = top(m), best = dayTop ?? monthTop;
+    return _Grid(minTileWidth: 260, children: [
+      card('overview-delivery', Icons.timer_outlined, 'Ortalama Teslim', minutesText(d['deliveryMinutes']),
+        (d['deliveryOrders'] ?? 0) == 0 && (m['deliveryOrders'] ?? 0) == 0
+          ? '“Teslim Edildi” işaretlenince hesaplanır · Masa ve Gel-Al'
+          : '$word ${d['deliveryOrders'] ?? 0} sipariş · bu ay ${minutesText(m['deliveryMinutes'])}'),
+      card('overview-stay', Icons.chair_outlined, 'Masada Kalma', minutesText(d['stayMinutes']),
+        '$word ${d['stayOrders'] ?? 0} masa · bu ay ${minutesText(m['stayMinutes'])}'),
+      card('overview-top-table', Icons.table_restaurant_outlined, 'En Çok Sipariş Alan Masa',
+        best == null ? '—' : name(best['table']),
+        best == null ? 'Henüz masa siparişi yok' : [
+          if (dayTop != null) '$word ${dayTop['orders']} sipariş · ${money((dayTop['cents'] as num? ?? 0).toInt())}',
+          if (monthTop != null) 'bu ay ${name(monthTop['table'])}, ${monthTop['orders']} sipariş',
+        ].join(' · ')),
+    ]);
   }
 }

@@ -42,6 +42,11 @@ begin
   values (r1, ord, bat, now(), 1, 1, now(), 1, 'Deniz');
   insert into nohut_private.order_items(restaurant_id, order_id, batch_id, item_id, product_id, product_version_id, sale_label, original_qty, qty, unit_price_kurus, entity_version, source_revision, updated_at, local_line_key, source_product_local_id)
   values (r1, ord, bat, itm, prd, pv, 'Falafel', 2, 2, 12550, 1, 1, now(), 'k1', 42);
+  update nohut_private.order_items set customizations = '{"note":"Acılı","removed":["Soğan"],"components":[{"slot":0,"label":"Falafel Dürüm","removed":["Nane"],"note":"Acısız","price_kurus":100},{"slot":1,"label":"Çay"}]}' where item_id = itm;
+  insert into nohut_private.guest_checks(restaurant_id, order_id, guest_id, local_id, label, allocated_kurus, paid_kurus, balance_kurus, entity_version, source_revision, updated_at)
+  values (r1, ord, 'b8888888-8888-4888-8888-888888888888', 1, 'Kişi 1', 12550, 0, 12550, 1, 1, now());
+  insert into nohut_private.guest_allocations(restaurant_id, order_id, guest_id, allocation_id, item_id, local_line_key, amount_kurus, entity_version, source_revision, updated_at)
+  values (r1, ord, 'b8888888-8888-4888-8888-888888888888', 'b9999999-9999-4999-8999-999999999999', itm, 'k1', 12550, 1, 1, now());
 
   -- cloud_link_requests has forced RLS (rows only come from its RPCs); the
   -- plain migration-owner job cannot seed it directly, so check it as superuser.
@@ -57,6 +62,11 @@ begin
   if jsonb_array_length(res->'state'->'orders') <> 1 then raise exception 'must see only own restaurant order: %', res; end if;
   if (res->'state'->'orders'->0->>'totalCents')::int <> 25100 or (res->'state'->'orders'->0->>'table')::int <> 7 then raise exception 'order shape: %', res; end if;
   if (res->'state'->'orders'->0->'batches'->0->'lines'->0->>'price')::numeric <> 125.5 then raise exception 'line price: %', res; end if;
+  if res->'state'->'orders'->0->'batches'->0->'lines'->0->>'note' <> 'Acılı'
+    or res->'state'->'orders'->0->'batches'->0->'lines'->0->'removed' <> '["Soğan"]' then raise exception 'line details: %', res; end if;
+  if res->'state'->'orders'->0->'batches'->0->'lines'->0->'components' <>
+    '[{"name":"Falafel Dürüm","removed":["Nane"],"note":"Acısız"},{"name":"Çay","removed":[],"note":""}]' then raise exception 'menu parts: %', res; end if;
+  if res->'state'->'orders'->0->'guestChecks'->0->'allocations' <> '[{"key": "k1", "cents": 12550}]' then raise exception 'shares: %', res; end if;
   if (res->'state'->'localMenu'->0->>'id')::int <> 42 then raise exception 'menu: %', res; end if;
   if res::text like '%phone%' then raise exception 'no contact data may be exposed'; end if;
   -- wrong device / client are refused, not served.

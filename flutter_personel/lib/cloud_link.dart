@@ -8,14 +8,19 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:nohut_core/nohut_core.dart' show bestSellersFirst;
+
 import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
+import 'quick_lock.dart';
+import 'trendyol_live.dart';
+import 'sign_in_people.dart';
+export 'trendyol_live.dart' show Json;
 
-typedef Json = Map<String, dynamic>;
 
 /// Build-time configuration (`--dart-define`). Public values only: the
 /// Supabase publishable key is public by design; no secret is ever embedded.
@@ -110,7 +115,37 @@ class CloudLink {
   /// Browsers keep asking for the PIN.
   bool rememberPin = !kIsWeb;
 
+  /// Face / fingerprint (Ayarlar). In a browser the PIN of this opened page is
+  /// kept in memory only while it is switched on, for the hourly renewal.
+  late QuickLock lock = QuickLock.forPlatform(_storeRef, () => _storeRef.read(_pinKey));
+  String? _pagePin;
+
+  Future<bool> quickOn() async => info != null && await lock.enabled(info!.username.toLowerCase());
+  Future<bool> enableQuick(String pin) async {
+    if (!await lock.enable(info!.username.toLowerCase(), pin.trim())) return false;
+    await _keepPin(pin);
+    return true;
+  }
+
+  Future<void> disableQuick() async {
+    _pagePin = null;
+    await lock.disable(info!.username.toLowerCase());
+  }
+
+  /// Checks [pin] against the server without changing anything.
+  Future<void> checkPin(String pin) => _apply(session.unlock(pin), pin);
+
+  /// New PIN / username. Returns false when the face / fingerprint could not
+  /// follow the change and was switched off.
+  Future<bool> changeLogin(String currentPin, {String? pin, String? username}) async {
+    final old = info!.username.toLowerCase(), quick = await quickOn();
+    await _apply(session.account(currentPin, pin: pin, username: username), pin ?? currentPin);
+    if (!quick) return true;
+    return lock.follow(old, info!.username.toLowerCase(), (pin ?? currentPin).trim());
+  }
+
   Future<void> _keepPin(String pin) async {
+    if (!rememberPin && await quickOn()) _pagePin = pin.trim();
     if (rememberPin) await _storeRef.write(_pinKey, pin.trim());
   }
 
@@ -118,14 +153,15 @@ class CloudLink {
   /// [AutoUnlock.offline] keeps the PIN for the next try; a refused PIN is
   /// forgotten so the person types it once.
   Future<AutoUnlock> autoUnlock() async {
-    if (!rememberPin || info == null) return AutoUnlock.none;
-    final pin = await _storeRef.read(_pinKey);
+    if (info == null) return AutoUnlock.none;
+    final pin = rememberPin ? await _storeRef.read(_pinKey) : _pagePin;
     if (pin == null || pin.isEmpty) return AutoUnlock.none;
     try {
       await _apply(session.unlock(pin));
       return AutoUnlock.ok;
     } on FormatException catch (e) {
       if (e.message == authMessage('unavailable')) return AutoUnlock.offline;
+      _pagePin = null;
       await _storeRef.write(_pinKey, null);
       return AutoUnlock.refused;
     }
@@ -148,9 +184,32 @@ class CloudLink {
     try {
       info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
       session.deviceUser = info!.username.toLowerCase();
+      final card = await _storeRef.read(_cardKey);
+      if (card != null) await rememberCard(jsonDecode(card));
     } catch (_) {
       info = null;
     }
+  }
+
+  /// Name and photo for the PIN screen, remembered on this phone.
+  String shownName = '';
+  String? photo;
+  static const _cardKey = 'card';
+  /// Changes with the name or photo, so every header draws the new one.
+  final card = ValueNotifier<int>(0);
+  Future<void> rememberCard(Object? mine) async {
+    if (mine is! Map) return;
+    shownName = '${mine['name'] ?? ''}'.trim();
+    photo = mine['photoUrl'] as String?;
+    card.value++;
+    await _storeRef.write(_cardKey, jsonEncode({'name': shownName, 'photoUrl': photo}));
+  }
+
+  Future<void> loadCard() async {
+    try {
+      final r = await read('nohut_staff_profile_view', const {});
+      if (r['status'] == 'ok') await rememberCard(r['mine']);
+    } catch (_) {/* only decoration */}
   }
 
   bool get needsUnlock => info != null && session.accessToken.isEmpty;
@@ -222,10 +281,44 @@ class CloudLink {
   }
 
   Future<void> logout() async {
+    if (info != null) await disableQuick();
     await _storeRef.write(_pinKey, null);
     await session.logout();
     info = null;
+    shownName = '';
+    photo = null;
+    card.value++;
+    await _storeRef.write(_cardKey, null);
+    presence.value = null;
+    _posLists.clear();
+    _posReported.clear();
+    _posListAt.clear();
+    _bestSellers = const [];
+    _liveOrders = const [];
+    _liveRev = null;
+    _liveAsked = null;
+    _liveCall = null;
     await _storeRef.write(_infoKey, null);
+  }
+
+  /// People to tap before signing in: the last known list at once, then the
+  /// server's. Without a connection the username can still be typed.
+  Stream<List<SignInPerson>> signInPeople() async* {
+    const key = 'sign_in_people';
+    try {
+      final kept = await _storeRef.read(key);
+      if (kept != null) yield SignInPerson.list(jsonDecode(kept));
+    } catch (_) {/* only a shortcut */}
+    try {
+      final res = await _http.post(config.supabase.replace(path: '/rest/v1/rpc/nohut_sign_in_people'),
+        headers: {'apikey': config.publishableKey, 'Content-Type': 'application/json'},
+        body: jsonEncode({'p_client': client})).timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return;
+      final people = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['people'];
+      final all = SignInPerson.list(people);
+      yield all;
+      await _storeRef.write(key, jsonEncode(people));
+    } catch (_) {/* type the username */}
   }
 
   Future<Json> _rpc(String fn, Json args) async {
@@ -247,11 +340,28 @@ class CloudLink {
 
   /// Same shape as the LAN bootstrap: {revision, state}.
   Future<Json> staffBootstrap() async {
-    final data = await _rpc('nohut_staff_state', {});
+    final results = await Future.wait([_rpc('nohut_staff_state', {}), liveTrendyolOrders(),
+      _posList('ordering_menu', 'products', const Duration(minutes: 1)),
+      _posList('open_accounts', 'accounts', const Duration(seconds: 8))]);
+    final data = results[0] as Json;
     if (data['status'] != 'ok') throw const FormatException('Bulut verisi alınamadı.');
     final s = data['state'] is Map ? Map<String, dynamic>.from(data['state'] as Map) : <String, dynamic>{};
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
+    }
+    s['trendyolGoOrders'] = results[1];
+    s['openAccounts'] = results[3];
+    s['openAccountsReported'] = _posReported.contains('open_accounts');
+    // Campaigns, internal products and Ek Lavaş (the cloud menu has only the
+    // catalogue; owner 2026-12-22 "kampanyalar not shown").
+    final known = {for (final p in s['localMenu'] as List) if (p is Map) p['id']}, now = DateTime.now().toUtc();
+    s['localMenu'] = bestSellersFirst([
+      for (final p in s['localMenu'] as List) if (p is Map) Map<String, dynamic>.from(p),
+      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now)) p], _bestSellers);
+    // What is in each dish: from Nohut POS, the cloud menu has names only.
+    for (final p in s['localMenu'] as List) {
+      final text = _descriptions['${p['id']}'];
+      if (p['description'] == null && text is String) p['description'] = text;
     }
     _orderSeen
       ..clear()
@@ -266,10 +376,68 @@ class CloudLink {
     return {'revision': 0, 'state': s, 'serverId': 'cloud'};
   }
 
+  static List<int> _ids(Object? v) => [if (v is List) for (final x in v) if (x is int) x];
+
+  static bool _validNow(Json p, DateTime now) {
+    final from = DateTime.tryParse('${p['startsAt']}'), to = DateTime.tryParse('${p['endsAt']}');
+    return (from == null || !now.isBefore(from.toUtc())) && (to == null || now.isBefore(to.toUtc()));
+  }
+
+  final _posLists = <String, List<Json>>{};
+  final _posReported = <String>{};
+  List<int> _bestSellers = const [];
+  Map _descriptions = const {};
+  final _posListAt = <String, DateTime>{};
+
+  /// A list Nohut POS keeps in the cloud for the phones. An older database, a
+  /// missing permission or no connection only leaves the last known rows.
+  Future<List<Json>> _posList(String kind, String field, Duration every) async {
+    final at = _posListAt[kind];
+    if (at == null || DateTime.now().difference(at) >= every) {
+      _posListAt[kind] = DateTime.now();
+      try {
+        final r = await read('nohut_owner_projection_view', {'p_kind': kind});
+        final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
+        if (kind == 'ordering_menu' && r['payload'] is Map) {
+          _bestSellers = _ids((r['payload'] as Map)['popular']);
+          if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
+        }
+        r['status'] == 'ok' ? _posReported.add(kind) : _posReported.remove(kind);
+        _posLists[kind] = [if (r['status'] == 'ok' && list is List) for (final x in list) if (x is Map) Map<String, dynamic>.from(x)];
+      } catch (_) {}
+    }
+    return _posLists[kind] ?? const [];
+  }
+
   /// Read RPCs that check a permission version (payroll, sales, performance).
   Future<Json> read(String fn, Json args) {
     final v = info?.permissionVersion ?? 0;
     return _rpc(fn, {'p_permission_version': v, ...args});
+  }
+
+  /// Varım (owner 2026-12-21): `always` = management, alerted all the time;
+  /// `on` = this person is alerted now. Null until the server answered.
+  final presence = ValueNotifier<({bool always, bool on})?>(null);
+
+  /// Reads Varım, or sets it when [on] is given.
+  Future<void> syncPresence([bool? on]) async {
+    final r = await read('nohut_staff_presence', {'p_on': on});
+    if (r['status'] != 'ok') throw const FormatException('Varım kaydedilemedi.');
+    presence.value = (always: r['always'] == true, on: r['on'] == true);
+  }
+
+  Future<String> pushKey() async {
+    final key = (await read('nohut_app_push_key', {}))['key'];
+    if (key is! String || key.isEmpty) throw const FormatException('Bildirim anahtarı alınamadı.');
+    return key;
+  }
+
+  /// Links this browser to the signed-in session (ends with Çıkış Yap).
+  Future<void> savePush(String subscription) async {
+    final s = (jsonDecode(subscription) as Map).cast<String, dynamic>();
+    final keys = s['keys'] is Map ? s['keys'] as Map : const {};
+    await read('nohut_app_push_subscribe',
+        {'p_endpoint': s['endpoint'], 'p_p256dh': keys['p256dh'], 'p_auth': keys['auth']});
   }
 
   /// Change markers only (no business data); drives the live reconciler.
@@ -279,11 +447,54 @@ class CloudLink {
     return {for (final e in (data['marks'] as Map).entries) if (e.value is String) '${e.key}': e.value as String};
   }
 
+  List<Json> _liveOrders = const [];
+  int? _liveRev;
+  DateTime? _liveAsked;
+  Future<List<Json>>? _liveCall;
+
+  /// Trendyol GO orders read by the server straight from its API, so they come
+  /// while the POS is closed. Empty when the server's copy is older than 3
+  /// minutes: then the POS's own rows are the best there is.
+  Future<List<Json>> liveTrendyolOrders() {
+    final asked = _liveAsked;
+    if (asked != null && DateTime.now().difference(asked) < const Duration(seconds: 15)) {
+      return _liveCall ?? Future.value(_liveOrders);
+    }
+    _liveAsked = DateTime.now();
+    return _liveCall = () async {
+      try {
+        final r = await read('nohut_trendyol_live_view', {'p_part': 'orders', 'p_rev': _liveRev});
+        if (r['status'] != 'ok' || r['fresh'] != true) {
+          _liveRev = null;
+          _liveOrders = const [];
+        } else {
+          _liveRev = r['rev'] is int ? r['rev'] as int : null;
+          if (r['orders'] is List) {
+            _liveOrders = [for (final o in r['orders'] as List) if (o is Map) Map<String, dynamic>.from(o)];
+          }
+        }
+      } catch (_) {
+        // Offline or an older server: never breaks the order screen.
+      }
+      return _liveOrders;
+    }();
+  }
+
+  Future<Json?> liveTrendyolReviews() async {
+    try {
+      final r = await read('nohut_trendyol_live_view', {'p_part': 'reviews'});
+      return r['status'] == 'ok' && r['reviews'] is List ? r : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Json?> ownerOverview(String? day) async {
     final results = await Future.wait([
       _rpc('nohut_owner_overview', {'p_day': day}),
       // Bu Ay + Açık Hesaplar cards; optional so an older database still works.
       _rpc('nohut_owner_overview_totals', {'p_day': day}).then<Json?>((v) => v, onError: (_) => null),
+      liveTrendyolOrders().then<Json?>((v) => {'orders': v}),
     ]);
     final data = results[0]!;
     if (data['status'] != 'ok' || data['overview'] is! Map) return null;
@@ -291,6 +502,14 @@ class CloudLink {
     final totals = results[1];
     if (totals != null && totals['status'] == 'ok' && totals['totals'] is Map) {
       overview['totals'] = Map<String, dynamic>.from(totals['totals'] as Map);
+    }
+    final live = results[2]!['orders'] as List<Json>;
+    if (live.isNotEmpty) {
+      final d = '${overview['day']}';
+      List<Json> pos(String key) => [
+        if (overview[key] is List) for (final o in overview[key] as List) if (o is Map) Map<String, dynamic>.from(o)];
+      overview['orders'] = mergeLiveOrders(pos('orders'), live, d);
+      overview['online'] = mergeLiveOrders(pos('online'), live, d, keepCancelled: true);
     }
     return overview;
   }
@@ -321,10 +540,14 @@ class CloudLink {
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
     if (action == 'create_order' || action == 'add_order_items') {
-      // Contact data stays on the POS (server rejects it); only the time goes.
+      // A phone number stays on the POS (the server rejects it).
       if (body['customer'] is Map) {
-        final time = (body['customer'] as Map)['time'];
-        body['customer'] = {if (time is String && time.isNotEmpty) 'time': time};
+        final given = body['customer'] as Map;
+        body['customer'] = {
+          for (final k in ['time', 'name'])
+            if (given[k] is String && (given[k] as String).trim().isNotEmpty) k: (given[k] as String).trim(),
+          if (given['accountOrderId'] is int) 'accountOrderId': given['accountOrderId'],
+        };
       }
     }
     if (_orderActions.contains(action) && body['orderId'] is int) {
@@ -361,8 +584,8 @@ class CloudLink {
 
   /// Waits up to ~20 s for the POS to answer a queued command.
   /// Returns ('confirmed'|'rejected'|'pending', message).
-  Future<(String, String?)> waitCommand(String id) async {
-    for (var attempt = 0; attempt < 10; attempt++) {
+  Future<(String, String?)> waitCommand(String id, {int attempts = 10}) async {
+    for (var attempt = 0; attempt < attempts; attempt++) {
       CloudCommandResult? result;
       try { result = await _commands.status(id); } catch (_) {}
       if (result?.state == CloudCommandState.confirmed) return ('confirmed', null);
@@ -371,7 +594,7 @@ class CloudLink {
         return ('rejected', why is String && why.isNotEmpty ? why : null);
       }
       if (result?.state == CloudCommandState.reconciliationRequired) break;
-      if (attempt < 9) await Future<void>.delayed(pollEvery);
+      if (attempt < attempts - 1) await Future<void>.delayed(pollEvery);
     }
     return ('pending', null);
   }

@@ -124,6 +124,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: StaffHome(controller: c, onUnpair: () {})));
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Siparişler')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('#TG-1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('#TG-1'));
     await tester.pumpAndSettle();
     expect(find.text('2 × Falafel'), findsOneWidget);
@@ -143,6 +145,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.platform.last['action'], 'ready');
     // Fiş Yazdır on a local order.
+    await tester.ensureVisible(find.byKey(const ValueKey('board-order-9')).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('print-order')));
@@ -151,12 +155,66 @@ void main() {
     expect(api.actions.single['orderId'], 9);
     expect(api.actions.single['expectedRevision'], isNotNull,
         reason: 'the laptop rejects an action without the revision the phone saw');
+    await tester.ensureVisible(find.byKey(const ValueKey('board-order-9')).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('board-order-9')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deliver-order')));
     await tester.pumpAndSettle();
     expect(api.actions.last['action'], 'status');
     expect(api.actions.last['expectedRevision'], isNotNull);
+  });
+
+  testWidgets('Personel takes a cash payment with change and closes the table (owner 2026-12-21)', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final api = _RecordingApi();
+    final c = PersonelController(api, StaffNotifications());
+    api.next = {
+      'employees': [{'id': 1, 'name': 'Test Personel', 'active': true}],
+      'localMenu': <dynamic>[],
+      'orders': [{'id': 18, 'source': 'Masa', 'table': 3, 'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'totalCents': 60000, 'paidCents': 0, 'dueCents': 60000,
+        'lines': [{'qty': 2, 'name': '2’li Menü', 'price': 300}]}],
+    };
+    c.state = api.next;
+    c.online = true;
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: StaffHome(controller: c, onUnpair: () {})));
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Siparişler')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('board-order-18')).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Ödeme Al · 600,00 ₺'), findsOneWidget);
+    expect(find.byKey(const ValueKey('close-order')), findsNothing, reason: 'unpaid table cannot be closed');
+    await tester.tap(find.byKey(const ValueKey('pay-order')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('pay-received')), '1000');
+    await tester.pumpAndSettle();
+    expect(find.text('Para üstü: 400,00 ₺'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pay-confirm')));
+    await tester.pumpAndSettle();
+    final pay = api.actions.single;
+    expect(pay['action'], 'pay');
+    expect(pay['amountCents'], 60000);
+    expect(pay['method'], 'Nakit');
+    expect(pay['receivedCents'], 100000);
+    expect(pay['confirmed'], true);
+    // Paid in full: Hesabı Kapat appears and sends close.
+    (api.next['orders'] as List)[0]..['paidCents'] = 60000..['dueCents'] = 0;
+    await c.refreshAfterWrite();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('board-order-18')).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pay-order')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('close-order')));
+    await tester.pumpAndSettle();
+    expect(api.actions.last['action'], 'close');
+    expect(api.actions.last['orderId'], 18);
   });
 }
 

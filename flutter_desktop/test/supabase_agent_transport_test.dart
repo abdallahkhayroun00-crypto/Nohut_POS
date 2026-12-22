@@ -60,6 +60,23 @@ void main() {
     await expectLater(transport.ingest(tx), throwsA(isA<AgentTransportException>()));
   });
 
+  test('staff profiles are read; anything else is refused', () async {
+    reply = {'status': 'ok', 'profiles': [{'employeeId': 3, 'iban': 'TR00'}]};
+    expect(await transport.staffProfiles(), hasLength(1));
+    expect(requests.single['path'], endsWith('nohut_agent_staff_profiles'));
+    reply = {'status': 'ok'};
+    await expectLater(transport.staffProfiles(), throwsA(isA<AgentTransportException>()));
+  });
+
+  test('every owner projection the reporter sends passes the real transport', () async {
+    reply = {'status': 'ok'};
+    for (final kind in ['market_prices', 'google_profile', 'platform_reviews']) {
+      await transport.reportOwnerProjection(kind, {'items': []});
+      expect((requests.last['body'] as Map)['p_kind'], kind);
+    }
+    await expectLater(transport.reportOwnerProjection('orders', {}), throwsArgumentError);
+  });
+
   test('claims carry generations, authority and conservative lease deadlines', () async {
     final envelope = {'request_id': 'synthetic-request', 'restaurant_id': restaurant,
       'authority_epoch': epoch, 'schema_version': 1};

@@ -1,0 +1,713 @@
+/// Avans ve alacak (owner 2026-12-22): what the shop owes a person (date, how
+/// much, what, where) and "Parayı aldım" for salary and advances. The
+/// person's "aldım" and the Yönetici's "Ödendi" are two ways to the same
+/// record, so one payment is never counted twice. Every row can be corrected,
+/// also after "Geri Al" by mistake; the day of the row decides the order.
+library;
+
+import 'package:flutter/material.dart';
+
+import 'cloud_link.dart';
+import 'owner_payroll.dart' show parseTl;
+import 'pos_api.dart' show money, rows;
+import 'style.dart';
+import 'work_page.dart' show WorkFormat;
+
+int _i(Object? v) => v is num ? v.toInt() : 0;
+
+String methodText(Object? m) => m == 'Havale/EFT' ? 'IBAN / Havale' : '${m ?? ''}';
+
+String _plain(int cents) {
+  final k = cents % 100;
+  return '${cents ~/ 100}${k == 0 ? '' : ',${k.toString().padLeft(2, '0')}'}';
+}
+
+String kindText(Object? kind) => kind == 'Ödeme' || kind == null ? 'Maaş' : '$kind';
+
+/// "Aldım" rows that count although Nohut POS has not saved them yet.
+bool _waits(Json p) => p['void'] != true && const {'pending', 'processing', 'confirmed'}.contains(p['state']);
+
+/// Payments with the waiting corrections already applied, newest day first.
+List<Json> receivedNow(Object? payments, Object? received) {
+  final replaced = {for (final p in rows(received)) if (const {'pending', 'processing', 'confirmed'}.contains(p['state'])) p['replaces']};
+  return [
+    for (final p in rows(received)) if (_waits(p)) {...p, 'waiting': true},
+    for (final p in rows(payments)) if (p['requestId'] == null || !replaced.contains(p['requestId'])) p,
+  ]..sort((a, b) => '${b['paidOn']}'.compareTo('${a['paidOn']}'));
+}
+
+/// Advances received in the month of [today]: total and the last day.
+({int cents, String? last}) advancesOf(List<Json> payments, String today) {
+  final list = [for (final p in payments) if (p['kind'] == 'Avans' && today.length >= 7 && '${p['paidOn']}'.startsWith(today.substring(0, 7))) p];
+  return (cents: list.fold(0, (n, p) => n + _i(p['amountCents'])), last: list.isEmpty ? null : '${list.first['paidOn']}');
+}
+
+Future<Json> loadMoney(CloudLink link) async {
+  final r = await link.read('nohut_staff_money_view', const {});
+  if (r['status'] != 'ok') throw const FormatException('Avans ve alacak bilgisi alınamadı.');
+  return r;
+}
+
+/// The dashboard card of Personel and Yönetici.
+class MoneyCard extends StatefulWidget {
+  const MoneyCard({super.key, required this.link, this.team = false});
+  final CloudLink link;
+  /// True on the Yönetici dashboard: what waits for a decision.
+  final bool team;
+  @override
+  State<MoneyCard> createState() => _MoneyCardState();
+}
+
+class _MoneyCardState extends State<MoneyCard> {
+  Json? data;
+  bool failed = false;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final r = await loadMoney(widget.link);
+      if (mounted) setState(() { data = r; failed = false; });
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
+  Future<void> _open() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MoneyPage(link: widget.link, team: widget.team)));
+    if (mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut, d = data, team = widget.team;
+    final open = rows(d?[team ? 'team' : 'claims']).where((c) => c['state'] == 'open').toList();
+    final owed = open.fold<int>(0, (n, c) => n + _i(c['amountCents']));
+    final got = receivedNow(d?[team ? 'teamPayments' : 'payments'], d?[team ? 'teamReceived' : 'received']);
+    final advance = advancesOf(got, '${d?['today'] ?? ''}');
+    Widget cell(String label, int cents, String note, String key) => Expanded(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(d == null ? '—' : money(cents), key: ValueKey(key),
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: cents > 0 ? nc.heading : nc.ink))),
+        Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: nc.muted, fontSize: 12)),
+      ]));
+    // Owner 2026-12-22: Yönetici reads who, what, where, when and how much here.
+    Widget detail(String title, String text, int cents, Key key) => Padding(key: key, padding: const EdgeInsets.only(top: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+          Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: nc.muted, fontSize: 12.5)),
+        ])),
+        const SizedBox(width: 10),
+        Text(money(cents), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+      ]));
+    final recent = [for (final p in got) if (p['kind'] == 'Avans') p].take(3);
+    return Card(
+      key: const ValueKey('home-money'),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.swap_horiz_rounded, color: nc.heading),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Avans ve alacak', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5))),
+            if (open.isNotEmpty) NohutPill('${open.length} bekliyor', tone: NohutTone.warning),
+            Icon(Icons.chevron_right, color: nc.muted),
+          ]),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            cell(team ? 'Personele borç' : 'Dükkandan alacağım', owed, open.isEmpty ? 'bekleyen yok' : '${open.length} kayıt', 'money-owed'),
+            const SizedBox(width: 12),
+            cell(team ? 'Verilen avans' : 'Aldığım avans', advance.cents,
+                advance.last == null ? 'bu ay yok' : 'bu ay · son ${WorkFormat.day(advance.last!)}', 'money-advance'),
+          ]),
+          if (team && (open.isNotEmpty || recent.isNotEmpty)) ...[
+            const SizedBox(height: 10),
+            Divider(height: 1, color: nc.outline),
+            for (final c in open.take(4)) detail('${c['name']} · ${c['what']}',
+                [WorkFormat.day('${c['date']}'), if ('${c['place'] ?? ''}'.isNotEmpty) '${c['place']}',
+                  c['kind'] == 'avans' ? 'avans istiyor' : 'ödenmedi'].join(' · '),
+                _i(c['amountCents']), ValueKey('money-open-${c['id']}')),
+            if (open.length > 4) Padding(padding: const EdgeInsets.only(top: 8),
+                child: Text('+${open.length - 4} kayıt daha', style: TextStyle(color: nc.muted, fontSize: 12.5))),
+            for (final p in recent) detail('${p['name'] ?? 'Personel'} · Avans',
+                [WorkFormat.day('${p['paidOn']}'), methodText(p['method']), if (p['waiting'] == true) 'POS bekleniyor'].join(' · '),
+                _i(p['amountCents']), ValueKey('money-advance-${p['requestId'] ?? '${p['employeeId']}-${p['paidOn']}-${p['amountCents']}'}')),
+          ],
+          if (failed && d == null) Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text('Şu an alınamadı. Dokunup tekrar deneyin.', style: TextStyle(color: nc.muted, fontSize: 12.5))),
+        ]))),
+    );
+  }
+}
+
+class MoneyPage extends StatefulWidget {
+  const MoneyPage({super.key, required this.link, this.team = false});
+  final CloudLink link;
+  final bool team;
+  @override
+  State<MoneyPage> createState() => _MoneyPageState();
+}
+
+class _MoneyPageState extends State<MoneyPage> {
+  Json? data;
+  String? error;
+  bool busy = false;
+  late bool team = widget.team;
+  /// A refused command keeps its answer; the next try needs a new id.
+  final _retry = <String, String>{};
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  String get today => '${data?['today'] ?? ''}';
+
+  Future<void> _load() async {
+    setState(() { busy = true; error = null; });
+    try {
+      final r = await loadMoney(widget.link);
+      if (mounted) setState(() => data = r);
+    } catch (e) {
+      if (mounted) setState(() => error = e is FormatException ? e.message : 'Bağlantı kurulamadı.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _run(Future<String?> Function() work) async {
+    if (busy) return;
+    setState(() => busy = true);
+    String? text;
+    try {
+      text = await work();
+    } catch (e) {
+      text = e is FormatException ? e.message : 'Bağlantı koptu. Listeyi kontrol edip tekrar deneyin.';
+    }
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (text != null) _say(text);
+    await _load();
+  }
+
+  Future<void> _claim() async {
+    final v = await _sheet(_ClaimSheet(today: today));
+    if (v == null || !mounted) return;
+    final id = widget.link.requestIdFor('claim:${DateTime.now().microsecondsSinceEpoch}');
+    await _run(() async {
+      final r = await widget.link.read('nohut_staff_claim_save', {'p_id': id, 'p_kind': 'masraf', 'p_day': v['day'],
+        'p_amount': v['amount'], 'p_what': v['what'], 'p_place': v['place']});
+      return switch (r['status']) {
+        'ok' => 'Kaydedildi; Yönetici’ye gönderildi ✓',
+        'not_linked' => 'Hesabınız bir personel kaydına bağlı değil. Yönetici’ye söyleyin.',
+        'too_many' => 'Çok fazla bekleyen kayıt var. Önce eskiler sonuçlansın.',
+        _ => 'Kaydedilemedi. Bilgileri kontrol edin.',
+      };
+    });
+  }
+
+  Future<Json?> _sheet(Widget sheet) =>
+      showModalBottomSheet<Json>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => sheet);
+
+  bool get canEdit => data?['canEdit'] == true;
+
+  /// Who may correct this row; the database checks the same.
+  bool _editable(Json c, bool boss) => canEdit && (c['state'] != 'paid' || (c['kind'] != 'avans' && (boss || c['byPerson'] == true)));
+
+  /// Every field of a row, also of one that was taken back or marked paid.
+  Future<void> _edit(Json c) async {
+    final v = await _sheet(_ClaimSheet(today: today, row: c));
+    if (v == null || !mounted) return;
+    await _run(() => _change(c, v));
+  }
+
+  Future<String?> _change(Json c, Json v) async {
+    final r = await widget.link.read('nohut_staff_claim_edit', {'p_id': c['id'], 'p_day': v['day'], 'p_amount': v['amount'],
+      'p_what': v['what'], 'p_place': v['place'], if (v['open'] == true) 'p_state': 'open'});
+    return switch (r['status']) {
+      'ok' => v['open'] == true ? 'Kayıt tekrar bekliyor ✓' : 'Kayıt düzeltildi ✓',
+      'already_decided' => 'Bu kaydı Yönetici sonuçlandırdı. Düzeltmek için Yönetici’ye söyleyin.',
+      'too_many' => 'Çok fazla bekleyen kayıt var. Önce eskiler sonuçlansın.',
+      _ => 'Kayıt bulunamadı.',
+    };
+  }
+
+  /// "Geri getir": the same row, open again.
+  Future<void> _reopen(Json c) => _run(() => _change(c, {'day': c['date'], 'amount': c['amountCents'],
+      'what': c['what'], 'place': c['place'], 'open': true}));
+
+  Future<String?> _decide(Json c, String state, String? method) async {
+    final r = await widget.link.read('nohut_staff_claim_decide', {'p_id': c['id'], 'p_state': state, 'p_method': method,
+      if (state == 'paid' && canEdit) 'p_amount': c['amountCents']});
+    return switch (r['status']) {
+      'ok' => switch (state) { 'paid' => 'Ödendi olarak kaydedildi ✓', 'cancelled' => 'Kayıt geri alındı. “Geri getir” ile tekrar açabilirsiniz.', _ => 'Reddedildi.' },
+      'already_decided' => 'Bu kayıt zaten sonuçlanmış.',
+      'changed' => 'Tutar az önce değişti. Yeni tutarı kontrol edip tekrar dokunun.',
+      _ => 'Kayıt bulunamadı.',
+    };
+  }
+
+  /// Sends one money command at most once for [claim], whoever presses.
+  Future<(String, String?)> _once(String claim, String action, Json payload) async {
+    var id = _retry[claim] ?? claim;
+    var (state, why) = await widget.link.waitCommand(id, attempts: 1);
+    if (state == 'rejected') {
+      id = _retry[claim] = widget.link.requestIdFor('retry:$claim:${DateTime.now().microsecondsSinceEpoch}');
+      state = 'pending';
+    }
+    if (state != 'confirmed') {
+      await widget.link.enqueue(action, {...payload, 'requestId': id});
+      (state, why) = await widget.link.waitCommand(id, attempts: 5);
+    }
+    return (state, why);
+  }
+
+  /// "Aldım" by the person: an advance also goes to Maaş, an expense does not.
+  Future<void> _received(Json c) async {
+    final method = await _askMethod('Parayı nasıl aldınız?', money(_i(c['amountCents'])));
+    if (method == null || !mounted) return;
+    await _run(() async {
+      if (c['kind'] == 'avans') {
+        final (state, why) = await _once('${c['id']}', 'pay_received', {
+          'weekStart': WorkFormat.mondayOf(today), 'paidOn': today, 'method': method, 'kind': 'Avans', 'amountCents': c['amountCents']});
+        if (state == 'rejected') return 'Kaydedilmedi: ${why ?? 'işlem reddedildi.'}';
+      }
+      return _decide(c, 'paid', method);
+    });
+  }
+
+  /// "Ödendi" by the Yönetici.
+  Future<void> _pay(Json c) async {
+    final method = await _askMethod('${c['name']} · nasıl ödediniz?', money(_i(c['amountCents'])));
+    if (method == null || !mounted) return;
+    await _run(() async {
+      if (c['kind'] == 'avans') {
+        final week = WorkFormat.mondayOf(today), cents = _i(c['amountCents']);
+        final r = await widget.link.read('nohut_payroll_week', {'p_week_start': week});
+        final row = rows(r['rows'])
+            .where((x) => x['employeeId'] == c['employeeId']).firstOrNull;
+        final (state, why) = await _once('${c['id']}', 'payroll_payment', {
+          'employeeId': c['employeeId'], 'weekStart': week, 'paidOn': today, 'method': method, 'kind': 'Avans',
+          'cashCents': method == 'Nakit' ? cents : 0, 'bankCents': method == 'Nakit' ? 0 : cents,
+          'expectedPaidCents': _i(row?['paidCents'])});
+        if (state == 'rejected') return 'Kaydedilmedi: ${why ?? 'işlem reddedildi.'}';
+        if (state != 'confirmed') return 'Nohut POS’a gönderildi. POS açılınca yazılır; sonra burada tekrar “Ödendi”ye dokunun.';
+      }
+      return _decide(c, 'paid', method);
+    });
+  }
+
+  /// "Aldım" for salary or an advance; [old] corrects an earlier one.
+  Future<void> _gotPaid(String kind, [Json? old]) async {
+    final v = await _sheet(_ReceivedSheet(link: widget.link, today: today, kind: kind, old: old));
+    if (v == null || !mounted) return;
+    final delete = v.remove('delete') == true;
+    if (delete) {
+      final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Kayıt silinsin mi?'),
+        content: Text('${kindText(old!['kind'])} · ${WorkFormat.day('${old['paidOn']}')} · ${money(_i(old['amountCents']))}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(key: const ValueKey('received-delete-yes'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil')),
+        ]));
+      if (yes != true || !mounted) return;
+    }
+    final id = widget.link.requestIdFor('received:${DateTime.now().microsecondsSinceEpoch}');
+    await _run(() async {
+      Object? replaces;
+      if (old != null) replaces = old['state'] == null ? old['requestId'] : old['replaces'];
+      if (old != null && old['state'] == 'pending') {
+        final r = await widget.link.read('nohut_staff_received_cancel', {'p_request_id': old['requestId']});
+        // Nohut POS took it in the meantime: correct the saved payment.
+        if (r['status'] != 'ok') {
+          if (data?['canReplace'] != true) throw const FormatException('Nohut POS bu kaydı az önce aldı. Düzeltmeyi POS’ta Personel › Maaşlar’dan yapın.');
+          replaces = old['requestId'];
+        }
+        if (delete && replaces == null) return 'Kayıt silindi ✓';
+      }
+      await widget.link.enqueue('pay_received', {
+        if (delete) ...{for (final k in const ['weekStart', 'paidOn', 'method', 'kind', 'amountCents']) k: old![k], 'void': true} else ...v,
+        'replaces': ?replaces, 'requestId': id});
+      final (state, why) = await widget.link.waitCommand(id, attempts: 5);
+      return switch (state) {
+        'confirmed' => delete ? 'Kayıt silindi ✓' : 'Kaydedildi ✓ Maaşınıza işlendi.',
+        'rejected' => 'Kaydedilmedi: ${why ?? 'işlem reddedildi.'}',
+        _ => delete ? 'Alındı. Nohut POS açılınca silinir.' : 'Kaydınız alındı. Nohut POS açılınca maaşınıza işlenir.',
+      };
+    });
+  }
+
+  Future<String?> _askMethod(String title, String amount) => showModalBottomSheet<String>(
+    context: context, showDragHandle: true,
+    builder: (ctx) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: Theme.of(ctx).textTheme.titleLarge),
+        Text(amount, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: ctx.nohut.heading)),
+        const SizedBox(height: 14),
+        FilledButton.icon(key: const ValueKey('method-cash'), onPressed: () => Navigator.pop(ctx, 'Nakit'),
+            icon: const Icon(Icons.payments_outlined), label: const Text('Nakit')),
+        const SizedBox(height: 8),
+        FilledButton.tonalIcon(key: const ValueKey('method-iban'), onPressed: () => Navigator.pop(ctx, 'Havale/EFT'),
+            icon: const Icon(Icons.account_balance_outlined), label: const Text('IBAN / Havale')),
+      ]))));
+
+  Widget _claimCard(Json c, {required bool boss}) {
+    final nc = context.nohut;
+    final open = c['state'] == 'open', id = '${c['id']}', edit = _editable(c, boss) && !busy;
+    final advance = c['kind'] == 'avans', place = '${c['place'] ?? ''}';
+    final (label, tone) = switch (c['state']) {
+      'open' => ('Bekliyor', NohutTone.warning),
+      'paid' => ('Ödendi · ${methodText(c['method'])}', NohutTone.success),
+      'rejected' => ('Reddedildi', NohutTone.danger),
+      _ => ('Geri alındı', NohutTone.neutral),
+    };
+    return Card(key: ValueKey('claim-$id'), clipBehavior: Clip.antiAlias, child: InkWell(
+      key: ValueKey('claim-edit-$id'), onTap: edit ? () => _edit(c) : null,
+      child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(boss ? '${c['name']}' : advance ? 'Avans' : '${c['what']}',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+            const SizedBox(height: 2),
+            Text([if (boss) advance ? 'Avans istiyor' : '${c['what']}', if (place.isNotEmpty) place].join(' · '),
+                style: TextStyle(color: boss ? nc.ink : nc.muted, fontSize: 13.5)),
+          ])),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(money(_i(c['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            if (edit) Padding(padding: const EdgeInsets.only(top: 4), child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.edit_outlined, size: 15, color: nc.heading), const SizedBox(width: 4),
+              Text('Düzenle', style: TextStyle(color: nc.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ])),
+          ]),
+        ]),
+        const SizedBox(height: 10),
+        if (!open) Row(children: [
+          NohutPill(label, tone: tone), const Spacer(),
+          if (edit) TextButton.icon(key: ValueKey('claim-reopen-$id'), onPressed: () => _reopen(c),
+              icon: const Icon(Icons.undo, size: 18), label: Text(c['state'] == 'paid' ? 'Ödenmedi yap' : 'Geri getir')),
+        ])
+        else Row(children: [
+          Expanded(child: OutlinedButton(
+            key: ValueKey(boss ? 'claim-reject-$id' : 'claim-cancel-$id'),
+            onPressed: busy ? null : () => _run(() => _decide(c, boss ? 'rejected' : 'cancelled', null)),
+            child: Text(boss ? 'Reddet' : 'Geri Al'))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(
+            key: ValueKey(boss ? 'claim-pay-$id' : 'claim-got-$id'),
+            onPressed: busy ? null : () => boss ? _pay(c) : _received(c),
+            child: Text(boss ? 'Ödendi' : 'Aldım'))),
+        ]),
+      ]))));
+  }
+
+  Widget _moneyRow(Json p, {bool boss = false}) {
+    final nc = context.nohut, state = p['state'];
+    final wait = switch (state) {
+      null => null, 'rejected' => 'Kaydedilmedi: ${p['message'] ?? 'işlem reddedildi'}', 'conflict' => 'Kaydedilmedi: ${p['message'] ?? 'yenileyin'}',
+      'expired' => 'Süresi doldu, tekrar girin',
+      'confirmed' => p['void'] == true ? 'Silindi' : 'Kaydedildi', _ => p['void'] == true ? 'Silinecek · Nohut POS bekleniyor' : 'Nohut POS bekleniyor'};
+    final edit = !boss && !busy && canEdit && p['void'] != true && p['requestId'] != null && state != 'processing' && state != 'confirmed';
+    return Card(child: ListTile(
+      key: p['requestId'] == null ? null : ValueKey('received-${p['requestId']}'),
+      onTap: edit ? () => _gotPaid('${p['kind'] ?? 'Ödeme'}', p) : null,
+      leading: Icon(p['method'] == 'Nakit' ? Icons.payments_outlined : Icons.account_balance_outlined, color: nc.heading),
+      title: Text([if (boss) '${p['name'] ?? 'Personel'}', kindText(p['kind']), methodText(p['method'])].join(' · '),
+          style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text([if ('${p['weekStart'] ?? ''}'.length == 10)
+          '${WorkFormat.day('${p['weekStart']}')} – ${WorkFormat.day(WorkFormat.addDays('${p['weekStart']}', 6))} haftası',
+        ?wait].join('\n')),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(money(_i(p['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        if (edit) Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.heading)),
+      ]),
+    ));
+  }
+
+  String _dayTitle(String day) => day == today ? 'Bugün · ${WorkFormat.day(day)}'
+      : day == WorkFormat.addDays(today, -1) ? 'Dün · ${WorkFormat.day(day)}' : WorkFormat.day(day);
+
+  /// Rows under the day they belong to, newest day first.
+  List<Widget> _byDay(List<Json> list, String field, Widget Function(Json) row) {
+    final out = <Widget>[];
+    String? last;
+    for (final x in [...list]..sort((a, b) => '${b[field]}'.compareTo('${a[field]}'))) {
+      final day = '${x[field]}';
+      if (day != last) out.add(Padding(padding: const EdgeInsets.fromLTRB(4, 10, 4, 4), child: Text(_dayTitle(day),
+          key: ValueKey('day-$field-$day'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: context.nohut.heading))));
+      last = day;
+      out.add(row(x));
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data, nc = context.nohut;
+    final claims = rows(d?['claims']), all = rows(d?['team']);
+    final gone = [for (final c in claims) if (c['state'] == 'cancelled') c], mine = [for (final c in claims) if (c['state'] != 'cancelled') c];
+    final got = receivedNow(d?['payments'], d?['received']), advances = [for (final p in got) if (p['kind'] == 'Avans') p];
+    final failed = [for (final p in rows(d?['received'])) if (!_waits(p) || p['void'] == true) p];
+    final teamGot = receivedNow(d?['teamPayments'], d?['teamReceived']);
+    final linked = d?['linked'] == true;
+    Widget empty(String text) => Card(child: NohutEmpty(icon: Icons.swap_horiz_rounded, message: text));
+    Widget action(String key, IconData icon, String title, String text, VoidCallback onTap) => Card(child: ListTile(
+      key: ValueKey(key), leading: Icon(icon, color: nc.heading),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(text), trailing: const Icon(Icons.chevron_right), onTap: busy ? null : onTap));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Avans ve alacak')),
+      body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+        if (busy) const LinearProgressIndicator(),
+        if (d?['manage'] == true && linked) Padding(padding: const EdgeInsets.only(bottom: 10), child: SegmentedButton<bool>(
+          key: const ValueKey('money-side'), showSelectedIcon: false,
+          segments: const [ButtonSegment(value: true, label: Text('Ekip')), ButtonSegment(value: false, label: Text('Benim'))],
+          selected: {team}, onSelectionChanged: (s) => setState(() => team = s.first))),
+        if (error != null && d == null)
+          Card(child: NohutEmpty(icon: Icons.cloud_off_outlined, message: error!, action: 'Tekrar dene', onAction: _load))
+        else if (d != null && team) ...[
+          if (all.isEmpty) empty('Bekleyen alacak yok.'),
+          ..._byDay(all, 'date', (c) => _claimCard(c, boss: true)),
+          if (teamGot.isNotEmpty) ...[
+            const NohutSection('Ödenen maaş ve avanslar'),
+            ..._byDay(teamGot, 'paidOn', (p) => _moneyRow(p, boss: true)),
+          ],
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+            '“Ödendi” para göndermez, yalnız kaydeder. Avans maaştan düşülür. Dükkan için yapılan harcama Finans’a '
+            'kendiliğinden eklenmez; gerekirse Finans › Gider’den girin.',
+            style: TextStyle(color: nc.muted, fontSize: 12.5, height: 1.35))),
+        ] else if (d != null && !linked) empty('Hesabınız bir personel kaydına bağlı değil. Yönetici’ye söyleyin.')
+        else if (d != null) ...[
+          action('money-expense', Icons.shopping_basket_outlined, 'Dükkan için ödedim', 'Tarih, tutar, ne ve nereden', _claim),
+          action('money-got-advance', Icons.payments_outlined, 'Avans aldım', 'Aldığınız avansı yazın', () => _gotPaid('Avans')),
+          action('money-got', Icons.check_circle_outline, 'Maaşımı aldım', 'Tutar ve nasıl aldığınız', () => _gotPaid('Ödeme')),
+          const NohutSection('Dükkandan alacağım'),
+          if (mine.isEmpty) empty('Henüz kayıt yok.'),
+          ..._byDay(mine, 'date', (c) => _claimCard(c, boss: false)),
+          const NohutSection('Aldığım avanslar'),
+          if (advances.isEmpty) empty('Avans kaydı yok.'),
+          ..._byDay(advances, 'paidOn', _moneyRow),
+          const NohutSection('Aldığım maaşlar'),
+          if (got.length == advances.length) empty('Kayıtlı maaş ödemesi yok.'),
+          ..._byDay([for (final p in got) if (p['kind'] != 'Avans') p], 'paidOn', _moneyRow),
+          if (failed.isNotEmpty) const NohutSection('Kaydedilmeyenler ve silinenler'),
+          for (final p in failed) _moneyRow(p),
+          if (gone.isNotEmpty) ...[
+            const NohutSection('Geri alınanlar'),
+            ..._byDay(gone, 'date', (c) => _claimCard(c, boss: false)),
+          ],
+        ],
+      ])),
+    );
+  }
+}
+
+/// Where the shop buys (owner 2026-12-22); "Diğer" opens a text field.
+const shopPlaces = ['A101', 'Hakmar', 'Bim', 'Şok', 'Şakarlar', 'Ekmek'];
+
+class _ClaimSheet extends StatefulWidget {
+  const _ClaimSheet({required this.today, this.row});
+  final String today;
+  /// The row to correct; null adds one.
+  final Json? row;
+  @override
+  State<_ClaimSheet> createState() => _ClaimSheetState();
+}
+
+class _ClaimSheetState extends State<_ClaimSheet> {
+  Json? get row => widget.row;
+  late final _was = '${row?['place'] ?? ''}'.trim();
+  late final _known = shopPlaces.where((p) => p.toLowerCase() == _was.toLowerCase()).firstOrNull;
+  late final amount = TextEditingController(text: row == null ? '' : _plain(_i(row!['amountCents'])));
+  late final what = TextEditingController(text: '${row?['what'] ?? ''}');
+  late final place = TextEditingController(text: _known == null ? _was : '');
+  late String day = '${row?['date'] ?? widget.today}';
+  late String? shop = _known ?? (_was.isEmpty ? null : 'Diğer');
+  String? error;
+
+  @override
+  void dispose() { amount.dispose(); what.dispose(); place.dispose(); super.dispose(); }
+
+  void _save() {
+    final cents = parseTl(amount.text), text = what.text.trim(), other = place.text.trim();
+    if (cents == null || cents <= 0 || cents > 10000000) return setState(() => error = 'Tutarı girin (ör. 250,50).');
+    if (text.isEmpty) return setState(() => error = 'Ne aldığınızı yazın.');
+    if (shop == 'Diğer' && other.isEmpty) return setState(() => error = 'Nereden aldığınızı yazın.');
+    final state = row?['state'];
+    Navigator.pop(context, <String, dynamic>{'day': day, 'amount': cents, 'what': text, 'place': shop == 'Diğer' ? other : shop,
+      // A corrected row that was taken back or refused waits again.
+      if (state == 'cancelled' || state == 'rejected') 'open': true});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = row?['state'], again = state == 'cancelled' || state == 'rejected';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(row == null ? 'Dükkan için ödedim' : 'Kaydı düzelt', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        TextField(key: const ValueKey('claim-amount'), controller: amount, autofocus: row == null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Tutar', suffixText: '₺')),
+        const SizedBox(height: 12),
+        _DayPicker(label: 'Hangi gün?', day: day, today: widget.today, onPick: (d) => setState(() => day = d)),
+        const SizedBox(height: 12),
+        TextField(key: const ValueKey('claim-what'), controller: what, maxLength: 200,
+            decoration: const InputDecoration(labelText: 'Ne aldınız?', counterText: '')),
+        const SizedBox(height: 12),
+        Text('Nereden?', style: TextStyle(color: context.nohut.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final p in [...shopPlaces, 'Diğer']) ChoiceChip(key: ValueKey('claim-shop-$p'), label: Text(p), selected: shop == p,
+              onSelected: (on) => setState(() => shop = on ? p : null)),
+        ]),
+        if (shop == 'Diğer') Padding(padding: const EdgeInsets.only(top: 10), child: TextField(key: const ValueKey('claim-place'), controller: place,
+            maxLength: 120, decoration: const InputDecoration(labelText: 'Yerin adı', counterText: ''))),
+        if (error != null) Padding(padding: const EdgeInsets.only(top: 10),
+            child: Text(error!, style: TextStyle(color: context.nohut.danger, fontWeight: FontWeight.w600))),
+        const SizedBox(height: 14),
+        FilledButton(key: const ValueKey('claim-save'), onPressed: _save,
+            child: Text(row == null ? 'Gönder' : again ? 'Kaydet ve geri getir' : 'Kaydet')),
+      ])));
+  }
+}
+
+/// Bugün / Dün / Başka gün, always with the chosen date written out.
+class _DayPicker extends StatelessWidget {
+  const _DayPicker({required this.label, required this.day, required this.today, required this.onPick});
+  final String label, day, today;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final yesterday = WorkFormat.addDays(today, -1), other = day != today && day != yesterday;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text.rich(TextSpan(text: '$label  ', children: [TextSpan(text: WorkFormat.day(day),
+          style: TextStyle(color: context.nohut.heading, fontWeight: FontWeight.w800))]), key: const ValueKey('day-chosen'),
+          style: TextStyle(color: context.nohut.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        ChoiceChip(key: const ValueKey('day-today'), label: const Text('Bugün'), selected: day == today, onSelected: (_) => onPick(today)),
+        ChoiceChip(key: const ValueKey('day-yesterday'), label: const Text('Dün'), selected: day == yesterday, onSelected: (_) => onPick(yesterday)),
+        ChoiceChip(key: const ValueKey('day-other'), avatar: other ? null : const Icon(Icons.event, size: 17),
+          label: Text(other ? WorkFormat.day(day) : 'Başka gün'), selected: other, onSelected: (_) async {
+            final last = WorkFormat.parse(today), first = last.subtract(const Duration(days: 119)), now = WorkFormat.parse(day);
+            final d = await showDatePicker(context: context, initialDate: now, firstDate: now.isBefore(first) ? now : first, lastDate: last);
+            if (d != null) onPick(WorkFormat.iso(d));
+          }),
+      ]),
+    ]);
+  }
+}
+
+class _ReceivedSheet extends StatefulWidget {
+  const _ReceivedSheet({required this.link, required this.today, required this.kind, this.old});
+  final CloudLink link;
+  final String today, kind;
+  /// The earlier "aldım" to correct.
+  final Json? old;
+  @override
+  State<_ReceivedSheet> createState() => _ReceivedSheetState();
+}
+
+class _ReceivedSheetState extends State<_ReceivedSheet> {
+  Json? get old => widget.old;
+  late String week = '${old?['weekStart'] ?? WorkFormat.addDays(WorkFormat.mondayOf(widget.today), -7)}';
+  late String day = '${old?['paidOn'] ?? widget.today}';
+  late final amount = TextEditingController(text: old == null ? '' : _plain(_i(old!['amountCents'])));
+  late String kind = widget.kind;
+  late String? method = old?['method'] as String?;
+  String? error;
+  /// An advance belongs to the week of its day; no week question.
+  bool get salary => kind != 'Avans';
+  int? remaining, paid;
+  bool loading = false;
+
+  @override
+  void initState() { super.initState(); if (salary) _week(week); }
+  @override
+  void dispose() { amount.dispose(); super.dispose(); }
+
+  /// What this week still owes, so the amount is ready to accept.
+  Future<void> _week(String w) async {
+    setState(() { week = w; remaining = paid = null; loading = true; });
+    try {
+      final r = await widget.link.read('nohut_workforce_own_week', {'p_week_start': w});
+      final pay = r['week'] is Map ? (r['week'] as Map)['pay'] : null;
+      if (!mounted || week != w) return;
+      setState(() {
+        remaining = pay is Map && pay['remainingCents'] is int ? pay['remainingCents'] as int : null;
+        paid = pay is Map && pay['paidCents'] is int ? pay['paidCents'] as int : null;
+        if (salary && old == null) amount.text = (remaining ?? 0) > 0 ? _plain(remaining!) : '';
+      });
+    } catch (_) {/* the amount can still be typed */} finally {
+      if (mounted && week == w) setState(() => loading = false);
+    }
+  }
+
+  void _save() {
+    final cents = parseTl(amount.text);
+    if (cents == null || cents <= 0 || cents > 10000000) return setState(() => error = 'Tutarı girin (ör. 1.250,00).');
+    if (method == null) return setState(() => error = 'Nakit mi, IBAN mı seçin.');
+    Navigator.pop(context, <String, dynamic>{'weekStart': salary ? week : WorkFormat.mondayOf(day), 'paidOn': day, 'method': method,
+      'kind': kind, 'amountCents': cents, if (salary && old == null && paid != null) 'expectedPaidCents': paid});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    final thisWeek = WorkFormat.mondayOf(widget.today);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(old != null ? 'Kaydı düzelt' : salary ? 'Maaşımı aldım' : 'Avans aldım', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        SegmentedButton<String>(showSelectedIcon: false, segments: const [
+          ButtonSegment(value: 'Ödeme', label: Text('Maaş')), ButtonSegment(value: 'Avans', label: Text('Avans')),
+        ], selected: {kind}, onSelectionChanged: (s) { setState(() => kind = s.first); if (salary) _week(week); }),
+        const SizedBox(height: 8),
+        if (salary) Row(children: [
+          IconButton(tooltip: 'Önceki hafta', onPressed: () => _week(WorkFormat.addDays(week, -7)), icon: const Icon(Icons.chevron_left)),
+          Expanded(child: Column(children: [
+            Text('${WorkFormat.day(week)} – ${WorkFormat.day(WorkFormat.addDays(week, 6))}', textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(loading ? 'Kalan hesaplanıyor…' : remaining == null ? 'Kalan bilinmiyor' : 'Kalan ${money(remaining!)}',
+                key: const ValueKey('received-left'), style: TextStyle(color: nc.muted, fontSize: 13)),
+          ])),
+          IconButton(tooltip: 'Sonraki hafta', onPressed: week.compareTo(thisWeek) >= 0 ? null : () => _week(WorkFormat.addDays(week, 7)),
+              icon: const Icon(Icons.chevron_right)),
+        ]),
+        const SizedBox(height: 8),
+        TextField(key: const ValueKey('received-amount'), controller: amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Aldığım tutar', suffixText: '₺')),
+        const SizedBox(height: 10),
+        SegmentedButton<String>(key: const ValueKey('received-method'), emptySelectionAllowed: true, showSelectedIcon: false, segments: const [
+          ButtonSegment(value: 'Nakit', icon: Icon(Icons.payments_outlined), label: Text('Nakit')),
+          ButtonSegment(value: 'Havale/EFT', icon: Icon(Icons.account_balance_outlined), label: Text('IBAN / Havale')),
+        ], selected: {?method}, onSelectionChanged: (s) => setState(() => method = s.firstOrNull)),
+        const SizedBox(height: 10),
+        _DayPicker(label: 'Hangi gün aldınız?', day: day, today: widget.today, onPick: (d) => setState(() => day = d)),
+        const SizedBox(height: 14),
+        if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Text(error!, style: TextStyle(color: nc.danger, fontWeight: FontWeight.w600))),
+        FilledButton(key: const ValueKey('received-save'), onPressed: _save, child: Text(old == null ? 'Aldım' : 'Kaydet')),
+        if (old != null) Padding(padding: const EdgeInsets.only(top: 6), child: TextButton.icon(key: const ValueKey('received-delete'),
+            style: TextButton.styleFrom(foregroundColor: nc.danger), onPressed: () => Navigator.pop(context, <String, dynamic>{'delete': true}),
+            icon: const Icon(Icons.delete_outline), label: const Text('Kaydı sil'))),
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text('Kendiliğinden onaylanır. Yönetici de bildirim alır.',
+            textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 12.5))),
+      ])));
+  }
+}

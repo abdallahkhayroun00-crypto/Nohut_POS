@@ -12,6 +12,7 @@ import 'package:nohut_core/work_stats.dart';
 import 'brand.dart';
 import 'payroll.dart';
 import 'pos_logic.dart';
+import 'staff_profiles.dart';
 import 'workforce.dart';
 
 /// One person's Mesai as shared entries. An open Mesai counts until [now].
@@ -193,6 +194,25 @@ const _personAccents = [
   Color(0xff6B5BA8), Color(0xff4D7C6D),
 ];
 
+/// The face for a name on an order or a wage line (those keep the name, not
+/// the id): photo, else the initials; nothing when nobody is assigned.
+class StaffFace extends StatelessWidget {
+  const StaffFace(this.name, {super.key, this.size = 22, this.gap = 7});
+  final String name;
+  final double size, gap;
+  @override
+  Widget build(BuildContext context) {
+    final n = name.trim();
+    if (n.isEmpty || n == 'Atanmamış' || n == '—' || n == 'Kasa (PC)') return const SizedBox.shrink();
+    return ValueListenableBuilder(valueListenable: staffProfiles, builder: (context, all, _) {
+      final same = [for (final p in all.entries) if ('${p.value['name'] ?? ''}'.trim() == n) p.key];
+      return Padding(padding: EdgeInsets.only(right: gap),
+        // Two people with one name: initials, never the wrong face.
+        child: nohutAvatar({'id': same.length == 1 ? same.single : null, 'name': n}, size: size));
+    });
+  }
+}
+
 Widget nohutAvatar(Json e, {double size = 34}) {
   final name = '${e['name'] ?? '?'}'.trim();
   final parts = name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
@@ -201,13 +221,13 @@ Widget nohutAvatar(Json e, {double size = 34}) {
       : '${parts.first[0]}${parts.last[0]}';
   final id = e['id'] is int ? e['id'] as int : name.hashCode;
   final c = _personAccents[id.abs() % _personAccents.length];
-  return Container(
+  return StaffPhotoCircle(employeeId: e['id'], size: size, fallback: Container(
     width: size, height: size, alignment: Alignment.center,
     decoration: BoxDecoration(shape: BoxShape.circle,
       gradient: LinearGradient(colors: [c, Color.lerp(c, Colors.black, .25)!],
         begin: Alignment.topLeft, end: Alignment.bottomRight),
       border: Border.all(color: NohutBrand.gold, width: 1.5)),
     child: Text(initials.toUpperCase(), style: TextStyle(color: Colors.white,
-      fontFamily: NohutBrand.headingFont, fontSize: size * .38)));
+      fontFamily: NohutBrand.headingFont, fontSize: size * .38))));
 }
 

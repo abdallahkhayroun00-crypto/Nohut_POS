@@ -1,3 +1,5 @@
+import 'account_page.dart';
+import 'app_prefs.dart';
 import 'cloud_team_week.dart';
 import 'requests_page.dart' show RequestsPage;
 import 'cloud_notifications.dart';
@@ -11,8 +13,13 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:nohut_core/management_sections.dart';
 import 'package:nohut_core/report_period.dart';
 
+import 'menu_qr_page.dart';
+import 'money_page.dart';
+import 'orders_ledger_page.dart';
 import 'platform_page.dart';
+import 'profile_pages.dart';
 import 'expense_drafts.dart';
+import 'event_alert.dart';
 import 'home.dart';
 import 'manager_finance.dart';
 import 'owner_api.dart';
@@ -20,6 +27,7 @@ import 'menu_admin_page.dart';
 import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
+import 'duty_card.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
@@ -27,6 +35,8 @@ import 'pos_api.dart';
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
+import 'phone_alerts.dart';
+import 'open_accounts.dart';
 import 'web_sign_in.dart' show WebLogin;
 import 'work_page.dart' show WorkFormat;
 
@@ -76,8 +86,8 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
     super.dispose();
   }
   @override
-  Widget build(BuildContext context)=>MaterialApp(
-    title:'Nohut Yönetim',debugShowCheckedModeBanner:false,theme:NohutStyle.theme,darkTheme:NohutStyle.darkTheme,
+  Widget build(BuildContext context)=>NohutMaterialApp(
+    title:'Nohut Yönetim',
     home: !ready ? const Scaffold(body:Center(child:CircularProgressIndicator())) :
       api.paired ? OwnerHome(controller:controller,api:api,onUnpair:(){
         if(widget.onSignOut!=null){widget.onSignOut!();return;}
@@ -243,7 +253,7 @@ class _OwnerPairState extends State<_OwnerPair> {
                 style:TextStyle(fontWeight:FontWeight.w800,fontSize:16))),
             ]),
             Padding(padding:const EdgeInsets.only(top:6,bottom:14),child:Text(
-              'Windows POS’ta Ayarlar › Yönetim APK Eşleştir’i açın ve QR kodunu okutun. '
+              'Windows POS’ta Personel › Telefon Bağlantısı › Yönetim APK Eşleştir’i açın ve QR kodunu okutun. '
               'Bu kodu yalnızca işletme sahibi oluşturabilir.',
               style:TextStyle(color:nc.muted,fontSize:13,height:1.35))),
             if(scanning) Padding(padding:const EdgeInsets.only(bottom:10),child:SizedBox(height:280,
@@ -299,7 +309,14 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   String section='dashboard';
   String day=ReportPeriod.day(ReportPeriod.today());
-  Json? data,google,payroll,dataYesterday,dataLastWeek;
+  Json? data,google,payroll,dataYesterday,dataLastWeek,market,platformReviews;
+  bool reviewsBusy=false;
+  String? reviewsError;
+  int reviewStarFilter=0;
+  bool marketBusy=false;
+  String? marketError;
+  /// Replies queued from this phone that Nohut POS has not published yet.
+  final Set<String> pendingReplies={};
   String? payrollError;
   CloudNotificationFeed? noticeFeed;
   bool noticeLoading=false;
@@ -309,7 +326,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   OwnerApi get api=>widget.api;
   ExpenseDraftStore get finance=>api.finance!;
   /// Who is signed in: the cloud username, else the paired owner's name.
-  String get whoName=>api.sessionUser??api.ownerName??'İşletme sahibi';
+  String get whoName=>(api.cloud?.shownName??'').isNotEmpty?api.cloud!.shownName:api.sessionUser??api.ownerName??'İşletme sahibi';
   /// Platform Yönetimi: the Windows cards over the owner channel.
   late final PlatformSource platforms=OwnerPlatformSource(api.request);
   @override
@@ -410,7 +427,15 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(feed==null)return [notice('Bildirimler şu anda alınamıyor.')];
     return [
       if(feed.stale)notice('Son eşitlenen bildirimler · güncellik doğrulanmadı.'),
-      Text('${feed.unreadCount} okunmamış · Son ${feed.items.length} bildirim'),
+      Row(children:[
+        Expanded(child:Text('${feed.unreadCount} okunmamış · Son ${feed.items.length} bildirim')),
+        if(feed.items.any((e)=>!e.read))TextButton.icon(key:const ValueKey('notifications-read-all'),
+          onPressed:() async {
+            try{await api.markNotificationsRead([for(final e in feed.items)if(!e.read)e.id]);}catch(_){}
+            await loadNotifications();
+          },
+          icon:const Icon(Icons.done_all,size:18),label:const Text('Tümünü okundu say')),
+      ]),
       if(feed.items.isEmpty)notice('Bildirim yok.'),
       for(final e in feed.items)Card(child:ListTile(
         leading:Icon(e.read?Icons.notifications_none:Icons.notifications_active_outlined),
@@ -430,7 +455,16 @@ class _OwnerHomeState extends State<OwnerHome> {
     }
   }
   void openPayroll()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    builder:(_)=>OwnerPayrollPage(request:api.request))).then((_)=>loadPayroll());
+    builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))).then((_)=>loadPayroll());
+  /// The person's own IBAN, for the payment form (cloud only).
+  Future<String?> ibanOf(Object? employeeId) async {
+    final c=api.cloud;
+    if(c==null)return null;
+    try{
+      final p=rows((await loadProfiles(c))['team']).where((p)=>p['employeeId']==employeeId).firstOrNull;
+      return '${p?['iban']??''}';
+    }catch(_){return null;}
+  }
   Widget payrollPanel(){
     final nc=context.nohut;
     final people=rows(payroll?['rows']).where((r)=>r['financialStatus']!='Çalışma kaydı yok').toList();
@@ -519,13 +553,48 @@ class _OwnerHomeState extends State<OwnerHome> {
     await Future<void>.delayed(const Duration(milliseconds:250));c.dispose();
     if(!mounted||value==null||value.isEmpty)return;
     try {
-      await api.request({'operation':'ownerGoogleReply','reviewId':review['reviewId'],
+      final r=await api.request({'operation':'ownerGoogleReply','reviewId':review['reviewId'],
         'comment':value,'confirmed':true});
-      await loadGoogle();
+      if(r['queued']==true){
+        if(mounted)setState(()=>pendingReplies.add('${review['reviewId']}'));
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text(
+          'Yanıt Nohut POS’a gönderildi. Google’da yayınlanınca burada görünür.')));
+      } else {
+        await loadGoogle();
+      }
     } catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Yanıt doğrulanamadı.')));}
   }
+  Future<void> loadPlatformReviews() async {
+    if(reviewsBusy)return;
+    if(!api.cloudMode){setState(()=>platformReviews={'reviews':entries('reviews')});return;}
+    setState((){reviewsBusy=true;reviewsError=null;});
+    try {
+      final fresh=await api.request({'operation':'ownerPlatformReviews'});
+      if(mounted)setState(()=>platformReviews=fresh);
+    } catch(e){
+      if(mounted)setState(()=>reviewsError=e is FormatException?e.message:'Yorumlar alınamadı.');
+    } finally{if(mounted)setState(()=>reviewsBusy=false);}
+  }
+  Future<void> loadMarket() async {
+    if(marketBusy)return;
+    if(!api.cloudMode){setState(()=>market={'items':entries('market')});return;}
+    setState((){marketBusy=true;marketError=null;});
+    try {
+      final fresh=await api.request({'operation':'ownerMarket'});
+      if(mounted)setState(()=>market=fresh);
+    } catch(e){
+      if(mounted)setState(()=>marketError=e is FormatException?e.message:'Market fiyatları alınamadı.');
+    } finally{if(mounted)setState(()=>marketBusy=false);}
+  }
+  static String shortTime(Object? iso){
+    final t=DateTime.tryParse('${iso??''}')?.toLocal();
+    if(t==null)return '';
+    String two(int v)=>v.toString().padLeft(2,'0');
+    return '${two(t.day)}.${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
+  }
+  static int stars(Object? v)=>switch('$v'){'ONE'=>1,'TWO'=>2,'THREE'=>3,'FOUR'=>4,'FIVE'=>5,_=>int.tryParse('$v')??0};
   static const _groups=<(String,List<String>)>[
-    ('Operasyon',['dashboard','tables','online','platform','open-accounts','payments']),
+    ('Operasyon',['dashboard','tables','all-orders','online','platform','open-accounts','payments']),
     ('Müşteri',['reviews','google','qr-menu']),
     ('Yönetim',['staff','reports','finance','market-prices','settings']),
   ];
@@ -539,13 +608,22 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   final scaffoldKey=GlobalKey<ScaffoldState>();
   String sectionLabel(String id)=>switch(id){
-    'dashboard'=>'Ana Sayfa','staff'=>'Personel',
+    'dashboard'=>'Ana Sayfa','staff'=>'Personel','all-orders'=>'Tüm Siparişler',
     _=>managementSections.where((p)=>p.$1==id).map((p)=>p.$2).firstOrNull??id};
   void go(String id){
     setState(()=>section=id);
     if(id=='google'||id=='reviews')unawaited(loadGoogle());
+    if(id=='reviews')unawaited(loadPlatformReviews());
+    if(id=='market-prices')unawaited(loadMarket());
     if(id=='staff'&&payroll==null)unawaited(loadPayroll());
   }
+  void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
+    builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
+  Future<void> showAccount(OpenAccount a)=>showOpenAccount(context,a,onOrder:(_)=>openPos(),onPrint:()async{
+    final error=await widget.controller.orderAction({'requestId':requestId(),'expectedRevision':widget.controller.revision,
+      'staffId':widget.controller.api.sessionEmployeeId,'action':'printAccount','orderId':a.anyOrderId,'expectedDueCents':a.posDueCents});
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error??'${a.name} · hesap fişi yazıcıya gönderildi ✓')));
+  });
   Widget menu(bool drawer){
     final nc=context.nohut,scheme=Theme.of(context).colorScheme;
     Widget item(String id,String label,IconData icon){
@@ -576,16 +654,18 @@ class _OwnerHomeState extends State<OwnerHome> {
               style:const TextStyle(color:Color(0xffe2c47e),fontSize:13,fontWeight:FontWeight.w600)),
           ])),
         ])),
-      Expanded(child:ListView(padding:const EdgeInsets.only(bottom:12),children:[
+      Expanded(child:SingleChildScrollView(padding:const EdgeInsets.only(bottom:12),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         for(final (label,ids) in _groups)...[
           Padding(padding:const EdgeInsets.fromLTRB(24,14,24,6),child:Text(label.toUpperCase(),
             style:TextStyle(fontSize:11.5,letterSpacing:1.1,fontWeight:FontWeight.w700,color:nc.muted))),
           for(final id in ids)
             if(id=='staff')item('staff','Personel',Icons.badge_outlined)
+            else if(id=='all-orders')item(id,sectionLabel(id),Icons.receipt_long_outlined)
             else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
               item(id,sectionLabel(id),icons[managementSections.indexWhere((x)=>x.$1==id)]),
         ],
-      ])),
+      ]))),
       Padding(padding:const EdgeInsets.fromLTRB(16,4,16,14),child:Row(children:[
         Icon(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,size:16,color:offline?nc.warning:nc.success),
         const SizedBox(width:6),
@@ -663,30 +743,188 @@ class _OwnerHomeState extends State<OwnerHome> {
         ])),
       ])));
   }
-  List<Widget> googleContent()=>[
-    OutlinedButton.icon(onPressed:googleBusy?null:()=>loadGoogle(),icon:const Icon(Icons.refresh),label:const Text('Google Yenile')),
-    if(googleBusy)const LinearProgressIndicator(),
-    if(googleError!=null)notice(googleError!),
-    if(google?['connected']==false)notice('Google İşletme Profili Windows üzerinde bağlı değil.'),
-    if(google?['connected']==true)...[
-      line((google?['profile'] as Map?)?['title']?.toString()??'Google İşletme Profili',
-        'Ortalama: '+google!['averageRating'].toString()+' · Yorum: '+google!['totalReviewCount'].toString()),
-      for(final r in rows(google?['reviews']))Card(child:ListTile(
-        title:Text((r['starRating']??'').toString()),
-        subtitle:Text((r['comment']??'').toString()+'\n'+
-          ((r['reviewReply'] as Map?)?['comment']??'').toString()),
-        trailing:TextButton(onPressed:offline?null:()=>reply(r),child:const Text('Yanıtla')))),
-      if(google?['nextPageToken'] is String)
-        TextButton(onPressed:googleBusy?null:()=>loadGoogle(google!['nextPageToken'] as String),child:const Text('Sonraki yorumlar')),
-    ],
-    notice('Google bağlantı ayarları, performans, gönderiler ve medya yönetimi Windows üzerinden yapılır.'),
-  ];
+  List<Widget> googleContent(){
+    final nc=context.nohut;
+    final g=google;
+    final canReply=!offline&&(api.cloudMode ? (g?['canReply']==true) : true);
+    Widget starRow(int n,{double size=16})=>Row(mainAxisSize:MainAxisSize.min,children:[
+      for(var i=1;i<=5;i++)Icon(i<=n?Icons.star_rounded:Icons.star_outline_rounded,size:size,color:NohutStyle.gold)]);
+    final avg=g?['averageRating'];
+    return [
+      Row(children:[
+        Expanded(child:Text(g?['updatedAt']!=null?'Son güncelleme: '+shortTime(g!['updatedAt']):'',
+          style:TextStyle(color:nc.muted,fontSize:12.5))),
+        OutlinedButton.icon(key:const ValueKey('google-refresh'),onPressed:googleBusy?null:()=>loadGoogle(),
+          icon:const Icon(Icons.refresh),label:const Text('Yenile')),
+      ]),
+      if(googleBusy)const LinearProgressIndicator(),
+      if(googleError!=null)notice(googleError!),
+      if(g?['empty']==true)notice('Google verisi henüz gelmedi. Nohut POS açık ve Google bağlıyken birkaç dakika içinde burada görünür.')
+      else if(g?['connected']==false)notice('Google İşletme Profili Nohut POS’ta bağlı değil.'),
+      if(g?['connected']==true)...[
+        Card(key:const ValueKey('google-summary'),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+          Container(width:56,height:56,alignment:Alignment.center,
+            decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(14)),
+            child:Text(avg is num?avg.toStringAsFixed(1):'—',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
+          const SizedBox(width:14),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text((g!['profile'] as Map?)?['title']?.toString()??'Google İşletme Profili',
+              style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16)),
+            const SizedBox(height:4),
+            starRow(avg is num?avg.round():0,size:18),
+            const SizedBox(height:2),
+            Text('${g['totalReviewCount']??0} yorum',style:TextStyle(color:nc.muted)),
+          ])),
+        ]))),
+        for(final r in rows(g['reviews']))Card(key:ValueKey('google-review-${r['reviewId']}'),child:Padding(
+          padding:const EdgeInsets.fromLTRB(16,12,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[starRow(stars(r['starRating'])),const SizedBox(width:8),
+              Text(shortTime(r['createTime']),style:TextStyle(color:nc.muted,fontSize:12.5))]),
+            if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6,right:8),
+              child:Text('${r['comment']}')),
+            if((r['reviewReply'] as Map?)?['comment'] is String)Container(
+              margin:const EdgeInsets.only(top:8,right:8),padding:const EdgeInsets.all(10),
+              decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(10)),
+              child:Text('Yanıtınız: '+((r['reviewReply'] as Map)['comment'] as String),style:const TextStyle(fontSize:13.5)))
+            else if(pendingReplies.contains('${r['reviewId']}'))Padding(padding:const EdgeInsets.only(top:8),
+              child:Text('Yanıt Nohut POS’ta yayınlanıyor…',style:TextStyle(color:nc.muted,fontSize:13))),
+            Align(alignment:Alignment.centerRight,child:TextButton.icon(
+              key:ValueKey('google-reply-${r['reviewId']}'),
+              onPressed:canReply?()=>reply(r):null,icon:const Icon(Icons.reply,size:18),
+              label:Text((r['reviewReply'] as Map?)?['comment'] is String?'Yanıtı Düzenle':'Yanıtla'))),
+          ]))),
+        if(g['nextPageToken'] is String)
+          TextButton(onPressed:googleBusy?null:()=>loadGoogle(g['nextPageToken'] as String),child:const Text('Sonraki yorumlar')),
+        if(api.cloudMode&&g['canReply']!=true)notice('Yorumlara yanıt için “Google yorumlarına yanıt” yetkisi gerekir.'),
+      ],
+      notice('Yanıtlar Nohut POS’taki Google bağlantısıyla yayınlanır; Google şifresi telefona hiç gelmez.'),
+    ];
+  }
+  List<Widget> platformReviewsContent(){
+    final nc=context.nohut;
+    final pr=platformReviews;
+    final all=rows(pr?['reviews']);
+    num? score(Object? v)=>v is num?v:null;
+    // Every score is in tenths of a star (45 = 4,5 ★), as on the Windows page;
+    // same whole-star bucket as its distribution.
+    int starsOf(Json r){final a=score(r['average']);return a==null?0:((a.toInt()+5)~/10).clamp(1,5);}
+    String star(Object? v)=>((v as num)/10).toStringAsFixed(1);
+    final shown=reviewStarFilter==0?all:all.where((r)=>starsOf(r)==reviewStarFilter).toList();
+    final avg=score(pr?['average10']);
+    String replyLabel(Object? s)=>switch('$s'){
+      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi',_=>'Yanıt bekliyor'};
+    Color replyColor(Object? s)=>switch('$s'){
+      'answered'=>nc.success,'rejected'=>nc.danger,'pendingApproval'=>nc.warning,_=>nc.muted};
+    Widget starRow(int n)=>Row(mainAxisSize:MainAxisSize.min,children:[
+      for(var i=1;i<=5;i++)Icon(i<=n?Icons.star_rounded:Icons.star_outline_rounded,size:16,color:NohutStyle.gold)]);
+    return [
+      if(pr?['updatedAt']!=null)Text('Son güncelleme: '+shortTime(pr!['updatedAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
+      if(reviewsBusy)const LinearProgressIndicator(),
+      if(reviewsError!=null)notice(reviewsError!),
+      if(pr?['empty']==true)notice('Trendyol yorumları henüz gelmedi. Birkaç dakika içinde burada görünür.'),
+      if(all.isNotEmpty)Card(key:const ValueKey('tgo-review-summary'),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+        Container(width:56,height:56,alignment:Alignment.center,
+          decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(14)),
+          child:Text(avg==null?'—':star(avg),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
+        const SizedBox(width:14),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
+          const SizedBox(height:4),
+          Text('${pr?['total']??all.length} yorum · ${pr?['waiting']??0} yanıt bekliyor · ${pr?['unread']??0} okunmamış',
+            style:TextStyle(color:nc.muted)),
+        ])),
+      ]))),
+      if(all.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final s in [0,5,4,3,2,1])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(
+          key:ValueKey('tgo-stars-$s'),
+          avatar:s==0?null:const Icon(Icons.star_rounded,size:16,color:NohutStyle.gold),
+          label:Text(s==0?'Tümü':'$s · ${(pr?['distribution'] as Map?)?['$s']??0}'),
+          selected:reviewStarFilter==s,onSelected:(_)=>setState(()=>reviewStarFilter=s))),
+      ])),
+      for(final r in shown.take(60))Card(key:ValueKey('tgo-review-${r['reviewId']}'),child:Padding(
+        padding:const EdgeInsets.fromLTRB(16,12,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            starRow(starsOf(r)),const SizedBox(width:8),
+            Text(shortTime(r['createdAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
+            const Spacer(),
+            Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
+          ]),
+          if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
+            child:Text([if(r['flavor']!=null)'Lezzet ${star(r['flavor'])}',if(r['service']!=null)'Servis ${star(r['service'])}',
+              if(r['delivery']!=null)'Teslimat ${star(r['delivery'])}'].join(' · '),style:TextStyle(color:nc.muted,fontSize:12.5))),
+          if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6),child:Text('${r['comment']}')),
+          if(r['products'] is List&&(r['products'] as List).isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),
+            child:Text((r['products'] as List).join(', '),style:TextStyle(color:nc.muted,fontSize:12.5))),
+          if('${r['replyText']??''}'.isNotEmpty)Container(
+            margin:const EdgeInsets.only(top:8),padding:const EdgeInsets.all(10),
+            decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(10)),
+            child:Text('Yanıtınız: ${r['replyText']}',style:const TextStyle(fontSize:13.5))),
+        ]))),
+      if(all.isEmpty&&!reviewsBusy&&pr?['empty']!=true)notice('Trendyol yorumu yok.'),
+      if(all.isNotEmpty)notice('Trendyol yorumlarına yanıt Nohut POS › Geri Bildirimler’den yayınlanır.'),
+    ];
+  }
+  List<Widget> marketContent(){
+    final nc=context.nohut;
+    final items=api.cloudMode?rows(market?['items']):entries('market');
+    final up=items.where((p)=>p['priceCents'] is int&&p['previousPriceCents'] is int&&(p['priceCents'] as int)>(p['previousPriceCents'] as int)).length;
+    final down=items.where((p)=>p['priceCents'] is int&&p['previousPriceCents'] is int&&(p['priceCents'] as int)<(p['previousPriceCents'] as int)).length;
+    Widget chip(String text,Color c,[IconData? icon])=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
+      decoration:BoxDecoration(color:c.withValues(alpha:.12),borderRadius:BorderRadius.circular(20)),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        if(icon!=null)...[Icon(icon,size:14,color:c),const SizedBox(width:3)],
+        Text(text,style:TextStyle(color:c,fontWeight:FontWeight.w700,fontSize:12.5))]));
+    return [
+      Row(children:[
+        Expanded(child:Wrap(spacing:8,runSpacing:6,children:[
+          chip('${items.length} ürün',nc.heading),
+          if(up>0)chip('$up zamlandı',nc.danger,Icons.arrow_upward_rounded),
+          if(down>0)chip('$down ucuzladı',nc.success,Icons.arrow_downward_rounded),
+        ])),
+        if(api.cloudMode)IconButton(key:const ValueKey('market-refresh'),tooltip:'Yenile',
+          onPressed:marketBusy?null:loadMarket,icon:const Icon(Icons.refresh)),
+      ]),
+      if(market?['updatedAt']!=null)Padding(padding:const EdgeInsets.only(top:4),
+        child:Text('Son güncelleme: '+shortTime(market!['updatedAt']),style:TextStyle(color:nc.muted,fontSize:12.5))),
+      if(marketBusy)const LinearProgressIndicator(),
+      if(marketError!=null)notice(marketError!),
+      const SizedBox(height:8),
+      for(final p in items)(){
+        final now=p['priceCents'],before=p['previousPriceCents'];
+        final diff=now is int&&before is int&&before>0?(now-before)*100/before:null;
+        final color=diff==null||diff==0?nc.muted:(diff>0?nc.danger:nc.success);
+        return Card(key:ValueKey('market-item-${p['key']}'),child:ListTile(
+          leading:CircleAvatar(backgroundColor:nc.successSoft,foregroundColor:nc.heading,
+            child:const Icon(Icons.shopping_basket_outlined,size:20)),
+          title:Text('${p['title']??''}',style:const TextStyle(fontWeight:FontWeight.w600)),
+          subtitle:Text([if('${p['market']??''}'.isNotEmpty)'${p['market']}',if('${p['unit']??''}'.isNotEmpty)'${p['unit']}',
+            if(p['lastCheckedAt']!=null)shortTime(p['lastCheckedAt'])].join(' · ')),
+          trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+            Text(amount(now),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15)),
+            if(diff!=null&&diff!=0)Row(mainAxisSize:MainAxisSize.min,children:[
+              Icon(diff>0?Icons.arrow_upward_rounded:Icons.arrow_downward_rounded,size:14,color:color),
+              Text('%${diff.abs().toStringAsFixed(1)}',key:ValueKey('market-diff-${p['key']}'),
+                style:TextStyle(color:color,fontSize:12.5,fontWeight:FontWeight.w700))]),
+          ])));
+      }(),
+      if(items.isEmpty&&!marketBusy)notice(api.cloudMode&&market?['empty']==true
+        ?'Market fiyatları henüz gelmedi. Nohut POS açıkken birkaç dakika içinde burada görünür.'
+        :'Takip edilen ürün yok. Nohut POS › Market Fiyat Takibi’nden ürün ekleyin.'),
+      notice('Fiyatlar Nohut POS’taki takip listesinden gelir; yeni ürün takibi POS’tan eklenir.'),
+    ];
+  }
   List<Widget> body(){
     switch(section){
       case 'notifications':return notificationBody();
       case 'dashboard':
         final isToday=day==ReportPeriod.day(ReportPeriod.today());
+        final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
+        if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
+        if(api.cloudMode&&api.cloud!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:DutyCard(api:api)),
+        FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
+          icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')),
+        const SizedBox(height:12),
         CloudOverview(
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
           onNavigate:(id){if(id=='demand'){if(!offline)openDemand();}else{go(id);}},
@@ -701,13 +939,12 @@ class _OwnerHomeState extends State<OwnerHome> {
           loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
         title('Haftalık Maaş Ödemeleri'),
         payrollPanel(),
+        if(api.cloudMode&&api.cloud!=null)...[const SizedBox(height:12),MoneyCard(link:api.cloud!,team:true)],
         title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
         teamPanel(),
       ];
       case 'tables':
         final live=widget.controller.orders;
-        void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
-          builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
         return [
         // Owner 2026-12-19: Masalar & Siparişler like the Windows POS.
         TablesSummary(orders:live,now:DateTime.now()),
@@ -715,7 +952,8 @@ class _OwnerHomeState extends State<OwnerHome> {
         FilledButton.icon(key:const ValueKey('owner-open-pos'),onPressed:widget.controller.online?openPos:null,
           icon:const Icon(Icons.table_restaurant),label:const Text('Masa Planı · Sipariş Al · Ödeme')),
         if(!widget.controller.online)notice('Bağlantı yok. Sipariş işlemleri için internet gerekir.'),
-        OpenOrderLists(orders:live,now:DateTime.now(),onTap:(_){if(widget.controller.online)openPos();}),
+        OpenOrderLists(orders:live,now:DateTime.now(),onTap:(_){if(widget.controller.online)openPos();},
+          accounts:widget.controller.accounts,onAccount:showAccount),
         title('Bugünkü siparişler'),...orderList('orders'),
       ];
       case 'staff':return [
@@ -726,6 +964,14 @@ class _OwnerHomeState extends State<OwnerHome> {
           onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>TeamPerformancePage(request:api.request))),
           icon:const Icon(Icons.insights_outlined),label:const Text('Ekip Performansı')),
+        if(api.cloudMode&&api.cloud!=null)...[
+          const SizedBox(height:8),
+          OutlinedButton.icon(key:const ValueKey('staff-profiles'),
+            onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+              builder:(_)=>TeamProfilesPage(link:api.cloud!))),
+            icon:const Icon(Icons.contact_page_outlined),label:const Text('Personel Bilgileri · IBAN')),
+          const SizedBox(height:12),MoneyCard(link:api.cloud!,team:true),
+        ],
         title('Maaş durumu'),
         payrollPanel(),
         title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
@@ -737,19 +983,19 @@ class _OwnerHomeState extends State<OwnerHome> {
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),
         if(data!=null&&entries('employees').isEmpty)notice('Personel kaydı yok veya henüz eşitlenmedi.'),
-        notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Ayarlar › Personel).'),
+        notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Personel bölümü).'),
       ];
+      case 'all-orders':return [OrdersLedger(link:api.cloud,day:ReportPeriod.day(ReportPeriod.today()))];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
       // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
       case 'online':return [
-        OnlineBoard(orders:entries('online'),now:DateTime.now()),
-        notice('Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
+        OnlineBoard(orders:entries('online'),now:DateTime.now(),
+          onTap:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode)),
+        notice(api.cloudMode?'Trendyol Go siparişleri doğrudan Trendyol’dan gelir, Nohut POS kapalıyken de. Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.':'Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
       ];
       case 'reviews':return [
         title('Google yorumları'),...googleContent(),
-        title('Trendyol Go · Son Windows önbelleği'),
-        for(final r in entries('reviews'))line((r['rating']??r['score']??'').toString(),(r['comment']??'').toString()),
-        notice('Trendyol yorum yanıtı ve Yemeksepeti partner işlemleri henüz Windows üzerinden yapılır.'),
+        title('Trendyol Go yorumları'),...platformReviewsContent(),
       ];
       case 'google':return googleContent();
       case 'qr-menu':return [
@@ -763,13 +1009,26 @@ class _OwnerHomeState extends State<OwnerHome> {
           onTap:offline?null:()=>Navigator.of(context).push(menuAdminRoute(api)))),
         notice('Yayınlama, gözden geçirip onayladığınızda Windows’taki anahtarla yapılır; telefonda anahtar tutulmaz. '
           'Uzaktan (bulut) menü düzenleme henüz hazır değil.'),
-        title('Windows POS menüsü'),...[
-          for(final p in entries('menu'))line((p['name']??'').toString(),(p['category']??'').toString(),
-            p['price'] is num?money(asCents(p['price'])):'—'),
-        ],
+        title('Windows POS menüsü'),...(){
+          // Cloud: the same synced menu the order screen uses (owner 2026-12-21: list was empty).
+          final items=entries('menu').isNotEmpty?entries('menu'):widget.controller.products;
+          if(items.isEmpty)return [notice(widget.controller.online?'Menü henüz eşitlenmedi.':'Bağlantı yok.')];
+          final byCat=<String,List<Json>>{};
+          for(final p in items){byCat.putIfAbsent((p['category']??'Diğer').toString(),()=><Json>[]).add(p);}
+          return [
+            Text('${items.length} ürün · ${byCat.length} kategori',key:const ValueKey('cloud-menu-count'),
+              style:TextStyle(color:context.nohut.muted)),
+            for(final c in byCat.entries)ExpansionTile(key:ValueKey('cloud-menu-cat-${c.key}'),
+              tilePadding:EdgeInsets.zero,title:Text('${c.key} (${c.value.length})',style:const TextStyle(fontWeight:FontWeight.w700)),
+              children:[for(final p in c.value)line((p['name']??'').toString(),'',
+                p['price'] is num?money(asCents(p['price'])):'—')]),
+          ];
+        }(),
       ];
       // Owner 2026-12-19: Açık Hesaplar and Kasa & Ödemeler like the POS.
       case 'open-accounts':
+        final accounts=widget.controller.accounts;
+        final named={for(final a in accounts)for(final o in a.orders)o['id']};
         final open=entries('openAccounts');
         final due=open.fold<int>(0,(n,o)=>n+boardDue(o));
         return [
@@ -782,10 +1041,13 @@ class _OwnerHomeState extends State<OwnerHome> {
           NohutMetric(label:'Açık Gel-Al',value:'${open.where((o)=>o['source']!='Masa').length}',icon:Icons.shopping_bag_outlined,
             caption:money(open.where((o)=>o['source']!='Masa').fold<int>(0,(n,o)=>n+boardDue(o)))),
         ]),
-        if(data!=null)OpenOrderLists(orders:open,now:DateTime.now(),
-          onTap:(_){if(widget.controller.online)go('tables');}),
+        // Owner 2026-12-22: people with their name, and one slip for all.
+        title('Kişiler'),
+        if(accounts.isEmpty)notice('İsimli açık hesap yok. Gel-Al siparişine isim yazınca burada görünür.'),
+        for(final a in accounts)OpenAccountRow(account:a,onTap:()=>showAccount(a)),
+        if(data!=null)OpenOrderLists(orders:[for(final o in open)if(!named.contains(o['id']))o],now:DateTime.now(),
+          onTap:(_){if(widget.controller.online)openPos();}),
         if(data==null)notice('Açık hesaplar yükleniyor…'),
-        notice('Ödeme almak için Masalar & Siparişler › Masa Planı · Sipariş Al · Ödeme. Veresiye müşteri hesapları Nohut POS’tadır.'),
       ];
       case 'payments':
         final cash=data?['cashCents'] is int?data!['cashCents'] as int:null;
@@ -846,7 +1108,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       ];
       case 'finance':return [
         FilledButton.icon(key:const ValueKey('owner-payroll'),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
-          builder:(_)=>OwnerPayrollPage(request:api.request))),
+          builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))),
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
         const SizedBox(height:8),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
@@ -857,70 +1119,59 @@ class _OwnerHomeState extends State<OwnerHome> {
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Hızlı Günlük Gider')),body:ExpenseDraftPage(store:finance,ownerMode:true)))),
           icon:const Icon(Icons.add),label:const Text('Hızlı Günlük Gider')),
       ];
-      case 'market-prices':return [
-        for(final p in entries('market'))line((p['title']??'').toString(),
-          (p['market']??'').toString()+' · '+(p['lastCheckedAt']??'').toString(),amount(p['priceCents'])),
-        notice('Takip edilen fiyatlar Windows kaydından gelir. Yeni takip ve canlı market araması henüz Windows üzerinden yapılır.'),
-      ];
+      case 'market-prices':return marketContent();
       case 'settings':
         final nc=context.nohut;
         Widget tile(IconData icon,String title,String subtitle,{Widget? trailing})=>ListTile(
           leading:Icon(icon,color:nc.muted),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
           subtitle:Text(subtitle),trailing:trailing);
         final canApprove = api.cloud?.info?.isOwner == true || (api.cloud?.info?.grants.contains('staff.manage') ?? false);
+        final synced=noticeFeed?.syncedAt;
         return [
-        // Q2 Ayarlar: only settings that really live on this phone, grouped;
-        // what Windows owns is listed as such, never as a dead switch.
-        // Owner 2026-12-20: every waiting request in one place.
-        if(api.cloudMode && api.cloud!=null)...[
-          title('Talepler'),
+        // Owner 2026-12-22: only what can be changed on this phone, plus how
+        // fresh the POS data is. Lists of what Windows owns are gone.
+        if(api.cloudMode && api.cloud!=null && canApprove)
           Card(child:ListTile(key:const ValueKey('settings-requests'),
             leading:Icon(Icons.how_to_reg_outlined,color:nc.heading),
             title:const Text('Talepler',style:TextStyle(fontWeight:FontWeight.w700)),
-            subtitle:Text(canApprove ? 'Yeni cihaz girişleri · onayla veya reddet · haftalık mesai gönderimleri' : 'Onay için staff.manage yetkisi gerekli. Yetkili hesapla giriş yapın.'),
+            subtitle:const Text('Yeni cihaz onayı · haftalık mesai gönderimleri'),
             trailing:const Icon(Icons.chevron_right),
-            onTap:!canApprove ? null : ()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
+            onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
               link:api.cloud!,
               payroll:(w)=>api.request({'operation':'ownerPayroll',if(w!=null)'weekStart':w})))))),
-        ],
-        title('Hesap'),
-        Card(child:Column(children:[
-          tile(Icons.verified_user_outlined,whoName,
-            api.cloudMode?'Kullanıcı adı ve PIN ile giriş yapıldı':'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir'),
-          if(api.cloudMode)...[
-            const Divider(height:1),
-            ListTile(key:const ValueKey('settings-logout'),leading:Icon(Icons.logout,color:nc.danger),
-              title:Text('Çıkış Yap',style:TextStyle(color:nc.danger,fontWeight:FontWeight.w700)),
-              subtitle:const Text('Bu cihazdaki oturum kapanır; tekrar kullanıcı adı ve PIN istenir.'),
-              onTap:confirmLogout),
-          ],
-        ])),
+        title('Hesabım'),
+        if(api.cloudMode)AccountCard(link:api.cloud!,name:whoName,onChanged:(){if(mounted)setState((){});widget.controller.refresh();})
+        else Card(child:tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir')),
+        if(api.cloudMode)AlertSettings(link:api.cloud),
+        title('Görünüm'),
+        const Card(child:ThemePicker()),
         title('Bağlantı'),
         Card(child:Column(children:[
-          if(api.cloudMode)
-            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,offline?'Çevrimdışı kopya':'Bulut bağlı',
-              'İnternet olan her yerden çalışır',
-              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success))
-          else
-          tile(offline?Icons.cloud_off_outlined:Icons.lan_outlined,offline?'Çevrimdışı kopya':'Windows bağlı',api.host??'—',
-            trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
-          const Divider(height:1),
-          ListTile(key:const ValueKey('settings-finance-sync'),leading:Icon(Icons.sync,color:nc.muted),
-            title:const Text('Finansı Yenile'),
-            subtitle:Text(finance.lastSync==null?'Henüz eşitlenmedi':'Son eşitleme ${TimeOfDay.fromDateTime(finance.lastSync!).format(context)}'),
-            onTap:()async{await finance.sync(force:true);if(mounted)setState((){});}),
+          if(api.cloudMode)...[
+            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,'Bu telefon',
+              offline?'İnternet yok · son kopya gösteriliyor':'İnternet olan her yerden çalışır',
+              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
+            const Divider(height:1),
+            ListTile(key:const ValueKey('settings-pos-sync'),leading:Icon(Icons.point_of_sale_outlined,color:nc.muted),
+              title:const Text('Nohut POS',style:TextStyle(fontWeight:FontWeight.w600)),
+              subtitle:Text(synced==null?'Son bilgi zamanı okunamadı':'Son bilgi: ${agoLabel(synced)}'),
+              trailing:const Icon(Icons.refresh),
+              onTap:()async{await widget.controller.refresh();await refresh();await loadNotifications();
+                await finance.sync(force:true);if(mounted)setState((){});}),
+          ] else ...[
+            tile(offline?Icons.cloud_off_outlined:Icons.lan_outlined,offline?'Çevrimdışı kopya':'Windows bağlı',api.host??'—',
+              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
+            const Divider(height:1),
+            ListTile(key:const ValueKey('settings-finance-sync'),leading:Icon(Icons.sync,color:nc.muted),
+              title:const Text('Finansı Yenile'),
+              subtitle:Text(finance.lastSync==null?'Henüz eşitlenmedi':'Son eşitleme ${TimeOfDay.fromDateTime(finance.lastSync!).format(context)}'),
+              onTap:()async{await finance.sync(force:true);if(mounted)setState((){});}),
+          ],
         ])),
-        title('Görünüm'),
-        Card(child:tile(Icons.brightness_6_outlined,'Tema','Telefonun açık veya koyu ayarını izler')),
-        title('Windows’ta yönetilenler'),
-        Card(child:Column(children:[
-          tile(Icons.print_outlined,'Yazıcı & Fiş','Her bilgisayarın kendi ayarı'),
-          tile(Icons.key_outlined,'Entegrasyonlar ve API anahtarları','Maskeli, hiçbir zaman telefona gönderilmez'),
-          tile(Icons.manage_accounts_outlined,'Kullanıcılar, yetkiler ve cihazlar','Kullanıcılar & Güvenlik'),
-          tile(Icons.backup_outlined,'Yedekleme ve bulut eşitlemesi','Yalnızca Windows POS'),
-        ])),
-        title('Personel kayıtları · Windows'),
-        for(final p in entries('employees'))line((p['name']??'').toString(),(p['role']??'').toString()),
+        if(api.cloudMode)Padding(padding:const EdgeInsets.only(top:12),child:Card(child:ListTile(
+          key:const ValueKey('settings-logout'),leading:Icon(Icons.logout,color:nc.danger),
+          title:Text('Çıkış Yap',style:TextStyle(color:nc.danger,fontWeight:FontWeight.w700)),
+          onTap:confirmLogout))),
         if(!api.cloudMode)title('Bu cihaz'),
         if(!api.cloudMode)Card(child:ListTile(key:const ValueKey('settings-forget'),
           leading:Icon(Icons.phonelink_erase_outlined,color:nc.danger),
@@ -957,9 +1208,7 @@ class _OwnerHomeState extends State<OwnerHome> {
               const PopupMenuItem(value:'settings',child:ListTile(leading:Icon(Icons.settings_outlined),title:Text('Ayarlar'),contentPadding:EdgeInsets.zero)),
               const PopupMenuItem(value:'logout',key:ValueKey('owner-menu-logout'),child:ListTile(leading:Icon(Icons.logout),title:Text('Çıkış Yap'),contentPadding:EdgeInsets.zero)),
             ],
-            child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:CircleAvatar(radius:17,
-              backgroundColor:NohutStyle.green,foregroundColor:Colors.white,
-              child:Text(whoName.characters.first.toUpperCase(),style:const TextStyle(fontWeight:FontWeight.w800))))),
+            child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:MyPhoto(link:api.cloud,name:whoName))),
         ]),
       drawer:wide?null:Drawer(child:menu(true)),
       body:Row(children:[

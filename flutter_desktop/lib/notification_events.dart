@@ -11,6 +11,7 @@ import 'daily_report.dart' show dailyReportEvent;
 import 'payroll_reminders.dart' show payrollReminderEvents;
 import 'local_accounts.dart';
 import 'notification_center.dart';
+import 'order_alert_text.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'review_sync_service.dart' show notificationsStateKey;
@@ -31,7 +32,7 @@ const Map<String, NotificationCategory> notificationCategories = {
   'payroll': (label: 'Maaş, prim, avans, ödeme', severity: 'normal', permission: 'payroll.view', clients: ['windows', 'yonetici'], windowsOnly: false),
   'report.daily': (label: 'Gün sonu raporu hazır', severity: 'normal', permission: 'sales.view', clients: ['windows', 'yonetici'], windowsOnly: false),
   'personal': (label: 'Kişisel: mesai hatırlatması, maaş ödemesi kaydı', severity: 'normal', permission: null, clients: ['personel', 'yonetici'], windowsOnly: false),
-  'review': (label: 'Yeni platform / Google yorumu', severity: 'normal', permission: 'reviews.reply', clients: ['windows', 'yonetici'], windowsOnly: false),
+  'review': (label: 'Yeni platform / Google yorumu', severity: 'normal', permission: 'reviews.view', clients: ['windows', 'personel', 'yonetici'], windowsOnly: false),
   'pos.unavailable': (label: 'Windows POS erişilemiyor', severity: 'high', permission: null, clients: ['personel', 'yonetici'], windowsOnly: false),
   'command.failed': (label: 'Uzak komut başarısız / bekliyor', severity: 'high', permission: 'online.act', clients: ['windows', 'yonetici'], windowsOnly: false),
   'security': (label: 'Güvenlik ve hesap olayı', severity: 'high', permission: 'users.manage', clients: ['windows', 'yonetici'], windowsOnly: false),
@@ -66,12 +67,15 @@ List<Json> deriveOperationalEvents(Json state) {
     events.add(_event('staff:${n['id']}', isTable ? 'order.table' : 'order.pickup',
         '${n['at'] ?? ''}',
         isTable ? '$action · Masa $table' : '$action · Gel-Al',
-        body: '${n['staff'] ?? ''}', ref: {'kind': 'order', 'key': '${n['orderId']}'}));
+        body: staffOrderAlertText(state, n), ref: {'kind': 'order', 'key': '${n['orderId']}'}));
   }
   for (final o in asMaps(state['trendyolGoOrders'])) {
     if (o['testPackage'] == true || o['packageId'] == null) continue;
     events.add(_event('tgo:${o['packageId']}:new', 'order.platform', '${o['createdAt'] ?? ''}',
         'Trendyol Go · Yeni sipariş ${o['orderNumber'] ?? ''}'.trim(),
+        body: asMaps(o['lines']).isEmpty ? '' : orderAlertText(asMaps(o['lines']),
+            totalCents: o['totalCents'] as int?, customerNote: '${o['customerNote'] ?? ''}',
+            who: o['pickup'] == true ? 'Gel-Al' : 'Teslimat'),
         ref: {'kind': 'package', 'key': '${o['packageId']}'}));
   }
   // Owner request 2026-12-18: every new booking (website or staff) and every

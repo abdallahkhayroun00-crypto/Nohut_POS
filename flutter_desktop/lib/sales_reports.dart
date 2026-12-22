@@ -39,11 +39,13 @@ const reportPresets = ['Bugün', 'Dün', 'Son 7 Gün', 'Son 30 Gün', 'Bu Ay', '
 
 class SalesReports extends StatefulWidget {
   const SalesReports({
-    super.key, required this.state, required this.edit, this.onlineWarning,
+    super.key, required this.state, required this.edit, this.onlineWarning, this.month,
   });
   final Json state;
   final EditState edit;
   final String? onlineWarning;
+  /// `YYYY-MM`: opens on that month (Finans & Raporlar); null opens today.
+  final String? month;
   @override
   State<SalesReports> createState() => _SalesReportsState();
 }
@@ -63,6 +65,19 @@ class _SalesReportsState extends State<SalesReports> {
       to = istanbulDay(DateTime.now()),
       source = 'Tümü',
       tab = 'Genel Bakış';
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.month;
+    if (m == null) return;
+    final first = DateTime.parse('$m-01');
+    final last = DateTime(first.year, first.month + 1, 0).day;
+    from = '$m-01';
+    final end = '$m-$last';
+    if (end.compareTo(to) < 0 || from.compareTo(to) > 0) to = end;
+  }
+
   bool includes(String stamp) {
     final d = DateTime.tryParse(stamp);
     if (d == null) return false;
