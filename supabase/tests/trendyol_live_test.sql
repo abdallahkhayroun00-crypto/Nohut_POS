@@ -61,7 +61,9 @@ begin
     jsonb_build_object('packageId', 'p3', 'orderNumber', '902', 'status', 'Picking', 'createdAt', now(), 'totalCents', 100),
     jsonb_build_object('packageId', 'p4', 'orderNumber', '903', 'status', 'Cancelled', 'createdAt', now(), 'totalCents', 100)), null, null);
   if (res->>'queued')::int <> 3 then raise exception 'an order accepted at once must alert: %', res; end if;
+  reset role;
   delete from nohut_private.app_push_outbox where notification_id = 'tgo:p3:new';
+  set local role service_role;
   res := public.nohut_trendyol_push_claim(r1);
   if jsonb_array_length(res->'messages') <> 2 then raise exception 'yönetici gets both: %', res; end if;
   if not exists (select 1 from jsonb_array_elements(res->'messages') m where m->>'id' = 'tgo:p1:new' and m->>'body' like '%Toplam %₺ · %') then
