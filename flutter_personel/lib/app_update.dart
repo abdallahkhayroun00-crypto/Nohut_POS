@@ -106,6 +106,10 @@ class AppInstaller {
       return null;
     }
   }
+  /// On Wi-Fi (or cable) that costs nothing by size; unknown counts as no.
+  Future<bool> wifi() async {
+    try { return await _channel.invokeMethod<bool>('wifi') ?? false; } catch (_) { return false; }
+  }
   Future<void> allow() => _channel.invokeMethod<void>('allow');
   Future<void> install(String path) => _channel.invokeMethod<void>('install', path);
 }
@@ -133,14 +137,26 @@ class AppUpdater extends ChangeNotifier {
   bool checking = false, downloading = false, installing = false;
   /// The person pressed "Kur" and first had to allow it on Android's page.
   bool _wants = false;
+  /// Not fetched by itself: the phone is on mobile data. The button still works.
+  bool waitsForWifi = false;
   double progress = 0;
+  /// What is already on the phone of an unfinished download.
+  int _have = 0;
   String? error;
   File? _file;
   int _fileBuild = 0, _tried = 0;
   Timer? _timer;
-  bool _started = false;
+  bool _started = false, _restoring = false;
 
   bool get ready => _file != null && _fileBuild == found?.build;
+  /// How much of the file is on the phone, 0 to 1.
+  double get part => found == null || found!.bytes <= 0 ? 0 : (_have / found!.bytes).clamp(0, 1).toDouble();
+  /// "35 / 78 MB"
+  String get partText => '${_have ~/ (1024 * 1024)} / ${((found?.bytes ?? 0) / (1024 * 1024)).ceil()} MB';
+  /// Being fetched, or a part is here and the rest comes later.
+  bool get underway => found != null && !ready && !installing && (downloading || _have > 0);
+  /// What the button still has to fetch, in whole MB.
+  int get megabytes => found == null ? 0 : ((found!.bytes - _have) / (1024 * 1024)).ceil();
   /// The card is shown: something new, neither skipped nor put off.
   bool get offers => found != null && found!.build != skipped && !(putOffUntil?.isAfter(_now()) ?? false);
 
@@ -154,10 +170,44 @@ class AppUpdater extends ChangeNotifier {
       autoInstall = m['install'] != false;
       skipped = m['skipped'] is int ? m['skipped'] as int : 0;
     } catch (_) {/* the defaults */}
-    // The file of the last update is not needed any more.
-    try { if (await _folder.exists()) await _folder.delete(recursive: true); } catch (_) {}
+    // The file of the installed version goes; a newer one, whole or half, stays.
+    await _tidy((build) => build > current);
     unawaited(check());
     _timer = Timer.periodic(const Duration(hours: 1), (_) => unawaited(check()));
+  }
+
+  File _fileOf(AppRelease r) => File('${_folder.path}/${r.build}-${r.sha256.substring(0, 12)}.apk');
+
+  Future<void> _tidy(bool Function(int build) keep) async {
+    try {
+      if (!await _folder.exists()) return;
+      await for (final f in _folder.list()) {
+        final build = int.tryParse(f.uri.pathSegments.lastWhere((s) => s.isNotEmpty).split('-').first);
+        if (build == null || !keep(build)) await f.delete(recursive: true);
+      }
+    } catch (_) {/* tried again at the next start */}
+  }
+
+  /// Takes up the file an earlier run left: whole and unchanged means ready,
+  /// a part is where the download goes on.
+  Future<bool> _restore(AppRelease r) async {
+    if (ready) return true;
+    _have = 0;
+    await _tidy((build) => build == r.build);
+    try {
+      final file = _fileOf(r);
+      if (!await file.exists()) return false;
+      final size = await file.length();
+      if (size < r.bytes) { _have = size; return false; }
+      if (size == r.bytes && '${await sha256.bind(file.openRead()).first}' == r.sha256) {
+        _file = file;
+        _fileBuild = r.build;
+        _have = size;
+        return true;
+      }
+      await file.delete();
+    } catch (_) {/* fetched again */}
+    return false;
   }
 
   Future<void> _save() async {
@@ -171,7 +221,7 @@ class AppUpdater extends ChangeNotifier {
     autoInstall = install ?? autoInstall;
     unawaited(_save());
     notifyListeners();
-    if (download == true && found != null && !ready) unawaited(this.download());
+    if (download == true) unawaited(_auto());
   }
 
   void later(Duration time) { putOffUntil = _now().add(time); _wants = false; notifyListeners(); }
@@ -202,7 +252,30 @@ class AppUpdater extends ChangeNotifier {
       checking = false;
       notifyListeners();
     }
-    if (found != null && found!.build != skipped && autoDownload && !ready) await download();
+    if (error == null && found == null) await _tidy((_) => false);
+    await _auto();
+  }
+
+  /// By itself: what is already here, then the download, and that only on Wi-Fi
+  /// (owner 2026-12-22). On mobile data the card asks and shows the size.
+  Future<void> _auto() async {
+    final r = found;
+    if (r == null || r.build == skipped || ready || downloading || installing || _restoring) return;
+    _restoring = true;
+    try {
+      if (!await _restore(r) && autoDownload) {
+        waitsForWifi = !await installer.wifi();
+        if (waitsForWifi) {
+          error = null; // the card says what it waits for
+        } else {
+          _restoring = false;
+          await download();
+        }
+      }
+    } finally {
+      _restoring = false;
+      notifyListeners();
+    }
   }
 
   Future<bool> download() async {
@@ -210,6 +283,7 @@ class AppUpdater extends ChangeNotifier {
     if (r == null || downloading) return false;
     if (ready) return true;
     downloading = true;
+    waitsForWifi = false;
     progress = 0;
     error = null;
     notifyListeners();
@@ -217,23 +291,34 @@ class AppUpdater extends ChangeNotifier {
     IOSink? out;
     try {
       await _folder.create(recursive: true);
-      final file = File('${_folder.path}/$_apkName');
-      final response = await client.send(http.Request('GET', r.apk)).timeout(const Duration(seconds: 30));
-      if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
-      out = file.openWrite();
-      var got = 0;
+      if (await _restore(r)) return true;
+      final file = _fileOf(r);
+      final request = http.Request('GET', r.apk);
+      if (_have > 0) request.headers['range'] = 'bytes=$_have-';
+      final response = await client.send(request).timeout(const Duration(seconds: 30));
+      // Goes on only when the server says it starts exactly there.
+      final goesOn = _have > 0 && response.statusCode == 206 &&
+          (response.headers['content-range'] ?? '').startsWith('bytes $_have-');
+      if (!goesOn && response.statusCode != 200) {
+        if (_have > 0) { await file.delete(); _have = 0; }
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      if (!goesOn) _have = 0;
+      out = file.openWrite(mode: goesOn ? FileMode.append : FileMode.write);
       await for (final part in response.stream.timeout(const Duration(seconds: 45))) {
-        got += part.length;
-        if (got > _maxBytes) throw const FormatException('Dosya beklenenden büyük.');
+        _have += part.length;
+        if (_have > _maxBytes) throw const FormatException('Dosya beklenenden büyük.');
         out.add(part);
-        final now = r.bytes <= 0 ? 0.0 : (got / r.bytes).clamp(0, 1).toDouble();
+        final now = r.bytes <= 0 ? 0.0 : (_have / r.bytes).clamp(0, 1).toDouble();
         if (now - progress >= .01) { progress = now; notifyListeners(); }
       }
       await out.flush();
       await out.close();
       out = null;
+      if (await file.length() < r.bytes) throw const SocketException('cut'); // the rest comes later
       if (await file.length() != r.bytes || '${await sha256.bind(file.openRead()).first}' != r.sha256) {
         await file.delete();
+        _have = 0;
         throw const FormatException('İnen dosya eksik veya bozuk, kurulmadı. Yeniden deneyin.');
       }
       _file = file;
@@ -291,7 +376,8 @@ class AppUpdater extends ChangeNotifier {
     if (!enabled) return;
     if (_wants && ready && (await installer.status())?.allowed == true) return _handOver();
     final at = checkedAt;
-    if (at == null || _now().difference(at) > const Duration(hours: 1)) await check();
+    if (at == null || _now().difference(at) > const Duration(hours: 1)) return check();
+    await _auto(); // perhaps on Wi-Fi now
   }
 
   /// The person left the app. Installs by itself only where Android will not
@@ -365,23 +451,44 @@ class AppUpdateCard extends StatefulWidget {
 class _AppUpdateCardState extends State<AppUpdateCard> {
   /// "…": what is new, tomorrow, skip.
   bool _more = false;
+  /// The whole card instead of the thin bar of a download.
+  bool _open = false;
+
+  /// One thin line at the bottom while the file comes (owner 2026-12-22: "so
+  /// small bar"); a touch opens the card.
+  Widget _bar(AppUpdater u, NohutColors c) => Material(key: const ValueKey('app-update-bar'), color: c.card,
+    child: InkWell(onTap: () => setState(() => _open = true), child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      LinearProgressIndicator(value: u.part, minHeight: 3, backgroundColor: c.outline, color: u.downloading ? c.heading : c.muted),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5), child: Row(children: [
+        Icon(u.downloading ? Icons.downloading : u.waitsForWifi ? Icons.wifi_off : Icons.pause_circle_outline, size: 16, color: c.muted),
+        const SizedBox(width: 8),
+        Expanded(child: Text(u.downloading ? 'Güncelleme iniyor' : u.waitsForWifi ? 'Güncelleme Wi-Fi bekliyor' : 'İndirme durdu, devam edecek',
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: c.muted))),
+        Text('%${(u.part * 100).floor()}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.heading)),
+        const SizedBox(width: 8),
+        Text(u.partText, style: TextStyle(fontSize: 12.5, color: c.muted)),
+      ])),
+    ]))));
 
   @override
   Widget build(BuildContext context) {
     final u = widget.updater, r = u.found!, c = context.nohut;
+    if (u.underway && !_open) return _bar(u, c);
     final busy = u.downloading || u.installing;
     final title = u.installing ? 'Güncelleniyor' : u.downloading ? 'İndiriliyor' : u.ready ? 'Güncelleme hazır' : 'Yeni sürüm var';
     final text = u.error ?? (u.installing ? 'Uygulama birazdan kapanıp yenilenir. Girişiniz korunur.'
-      : u.downloading ? 'Çalışmaya devam edebilirsiniz' : 'Bir dakikadan kısa sürer. Girişiniz korunur.');
+      : u.downloading ? 'Çalışmaya devam edebilirsiniz' : u.waitsForWifi && !u.ready
+        ? 'Wi-Fi’ye bağlanınca kendiliğinden iner. Beklemeden mobil veriyle de indirebilirsiniz.'
+        : 'Bir dakikadan kısa sürer. Girişiniz korunur.');
     return Material(key: const ValueKey('app-update-card'), color: c.card,
       shape: Border(top: BorderSide(color: c.outline)), child: SafeArea(top: false, child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             SizedBox.square(dimension: 42, child: Stack(fit: StackFit.expand, children: [
-              CircularProgressIndicator(value: u.installing ? null : u.downloading ? u.progress : u.ready ? 1 : 0,
+              CircularProgressIndicator(value: u.installing ? null : u.ready ? 1 : u.part,
                 strokeWidth: 4, backgroundColor: c.outline),
-              Center(child: u.downloading ? Text('%${(u.progress * 100).round()}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))
+              Center(child: u.downloading ? Text('%${(u.part * 100).floor()}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))
                 : Icon(u.ready ? Icons.check : Icons.system_update_alt, size: 18, color: c.heading)),
             ])),
             const SizedBox(width: 12),
@@ -389,6 +496,8 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
               Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
               Text(text, key: const ValueKey('app-update-text'), style: TextStyle(color: u.error != null ? c.danger : c.muted, fontSize: 13)),
             ])),
+            if (u.underway) IconButton(key: const ValueKey('app-update-small'),
+              onPressed: () => setState(() { _open = false; _more = false; }), icon: const Icon(Icons.expand_more)),
             if (!u.installing) IconButton(key: const ValueKey('app-update-more'),
               onPressed: () => setState(() => _more = !_more), icon: const Icon(Icons.more_horiz)),
           ]),
@@ -404,7 +513,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
             TextButton(key: const ValueKey('app-update-later'), onPressed: () => u.later(const Duration(hours: 1)), child: const Text('Şimdi Değil')),
             u.ready
               ? FilledButton(key: const ValueKey('app-update-install'), onPressed: () => unawaited(u.install()), child: const Text('Şimdi Kur'))
-              : FilledButton(key: const ValueKey('app-update-download'), onPressed: () => unawaited(u.download()), child: const Text('Şimdi İndir')),
+              : FilledButton(key: const ValueKey('app-update-download'), onPressed: () => unawaited(u.download()), child: Text('İndir (${u.megabytes} MB)')),
           ])),
         ]))));
   }
@@ -435,6 +544,7 @@ class AppUpdateSettings extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right), onTap: () => _showNews(context)),
         const Divider(height: 1),
         SwitchListTile(key: const ValueKey('app-auto-download'), title: const Text('Otomatik indir'),
+          subtitle: const Text('Yalnızca Wi-Fi’de. Mobil veride boyutu gösterir, siz basınca iner.'),
           value: u.autoDownload, onChanged: (v) => u.setAuto(download: v)),
         const Divider(height: 1),
         SwitchListTile(key: const ValueKey('app-auto-install'), title: const Text('Otomatik kur'),

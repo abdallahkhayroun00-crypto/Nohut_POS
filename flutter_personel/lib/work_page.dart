@@ -11,6 +11,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import 'tr.dart';
+import 'desk.dart';
 import 'money_page.dart' show MoneyPage;
 import 'pos_api.dart';
 import 'style.dart';
@@ -221,7 +222,7 @@ class _WorkPageState extends State<WorkPage> {
     return DefaultTabController(
       length: 3,
       initialIndex: widget.initialTab,
-      child: Builder(builder: (context) => Scaffold(
+      child: Builder(builder: (context) => _MenuFollows(child: Scaffold(
         // Its own bar, not a floating button: that one covered "Haftalık
         // Mesailerimi Gönder" (owner 2026-12-22).
         bottomNavigationBar: data == null ? null : AnimatedBuilder(
@@ -262,9 +263,39 @@ class _WorkPageState extends State<WorkPage> {
                   _MaasTab(state: this),
                 ])),
               ]),
-      )),
+      ))),
     );
   }
+}
+
+/// The side menu lights the tab that is open (Mesai, Vardiya, Maaş).
+class _MenuFollows extends StatefulWidget {
+  const _MenuFollows({required this.child});
+  final Widget child;
+  @override
+  State<_MenuFollows> createState() => _MenuFollowsState();
+}
+
+class _MenuFollowsState extends State<_MenuFollows> {
+  TabController? _tabs;
+  void _moved() {
+    if (!_tabs!.indexIsChanging) DeskMenu.moved.value = 'work-${_tabs!.index}';
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = DefaultTabController.of(context);
+    if (now == _tabs) return;
+    _tabs?.removeListener(_moved);
+    _tabs = now..addListener(_moved);
+  }
+
+  @override
+  void dispose() { _tabs?.removeListener(_moved); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _AddBar extends StatelessWidget {
@@ -375,15 +406,15 @@ class _MesaiTab extends StatelessWidget {
         const SizedBox(height: 16),
         ...failedWrites(context, w, plans: false, onFix: (f) => WorkForm.open(context, state,
             existing: Map<String, dynamic>.from(f['existing'] as Map), start: '${f['start']}', end: '${f['end'] ?? ''}')),
-        for (final d in days) ...[
+        DeskSplit(leftFlex: 3, rightFlex: 2, left: [for (final d in days) ...[
           for (final x in work.where((x) => x['date'] == d)) _WorkTile(state: state, x: x),
           if (!work.any((x) => x['date'] == d))
             ListTile(dense: true, contentPadding: EdgeInsets.zero,
               title: Text(WorkFormat.day(d)),
               trailing: Text(d.compareTo(state.today) > 0 ? '' : 'Kayıt yok',
                   style: TextStyle(color: context.nohut.muted))),
-        ],
-        const SizedBox(height: 12),
+        ]], right: [
+        if (!isDesk(context)) const SizedBox(height: 12),
         if (hasWork && !sendable) _SentCard(at: st['submittedAt'] == null ? '' : _stamp('${st['submittedAt']}')),
         if (hasWork && !sendable) OutlinedButton.icon(
             key: const ValueKey('week-update'),
@@ -403,6 +434,7 @@ class _MesaiTab extends StatelessWidget {
         const SizedBox(height: 8),
         Text('Gönderim bilgilendirmedir, onay beklemez. Gönderdikten sonra da düzeltme yapabilirsiniz.',
             style: TextStyle(color: context.nohut.muted, fontSize: 12)),
+        ]),
       ]),
     );
   }

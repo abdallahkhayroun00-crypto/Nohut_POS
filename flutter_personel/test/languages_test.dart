@@ -30,6 +30,13 @@ void main() {
     expect(tr('English¦', AppLang.ar), 'English');
   });
 
+  test('what Nohut POS answers is translated too', () {
+    expect(tr('Komutun süresi doldu; yeniden deneyin.', AppLang.fr), 'La demande a expiré ; réessayez.');
+    for (final l in const [AppLang.en, AppLang.fr, AppLang.ar]) {
+      expect(tr('Komutun süresi doldu; yeniden deneyin. Tekrar girin.', l), isNot(contains('Komutun')));
+    }
+  });
+
   test('one and many', () {
     expect(tr('1 sipariş', AppLang.en), '1 order');
     expect(tr('2 sipariş', AppLang.en), '2 orders');

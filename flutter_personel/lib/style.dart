@@ -296,7 +296,8 @@ class NohutMetricGrid extends StatelessWidget {
   final double minTileWidth;
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final fit = (box.maxWidth / minTileWidth).floor().clamp(1, 4);
+    // Never an empty place at the end of a single row.
+    final fit = (box.maxWidth / minTileWidth).floor().clamp(1, children.length.clamp(1, 4));
     final cols = fit == 3 && children.length == 4 ? 2 : fit; // never three and one alone
     // Rows of equal height: a caption on one tile never leaves its
     // neighbours short (Premium UI review QA-22).
