@@ -104,4 +104,35 @@ void main() {
     expect(authMessage('inactive'),contains('devre dışı'));
   });
 
+
+  test('a page refresh keeps the browser tab signed in; a new tab, another person or an old token asks for the PIN', () async {
+    final tab = <String, String>{};
+    CloudSession page(Map<String, (int, Map<String, Object?>, Map<String, String>)> script, {Map<String, String>? inTab}) {
+      final t = inTab ?? tab;
+      return make(script)
+        ..browserCookie = true
+        ..readTab = ((k) => t[k])
+        ..writeTab = ((k, v) => v == null ? t.remove(k) : t[k] = v);
+    }
+    final first = page({'join': (200, {'session': session, 'accessToken': 'access-web-1', 'expiresIn': 3600}, {})});
+    await first.join('Deniz', '58291');
+    expect(tab.values.join().contains('58291'), false, reason: 'the PIN is never stored');
+
+    final again = page({'renew': (200, {'session': session, 'accessToken': 'access-web-2', 'expiresIn': 3600}, {})})..deviceUser = 'deniz';
+    expect(again.resumePage(), true);
+    expect(again.accessToken, 'access-web-1');
+    expect(await again.renew(), isA<AuthOk>());
+    expect(seen.single.headers['Authorization'], 'Bearer access-web-1');
+    expect(again.accessToken, 'access-web-2');
+
+    expect((page(const {}, inTab: {})..deviceUser = 'deniz').resumePage(), false);
+    final kept = Map.of(tab);
+    expect((page(const {}, inTab: Map.of(kept))..deviceUser = 'selma').resumePage(), false);
+    final old = {for (final e in kept.entries) e.key: jsonEncode({...jsonDecode(e.value) as Map, 'at': DateTime.now().subtract(const Duration(hours: 2)).millisecondsSinceEpoch})};
+    expect((page(const {}, inTab: old)..deviceUser = 'deniz').resumePage(), false);
+    expect(old, isEmpty);
+
+    again.lock();
+    expect(tab, isEmpty);
+  });
 }

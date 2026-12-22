@@ -13,11 +13,13 @@ function fakeSupabase() {
   const calls: string[] = [];
   let n = 0, pin: string | null = null, pinFailed = 0, passwordChanged: string | null = null;
   const live = new Set<string>();
+  const issued = new Set<string>(); // the database refuses any other access token
   const fresh = new Set<string>(); // access tokens that carry a recent password amr
   const tokens = (pw = false) => {
     n++;
     const t = { access_token: `access-token-synthetic-${n}`, refresh_token: `refresh-synthetic-${n}`, expires_in: 3600 };
     live.add(t.refresh_token);
+    issued.add(t.access_token);
     if (pw) fresh.add(t.access_token);
     return t;
   };
@@ -49,6 +51,7 @@ function fakeSupabase() {
     if (path === '/auth/v1/factors/factor-1/challenge') return ok({ id: 'challenge-1' });
     if (path === '/auth/v1/factors/factor-1/verify') return body.code === '123456' ? ok(tokens()) : new Response('{}', { status: 422 });
     if (path === '/rest/v1/rpc/nohut_register_device' || path === '/rest/v1/rpc/nohut_logout') return new Response(null, { status: 204 });
+    if (path === '/rest/v1/rpc/nohut_whoami' && !issued.has(bearer)) return new Response('{"message":"JWT invalid"}', { status: 401 });
     if (path === '/rest/v1/rpc/nohut_whoami') return ok({ status: 'ok', username: 'deniz', role: 'Personel', has_pin: pin != null, grants: ['orders.create'] });
     if (path === '/rest/v1/rpc/nohut_set_pin') {
       if (!fresh.has(bearer)) return new Response('{"message":"password_required"}', { status: 403 });
@@ -251,6 +254,24 @@ describe('Login BFF', () => {
     // The old (already rotated) refresh token no longer works.
     const replay = await bff.handle(req('unlock', { pin: '58291' }, { cookie }), 'unlock');
     expect(replay.status).toBe(401);
+  });
+
+  it('renew: an open page stays signed in with cookie + its own valid token, nothing less', async () => {
+    const s = fakeSupabase();
+    const bff = new LoginBff(env, s.fetcher);
+    const login = await bff.handle(req('login', { username: 'deniz', pin: '58291' }), 'login');
+    const access = ((await login.json()) as any).accessToken;
+    const cookie = cookieOf(login);
+    const noToken = await bff.handle(req('renew', {}, { cookie }), 'renew');
+    expect(noToken.status).toBe(403);
+    expect(((await noToken.json()) as any).accessToken).toBeUndefined();
+    expect((await bff.handle(req('renew', {}, { bearer: access }), 'renew')).status).toBe(403);
+    const forged = await bff.handle(req('renew', {}, { cookie, bearer: 'not-a-real-token-0123456789' }), 'renew');
+    expect(forged.status).toBe(401);
+    const ok = await bff.handle(req('renew', {}, { cookie, bearer: access }), 'renew');
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as any).accessToken).toMatch(/^access-token-synthetic-/);
+    expect(cookieOf(ok)).not.toBe(cookie);
   });
 
   it('five wrong PINs: username + PIN sign-in needed and the cookie is cleared', async () => {

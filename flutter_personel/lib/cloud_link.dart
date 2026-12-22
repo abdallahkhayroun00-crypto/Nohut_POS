@@ -112,7 +112,7 @@ class CloudLink {
   /// Owner 2026-12-21: the APK stays signed in until Çıkış Yap. The PIN is
   /// kept in the Android Keystore (secure storage, no backup) and reopens the
   /// session by itself on restart and before the hourly token runs out.
-  /// Browsers keep asking for the PIN.
+  /// A browser asks for the PIN once per opened page (see [CloudSession.keepPage]).
   bool rememberPin = !kIsWeb;
 
   /// Face / fingerprint (Ayarlar). In a browser the PIN of this opened page is
@@ -154,6 +154,12 @@ class CloudLink {
   /// forgotten so the person types it once.
   Future<AutoUnlock> autoUnlock() async {
     if (info == null) return AutoUnlock.none;
+    // An open browser page renews itself without the PIN.
+    if (session.browserCookie && session.accessToken.isNotEmpty) {
+      final out = await session.renew();
+      if (out is AuthOk) { await _remember(out.session); return AutoUnlock.ok; }
+      if (out is AuthRefused && out.code == 'unavailable') return AutoUnlock.offline;
+    }
     final pin = rememberPin ? await _storeRef.read(_pinKey) : _pagePin;
     if (pin == null || pin.isEmpty) return AutoUnlock.none;
     try {

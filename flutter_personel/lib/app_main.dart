@@ -133,6 +133,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
   bool covered = false, quick = false;
   Future<void> _cover() async {
     if (gate == CloudGate.home && await (link?.quickOn() ?? Future.value(false)) && mounted) {
+      link!.session.forgetPage(); // a refresh must not skip the face check
       setState(() => covered = quick = true);
     }
   }
@@ -145,6 +146,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     final at = l.session.accessAt;
     // Only covered and still signed in: no server needed.
     if (pin != null && covered && at != null && DateTime.now().difference(at) <= tokenLife) {
+      l.session.keepPage();
       if (mounted) setState(() => covered = false);
       return null;
     }
@@ -182,7 +184,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     await l.restore();
     if (!mounted) return;
     quick = await l.quickOn();
-    if (l.info != null && !quick && await l.autoUnlock() == AutoUnlock.ok) {
+    if (l.info != null && (l.session.resumePage() || !quick && await l.autoUnlock() == AutoUnlock.ok)) {
       try {
         await _enter(l);
         return;

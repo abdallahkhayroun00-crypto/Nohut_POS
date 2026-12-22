@@ -30,7 +30,6 @@ import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
 import 'desk.dart';
-import 'duty_card.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
@@ -936,9 +935,10 @@ class _OwnerHomeState extends State<OwnerHome> {
         final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
-        DeskSplit(leftFlex:3,right:[FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
-          icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster'))],
-          left:[if(api.cloudMode&&api.cloud!=null)Padding(padding:EdgeInsets.only(bottom:isDesk(context)?0:12),child:DutyCard(api:api))]),
+        // No Mesai card here: the manager does not clock in (owner 2026-12-22).
+        Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
+          child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
+            icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')))),
         const SizedBox(height:12),
         CloudOverview(
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,

@@ -1288,6 +1288,7 @@ const l10n = <String, (String, String, String)>{
   'Tamamı veya bir kısmı': ('All of it or a part', 'En totalité ou en partie', 'كله أو جزء منه'),
   'Tamamını aldım': ('Got all', 'Tout reçu', 'استلمته كاملاً'),
   'Tarator sos': ('Tarator sauce', 'Sauce tarator', 'صلصة طرطور'),
+  'Tarayıcıda sayfayı yenileyince PIN tekrar sorulmaz; sekme kapanınca sorulur.': ('In the browser, refreshing the page no longer asks for the PIN; closing the tab does.', 'Dans le navigateur, actualiser la page ne redemande plus le PIN ; fermer l’onglet, si.', 'في المتصفح، تحديث الصفحة لا يطلب الرمز مرة أخرى، ويُطلب بعد إغلاق التبويب.'),
   'Tarih (YYYY-AA-GG)': ('Date (YYYY-MM-DD)', 'Date (AAAA-MM-JJ)', 'التاريخ (YYYY-MM-DD)'),
   'Tarih (YYYY-MM-DD)': ('Date (YYYY-MM-DD)', 'Date (AAAA-MM-JJ)', 'التاريخ (YYYY-MM-DD)'),
   'Tarih, saat, kişi ve masa bir sonraki adımda girilir. Sepetteki ürünler ön sipariş olur (isteğe bağlı).': ('Date, time, people and table are entered in the next step. The products in the cart become the pre-order (optional).', 'La date, l’heure, les personnes et la table se saisissent à l’étape suivante. Les produits du panier deviennent la précommande (facultatif).', 'التاريخ والساعة والعدد والطاولة في الخطوة التالية. تصبح منتجات السلة طلباً مسبقاً (اختياري).'),

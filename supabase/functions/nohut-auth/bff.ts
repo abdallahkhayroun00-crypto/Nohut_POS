@@ -220,6 +220,7 @@ export class LoginBff {
         case 'login': return await this.login(body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
+        case 'renew': return await this.renew(request, deviceId, client);
         case 'account': return await this.account(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
@@ -569,6 +570,24 @@ export class LoginBff {
     // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
     await this.auth('logout', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
+  }
+
+  /** Owner 2026-12-22: an open browser page stays signed in without a new PIN.
+   *  Needs BOTH the HttpOnly cookie and this page's access token, still valid:
+   *  only a page that passed the PIN has one. A page opened later has none
+   *  and asks for the PIN. */
+  private async renew(request: Request, deviceId: string, client: string) {
+    const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+    const refresh = readCookie(request);
+    if (access.length < 20 || !refresh) throw new BffError(403, 'renew_refused');
+    const me = await this.whoami(access, deviceId, client);
+    let t: Tokens;
+    try { t = await this.auth('token?grant_type=refresh_token', { refresh_token: refresh }); }
+    catch { throw new BffError(403, 'renew_refused'); }
+    const w = await this.whoami(t.access_token, deviceId, client).catch(() => null);
+    // Another tab may have signed in as somebody else on this browser.
+    if (!w || w.username !== me.username) return json(403, { error: 'renew_refused' }, setCookie(t.refresh_token));
+    return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }
 
   /** Owner 2026-12-22: change the PIN and / or the username from the phone.
