@@ -98,7 +98,7 @@ const _words = <(String, String, String)>[
   ('Not:', 'Note:', 'ملاحظة:'),
   ('NOT:', 'NOTE:', 'ملاحظة:'),
   ('Bizi Google’da değerlendirin', 'Rate us on Google', 'قيّمونا على جوجل'),
-  ('Kamerayla okutun, bir dakika sürer', 'Scan with your camera, it takes a minute', 'صوّروا الرمز بالكاميرا، دقيقة واحدة'),
+  ('Kamerayla okutun, bir dakika sürer', 'Scan with your camera, one minute', 'صوّروا الرمز بالكاميرا، دقيقة واحدة'),
 ];
 
 /// Whole words only, so a guest's name or a note is never cut into.

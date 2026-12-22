@@ -458,12 +458,33 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
   line('MALİ FİŞ DEĞİLDİR', size: 17, align: TextAlign.center);
   if (receiptReviewLink(settings, marked) case final link?) {
     final code = QrImage(QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M));
-    // Whole printer dots per square, or a phone cannot read it.
-    final dot = (w * .62 / code.moduleCount).floor().clamp(3, 8);
+    // Whole printer dots per square, or a phone cannot read it. Four empty
+    // squares stay around it inside the frame.
+    final dot = (w / (code.moduleCount + 8)).floor().clamp(3, 10);
     final size = (code.moduleCount * dot).toDouble(), left = ((w - size) / 2).roundToDouble();
-    dashed();
-    line('Bizi Google’da değerlendirin', size: 25, heading: true, align: TextAlign.center);
-    y = (y + 8).roundToDouble();
+    // Stands out on the slip (owner 2026-12-22): a black head with stars, the
+    // invitation in large letters and a frame around the code.
+    y = (y + 16).roundToDouble();
+    final top = y;
+    final head = rich([('Bizi Google’da değerlendirin', false)], w - 24, size: 33, heading: true,
+        align: TextAlign.center, color: Colors.white);
+    final band = (head.height + 62).roundToDouble();
+    drawing.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(0, top, w, band),
+        topLeft: const Radius.circular(12), topRight: const Radius.circular(12)), ink);
+    final star = Paint()..color = Colors.white;
+    for (var i = 0; i < 5; i++) {
+      final cx = w / 2 + (i - 2) * 38, cy = top + 28;
+      final path = Path();
+      for (var k = 0; k < 10; k++) {
+        final r = k.isEven ? 16.0 : 6.6, a = -math.pi / 2 + k * math.pi / 5;
+        final px = cx + r * math.cos(a), py = cy + r * math.sin(a);
+        k == 0 ? path.moveTo(px, py) : path.lineTo(px, py);
+      }
+      drawing.drawPath(path..close(), star);
+    }
+    y = top + 50;
+    put(head, 12);
+    y = (top + band + 4 * dot).roundToDouble();
     final square = Paint()..color = Colors.black..isAntiAlias = false;
     for (var row = 0; row < code.moduleCount; row++) {
       for (var col = 0; col < code.moduleCount; col++) {
@@ -472,8 +493,11 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
         }
       }
     }
-    y += size + 14;
-    line('Kamerayla okutun, bir dakika sürer', size: 19, align: TextAlign.center);
+    y += size + 4 * dot - 12;
+    y += put(rich([('Kamerayla okutun, bir dakika sürer', true)], w - 16, size: 21, align: TextAlign.center), 8) + 12;
+    drawing.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(1.5, top + 1.5, w - 1.5, y), const Radius.circular(12)),
+        Paint()..color = Colors.black..style = PaintingStyle.stroke..strokeWidth = 3);
+    y += 4;
   }
   y += gap;
   final picture = recorder.endRecording();
