@@ -187,6 +187,7 @@ Fields:
 | Platform | `platformDeductionRates`, `tgoKitchenTiming` (legacy), `storeId`, `supplierId`, `acceptFlow`, `open`, `connection`, `cursor`, `lastSync` | INTERNAL | business setting (credentials are NOT here; see §5) |
 | Alerts / QR | `onlineOrderSound`, `soundAlerts`, `windowsToasts`, `qrAutoSync`, `migrated` | INTERNAL | business setting |
 | Gün Sonu Raporu (§24.7) | `dailyReport` {enabled, time, weekdays, dates} | INTERNAL | business setting (closing time per weekday / special date) |
+| Ekran boyutu | `uiZoom` | DEVICE_LOCAL | never (size of the POS on this screen) |
 | Saat ve maaş fişi | `staffSlip` {auto, from, pay, days, sign, team, lastWeek, error} | DEVICE_LOCAL | never (printed by the PC with the receipt printer) |
 
 ---

@@ -90,6 +90,7 @@ import 'incremental_sync_runtime.dart';
 import 'cloud_device_approval.dart';
 import 'remote_commands.dart' show RemoteCommandWorker;
 import 'supabase_agent_transport.dart';
+import 'ui_zoom.dart';
 import 'windows_autostart.dart';
 import 'windows_toasts.dart';
 import 'windows_vault.dart';
@@ -204,13 +205,13 @@ class NohutFalafelApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: nohutTestBuild ? 'Nohut Falafel · TEST' : 'Nohut Falafel · Yönetici Paneli',
     theme: NohutBrand.theme(),
-    builder: nohutTestBuild ? (context, child) => Column(children: [
+    builder: nohutTestBuild ? (context, child) => UiZoom(child: Column(children: [
       Material(color: NohutBrand.danger, child: SafeArea(bottom: false, child: SizedBox(
         width: double.infinity, height: 28,
         child: const Center(child: Text(testBuildBanner, key: ValueKey('test-build-banner'),
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)))))),
       Expanded(child: child ?? const SizedBox()),
-    ]) : null,
+    ])) : (context, child) => UiZoom(child: child ?? const SizedBox()),
     home: ManagerDesktop(
       databaseFile: databaseFile,
       startServer: startServer,
@@ -390,6 +391,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final initial = store.read(), migrated = copyJson(initial.data);
     final settings =
         migrated.putIfAbsent('settings', () => <String, dynamic>{}) as Map;
+    final zoom = uiZoomOf(settings);
+    WidgetsBinding.instance.addPostFrameCallback((_) => uiZoom.value = zoom);
     // One-time move away from the old forced "print on payment only"
     // policy: every order prints one Sipariş Fişi again. Afterwards the
     // "Otomatik Masa / Gel-Al Fişi" switch alone decides; the start time

@@ -28,6 +28,7 @@ import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 import 'trendyol_saved_config.dart';
+import 'ui_zoom.dart';
 import 'windows_autostart.dart';
 import 'windows_toast_settings.dart';
 import 'windows_toasts.dart';
@@ -352,7 +353,7 @@ class _SimpleSettingsState extends State<SimpleSettings> {
 
   List<_SettingsPage> get _pages => [
     const _SettingsPage('Genel', 'Durum', '', Icons.fact_check_outlined,
-      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç'),
+      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç ekran boyutu zoom küçült büyüt yakınlaştır'),
     const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'RESTORAN', Icons.print_outlined,
       'xp-237b kağıt fiş logo hizalama esc/pos test böl parça'),
     const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'RESTORAN', Icons.notifications_active_outlined,
@@ -397,8 +398,12 @@ class _SimpleSettingsState extends State<SimpleSettings> {
       ],
       _ => <Widget>[
         _statusPage(),
-        if (widget.autostart case final autostart?) _sheet('Bu bilgisayar', [
-          WindowsAutostartSetting(autostart: autostart),
+        _sheet('Bu bilgisayar', [
+          UiZoomSetting(save: (v) => _set(uiZoomKey, v)),
+          if (widget.autostart case final autostart?) ...[
+            const Divider(height: 1, color: Ledger.rule),
+            WindowsAutostartSetting(autostart: autostart),
+          ],
         ]),
       ],
     };
