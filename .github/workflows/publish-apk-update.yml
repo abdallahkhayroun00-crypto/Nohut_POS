@@ -2,6 +2,7 @@ name: Publish APK update
 
 # Every tested APK of `main` becomes a release the Android app can install
 # from inside (flutter_personel/lib/app_update.dart). Nothing is built here.
+# Only when the app itself changed since its last release.
 on:
   workflow_run:
     # A pattern, not plain text: the "+" of the full name is a special character
@@ -29,13 +30,24 @@ jobs:
       BUILD: ${{ github.event.workflow_run.run_number }}
       REVISION: ${{ github.event.workflow_run.head_sha }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Did the app change since its last release?
+        id: need
+        run: |
+          answer=$(.github/scripts/release-needed.sh apk-build- "$REVISION" \
+            '^flutter_personel/(lib|assets|tool|pubspec)|^packages/nohut_core/(lib|pubspec)|^.github/workflows/flutter-nohut-android')
+          echo "release=$answer" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
+        if: steps.need.outputs.release == 'yes'
         with:
           name: Nohut-Android-APK
           path: apk
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Check and publish
+        if: steps.need.outputs.release == 'yes'
         run: |
           cd apk
           if [ ! -f nohut-apk-update.json ]; then
