@@ -9,11 +9,13 @@ import 'package:nohut_falafel_desktop/pos_store.dart';
 import 'package:nohut_falafel_desktop/staff_hub.dart';
 import 'package:nohut_falafel_desktop/staff_profiles.dart';
 import 'package:nohut_falafel_desktop/work_import.dart' show windowsOwnerEmployeeIds;
+import 'package:nohut_falafel_desktop/workforce.dart' show instantOf, istanbulDayOfInstant, weekStartOf;
 
 // Tuesday 2026-12-15, 15:00 in Istanbul.
 final now = DateTime.utc(2026, 12, 15, 12);
 late Json data;
 late StateSetter redraw;
+final slips = <String>[];
 
 Future<void> open(WidgetTester t, {SaveStaffProfile? save}) async {
   t.view.physicalSize = const Size(1500, 1600);
@@ -26,7 +28,7 @@ Future<void> open(WidgetTester t, {SaveStaffProfile? save}) async {
   await t.pumpWidget(MaterialApp(theme: NohutBrand.theme(), home: Scaffold(body: SingleChildScrollView(
     child: StatefulBuilder(builder: (_, set) {
       redraw = set;
-      return StaffHub(state: data, read: () => data, now: now, saveProfile: save, edit: (change) {
+      return StaffHub(state: data, read: () => data, now: now, saveProfile: save, printSlip: (text) async => slips.add(text), edit: (change) {
         final next = copyJson(data);
         change(next);
         set(() => data = next);
@@ -168,5 +170,21 @@ void main() {
     expect(sent.last.$3, '2026-12-01T10:00:00+00:00');
     expect(staffProfiles.value[2]!['phone'], '05550000000');
     expect(find.text('05550000000'), findsWidgets);
+  });
+
+  testWidgets('Haftanın Fişi prints the week shown for that person', (t) async {
+    slips.clear();
+    await open(t);
+    expect(find.byKey(const ValueKey('staff-slips')), findsOneWidget);
+    final week = weekStartOf(istanbulDayOfInstant(now));
+    redraw(() => data = {...data, 'settings': {'printerName': 'P'}, 'shifts': [{'id': 'w', 'employeeId': 2, 'source': 'manual',
+      'start': instantOf(week, '10:00').toIso8601String(), 'end': instantOf(week, '12:30').toIso8601String()}]});
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('staff-slip-2')));
+    await t.tap(find.byKey(const ValueKey('staff-slip-2')));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.byKey(const ValueKey('slip-print')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(slips.single, allOf(contains('@Ayşe Test'), contains('10:00–12:30\t2 sa 30 dk')));
   });
 }

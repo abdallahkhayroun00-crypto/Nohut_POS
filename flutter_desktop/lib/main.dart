@@ -100,6 +100,7 @@ import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
 import 'staff_hub.dart';
 import 'staff_profiles.dart';
+import 'staff_slip.dart';
 import 'staff_stats.dart';
 import 'staff_qr_dialog.dart';
 import 'desktop_authority.dart';
@@ -304,7 +305,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final OnlineOrderAlarm onlineAlarm;
   late final GoogleBusiness google;
   late final MarketPriceClient marketApi;
-  Timer? _marketPriceTimer;
+  Timer? _marketPriceTimer, _staffSlipTimer;
+  bool _staffSlipBusy = false;
   Timer? _midnightTimer;
   Timer? _serviceTimer, _notificationTimer;
   final Set<String> seenNotices = {};
@@ -507,6 +509,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
       if (!nohutTestBuild) {
+        // The first minute lets hours written on the phones arrive.
+        _staffSlipTimer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_autoStaffSlips()));
         try {
           final runtime = IncrementalSyncRuntime.open(store.filePath,
             FirstSyncController.agentVaultFile(store.filePath));
@@ -888,6 +892,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   void dispose() {
     _midnightTimer?.cancel();
     _marketPriceTimer?.cancel();
+    _staffSlipTimer?.cancel();
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
@@ -3982,7 +3987,28 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     connection: _wifi(db),
     saveProfile: _incrementalSync == null ? null : _saveStaffProfile,
+    printSlip: _printStaffSlip,
   );
+
+  Future<void> _printStaffSlip(String text) async {
+    final settings = store.read().data['settings'] as Map?;
+    final printer = '${settings?['printerName'] ?? ''}'.trim();
+    if (printer.isEmpty) throw const FormatException('Ayarlar › Yazıcı’dan yazıcı seçin.');
+    await windowsPrint(text, printer, settings: settings);
+  }
+
+  /// Monday: last week's hours and wages for each person (owner 2026-12-22).
+  Future<void> _autoStaffSlips() async {
+    if (_staffSlipBusy || !mounted) return;
+    _staffSlipBusy = true;
+    try {
+      final told = await printDueStaffSlips(read: () => store.read().data, edit: _edit,
+        print: _printStaffSlip, now: DateTime.now().toUtc());
+      if (told != null) _notify(told.$1, error: told.$2);
+    } finally {
+      _staffSlipBusy = false;
+    }
+  }
 
   Future<Map<String, dynamic>> _saveStaffProfile(int employeeId, Map<String, Object?> profile, String? expected) async {
     final credentials = await AgentCredentials.load(WindowsVault(FirstSyncController.agentVaultFile(store.filePath)));

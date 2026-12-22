@@ -52,6 +52,9 @@ class ReceiptDimensions {
   int get dots => (width * 8).round();
 }
 
+/// Titles of the slips for staff, not guests (staff_slip.dart).
+const staffSlipTitle = 'MESAİ FİŞİ', staffTeamSlipTitle = 'EKİP ÖZETİ';
+
 List<String> receiptBody(String text) => text.split('\n').where((line) {
   final normal = line
       .toUpperCase()
@@ -274,6 +277,7 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
             plainItem != null ||
             detail ||
             raw == '---' ||
+            raw.contains('\t') ||
             raw.startsWith('Not:'))) {
       header = false;
       rule();
@@ -281,6 +285,10 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
     if (header) {
       if (raw.startsWith('!! ')) {
         banner(raw.substring(3));
+      } else if (raw.startsWith('@')) {
+        // Staff slip: whose hours these are.
+        y += put(rich([(raw.substring(1), false)], w, size: 34, heading: true,
+            align: TextAlign.center), 0) + 6;
       } else if (first && raw.startsWith('#')) {
         final split = raw.indexOf(' · ');
         final number = split < 0 ? raw : raw.substring(0, split);
@@ -320,6 +328,22 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
       banner(raw.substring(3));
     } else if (raw == '---') {
       dashed();
+    } else if (raw.contains('\t')) {
+      // Staff slip rows: label / value or day / hours / duration. "*" is
+      // bold, "=" the large total.
+      final big = raw.startsWith('='), strong = big || raw.startsWith('*');
+      final cells = (strong ? raw.substring(1) : raw).split('\t');
+      if (big) rule();
+      final size = big ? 32.0 : strong ? 24.0 : 21.0;
+      final shares = cells.length == 3 ? const [.27, .37, .36] : big ? const [.42, .58] : const [.55, .45];
+      var x = 0.0, h = 0.0;
+      for (var i = 0; i < cells.length && i < shares.length; i++) {
+        final cell = rich([(cells[i], strong)], w * shares[i], size: size,
+            align: i == 0 || i < cells.length - 1 ? TextAlign.left : TextAlign.right);
+        h = math.max(h, put(cell, x));
+        x += w * shares[i];
+      }
+      y += h + (big ? 8 : 5);
     } else if (priced != null) {
       y += 6;
       final qty = rich([('${priced[1]}×', true)], 44, size: 25),
@@ -393,7 +417,8 @@ Future<ReceiptArtwork> _renderReceipt(String text, {Map? settings}) async {
       throw const FormatException('Fiş çok uzun; daha kısa hesap dökümü seçin');
   }
   rule();
-  line('Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
+  final title = receiptTitle(text);
+  line(title == staffSlipTitle || title == staffTeamSlipTitle ? 'Emeğinize sağlık!' : 'Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
   line('Nohut Falafel', size: 22, align: TextAlign.center);
   line('MALİ FİŞ DEĞİLDİR', size: 17, align: TextAlign.center);
   y += gap;

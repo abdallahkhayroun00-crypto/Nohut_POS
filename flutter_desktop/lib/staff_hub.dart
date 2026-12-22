@@ -23,6 +23,7 @@ import 'payroll_panel.dart';
 import 'pos_logic.dart';
 import 'shifts.dart' show shiftsOf;
 import 'staff_profiles.dart';
+import 'staff_slip.dart';
 import 'staff_stats.dart';
 import 'work_import.dart';
 import 'workforce.dart';
@@ -62,7 +63,7 @@ typedef SaveStaffProfile = Future<Map<String, dynamic>> Function(
 
 class StaffHub extends StatefulWidget {
   const StaffHub({super.key, required this.state, required this.edit, required this.read,
-    this.accounts, this.connection, this.saveProfile, this.initialTab = 'Ekip', this.now});
+    this.accounts, this.connection, this.saveProfile, this.printSlip, this.initialTab = 'Ekip', this.now});
   final Json state;
   final EditState edit;
   /// Current state (dialogs stay open across edits).
@@ -71,6 +72,8 @@ class StaffHub extends StatefulWidget {
   final Widget Function(int? employeeId)? accounts;
   final Widget? connection;
   final SaveStaffProfile? saveProfile;
+  /// Sends a slip to the receipt printer; throws when it cannot.
+  final Future<void> Function(String text)? printSlip;
   final String initialTab;
   final DateTime? now;
 
@@ -109,6 +112,9 @@ class _StaffHubState extends State<StaffHub> {
   }
 
   void _toast(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+
+  void _slips([int? id]) => showDialog<void>(context: context, builder: (_) => StaffSlipDialog(
+    read: widget.read, edit: widget.edit, print: widget.printSlip!, person: id, week: id == null ? null : week, now: widget.now));
 
   // ------------------------------------------------------------ forms
   Future<void> _form(String title, String subtitle, List<Widget> Function(StateSetter set) fields,
@@ -555,6 +561,8 @@ class _StaffHubState extends State<StaffHub> {
       ]); }),
       const SizedBox(height: 14),
       Wrap(spacing: 10, runSpacing: 8, children: [
+        if (widget.printSlip != null) OutlinedButton.icon(key: ValueKey('staff-slip-$id'), onPressed: () => _slips(id),
+          icon: const Icon(Icons.print_outlined, size: 17), label: const Text('Haftanın Fişi')),
         if (active) OutlinedButton.icon(key: const ValueKey('staff-copy-week'), onPressed: () => _copyWeek(e),
           icon: const Icon(Icons.copy_all_outlined, size: 17), label: const Text('Geçen haftanın vardiyasını kopyala')),
         OutlinedButton.icon(key: ValueKey('work-import-$id'), onPressed: () => showDialog<void>(context: context,
@@ -726,6 +734,11 @@ class _StaffHubState extends State<StaffHub> {
           ]) else Padding(padding: const EdgeInsets.only(left: 6, top: 4, bottom: 8), child: Text(tab, style: Ledger.title(28))),
         ])),
         const SizedBox(width: 12),
+        if (widget.printSlip != null) ...[
+          OutlinedButton.icon(key: const ValueKey('staff-slips'), onPressed: () => _slips(),
+            icon: const Icon(Icons.print_outlined, size: 18), label: const Text('Saat ve Maaş Fişi')),
+          const SizedBox(width: 10),
+        ],
         OutlinedButton.icon(key: const ValueKey('team-work-import'),
           onPressed: () => showDialog<void>(context: context,
             builder: (_) => TeamWorkImportDialog(state: widget.read(), edit: widget.edit)),
