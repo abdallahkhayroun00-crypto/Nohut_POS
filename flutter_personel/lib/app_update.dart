@@ -87,6 +87,12 @@ Future<AppRelease?> newestAppRelease(http.Client client, int current) async {
 /// What Android says: may Nohut install, will it ask, is one being installed.
 typedef InstallState = ({bool allowed, bool silent, bool working, bool alerts, String? problem});
 
+/// "Samsung SM-A546B · Android 14", or null outside Android.
+Future<String?> androidPhoneName() async {
+  if (kIsWeb || !Platform.isAndroid) return null;
+  try { return await AppInstaller._channel.invokeMethod<String>('phone'); } catch (_) { return null; }
+}
+
 /// Android's side, replaceable in tests.
 class AppInstaller {
   const AppInstaller();

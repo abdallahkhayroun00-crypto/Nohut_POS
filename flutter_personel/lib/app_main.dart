@@ -15,7 +15,7 @@ import 'manager_main.dart' show NohutOwnerApp;
 import 'phone_alerts.dart';
 import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
-import 'requests_page.dart' show linkDecisionText, posOnlyRequest;
+import 'requests_page.dart' show DeviceCodeBox, RequestOrigin, linkDecisionText, posOnlyRequest;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -381,7 +381,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
           link: l,
           always: role == 'yonetici',
           child: role == 'yonetici'
-              ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
+              ? WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
               : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut))),
         if (covered)
           Positioned.fill(child: NohutMaterialApp(title: 'Nohut', home: UnlockPage(key: const ValueKey('cover'),
@@ -478,8 +478,8 @@ class PendingApprovalPage extends StatefulWidget {
       this.device = false, this.codeRequired = false, this.onCode});
   final String username, role;
   final VoidCallback onCancel;
-  /// Yönetici / owner on a new device: only the Nohut POS approves, then the
-  /// code it shows is typed here (owner 2026-12-20).
+  /// Yönetici / owner on a new device: the Nohut POS or another Yönetici's
+  /// phone approves, then the code it shows is typed here.
   final bool device, codeRequired;
   final Future<String?> Function(String code)? onCode;
   @override
@@ -538,7 +538,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
                     Text('${widget.username} · ${roleLabel(widget.role)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 10),
                     if (codeStep) ...[
-                      Text('Nohut POS ekranında 6 haneli bir kod göründü. O kodu buraya yazın.',
+                      Text('Onaylayan ekranda 6 haneli bir kod göründü. O kodu buraya yazın.',
                           style: TextStyle(color: nc.muted, height: 1.4)),
                       const SizedBox(height: 14),
                       TextField(
@@ -557,8 +557,8 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
                           child: Text(busy ? 'Kontrol ediliyor…' : 'Girişi tamamla')),
                     ] else ...[
                       Text(widget.device
-                          ? 'Yeni cihaz: Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasada “Onayla”ya basın; '
-                            'sonra POS’ta görünen 6 haneli kodu burada isteyeceğiz.'
+                          ? 'Yeni cihaz: Nohut POS’ta veya kayıtlı bir Yönetici telefonunda “Onayla”ya basın. '
+                            'Sonra orada görünen 6 haneli kodu burada isteyeceğiz.'
                           : 'Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasadaki kişi ya da işletme sahibi '
                             'telefonundan “Onayla”ya bastığında bu ekran kendiliğinden açılır.',
                           style: TextStyle(color: nc.muted, height: 1.4)),
@@ -731,19 +731,21 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
 /// Yönetici phone: first-sign-in requests of other people appear at the
 /// bottom within seconds ("old phone approves"). Only accounts the server
 /// allows (staff.manage) see anything; others never poll again.
-class _WithApprovals extends StatefulWidget {
-  const _WithApprovals({required this.link, required this.child});
+class WithApprovals extends StatefulWidget {
+  const WithApprovals({super.key, required this.link, required this.child});
   final CloudLink link;
   final Widget child;
   @override
-  State<_WithApprovals> createState() => _WithApprovalsState();
+  State<WithApprovals> createState() => _WithApprovalsState();
 }
 
-class _WithApprovalsState extends State<_WithApprovals> {
+class _WithApprovalsState extends State<WithApprovals> {
   List<Json> requests = const [];
   Timer? _timer;
   bool _allowed = true, _busy = false;
   String? _note;
+  /// Shown until closed: the code for a Yönetici's new phone.
+  ({String user, String code})? _code;
 
   @override
   void initState() {
@@ -772,14 +774,14 @@ class _WithApprovalsState extends State<_WithApprovals> {
     if (!phone.initialized) await phone.init();
     for (final r in fresh) {
       await phone.feedEvent({'id': 'link-${r['requestId']}', 'title': 'Yeni cihaz girişi',
-        'body': '${r['username']} · ${r['role']} onay bekliyor. Onayla veya Reddet.'});
+        'body': [tr('${r['username']} · ${r['role']} onay bekliyor. Onayla veya Reddet.'), if ('${r['label'] ?? ''}'.isNotEmpty) '${r['label']}'].join('\n')});
     }
   }
 
   Future<void> _load() async {
     if (_busy || !widget.link.signedIn) return;
     try {
-      // Yönetici requests are decided on the Nohut POS only (owner 2026-12-20).
+      // New Yönetici accounts and new PINs are decided on the Nohut POS only.
       final next = [for (final r in await widget.link.linkRequests()) if (!posOnlyRequest(r)) r];
       unawaited(_notify(next));
       if (mounted) setState(() => requests = next);
@@ -791,8 +793,12 @@ class _WithApprovalsState extends State<_WithApprovals> {
   Future<void> _decide(Json r, bool approve) async {
     setState(() { _busy = true; _note = null; });
     try {
-      final status = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
-      _note = linkDecisionText(status, '${r['username']}');
+      final done = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
+      if (done.code != null && mounted) {
+        setState(() => _code = (user: '${r['username']}', code: done.code!));
+      } else {
+        _note = linkDecisionText(done.status, '${r['username']}');
+      }
     } catch (_) {
       _note = 'Bağlantı yok, tekrar deneyin.';
     } finally {
@@ -804,7 +810,7 @@ class _WithApprovalsState extends State<_WithApprovals> {
 
   @override
   Widget build(BuildContext context) {
-    final ask = _allowed && (requests.isNotEmpty || _note != null);
+    final ask = _allowed && (requests.isNotEmpty || _note != null || _code != null);
     final first = requests.isEmpty ? null : requests.first;
     return Directionality(
       textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
@@ -819,7 +825,21 @@ class _WithApprovalsState extends State<_WithApprovals> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: first == null
+                child: _code != null
+                    ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text('${_code!.user} onaylandı', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        const SizedBox(height: 2),
+                        const Text('Yeni telefona bu kodu yazın:'),
+                        const SizedBox(height: 10),
+                        DeviceCodeBox(_code!.code),
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          const Expanded(child: Text('10 dakika geçerli · 5 deneme hakkı', style: TextStyle(fontSize: 12.5))),
+                          FilledButton(key: const ValueKey('device-code-close'),
+                              onPressed: () => setState(() => _code = null), child: const Text('Tamam')),
+                        ]),
+                      ])
+                    : first == null
                     ? Row(children: [
                         Expanded(child: Text(_note!, style: const TextStyle(fontWeight: FontWeight.w700))),
                         TextButton(onPressed: () => setState(() => _note = null), child: const Text('Tamam')),
@@ -833,6 +853,7 @@ class _WithApprovalsState extends State<_WithApprovals> {
                             Text('${first['username']} · ${first['role']}',
                                 key: const ValueKey('phone-approval-user'),
                                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                            RequestOrigin('${first['label'] ?? ''}'),
                             if (requests.length > 1) Text('+${requests.length - 1} istek daha', style: const TextStyle(fontSize: 12)),
                           ]),
                         ),

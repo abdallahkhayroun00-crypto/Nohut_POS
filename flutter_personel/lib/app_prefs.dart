@@ -1,5 +1,5 @@
-/// Look of the app on this phone: light, dark or the phone's own setting
-/// (owner 2026-12-22), and Turkish system texts (date and time pickers).
+/// Look of the app on this phone: light (the default, owner 2026-12-22), dark
+/// or the phone's own setting, and Turkish system texts (date and time pickers).
 library;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,15 +9,15 @@ import 'app_lang.dart';
 import 'app_locale.dart';
 import 'style.dart';
 
-final appTheme = ValueNotifier<ThemeMode>(ThemeMode.system);
+final appTheme = ValueNotifier<ThemeMode>(ThemeMode.light);
 const _storage = FlutterSecureStorage();
 const _key = 'app_theme';
 
 Future<void> loadAppTheme() async {
   try {
     final v = await _storage.read(key: _key);
-    appTheme.value = ThemeMode.values.where((m) => m.name == v).firstOrNull ?? ThemeMode.system;
-  } catch (_) {/* the phone's own setting */}
+    appTheme.value = ThemeMode.values.where((m) => m.name == v).firstOrNull ?? ThemeMode.light;
+  } catch (_) {/* light */}
 }
 
 Future<void> setAppTheme(ThemeMode mode) async {
