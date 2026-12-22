@@ -23,6 +23,7 @@ import 'phone_alerts.dart';
 import 'pos_api.dart';
 import 'profile_pages.dart' show MyPhoto;
 import 'reservations_page.dart';
+import 'desk.dart';
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
@@ -1031,11 +1032,16 @@ class _StaffHomeState extends State<StaffHome> {
 
   Widget _tablePage(double width) {
     final now = DateTime.now();
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+    return ListView(padding: isDesk(context) ? const EdgeInsets.fromLTRB(24, 16, 24, 28) : const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
       _heading('Masalar', 'Boş masaya dokunun: yeni sipariş. Dolu masaya dokunun: hesap ve ödeme.'),
       const SizedBox(height: 12),
-      FloorPlanView(orders: c.orders, plan: c.state['floorPlan'], onTable: _chooseTable),
-      const SizedBox(height: 12),
+      DeskSplit(leftFlex: 6, rightFlex: 5, left: [
+        // The whole room is in sight, whatever the height of the window.
+        Align(alignment: AlignmentDirectional.topStart, child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: isDesk(context) ? ((MediaQuery.sizeOf(context).height - 260) / .9).clamp(380, 900) : double.infinity),
+          child: FloorPlanView(orders: c.orders, plan: c.state['floorPlan'], onTable: _chooseTable))),
+      ], right: [
+      if (!isDesk(context)) const SizedBox(height: 12),
       TablesSummary(orders: c.orders, now: now),
       const SizedBox(height: 10),
       FilledButton.tonalIcon(
@@ -1050,6 +1056,7 @@ class _StaffHomeState extends State<StaffHome> {
         label: const Text('Gel-Al Siparişi Oluştur'),
       ),
       OpenOrderLists(orders: c.orders, now: now, onTap: _showOrder, accounts: c.accounts, onAccount: _showAccount),
+      ]),
     ]);
   }
 
@@ -1065,15 +1072,24 @@ class _StaffHomeState extends State<StaffHome> {
     final categories = ['Tümü', if (!found.contains('campaign')) 'campaign', ...found];
     final columns = width >= 1100 ? 4 : width >= 750 ? 3 :
         width >= 480 ? 2 : 1;
+    final search = TextField(
+      decoration: const InputDecoration(
+        hintText: 'Ürün ara…',
+        prefixIcon: Icon(Icons.search),
+        isDense: true),
+      onChanged: (s) => setState(() => query = s),
+    );
+    final custom = OutlinedButton.icon(key: const ValueKey('custom-product'), onPressed: _addCustom,
+        icon: const Icon(Icons.post_add), label: const Text('Özel Ürün Ekle'));
     return ListView(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 3),
-        child: Column(children: [
+        child: Column(crossAxisAlignment: isDesk(context) ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
           _heading('Ürünler', source == 'Masa'
               ? 'Masa $tableNumber ${targetOrderId == null ? '· Yeni' : '· Ek sipariş'}'
               : source == 'Rezervasyon' ? 'Rezervasyon · ön sipariş' : 'Gel-Al · Yeni sipariş'),
           // Staff reach Ürünler and Sepet from one Sipariş tab.
-          if (!widget.ownerMode && count > 0) ...[
+          if (!widget.ownerMode && count > 0 && !isDesk(context)) ...[
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: FilledButton.tonal(
               key: const ValueKey('go-cart'),
@@ -1090,16 +1106,8 @@ class _StaffHomeState extends State<StaffHome> {
               ]))),
           ],
           const SizedBox(height: 11),
-          TextField(
-            decoration: const InputDecoration(
-              hintText: 'Ürün ara…',
-              prefixIcon: Icon(Icons.search),
-              isDense: true),
-            onChanged: (s) => setState(() => query = s),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(key: const ValueKey('custom-product'), onPressed: _addCustom,
-              icon: const Icon(Icons.post_add), label: const Text('Özel Ürün Ekle')),
+          if (isDesk(context)) Row(children: [Expanded(child: search), const SizedBox(width: 10), custom])
+          else ...[search, const SizedBox(height: 8), custom],
           const SizedBox(height: 8),
           SizedBox(height: 48, child: ListView(
             scrollDirection: Axis.horizontal,
@@ -1267,8 +1275,8 @@ class _StaffHomeState extends State<StaffHome> {
     return Column(children: [
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(15, 15, 15, 8), children: [
       Row(children: [
-        Expanded(child: _heading('Sipariş Sepeti', '$count ürün')),
-        if (!widget.ownerMode && cart.isNotEmpty)
+        Expanded(child: _heading('Sipariş Sepeti', '$count ürün', always: true)),
+        if (!widget.ownerMode && cart.isNotEmpty && !isDesk(context))
           TextButton.icon(key: const ValueKey('add-more'), onPressed: () => setState(() => tab = 1),
             icon: const Icon(Icons.add), label: const Text('Ürün Ekle')),
       ]),
@@ -1361,7 +1369,7 @@ class _StaffHomeState extends State<StaffHome> {
       const SizedBox(height: 14),
       if (cart.isEmpty && source != 'Rezervasyon') Card(child: NohutEmpty(
         icon: Icons.shopping_basket_outlined, message: 'Sepet henüz boş',
-        action: 'Ürün Ekle', onAction: () => setState(() => tab = 1))),
+        action: isDesk(context) ? null : 'Ürün Ekle', onAction: isDesk(context) ? null : () => setState(() => tab = 1))),
       for (final line in cart) _cartLine(line),
       ])),
       DecoratedBox(
@@ -1402,7 +1410,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   Widget _ordersPage(double width) {
     final platforms = rows(c.state['trendyolGoOrders']);
-    return ListView(padding: const EdgeInsets.all(14), children: [
+    return ListView(padding: EdgeInsets.all(isDesk(context) ? 24 : 14), children: [
       _heading('Açık Siparişler', _cloud ? 'Nohut POS ile ortak sipariş listesi' : 'Laptop ile ortak sipariş listesi'),
       const SizedBox(height: 10),
       if (c.orders.isEmpty && platforms.isEmpty)
@@ -1435,8 +1443,9 @@ class _StaffHomeState extends State<StaffHome> {
 
   Widget _settingsPage({required bool hasDrafts}) {
     final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    return ListView(padding: EdgeInsets.all(isDesk(context) ? 24 : 16), children: [
       _heading(widget.ownerMode ? 'Hesap ve Bağlantı' : 'Daha Fazla', c.api.signedIn ? _signedInLabel() : 'Ayarlar ve hesabınız'),
+      DeskSplit(left: [
       if (!widget.ownerMode && canWork) ...[
         const NohutSection('Çalışmam'),
         Card(child: Column(children: [
@@ -1497,6 +1506,7 @@ class _StaffHomeState extends State<StaffHome> {
           onTap: _logout)),
         AlertSettings(link: c.api.cloud),
       ],
+      ], right: [
       const NohutSection('Görünüm'),
       const LanguageCard(),
       const Card(child: ThemePicker()),
@@ -1600,10 +1610,40 @@ class _StaffHomeState extends State<StaffHome> {
         'kaydedilir. Uygulama kapalıyken bulut push bildirimi yoktur; '
         'Android açıkken yeni personel siparişleri bildirilir.',
         style: TextStyle(fontSize: 12, color: context.nohut.muted)),
+      ]),
     ]);
   }
 
-  Widget _heading(String title, String subtitle) => Column(
+  /// Side menu on a computer: the tabs, and one tap to one's own work.
+  Widget _sideBar(List<(int, NavigationDestination)> nav, int shown, void Function(int) go) {
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    SideItem tabItem(int i, IconData icon, {int badge = 0}) =>
+        (id: 'tab-${nav[i].$1}', icon: icon, label: nav[i].$2.label, badge: badge, onTap: () => go(i));
+    final canWork = c.api.signedIn && c.api.sessionEmployeeId != null;
+    return DeskSideBar(selected: 'tab-$shown', person: _signedInLabel(), online: c.online,
+      status: c.online ? (_cloud ? 'Bulut bağlı' : 'Laptop bağlı') : 'Bağlantı bekleniyor',
+      onLogout: c.api.signedIn ? _logout : null,
+      groups: [
+        ('Operasyon', [
+          tabItem(0, Icons.home_outlined), tabItem(1, Icons.table_restaurant_outlined),
+          tabItem(2, Icons.shopping_cart_outlined, badge: count), tabItem(3, Icons.receipt_long_outlined),
+          if (canWork) (id: 'reservations', icon: Icons.event_seat_outlined, label: 'Rezervasyonlar', badge: 0,
+            onTap: () => push(ReservationsPage(c: c, staffId: () => _actingStaff))),
+          if (_cloud) (id: 'reviews', icon: Icons.star_outline, label: 'Geri Bildirimler', badge: 0, onTap: () => push(ReviewsPage(api: c.api))),
+        ]),
+        if (canWork) ('Çalışmam', [
+          (id: 'work-0', icon: Icons.timer_outlined, label: 'Mesailerim', badge: 0, onTap: () => _openWork(0)),
+          (id: 'work-1', icon: Icons.calendar_month_outlined, label: 'Vardiyalarım', badge: 0, onTap: () => _openWork(1)),
+          (id: 'work-2', icon: Icons.payments_outlined, label: 'Maaş & Avans', badge: 0, onTap: () => _openWork(2)),
+          (id: 'performance', icon: Icons.insights_outlined, label: 'Performansım', badge: 0, onTap: () => push(PerformancePage(api: c.api))),
+        ]),
+        ('Hesabım', [tabItem(4, Icons.settings_outlined)]),
+      ]);
+  }
+
+  /// On a computer the bar on top already names the page.
+  Widget _heading(String title, String subtitle, {bool always = false}) => isDesk(context) && !widget.ownerMode && !always
+    ? Text(subtitle, style: TextStyle(fontSize: 14, color: context.nohut.muted)) : Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(title, style: Theme.of(context).textTheme.headlineSmall),
@@ -1620,7 +1660,10 @@ class _StaffHomeState extends State<StaffHome> {
         final width = MediaQuery.sizeOf(context).width;
         final height = MediaQuery.sizeOf(context).height;
         final wide = width >= 720 && height >= 600;
-        final contentWidth = wide ? width - 96 : width;
+        final contentWidth = isDesk(context) ? width - (widget.ownerMode ? 96 : 248) : wide ? width - 96 : width;
+        final desk = isDesk(context);
+        // Dishes left, order right: like the order screen of the Nohut POS.
+        final ordering = desk && (tab == 1 || tab == 2);
         final hasDrafts = !widget.ownerMode && c.api.serverId != null;
         final selected = c.employees.any((e) => e['id'] == selectedStaff)
             ? selectedStaff : null;
@@ -1654,6 +1697,11 @@ class _StaffHomeState extends State<StaffHome> {
         final screen = switch (tab) {
           _home when !widget.ownerMode => _homePage(),
           0 => _tablePage(contentWidth),
+          1 || 2 when ordering => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: _menuPage(contentWidth - 410)),
+            Container(width: 410, decoration: BoxDecoration(color: context.nohut.card,
+              border: BorderDirectional(start: BorderSide(color: context.nohut.outline))), child: _cartPage(410)),
+          ]),
           1 => _menuPage(contentWidth),
           2 => _cartPage(contentWidth),
           3 => _ordersPage(contentWidth),
@@ -1662,10 +1710,15 @@ class _StaffHomeState extends State<StaffHome> {
             store: ExpenseDraftStore.forServer(c.api.serverId!)),
           _ => _settingsPage(hasDrafts: hasDrafts),
         };
-        return Scaffold(
+        final side = desk && !widget.ownerMode;
+        final page = Scaffold(
           appBar: AppBar(
-            toolbarHeight: height < 500 ? 56 : 64,
-            title: NohutBrandHeader(online: c.online,
+            toolbarHeight: height < 500 ? 56 : side ? 72 : 64,
+            titleSpacing: side ? 24 : null,
+            backgroundColor: side ? context.nohut.card : null,
+            shape: side ? Border(bottom: BorderSide(color: context.nohut.outline)) : null,
+            title: side ? Text(nav[selectedIndex].$2.label, key: const ValueKey('desk-title'), style: const TextStyle(fontSize: 25))
+              : NohutBrandHeader(online: c.online,
               subtitle: c.online ? (_cloud ? 'Bulut bağlı' : 'Laptop bağlı') : 'Bağlantı bekleniyor'),
             actions: [
               if (widget.ownerMode)
@@ -1736,8 +1789,9 @@ class _StaffHomeState extends State<StaffHome> {
             ],
           ),
           body: Row(children: [
-            if (wide)
+            if (wide && !side)
               NavigationRail(
+                key: const ValueKey('side-nav'),
                 selectedIndex: selectedIndex,
                 onDestinationSelected: go,
                 labelType: height < 760 ? NavigationRailLabelType.selected : NavigationRailLabelType.all,
@@ -1767,7 +1821,7 @@ class _StaffHomeState extends State<StaffHome> {
                       FilledButton(onPressed: sending || !c.online ? null : _send,
                         child: Text(sending ? 'Onay kontrol ediliyor…' : 'Aynı isteği kontrol et')),
                     ])))
-                : KeyedSubtree(key: ValueKey('page-$tab'), child: screen)),
+                : KeyedSubtree(key: ValueKey(ordering ? 'page-order' : 'page-$tab'), child: screen)),
             ])),
           ]),
           // Large system text: labels scale at most 1.15× so they never wrap.
@@ -1786,6 +1840,7 @@ class _StaffHomeState extends State<StaffHome> {
             destinations: destinations,
           ))),
         );
+        return side ? Row(children: [_sideBar(nav, shown, go), Expanded(child: page)]) : page;
       },
     );
   }

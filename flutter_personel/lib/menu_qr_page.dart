@@ -4,13 +4,14 @@ library;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'tr.dart';
+import 'desk.dart' show fullWindow, isDesk;
 import 'profile_pages.dart' show copyText;
 import 'style.dart';
 
 const publicMenuUrl = 'https://nohutfalafel.github.io/qr-menu/';
 
 Future<void> openMenuQr(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MenuQrPage()));
+    Navigator.of(context).push(MaterialPageRoute<void>(settings: fullWindow, builder: (_) => const MenuQrPage()));
 
 class MenuQrPage extends StatelessWidget {
   const MenuQrPage({super.key});
@@ -20,7 +21,8 @@ class MenuQrPage extends StatelessWidget {
     backgroundColor: NohutStyle.green,
     appBar: AppBar(title: const Text('QR Menü'), backgroundColor: NohutStyle.green, foregroundColor: Colors.white, elevation: 0),
     body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
+      // Whole code in sight on a low computer window too.
+      constraints: BoxConstraints(maxWidth: isDesk(context) ? (MediaQuery.sizeOf(context).height - 300).clamp(240, 420).toDouble() : 420),
       child: Container(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),

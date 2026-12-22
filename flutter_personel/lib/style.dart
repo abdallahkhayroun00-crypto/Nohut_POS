@@ -4,6 +4,7 @@
 /// both modes stay readable.
 library;
 
+import 'desk.dart';
 import 'tr.dart';
 
 /// Brand constants. Prefer `context.nohut` / `Theme.of(context)` in widgets,
@@ -58,6 +59,7 @@ class NohutStyle {
     );
     final round = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
     return base.copyWith(
+      pageTransitionsTheme: const DeskPages(),
       textTheme: text,
       extensions: [c],
       scaffoldBackgroundColor: c.background,
@@ -294,7 +296,8 @@ class NohutMetricGrid extends StatelessWidget {
   final double minTileWidth;
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final cols = (box.maxWidth / minTileWidth).floor().clamp(1, 4);
+    final fit = (box.maxWidth / minTileWidth).floor().clamp(1, 4);
+    final cols = fit == 3 && children.length == 4 ? 2 : fit; // never three and one alone
     // Rows of equal height: a caption on one tile never leaves its
     // neighbours short (Premium UI review QA-22).
     return Column(children: [

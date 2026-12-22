@@ -29,7 +29,7 @@ import 'menu_admin_page.dart';
 import 'owner_payroll.dart';
 import 'team_performance_page.dart';
 import 'demand_page.dart';
-import 'duty_card.dart';
+import 'desk.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
@@ -621,12 +621,23 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(id=='staff'&&payroll==null)unawaited(loadPayroll());
   }
   void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
+    settings:fullWindow,builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
   Future<void> showAccount(OpenAccount a)=>showOpenAccount(context,a,onOrder:(_)=>openPos(),onPrint:()async{
     final error=await widget.controller.orderAction({'requestId':requestId(),'expectedRevision':widget.controller.revision,
       'staffId':widget.controller.api.sessionEmployeeId,'action':'printAccount','orderId':a.anyOrderId,'expectedDueCents':a.posDueCents});
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error??'${a.name} · hesap fişi yazıcıya gönderildi ✓')));
   });
+  /// Side menu on a computer, the same as in the Nohut POS.
+  Widget deskMenu()=>DeskSideBar(keyPrefix:'owner-nav-',selected:section,person:whoName,online:!offline,
+    status:offline?'Çevrimdışı kopya':(api.cloudMode?'Bulut bağlı':'Windows bağlı'),
+    onLogout:api.cloudMode?confirmLogout:null,
+    groups:[for(final (label,ids) in _groups)(label,[
+      for(final id in ids)
+        if(id=='staff')(id:id,icon:Icons.badge_outlined,label:'Personel',badge:0,onTap:()=>go(id))
+        else if(id=='all-orders')(id:id,icon:Icons.receipt_long_outlined,label:sectionLabel(id),badge:0,onTap:()=>go(id))
+        else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
+          (id:id,icon:icons[managementSections.indexWhere((x)=>x.$1==id)],label:sectionLabel(id),badge:0,onTap:()=>go(id)),
+    ])]);
   Widget menu(bool drawer){
     final nc=context.nohut,scheme=Theme.of(context).colorScheme;
     Widget item(String id,String label,IconData icon){
@@ -924,9 +935,10 @@ class _OwnerHomeState extends State<OwnerHome> {
         final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
-        if(api.cloudMode&&api.cloud!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:DutyCard(api:api)),
-        FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
-          icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')),
+        // No Mesai card here: the manager does not clock in (owner 2026-12-22).
+        Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
+          child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
+            icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')))),
         const SizedBox(height:12),
         CloudOverview(
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
@@ -938,13 +950,16 @@ class _OwnerHomeState extends State<OwnerHome> {
           loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}},
         ),
         const SizedBox(height:12),
-        TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
-          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
-        title('Haftalık Maaş Ödemeleri'),
-        payrollPanel(),
-        if(api.cloudMode&&api.cloud!=null)...[const SizedBox(height:12),MoneyCard(link:api.cloud!,team:true)],
-        title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
-        teamPanel(),
+        DeskSplit(left:[
+          TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
+            loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
+          title('Haftalık Maaş Ödemeleri'),
+          payrollPanel(),
+        ],right:[
+          if(api.cloudMode&&api.cloud!=null)...[SizedBox(height:isDesk(context)?0:12),MoneyCard(link:api.cloud!,team:true)],
+          title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
+          teamPanel(),
+        ]),
       ];
       case 'tables':
         final live=widget.controller.orders;
@@ -955,28 +970,29 @@ class _OwnerHomeState extends State<OwnerHome> {
         FilledButton.icon(key:const ValueKey('owner-open-pos'),onPressed:widget.controller.online?openPos:null,
           icon:const Icon(Icons.table_restaurant),label:const Text('Masa Planı · Sipariş Al · Ödeme')),
         if(!widget.controller.online)notice('Bağlantı yok. Sipariş işlemleri için internet gerekir.'),
-        OpenOrderLists(orders:live,now:DateTime.now(),onTap:(_){if(widget.controller.online)openPos();},
-          accounts:widget.controller.accounts,onAccount:showAccount),
-        title('Bugünkü siparişler'),...orderList('orders'),
+        DeskSplit(left:[OpenOrderLists(orders:live,now:DateTime.now(),onTap:(_){if(widget.controller.online)openPos();},
+          accounts:widget.controller.accounts,onAccount:showAccount)],
+          right:[title('Bugünkü siparişler'),...orderList('orders')]),
       ];
       case 'staff':return [
+        DeskActions([
         FilledButton.icon(key:const ValueKey('staff-payroll'),onPressed:openPayroll,
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
-        const SizedBox(height:8),
         OutlinedButton.icon(key:const ValueKey('staff-team-performance'),
           onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>TeamPerformancePage(request:api.request))),
           icon:const Icon(Icons.insights_outlined),label:const Text('Ekip Performansı')),
-        if(api.cloudMode&&api.cloud!=null)...[
-          const SizedBox(height:8),
+        if(api.cloudMode&&api.cloud!=null)
           OutlinedButton.icon(key:const ValueKey('staff-profiles'),
             onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
               builder:(_)=>TeamProfilesPage(link:api.cloud!))),
             icon:const Icon(Icons.contact_page_outlined),label:const Text('Personel Bilgileri · IBAN')),
-          const SizedBox(height:12),MoneyCard(link:api.cloud!,team:true),
-        ],
+        ]),
+        DeskSplit(left:[
+        if(api.cloudMode&&api.cloud!=null)...[const SizedBox(height:12),MoneyCard(link:api.cloud!,team:true)],
         title('Maaş durumu'),
         payrollPanel(),
+        ],right:[
         title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
         teamPanel(),
         const SizedBox(height:12),
@@ -986,6 +1002,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),
         if(data!=null&&entries('employees').isEmpty)notice('Personel kaydı yok veya henüz eşitlenmedi.'),
+        ]),
         notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Personel bölümü).'),
       ];
       case 'all-orders':return [OrdersLedger(link:api.cloud,day:ReportPeriod.day(ReportPeriod.today()))];
@@ -997,8 +1014,8 @@ class _OwnerHomeState extends State<OwnerHome> {
         notice(api.cloudMode?'Trendyol Go siparişleri doğrudan Trendyol’dan gelir, Nohut POS kapalıyken de. Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.':'Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.'),
       ];
       case 'reviews':return [
-        title('Google yorumları'),...googleContent(),
-        title('Trendyol Go yorumları'),...platformReviewsContent(),
+        DeskSplit(left:[title('Google yorumları'),...googleContent()],
+          right:[title('Trendyol Go yorumları'),...platformReviewsContent()]),
       ];
       case 'google':return googleContent();
       case 'qr-menu':return [
@@ -1094,33 +1111,36 @@ class _OwnerHomeState extends State<OwnerHome> {
         notice('Kasa açılış / kapanış, iade ve banka terminali Nohut POS’ta yapılır.'),
       ];
       case 'reports':return [
+        DeskActions([
         FilledButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Raporlar · PDF')),body:ManagerFinancePage(store:finance)))),
           icon:const Icon(Icons.picture_as_pdf),label:const Text('Tam Yönetim Raporu · Tek PDF')),
-        const SizedBox(height:8),
         OutlinedButton.icon(key:const ValueKey('reports-sales'),
           onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>SalesPage(request:api.request))),
           icon:const Icon(Icons.bar_chart_outlined),label:const Text('Satış Analizi · En Çok Satanlar')),
-        const SizedBox(height:8),
         OutlinedButton.icon(key:const ValueKey('reports-demand'),
           onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>DemandPage(request:api.request))),
           icon:const Icon(Icons.grid_on_outlined),label:const Text('Yoğunluk · Gün ve Saat')),
+        ]),
         ...stats(),
       ];
       case 'finance':return [
+        DeskActions([
         FilledButton.icon(key:const ValueKey('owner-payroll'),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))),
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
-        const SizedBox(height:8),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Finans')),body:ManagerFinancePage(store:finance)))),
           icon:const Icon(Icons.account_balance_wallet),label:const Text('Finans · Giderler · Aylık Rapor')),
-        const SizedBox(height:8),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Hızlı Günlük Gider')),body:ExpenseDraftPage(store:finance,ownerMode:true)))),
           icon:const Icon(Icons.add),label:const Text('Hızlı Günlük Gider')),
+        ]),
+        // A computer has room for the month itself, not only for its button.
+        if(isDesk(context))...[const SizedBox(height:12),
+          SizedBox(height:(MediaQuery.sizeOf(context).height-190).clamp(420,1200),child:ManagerFinancePage(store:finance))],
       ];
       case 'market-prices':return marketContent();
       case 'settings':
@@ -1133,6 +1153,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         return [
         // Owner 2026-12-22: only what can be changed on this phone, plus how
         // fresh the POS data is. Lists of what Windows owns are gone.
+        DeskSplit(left:[
         if(api.cloudMode && api.cloud!=null && canApprove)
           Card(child:ListTile(key:const ValueKey('settings-requests'),
             leading:Icon(Icons.how_to_reg_outlined,color:nc.heading),
@@ -1146,6 +1167,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         if(api.cloudMode)AccountCard(link:api.cloud!,name:whoName,onChanged:(){if(mounted)setState((){});widget.controller.refresh();})
         else Card(child:tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir')),
         if(api.cloudMode)AlertSettings(link:api.cloud),
+        ],right:[
         title('Görünüm'),
         const LanguageCard(),
         const Card(child:ThemePicker()),
@@ -1153,7 +1175,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         title('Bağlantı'),
         Card(child:Column(children:[
           if(api.cloudMode)...[
-            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,'Bu telefon',
+            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,onComputer?'Bu bilgisayar':'Bu telefon',
               offline?'İnternet yok · son kopya gösteriliyor':'İnternet olan her yerden çalışır',
               trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
             const Divider(height:1),
@@ -1177,6 +1199,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           key:const ValueKey('settings-logout'),leading:Icon(Icons.logout,color:nc.danger),
           title:Text('Çıkış Yap',style:TextStyle(color:nc.danger,fontWeight:FontWeight.w700)),
           onTap:confirmLogout))),
+        ]),
         if(!api.cloudMode)title('Bu cihaz'),
         if(!api.cloudMode)Card(child:ListTile(key:const ValueKey('settings-forget'),
           leading:Icon(Icons.phonelink_erase_outlined,color:nc.danger),
@@ -1198,11 +1221,8 @@ class _OwnerHomeState extends State<OwnerHome> {
   Widget build(BuildContext context){
     final wide=MediaQuery.sizeOf(context).width>=900;
     final barIndex=_bar.indexWhere((b)=>b.$1==section);
-    return Scaffold(
-      key:scaffoldKey,
-      appBar:AppBar(title:Text(section=='notifications'?'Bildirimler':sectionLabel(section)),
-        actionsPadding:const EdgeInsetsDirectional.only(end:6),
-        actions:[if(api.cloudMode)IconButton(tooltip:'Bildirimler',onPressed:(){setState(()=>section='notifications');unawaited(loadNotifications());},icon:Badge(label:Text('${noticeFeed?.unreadCount??0}'),isLabelVisible:(noticeFeed?.unreadCount??0)>0,child:const Icon(Icons.notifications_outlined))),
+    final desk=isDesk(context);
+    final actions=<Widget>[if(api.cloudMode)IconButton(tooltip:'Bildirimler',onPressed:(){setState(()=>section='notifications');unawaited(loadNotifications());},icon:Badge(label:Text('${noticeFeed?.unreadCount??0}'),isLabelVisible:(noticeFeed?.unreadCount??0)>0,child:const Icon(Icons.notifications_outlined))),
           IconButton(tooltip:'Yenile',onPressed:loading?null:()async{
           await widget.controller.refresh();await refresh();await loadNotifications();
         },icon:const Icon(Icons.refresh)),
@@ -1214,13 +1234,8 @@ class _OwnerHomeState extends State<OwnerHome> {
               const PopupMenuItem(value:'logout',key:ValueKey('owner-menu-logout'),child:ListTile(leading:Icon(Icons.logout),title:Text('Çıkış Yap'),contentPadding:EdgeInsets.zero)),
             ],
             child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:MyPhoto(link:api.cloud,name:whoName))),
-        ]),
-      drawer:wide?null:Drawer(child:menu(true)),
-      body:Row(children:[
-        if(wide)SizedBox(width:244,child:menu(false)),
-        Expanded(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1100),
-          child:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-            if(section!='settings' && section!='notifications')Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+    ];
+    final info=<Widget>[
               ActionChip(avatar:const Icon(Icons.calendar_today,size:17),onPressed:loading?null:pickDay,
                 label:Text(day==ReportPeriod.day(ReportPeriod.today())?'Bugün':dayLabel(day))),
               NohutPill(offline?'Çevrimdışı kopya':(api.cloudMode?'Bulut bağlı':'Windows bağlı'),
@@ -1229,12 +1244,27 @@ class _OwnerHomeState extends State<OwnerHome> {
               if(live!=null)NohutPill(live!.label(),key:const ValueKey('live-status'),
                 tone:live!.status==LiveStatus.retrying?NohutTone.warning:NohutTone.success,
                 icon:live!.status==LiveStatus.retrying?Icons.sync_problem_outlined:Icons.sync),
-            ]),
+    ];
+    return Scaffold(
+      key:scaffoldKey,
+      appBar:desk?null:AppBar(title:Text(section=='notifications'?'Bildirimler':sectionLabel(section)),
+        actionsPadding:const EdgeInsetsDirectional.only(end:6),
+        actions:actions),
+      drawer:wide?null:Drawer(child:menu(true)),
+      body:Row(children:[
+        if(desk)deskMenu()else if(wide)SizedBox(width:244,child:menu(false)),
+        Expanded(child:Column(children:[
+          if(desk)DeskHead(title:section=='notifications'?'Bildirimler':sectionLabel(section),
+            info:section=='settings'||section=='notifications'?const []:info,actions:actions),
+          Expanded(child:Align(alignment:Alignment.topCenter,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:desk?deskPage:1100),
+          child:ListView(key:desk?ValueKey('desk-$section'):null,padding:desk?const EdgeInsets.fromLTRB(24,14,24,28):const EdgeInsets.fromLTRB(16,8,16,24),children:[
+            if(!desk&&section!='settings' && section!='notifications')Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:info),
             const SizedBox(height:8),
             if(loading)const Padding(padding:EdgeInsets.only(bottom:8),child:LinearProgressIndicator()),
             if(error!=null)notice(error!),
             ...body(),
           ])))),
+        ])),
       ]),
       bottomNavigationBar:wide?null:MediaQuery.withClampedTextScaling(maxScaleFactor:1.15,child:NavigationBar(
         selectedIndex:barIndex<0?_bar.length:barIndex,

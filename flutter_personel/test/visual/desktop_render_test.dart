@@ -1,0 +1,81 @@
+// The PWA in Chrome on a computer (owner 2026-12-22): the real Personel and
+// Yönetici apps at desktop sizes, no overflow, screens saved for review.
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nohut_personel/main.dart';
+import 'package:nohut_personel/manager_main.dart' show NohutOwnerApp;
+import 'package:nohut_personel/tr.dart';
+
+import 'package:nohut_personel/app_main.dart' show PendingApprovalPage;
+import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/web_sign_in.dart';
+import '../walkthrough/synthetic_cloud.dart';
+import 'render_harness.dart';
+
+const desk = Size(1440, 860);
+
+void main() {
+  setUpAll(loadNohutFonts);
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({'app_lang_asked': '1', 'app_lang': 'tr'});
+  });
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 12; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  testWidgets('Yönetici on a computer', (t) async {
+    final link = SyntheticCloud().link('yonetici')..pollEvery = Duration.zero;
+    await t.runAsync(() => link.login('test-yonetici', '48263'));
+    for (final s in const ['dashboard', 'tables', 'all-orders', 'online', 'staff', 'finance', 'settings']) {
+      await renderScreen(t, 'desk-y-$s', NohutOwnerApp(key: ValueKey(s), cloud: link), size: desk, ratio: 1, before: (t) async {
+        await settle(t);
+        await t.ensureVisible(find.byKey(ValueKey('owner-nav-$s')));
+        await settle(t);
+        await t.tap(find.byKey(ValueKey('owner-nav-$s')));
+        await settle(t);
+      });
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Personel on a computer', (t) async {
+    final link = SyntheticCloud().link('personel')..pollEvery = Duration.zero;
+    await t.runAsync(() => link.login('test-personel', '48263'));
+    for (final (i, s) in const ['home', 'tables', 'cart', 'orders', 'more'].indexed) {
+      await renderScreen(t, 'desk-p-$s', NohutPersonelApp(key: ValueKey(s), cloud: link), size: desk, ratio: 1, before: (t) async {
+        await settle(t);
+        await t.tap(find.byKey(ValueKey('side-tab-${const [6, 0, 2, 3, 4][i]}')));
+        await settle(t);
+      });
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sign-in, a small laptop and an opened page', (t) async {
+    const small = Size(1280, 620);
+    await renderScreen(t, 'desk-signin', LangApp(theme: NohutStyle.theme, home: WebSignIn(role: 'yonetici', cloud: true, askRole: true, onRole: (_, __) {},
+        login: (_, __) async {})), size: desk, ratio: 1, before: settle);
+    await renderScreen(t, 'desk-wait', LangApp(theme: NohutStyle.theme, home: PendingApprovalPage(username: 'test-yonetici', role: 'yonetici',
+        device: true, codeRequired: true, onCode: (_) async => null, onCancel: () async {})), size: desk, ratio: 1, before: settle);
+    final link = SyntheticCloud().link('yonetici')..pollEvery = Duration.zero;
+    await t.runAsync(() => link.login('test-yonetici', '48263'));
+    await renderScreen(t, 'desk-small-y', NohutOwnerApp(key: const ValueKey('sy'), cloud: link), size: small, ratio: 1, before: settle);
+    await renderScreen(t, 'desk-sheet-y', NohutOwnerApp(key: const ValueKey('op'), cloud: link), size: small, ratio: 1, before: (t) async {
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('dash-menu-qr')));
+      await settle(t);
+    });
+    final staff = SyntheticCloud().link('personel')..pollEvery = Duration.zero;
+    await t.runAsync(() => staff.login('test-personel', '48263'));
+    await renderScreen(t, 'desk-small-p', NohutPersonelApp(key: const ValueKey('sp'), cloud: staff), size: small, ratio: 1, before: (t) async {
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('side-tab-2')));
+      await settle(t);
+    });
+    await t.pumpWidget(const SizedBox());
+  });
+}

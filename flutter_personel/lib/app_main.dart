@@ -16,6 +16,7 @@ import 'phone_alerts.dart';
 import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
 import 'requests_page.dart' show DeviceCodeBox, RequestOrigin, linkDecisionText, posOnlyRequest;
+import 'desk.dart' show DeskCard;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -132,6 +133,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
   bool covered = false, quick = false;
   Future<void> _cover() async {
     if (gate == CloudGate.home && await (link?.quickOn() ?? Future.value(false)) && mounted) {
+      link!.session.forgetPage(); // a refresh must not skip the face check
       setState(() => covered = quick = true);
     }
   }
@@ -144,6 +146,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     final at = l.session.accessAt;
     // Only covered and still signed in: no server needed.
     if (pin != null && covered && at != null && DateTime.now().difference(at) <= tokenLife) {
+      l.session.keepPage();
       if (mounted) setState(() => covered = false);
       return null;
     }
@@ -181,7 +184,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     await l.restore();
     if (!mounted) return;
     quick = await l.quickOn();
-    if (l.info != null && !quick && await l.autoUnlock() == AutoUnlock.ok) {
+    if (l.info != null && (l.session.resumePage() || !quick && await l.autoUnlock() == AutoUnlock.ok)) {
       try {
         await _enter(l);
         return;
@@ -513,7 +516,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
     final codeStep = widget.codeRequired && widget.onCode != null;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -574,7 +577,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -703,7 +706,7 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       appBar: AppBar(leading: BackButton(onPressed: widget.onBack), title: const Text('İşletme sahibi')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Text('${widget.username} işletme sahibi hesabı. Yeni telefonda bir kez sahip şifresi ve '
@@ -724,7 +727,7 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
           Padding(padding: const EdgeInsets.only(top: 10),
               child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
       ]),
-    );
+    ));
   }
 }
 
