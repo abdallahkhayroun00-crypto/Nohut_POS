@@ -130,9 +130,17 @@ List<Json> orderingExtras(Json state, {DateTime? now}) => [
         for (final k in ['id', 'name', 'category', 'price', 'active', 'description', 'startsAt', 'endsAt'])
           if (p[k] != null) k: p[k],
         if (p['components'] is List)
-          'components': [for (final c in asMaps(p['components'])) {'name': c['name'], 'qty': c['qty']}],
+          'components': [for (final c in asMaps(p['components'])) 
+            {for (final k in ['slot', 'productId', 'name', 'qty', 'price', 'description']) if (c[k] != null) k: c[k]}],
       },
 ];
+
+/// What is in each dish, by product id, for the phones (the cloud menu has
+/// names and prices only; owner 2026-12-22).
+Map<String, String> menuDescriptions(Json state) => {
+  for (final p in asMaps(state['localMenu']))
+    if (p['active'] != false && campaignText(p['description']).trim().isNotEmpty) '${p['id']}': campaignText(p['description']).trim(),
+};
 
 List<Json> orderingProducts(Json state) => [
   ...campaignProducts(state),

@@ -352,6 +352,11 @@ class CloudLink {
     s['localMenu'] = bestSellersFirst([
       for (final p in s['localMenu'] as List) if (p is Map) Map<String, dynamic>.from(p),
       for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now)) p], _bestSellers);
+    // What is in each dish: from Nohut POS, the cloud menu has names only.
+    for (final p in s['localMenu'] as List) {
+      final text = _descriptions['${p['id']}'];
+      if (p['description'] == null && text is String) p['description'] = text;
+    }
     _orderSeen
       ..clear()
       ..addAll({
@@ -374,6 +379,7 @@ class CloudLink {
 
   final _posLists = <String, List<Json>>{};
   List<int> _bestSellers = const [];
+  Map _descriptions = const {};
   final _posListAt = <String, DateTime>{};
 
   /// A list Nohut POS keeps in the cloud for the phones. An older database, a
@@ -385,7 +391,10 @@ class CloudLink {
       try {
         final r = await read('nohut_owner_projection_view', {'p_kind': kind});
         final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
-        if (kind == 'ordering_menu') _bestSellers = _ids(r['payload'] is Map ? (r['payload'] as Map)['popular'] : null);
+        if (kind == 'ordering_menu' && r['payload'] is Map) {
+          _bestSellers = _ids((r['payload'] as Map)['popular']);
+          if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
+        }
         _posLists[kind] = [if (r['status'] == 'ok' && list is List) for (final x in list) if (x is Map) Map<String, dynamic>.from(x)];
       } catch (_) {}
     }

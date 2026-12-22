@@ -918,7 +918,9 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'notifications':return notificationBody();
       case 'dashboard':
         final isToday=day==ReportPeriod.day(ReportPeriod.today());
+        final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
+        if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
         if(api.cloudMode&&api.cloud!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:DutyCard(api:api)),
         FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
           icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')),
@@ -1124,59 +1126,52 @@ class _OwnerHomeState extends State<OwnerHome> {
           leading:Icon(icon,color:nc.muted),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
           subtitle:Text(subtitle),trailing:trailing);
         final canApprove = api.cloud?.info?.isOwner == true || (api.cloud?.info?.grants.contains('staff.manage') ?? false);
+        final synced=noticeFeed?.syncedAt;
         return [
-        // Q2 Ayarlar: only settings that really live on this phone, grouped;
-        // what Windows owns is listed as such, never as a dead switch.
-        // Owner 2026-12-20: every waiting request in one place.
-        if(api.cloudMode && api.cloud!=null)...[
-          title('Talepler'),
+        // Owner 2026-12-22: only what can be changed on this phone, plus how
+        // fresh the POS data is. Lists of what Windows owns are gone.
+        if(api.cloudMode && api.cloud!=null && canApprove)
           Card(child:ListTile(key:const ValueKey('settings-requests'),
             leading:Icon(Icons.how_to_reg_outlined,color:nc.heading),
             title:const Text('Talepler',style:TextStyle(fontWeight:FontWeight.w700)),
-            subtitle:Text(canApprove ? 'Yeni cihaz girişleri · onayla veya reddet · haftalık mesai gönderimleri' : 'Onay için staff.manage yetkisi gerekli. Yetkili hesapla giriş yapın.'),
+            subtitle:const Text('Yeni cihaz onayı · haftalık mesai gönderimleri'),
             trailing:const Icon(Icons.chevron_right),
-            onTap:!canApprove ? null : ()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
+            onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RequestsPage(
               link:api.cloud!,
               payroll:(w)=>api.request({'operation':'ownerPayroll',if(w!=null)'weekStart':w})))))),
-        ],
         title('Hesabım'),
-        if(api.cloudMode)AccountCard(link:api.cloud!,name:whoName,onChanged:(){if(mounted)setState((){});widget.controller.refresh();}),
-        Card(child:Column(children:[
-          if(!api.cloudMode)tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir'),
-          if(api.cloudMode)...[
-            ListTile(key:const ValueKey('settings-logout'),leading:Icon(Icons.logout,color:nc.danger),
-              title:Text('Çıkış Yap',style:TextStyle(color:nc.danger,fontWeight:FontWeight.w700)),
-              subtitle:const Text('Bu cihazdaki oturum kapanır; tekrar kullanıcı adı ve PIN istenir.'),
-              onTap:confirmLogout),
-          ],
-        ])),
+        if(api.cloudMode)AccountCard(link:api.cloud!,name:whoName,onChanged:(){if(mounted)setState((){});widget.controller.refresh();})
+        else Card(child:tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir')),
         if(api.cloudMode)const AlertSettings(),
-        title('Bağlantı'),
-        Card(child:Column(children:[
-          if(api.cloudMode)
-            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,offline?'Çevrimdışı kopya':'Bulut bağlı',
-              'İnternet olan her yerden çalışır',
-              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success))
-          else
-          tile(offline?Icons.cloud_off_outlined:Icons.lan_outlined,offline?'Çevrimdışı kopya':'Windows bağlı',api.host??'—',
-            trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
-          const Divider(height:1),
-          ListTile(key:const ValueKey('settings-finance-sync'),leading:Icon(Icons.sync,color:nc.muted),
-            title:const Text('Finansı Yenile'),
-            subtitle:Text(finance.lastSync==null?'Henüz eşitlenmedi':'Son eşitleme ${TimeOfDay.fromDateTime(finance.lastSync!).format(context)}'),
-            onTap:()async{await finance.sync(force:true);if(mounted)setState((){});}),
-        ])),
         title('Görünüm'),
         const Card(child:ThemePicker()),
-        title('Windows’ta yönetilenler'),
+        title('Bağlantı'),
         Card(child:Column(children:[
-          tile(Icons.print_outlined,'Yazıcı & Fiş','Her bilgisayarın kendi ayarı'),
-          tile(Icons.key_outlined,'Entegrasyonlar ve API anahtarları','Maskeli, hiçbir zaman telefona gönderilmez'),
-          tile(Icons.manage_accounts_outlined,'Kullanıcılar, yetkiler ve cihazlar','Kullanıcılar & Güvenlik'),
-          tile(Icons.backup_outlined,'Yedekleme ve bulut eşitlemesi','Yalnızca Windows POS'),
+          if(api.cloudMode)...[
+            tile(offline?Icons.cloud_off_outlined:Icons.cloud_done_outlined,'Bu telefon',
+              offline?'İnternet yok · son kopya gösteriliyor':'İnternet olan her yerden çalışır',
+              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
+            const Divider(height:1),
+            ListTile(key:const ValueKey('settings-pos-sync'),leading:Icon(Icons.point_of_sale_outlined,color:nc.muted),
+              title:const Text('Nohut POS',style:TextStyle(fontWeight:FontWeight.w600)),
+              subtitle:Text(synced==null?'Son bilgi zamanı okunamadı':'Son bilgi: ${agoLabel(synced)}'),
+              trailing:const Icon(Icons.refresh),
+              onTap:()async{await widget.controller.refresh();await refresh();await loadNotifications();
+                await finance.sync(force:true);if(mounted)setState((){});}),
+          ] else ...[
+            tile(offline?Icons.cloud_off_outlined:Icons.lan_outlined,offline?'Çevrimdışı kopya':'Windows bağlı',api.host??'—',
+              trailing:NohutPill(offline?'Bağlantı yok':'Bağlı',tone:offline?NohutTone.warning:NohutTone.success)),
+            const Divider(height:1),
+            ListTile(key:const ValueKey('settings-finance-sync'),leading:Icon(Icons.sync,color:nc.muted),
+              title:const Text('Finansı Yenile'),
+              subtitle:Text(finance.lastSync==null?'Henüz eşitlenmedi':'Son eşitleme ${TimeOfDay.fromDateTime(finance.lastSync!).format(context)}'),
+              onTap:()async{await finance.sync(force:true);if(mounted)setState((){});}),
+          ],
         ])),
-        title('Personel kayıtları · Windows'),
-        for(final p in entries('employees'))line((p['name']??'').toString(),(p['role']??'').toString()),
+        if(api.cloudMode)Padding(padding:const EdgeInsets.only(top:12),child:Card(child:ListTile(
+          key:const ValueKey('settings-logout'),leading:Icon(Icons.logout,color:nc.danger),
+          title:Text('Çıkış Yap',style:TextStyle(color:nc.danger,fontWeight:FontWeight.w700)),
+          onTap:confirmLogout))),
         if(!api.cloudMode)title('Bu cihaz'),
         if(!api.cloudMode)Card(child:ListTile(key:const ValueKey('settings-forget'),
           leading:Icon(Icons.phonelink_erase_outlined,color:nc.danger),

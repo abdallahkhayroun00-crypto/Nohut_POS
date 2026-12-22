@@ -43,7 +43,9 @@ class SyntheticCloud {
         'totalCents': cents, 'paidCents': paid, 'dueCents': cents - paid,
         'batches': [{'id': 1, 'at': ago(minutes), 'staff': 'Test Personel', 'lines': [
           {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false},
-          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false}]}],
+          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false},
+          if (table == 3) {'key': 'l3', 'productId': -100007, 'name': 'Öğrenci Menüsü', 'qty': 1, 'price': 0, 'voided': false, 'note': '', 'removed': [],
+            'components': [{'name': 'Falafel Dürüm', 'removed': ['Nane'], 'note': 'Acısız'}, {'name': 'Ayran', 'removed': [], 'note': ''}]}]}],
         'guestChecks': [],
       };
 
@@ -168,7 +170,7 @@ class SyntheticCloud {
           'additions': 4, 'cancelled': 0, 'openOrders': 1, 'salesCents': 31000, 'averageCents': 10333, 'activeDays': 1, 'workedMinutes': 450, 'note': '',
           'online': {'orders': 5, 'cents': 142000, 'channels': [{'source': 'trendyol', 'orders': 4, 'cents': 121000}, {'source': 'yemeksepeti', 'orders': 1, 'cents': 21000}]}}};
       case 'nohut_notifications_list':
-        return {'status': 'ok', 'unreadCount': 1, 'syncMeta': {'stale': false}, 'items': [
+        return {'status': 'ok', 'unreadCount': 1, 'syncMeta': {'stale': false, 'syncedAt': ago(150)}, 'items': [
           {'id': 'n1', 'category': 'order.table', 'title': 'Yeni sipariş · Masa 3', 'body': 'Test Personel', 'createdAt': ago(25), 'read': false},
           {'id': 'n2', 'category': 'review', 'title': 'Yeni Yorum · Google', 'body': '5', 'createdAt': ago(300), 'read': true}]};
       case 'nohut_notification_mark_read': return {'status': 'ok', 'marked': 1};
@@ -210,7 +212,10 @@ class SyntheticCloud {
           'google_profile' => {'status': 'ok', 'canReply': true, 'updatedAt': ago(8), 'payload': {'profile': {'title': 'Örnek'}, 'averageRating': 4.7,
             'totalReviewCount': 128, 'reviews': [{'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Paket geç geldi.', 'createTime': ago(600)}]}},
           'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'popular': [3, 1, 2], 'products': [
-            {'id': -7, 'name': 'Öğrenci Menüsü', 'category': 'Kampanyalar', 'price': 180.0, 'active': true, 'soldOut': false}]}},
+            {'id': -100007, 'name': 'Öğrenci Menüsü', 'category': 'campaign', 'price': 180.0, 'active': true, 'description': {'tr': 'Falafel Dürüm + Ayran'},
+              'components': [{'slot': 0, 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 1, 'price': 140.0, 'description': {'tr': 'Falafel, humus, marul, domates, nane'}},
+                {'slot': 1, 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40.0}]}],
+            'descriptions': {'1': 'Falafel, humus, marul, domates, salatalık, nane, tarator sosu', '3': '4 falafel, 2 ıspanaklı sembusek, 3 sarma, babagannuş, humus'}}},
           'open_accounts' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'accounts': [
             {'name': 'Örnek Esnaf', 'dueCents': 18000, 'orders': [{'id': 42}]}]}},
           _ => {'status': 'empty'},

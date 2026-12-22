@@ -40,6 +40,26 @@ class PayrollReminderSettings {
   }
 }
 
+/// Ayarlar › Bildirimler › Maaş hatırlatma. Refuses anything [of] would drop.
+void savePayrollReminderSettings(Json state, {bool? enabled, int? paydayOffset,
+    List<String>? sundayTimes, List<String>? paydayTimes, String? dailyTime}) {
+  final now = PayrollReminderSettings.of(state);
+  final offset = paydayOffset ?? now.paydayOffset;
+  final sunday = [...{...(sundayTimes ?? now.sundayTimes)}]..sort();
+  final payday = [...{...(paydayTimes ?? now.paydayTimes)}]..sort();
+  final daily = dailyTime ?? now.dailyTime;
+  if (offset < 7 || offset > 13) throw const FormatException('Ödeme günü haftadan sonraki 7 gün içinde olmalı.');
+  for (final list in [sunday, payday]) {
+    if (list.isEmpty || list.length > 4) throw const FormatException('1–4 saat seçin.');
+  }
+  if ([...sunday, ...payday, daily].any((t) => !_hm.hasMatch(t))) {
+    throw const FormatException('Saat SS:DD olmalı.');
+  }
+  final settings = state['settings'] is Map ? state['settings'] as Map : (state['settings'] = <String, dynamic>{}) as Map;
+  settings['payrollReminders'] = {'enabled': enabled ?? now.enabled, 'paydayOffset': offset,
+    'sundayTimes': sunday, 'paydayTimes': payday, 'dailyTime': daily};
+}
+
 /// Latest slot of [times] on [day] that has passed at [now], or null.
 String? _latestSlot(String day, List<String> times, DateTime now) {
   String? last;

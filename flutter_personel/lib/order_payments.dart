@@ -12,7 +12,9 @@ import 'tables_board.dart' show boardDue, boardPaid;
 /// Nohut POS does the money rules again; these screens only prepare the ask.
 class BillLine {
   const BillLine({required this.key, required this.name, required this.qty, required this.unit,
-    required this.allocated, required this.editable, this.note = '', this.removed = const []});
+    required this.allocated, required this.editable, this.note = '', this.removed = const [], this.parts = const []});
+  /// The products of a campaign, to check the order again.
+  final List<Json> parts;
   final String key, name, note;
   final List<String> removed;
   final int qty, unit, allocated;
@@ -39,7 +41,7 @@ List<BillLine> billLines(Json order) {
       out.add(BillLine(key: key, name: '${l['name'] ?? 'Ürün'}', qty: (l['qty'] as num?)?.toInt() ?? 1,
         unit: asCents(l['price']), allocated: guests.fold(0, (n, g) => n + sharesOf(g, key)),
         editable: !cloud || l['note'] is String && l['removed'] is List,
-        note: '${l['note'] ?? ''}', removed: [if (l['removed'] is List) for (final r in l['removed'] as List) '$r']));
+        note: '${l['note'] ?? ''}', parts: rows(l['components']), removed: [if (l['removed'] is List) for (final r in l['removed'] as List) '$r']));
     }
   }
   return out;
@@ -201,12 +203,18 @@ Future<int?> pickFreeTable(BuildContext context, List<Json> orders, int current,
 }
 
 /// Adet / not düzelt. Quantity 0 cancels the line; the POS keeps the history.
-Future<Json?> editBillLine(BuildContext context, BillLine line) {
+Future<Json?> editBillLine(BuildContext context, BillLine line, {bool allowPrice = true}) {
   var qty = line.qty;
   final wrap = isWrap(line.name), removed = {...line.removed};
   var spice = wrap ? spiceOf(line.note) : null;
-  final note = TextEditingController(text: wrap ? noteWithoutSpice(line.note) : line.note);
-  String written() => wrap ? noteWithSpice(note.text, spice) : note.text.trim();
+  final price = priceOfNote(line.note);
+  var half = price.half, cut = price.cut;
+  final note = TextEditingController(text: wrap ? price.text : PriceNote.of(line.note).text);
+  // Nohut POS works the price out from "Yarım porsiyon" / "İndirim %".
+  String written() {
+    final full = PriceNote(half: half, cut: cut, text: note.text).full;
+    return wrap ? noteWithSpice(full, spice) : full;
+  }
   return showDialog<Json>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
     Json payload(int q) => {'action': 'editLine', 'key': line.key, 'qty': q, 'note': written(), 'removed': [...removed]};
     return AlertDialog(
@@ -220,8 +228,13 @@ Future<Json?> editBillLine(BuildContext context, BillLine line) {
           IconButton(key: const ValueKey('line-more'), tooltip: 'Artır', onPressed: qty < 1000 ? () => set(() => qty++) : null,
             icon: const Icon(Icons.add_circle_outline, size: 30)),
         ]),
-        Text(money(line.unit * qty), style: const TextStyle(fontWeight: FontWeight.w700)),
+        if (half == price.half && cut == price.cut)
+          Text(money(line.unit * qty), style: const TextStyle(fontWeight: FontWeight.w700))
+        else const Text('Yeni fiyatı Nohut POS hesaplar', style: TextStyle(fontWeight: FontWeight.w700)),
         if (wrap) WrapOptions(removed: removed, spice: spice, onSpice: (s) => set(() => spice = s), onRemoved: (r, on) => set(() => on ? removed.add(r) : removed.remove(r))),
+        const SizedBox(height: 8),
+        PriceOptions(half: half, cut: cut, allowHalf: line.parts.isEmpty, allowCut: allowPrice,
+          onHalf: (v) => set(() => half = v), onCut: (v) => set(() => cut = v)),
         const SizedBox(height: 8),
         TextField(key: const ValueKey('line-note'), controller: note, maxLength: 200,
           onChanged: (_) => set(() {}), decoration: const InputDecoration(labelText: 'Not')),

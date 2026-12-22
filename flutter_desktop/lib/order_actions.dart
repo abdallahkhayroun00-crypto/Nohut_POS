@@ -1,3 +1,5 @@
+import 'package:nohut_core/dish_options.dart';
+
 import 'pos_logic.dart';
 import 'campaign_menu.dart';
 import 'operations.dart';
@@ -50,9 +52,13 @@ void editLocalLine(
       (components is! List || components.isNotEmpty)) {
     throw const FormatException('Ürün kampanya değil');
   }
+  // "Yarım porsiyon" and "İndirim %" are in the note, so a phone needs no
+  // price; taking them out of the note brings the full price back.
+  final price = priceOfNote(note), before = priceOfNote('${line['note'] ?? ''}');
   applyLineCustomization(
     customized,
-    adjustmentCents ?? (line['adjustmentCents'] as int? ?? 0),
+    price.changesPrice ? price.delta(cents(line['basePrice'] ?? line['price']))
+        : adjustmentCents ?? (before.changesPrice ? 0 : line['adjustmentCents'] as int? ?? 0),
     note,
     removed,
   );
@@ -87,6 +93,35 @@ void editLocalLine(
   (order['events'] as List).add(
     '${utcNow()} · $by · ${line['name']} $previous → $quantity · $note',
   );
+}
+
+/// İndirim on chosen products only (owner 2026-12-22). `percent` 0 takes it
+/// off again. Same rules as the discount on the whole bill.
+void applyProductDiscount(Json order, Set<String> keys, int percent, String reason, {required String by}) {
+  requireLocal(order);
+  requireOpen(order);
+  if (percent < 0 || percent > 100 || keys.isEmpty) throw const FormatException('Ürün ve indirim yüzdesi seçin');
+  final why = reason.trim();
+  if (percent > 0 && (why.length < 2 || why.length > 120)) throw const FormatException('İndirim nedeni yazın');
+  if (asMaps(order['payments']).any((p) => paymentNetCents(p) > 0)) {
+    throw const FormatException('Ödeme alınmış hesapta indirim değiştirilemez');
+  }
+  if (asMaps(order['guestChecks']).isNotEmpty) {
+    throw const FormatException('Hesap kişilere bölünmüş; önce bölmeyi sıfırlayın');
+  }
+  final lines = {for (final l in checkLines(order)) l.key: l.line};
+  for (final key in keys) {
+    final line = lines[key] ?? (throw const FormatException('Ürün bulunamadı'));
+    final note = '${line['note'] ?? ''}', price = priceOfNote(note);
+    if (!price.changesPrice && (line['adjustmentCents'] as int? ?? 0) != 0) {
+      throw FormatException('${line['name']}: fiyatı elle değiştirilmiş; Ürünleri Düzenle’den düzeltin');
+    }
+    // A reason already on the line belongs to the previous discount.
+    final free = percent > 0 && !price.text.contains(why) ? [why, if (price.text.isNotEmpty) price.text].join(' · ') : price.text;
+    editLocalLine(order, key, line['qty'] as int,
+        noteWithSpice(PriceNote(half: price.half, cut: percent, text: free).full, spiceOf(note)),
+        (line['removed'] as List? ?? const []).cast<String>(), by);
+  }
 }
 
 void moveLocalTable(Json state, Json order, int table, String by) {

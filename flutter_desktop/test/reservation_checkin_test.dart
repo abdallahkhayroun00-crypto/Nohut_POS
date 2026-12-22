@@ -430,6 +430,18 @@ void lifecycleTests() {
 void phoneCommandTests() {
   final made = DateTime.utc(2027, 3, 2, 9);
   final staff = {'id': 2, 'name': 'Test Personel A', 'active': true};
+  test('a phone booking with a pre-order takes names and prices from the menu', () {
+    final s = state()..['reservations'] = <dynamic>[]..['localMenu'] = [
+      {'id': 901, 'name': 'Falafel Porsiyon', 'category': 'plate', 'price': 200, 'active': true}];
+    final created = applyStaffReservationAction(s, {
+      'action': 'reservation.create', 'name': 'Örnek Misafir', 'phone': '0532 000 00 05', 'date': '2027-03-02',
+      'time': '19:30', 'party': 3, 'tables': [2], 'source': 'WhatsApp',
+      'lines': [{'productId': 901, 'qty': 2, 'expectedPriceCents': 20000, 'note': 'Yarım porsiyon', 'removed': <String>[], 'adjustmentCents': -10000}],
+    }, staff, now: made);
+    final r = asMaps(s['reservations']).singleWhere((r) => r['id'] == created['reservationId']);
+    final line = asMaps((r['preorder'] as Map)['lines']).single;
+    expect((line['name'], line['cents'], (line['line'] as Map)['price']), ('Falafel Porsiyon', 20000, 100));
+  });
   test('phone commands: create, edit, WhatsApp, cancel; projection hides history', () {
     final s = state()..['reservations'] = <dynamic>[];
     final created = applyStaffReservationAction(s, {

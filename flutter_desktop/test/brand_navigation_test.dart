@@ -191,13 +191,13 @@ void main() {
       await t.tap(find.byKey(const ValueKey('navigation-settings')));
       await t.pumpAndSettle();
       expect(find.text('Telefon Bağlantısı'), findsNothing);
-      for (final tab in ['Güvenlik', 'Yazıcı & Fiş']) {
+      for (final tab in ['Entegrasyonlar', 'Yazıcı & Fiş']) {
         await t.tap(find.text(tab).first);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
       }
       expect(find.text('Windows · Fiş görseli'), findsOneWidget);
-      expect(find.text('Hizalama Testi Yazdır'), findsOneWidget);
+      expect(find.byKey(const ValueKey('printer-test')), findsOneWidget);
     },
   );
 }

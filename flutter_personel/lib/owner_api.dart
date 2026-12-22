@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import 'expense_drafts.dart';
 import 'cloud_notifications.dart';
+import 'demand_page.dart' show cloudDemand;
 import 'pos_api.dart';
 import 'trendyol_live.dart' show cloudPlatformReviews;
 
@@ -308,6 +309,20 @@ class OwnerApi extends NohutApi {
       if (status != 'ok' || r['payload'] is! Map) throw const FormatException('Bulut verisi alınamadı.');
       return {...Map<String, dynamic>.from(r['payload'] as Map), 'ok': true, 'connected': true,
           'canReply': r['canReply'] == true, 'updatedAt': r['updatedAt']};
+    }
+    if (op == 'ownerDemand') {
+      final now = DateTime.now().toUtc().add(const Duration(hours: 3)), today = DateTime.utc(now.year, now.month, now.day);
+      final range = '${payload['range']}';
+      String iso(DateTime d) => d.toIso8601String().substring(0, 10);
+      final from = iso(switch (range) {
+        'last4' => today.subtract(const Duration(days: 27)),
+        'month' => DateTime.utc(today.year, today.month),
+        _ => today.subtract(Duration(days: today.weekday - 1)),
+      });
+      final r = await c.read('nohut_owner_orders_view', {'p_from': from, 'p_to': iso(today)});
+      if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');
+      if (r['status'] != 'ok' || r['orders'] is! List) throw const FormatException('Siparişler alınamadı.');
+      return {'ok': true, 'demand': cloudDemand(rows(r['orders']), range, from, iso(today))};
     }
     String? range() { final r = '${payload['range'] ?? ''}'; return r.isEmpty ? null : r; }
     Json args;

@@ -1,8 +1,7 @@
 import 'order_reporting.dart';
-import 'product_customization.dart';
+import 'phone_cart.dart';
 import 'customer_accounts.dart';
 import 'pos_logic.dart';
-import 'campaign_menu.dart';
 import 'operations.dart';
 import 'order_actions.dart';
 import 'pos_store.dart';
@@ -33,72 +32,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
     if (source == 'Masa' && (table is! int || table < 1 || table > 5)) {
       throw const FormatException('Masa 1–5');
     }
-    if (payload['lines'] is! List ||
-        (payload['lines'] as List).isEmpty ||
-        (payload['lines'] as List).length > 200) {
-      throw const FormatException('Ürün seçin');
-    }
-    if (asMaps(payload['lines']).length != (payload['lines'] as List).length) {
-      throw const FormatException('Geçersiz ürün satırı');
-    }
-    final lines = <Json>[];
-    for (final row in asMaps(payload['lines'])) {
-      final p = row['customItem'] == true
-          ? prepareInternalItem(s, row)
-          : orderingProducts(s)
-                .where(
-                  (p) =>
-                      p['id'] == row['productId'] &&
-                      p['price'] is num &&
-                      p['active'] != false,
-                )
-                .firstOrNull;
-      if (row['expectedPriceCents'] != null &&
-          (p == null || row['expectedPriceCents'] != cents(p['price']))) {
-        throw const FormatException('Ürün fiyatı değişti. Sepeti güncelleyin.');
-      }
-      if (p == null ||
-          row['qty'] is! int ||
-          (row['qty'] as int) < 1 ||
-          (row['qty'] as int) > 1000 ||
-          (row['removed'] != null &&
-              (row['removed'] is! List ||
-                  (row['removed'] as List).any((v) => v is! String)))) {
-        throw const FormatException('Ürün / adet / malzeme geçersiz');
-      }
-      if ((row['note'] != null && row['note'] is! String) ||
-          '${row['note'] ?? ''}'.length > 500) {
-        throw const FormatException('Not çok uzun');
-      }
-      lines.add({
-        if (row['customItem'] == true) 'customItem': true,
-        if (p['campaignId'] != null) ...{
-          'campaignId': p['campaignId'],
-          'components': mergeCampaignComponents(
-            asMaps(p['components']),
-            row['components'],
-          ),
-        },
-        'productId': p['id'],
-        'productKey': p['name'],
-        'name': p['name'],
-        'price': p['price'],
-        'qty': row['qty'],
-        'removed': row['removed'] ?? [],
-        'note': row['note'] ?? '',
-      });
-    }
-    for (var i = 0; i < lines.length; i++) {
-      final raw = asMaps(payload['lines'])[i];
-      if (raw['adjustmentCents'] != null && raw['adjustmentCents'] is! int)
-        throw const FormatException('Fiyat farkı geçersiz');
-      applyLineCustomization(
-        lines[i],
-        raw['adjustmentCents'] as int? ?? 0,
-        '${lines[i]['note']}',
-        (lines[i]['removed'] as List).cast<String>(),
-      );
-    }
+    final lines = phoneCartLines(s, payload['lines']);
     final requested = payload['orderId'];
     if (requested != null && requested is! int)
       throw const FormatException('Sipariş kimliği geçersiz');

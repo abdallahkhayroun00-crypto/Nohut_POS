@@ -102,6 +102,27 @@ void main() {
     expect(find.byKey(const ValueKey('ledger-o1')), findsNothing);
   });
 
+  testWidgets('Yönetici: a quiet Nohut POS is named; Ayarlar has only what the phone can change; Yoğunluk from the cloud', (t) async {
+    await open(t, 'yonetici', (_, link) => NohutOwnerApp(cloud: link, onSignOut: () {}), height: 1900);
+    expect(find.descendant(of: find.byKey(const ValueKey('pos-silent')), matching: find.textContaining('2 saat önce')), findsOneWidget);
+    await capture(t, 'tel-yonetici-pos-sessiz');
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Daha Fazla')));
+    await settle(t);
+    await t.ensureVisible(find.byKey(const ValueKey('owner-nav-settings')));
+    await t.tap(find.byKey(const ValueKey('owner-nav-settings')));
+    await settle(t);
+    expect(find.textContaining('Windows'), findsNothing);
+    expect(find.text('Son bilgi: 2 saat önce'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-logout')), findsOneWidget);
+    await capture(t, 'tel-yonetici-ayarlar');
+    final api = t.widget<OwnerHome>(find.byType(OwnerHome)).api;
+    for (final range in ['week', 'last4', 'month']) {
+      final d = (await t.runAsync(() => api.request({'operation': 'ownerDemand', 'range': range})))!['demand'] as Map;
+      expect(d['orders'], 3);
+    }
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Personel dashboard has the money card and the QR menu', (t) async {
     await open(t, 'personel', (_, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 2000);
     expect(find.byKey(const ValueKey('home-money')), findsOneWidget);

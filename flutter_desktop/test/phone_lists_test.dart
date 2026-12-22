@@ -53,6 +53,19 @@ void main() {
     final line = asMaps(asMaps(asMaps(store.read().data['orders']).single['batches']).single['lines']).single;
     expect(line['campaignId'], 'syn-menu');
     expect(asMaps(line['components']), hasLength(2));
+    // The phone can send every product of the menu with its own options.
+    final menu = extras.firstWhere((p) => p['name'] == 'Sentetik Menü');
+    final parts = asMaps(menu['components']);
+    final cut = -(cents(parts.first['price']) / 2).round();
+    final sent = order({}, product: menu['id'] as int, price: 25000);
+    (sent['lines'] as List).first['components'] = [
+      {'slot': 0, 'productId': parts[0]['productId'], 'qty': 1, 'removed': ['Nane'], 'note': 'İndirim %50', 'adjustmentCents': cut},
+      {'slot': 1, 'productId': parts[1]['productId'], 'qty': 1, 'removed': <String>[], 'note': 'soğuk'}];
+    final r2 = run('create_order', sent);
+    expect(r2.outcome, CommandOutcome.confirmed, reason: '${r2.result}');
+    final saved = asMaps(asMaps(asMaps(store.read().data['orders']).last['batches']).single['lines']).single;
+    expect(cents(saved['price']), 25000 + cut);
+    expect([for (final c in asMaps(saved['components'])) c['note']], ['İndirim %50', 'soğuk']);
   });
 
   test('order screens list the best sellers first; today and cancelled orders do not count', () {

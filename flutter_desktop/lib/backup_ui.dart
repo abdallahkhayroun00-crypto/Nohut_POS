@@ -11,6 +11,7 @@ import 'package:path/path.dart' as paths;
 
 import 'backup_container.dart';
 import 'integration_secrets.dart';
+import 'ledger_ui.dart';
 import 'backup_service.dart';
 import 'operations_ui.dart';
 
@@ -249,9 +250,9 @@ class _BackupPanelState extends State<BackupPanel> {
         if (busy) const LinearProgressIndicator(),
         Wrap(spacing: 10, runSpacing: 10, children: [
           _Tile('Son Yedekleme', _when(last),
-              ok: last != null, icon: Icons.history),
+              ok: last != null),
           _Tile('Kurtarma Anahtarı', hasKey ? 'Bu bilgisayarda' : 'Yok',
-              ok: hasKey, icon: Icons.key_outlined),
+              ok: hasKey),
           if (service.lastTrendyolCapture != null)
             _Tile('Trendyol Bağlantısı',
                 switch (service.lastTrendyolCapture!) {
@@ -259,13 +260,12 @@ class _BackupPanelState extends State<BackupPanel> {
                   IntegrationCapture.notConfigured => 'Kayıtlı değil',
                   IntegrationCapture.unreadable => 'Kasa okunamadı',
                 },
-                ok: service.lastTrendyolCapture != IntegrationCapture.unreadable,
-                icon: Icons.delivery_dining_outlined),
+                ok: service.lastTrendyolCapture != IntegrationCapture.unreadable),
           _Tile('Otomatik Yedekleme',
               settings['backupAuto'] == true ? 'Açık · günde 1' : 'Kapalı',
-              ok: settings['backupAuto'] == true, icon: Icons.schedule),
+              ok: settings['backupAuto'] == true),
           _Tile('Yedek sayısı', '${backups.length}',
-              ok: backups.isNotEmpty, icon: Icons.inventory_2_outlined),
+              ok: backups.isNotEmpty),
         ]),
         if (widget.restore.hasPending)
           Card(
@@ -291,17 +291,15 @@ class _BackupPanelState extends State<BackupPanel> {
                 style: TextStyle(color: theme.colorScheme.error)),
           ),
         if (!hasKey)
-          Card(
+          Padding(
             key: const ValueKey('backup-key-notice'),
-            color: keyProblem != null ? theme.colorScheme.errorContainer : theme.colorScheme.tertiaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(keyProblem != null
-                  ? '$keyProblem Mevcut yedekleriniz eski anahtarla şifrelidir. Anahtarı kaydettiğiniz yerden '
-                    '"Anahtarı Gir" ile girin; dosya silinmez, yanına ayrılır. Yeni anahtar oluşturursanız eski yedekler açılamaz.'
-                  : 'Yedek almak için önce bir kurtarma anahtarı oluşturun (veya mevcut anahtarınızı girin). '
-                    'Anahtar olmadan yedek alınamaz.'),
-            ),
+            padding: const EdgeInsets.only(top: 16),
+            child: LedgerNote(keyProblem != null
+                ? '$keyProblem Mevcut yedekleriniz eski anahtarla şifrelidir. Anahtarı kaydettiğiniz yerden '
+                  '"Anahtarı Gir" ile girin; dosya silinmez, yanına ayrılır. Yeni anahtar oluşturursanız eski yedekler açılamaz.'
+                : 'Yedek almak için önce bir kurtarma anahtarı oluşturun (veya mevcut anahtarınızı girin). '
+                  'Anahtar olmadan yedek alınamaz.',
+              color: Ledger.debit, title: 'Kurtarma anahtarı gerekli'),
           ),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -424,34 +422,22 @@ class _BackupPanelState extends State<BackupPanel> {
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile(this.label, this.value, {required this.ok, required this.icon});
+  const _Tile(this.label, this.value, {required this.ok});
   final String label, value;
   final bool ok;
-  final IconData icon;
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: 210,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(children: [
-            Icon(icon, color: ok ? scheme.primary : scheme.error),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodySmall),
-                  Text(value, style: const TextStyle(fontWeight: FontWeight.w700),
-                      overflow: TextOverflow.ellipsis),
-                ],
-              ),
-            ),
-          ]),
-        ),
-      ),
+    return Container(
+      width: 200,
+      padding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
+      decoration: BoxDecoration(border: Border(left: BorderSide(
+        color: ok ? Ledger.rule : Ledger.debit, width: ok ? 1 : 2))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label.toUpperCase(), style: Ledger.caps, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 6),
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: Ledger.figure(17, color: ok ? Ledger.ink : Ledger.debit)),
+      ]),
     );
   }
 }
