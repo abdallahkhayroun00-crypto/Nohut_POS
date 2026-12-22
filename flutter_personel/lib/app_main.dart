@@ -16,6 +16,7 @@ import 'phone_alerts.dart';
 import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
 import 'requests_page.dart' show DeviceCodeBox, RequestOrigin, linkDecisionText, posOnlyRequest;
+import 'desk.dart' show DeskCard;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -513,7 +514,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
     final codeStep = widget.codeRequired && widget.onCode != null;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -574,7 +575,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -703,7 +704,7 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       appBar: AppBar(leading: BackButton(onPressed: widget.onBack), title: const Text('İşletme sahibi')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Text('${widget.username} işletme sahibi hesabı. Yeni telefonda bir kez sahip şifresi ve '
@@ -724,7 +725,7 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
           Padding(padding: const EdgeInsets.only(top: 10),
               child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
       ]),
-    );
+    ));
   }
 }
 

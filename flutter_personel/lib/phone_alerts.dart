@@ -12,6 +12,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'tr.dart';
 import 'cloud_link.dart';
 import 'pos_api.dart' show StaffNotifications;
+import 'desk.dart' show onComputer;
 import 'style.dart';
 import 'web_push.dart' as push;
 
@@ -100,6 +101,8 @@ class WebAlerts {
     'install' => 'iPhone bildirimi yalnız ana ekrandaki uygulamaya verir: Paylaş › Ana Ekrana Ekle, sonra Nohut’u oradan açın.',
     'denied' when ios() => 'İzin daha önce reddedilmiş; iPhone ikinci kez sormaz. iPhone Ayarlar › Bildirimler › Nohut › '
         '“Bildirimlere İzin Ver”i açın, sonra buraya dönün.',
+    'denied' when onComputer => 'İzin daha önce reddedilmiş; tarayıcı ikinci kez sormaz. Adres çubuğunun solundaki simgeye basın › '
+        'Bildirimler › İzin ver, sonra sayfayı yenileyin. Windows’ta Ayarlar › Sistem › Bildirimler de açık olmalı.',
     'denied' => 'İzin daha önce reddedilmiş; tarayıcı ikinci kez sormaz. Nohut simgesine basılı tutun › Uygulama bilgileri › '
         'Bildirimler’i açın (tarayıcıda: adres çubuğundaki simge › İzinler › Bildirimler), sonra buraya dönün.',
     'unsupported' => 'Bu tarayıcı bildirim göndermeyi desteklemiyor.',
@@ -302,7 +305,7 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
   Future<void> _testWeb() async {
     var ok = true;
     try {
-      await web.test(tr('Deneme bildirimi'), tr('Bildirimler bu telefona geliyor.'));
+      await web.test(tr('Deneme bildirimi'), tr(onComputer ? 'Bildirimler bu bilgisayara geliyor.' : 'Bildirimler bu telefona geliyor.'));
     } catch (_) {
       ok = false;
     }
@@ -317,7 +320,7 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
       Card(child: Column(children: [
         ListTile(key: const ValueKey('web-alerts-state'),
           leading: Icon(on ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
-          title: const Text('Bu telefonda bildirimler'),
+          title: Text(onComputer ? 'Bu bilgisayarda bildirimler' : 'Bu telefonda bildirimler'),
           subtitle: Text(on ? 'Açık. Uygulama kapalıyken de gelir.'
               : !granted ? steps ?? 'Kapalı. “Bildirimleri aç”a dokunun, sonra izin verin.'
               : _linked == null ? 'Kontrol ediliyor…' : 'İzin var ama sunucuya bağlanamadı. Tekrar kontrol edin.'),

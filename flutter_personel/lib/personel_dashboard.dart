@@ -15,6 +15,7 @@ import 'money_page.dart';
 import 'my_work_stats.dart';
 import 'performance_page.dart';
 import 'pos_api.dart';
+import 'desk.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
@@ -182,7 +183,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     onRefresh: _load,
     child: LayoutBuilder(builder: (context, c) {
       // Tablets: a readable column, centred.
-      final side = c.maxWidth > 720 ? (c.maxWidth - 680) / 2 : 16.0;
+      final side = isDesk(context) ? ((c.maxWidth - 1240) / 2).clamp(24.0, 400.0) : c.maxWidth > 720 ? (c.maxWidth - 680) / 2 : 16.0;
       final children = _summary(context, c.maxWidth);
       return ListView(key: const ValueKey('home-summary'),
           padding: EdgeInsets.fromLTRB(side, 10, side, 24), children: children);
@@ -203,6 +204,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         ])),
       ]),
       const SizedBox(height: 12),
+      DeskSplit(left: [
       if (_canWork && widget.api.cloudMode) ...[
         DutyCard(api: widget.api, onChanged: _load),
         const SizedBox(height: 12),
@@ -210,7 +212,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         const SizedBox(height: 12),
       ],
       _weekCard(context),
-      const SizedBox(height: 16),
+      ], right: [
+      if (!isDesk(context)) const SizedBox(height: 16),
       Text('HIZLI İŞLEMLER', style: _label(context)),
       const SizedBox(height: 8),
       _tiles(context, width, [..._service, if (_canWork) ..._work]),
@@ -229,6 +232,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         _divider(context),
         _inline(context, 'Gel-Al', '${widget.openPickups}'),
       ]))),
+      ]),
     ];
   }
 

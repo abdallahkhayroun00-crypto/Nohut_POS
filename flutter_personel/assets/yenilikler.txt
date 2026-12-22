@@ -1,6 +1,8 @@
 22 Aralık 2026 · Yeni telefon onayı
 Yöneticinin yeni telefonunu, kayıtlı bir Yönetici telefonundan da onaylayabilirsiniz: çıkan 6 haneli kodu yeni telefona yazın.
 İstekte uygulama mı web sitesi mi, hangi tarayıcı ve yaklaşık yer görünür.
+Bilgisayardan açınca uygulama ekrana tam oturur: solda menü, ürünler ve sepet yan yana.
+Açık tema artık varsayılan; Ayarlar › Görünüm’den değiştirebilirsiniz.
 
 22 Aralık 2026 · Diller
 Uygulama Türkçe, İngilizce, Fransızca ve Arapça: dilinizi Ayarlar’dan seçin.

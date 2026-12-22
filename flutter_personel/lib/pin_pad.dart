@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/services.dart';
 
+import 'desk.dart' show DeskCard;
 import 'tr.dart';
 import 'profile_pages.dart' show StaffPhoto;
 import 'style.dart';
@@ -36,7 +37,7 @@ class SignInFrame extends StatelessWidget {
   final List<Widget> children;
   final VoidCallback? onBack;
   @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Stack(children: [
+  Widget build(BuildContext context) => DeskCard(child: Scaffold(body: SafeArea(child: Stack(children: [
     LayoutBuilder(builder: (context, box) => SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       child: ConstrainedBox(
@@ -45,7 +46,7 @@ class SignInFrame extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))))),
     if (onBack != null) PositionedDirectional(start: 8, top: 8, child: IconButton(key: const ValueKey('sign-in-back'),
         tooltip: 'Geri', onPressed: onBack, icon: const Icon(Icons.arrow_back))),
-  ])));
+  ]))));
 }
 
 class PinPad extends StatefulWidget {
