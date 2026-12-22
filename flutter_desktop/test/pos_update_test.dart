@@ -8,7 +8,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
+import 'package:nohut_falafel_desktop/ledger_ui.dart';
 import 'package:nohut_falafel_desktop/pos_update.dart';
+import 'package:nohut_falafel_desktop/ui_zoom.dart';
 
 const base = 'https://github.com/abdallahkhayroun00-crypto/Nohut_POS/releases/download';
 final setupBytes = utf8.encode('synthetic setup');
@@ -159,7 +161,7 @@ void main() {
   });
 
   testWidgets('countdown, ring and history', (tester) async {
-    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.physicalSize = const Size(1100, 620);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final out = Platform.environment['NOHUT_RENDER_DIR'];
@@ -250,9 +252,18 @@ void main() {
     await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(debugShowCheckedModeBanner: false, theme: NohutBrand.theme(), home: Scaffold(
       floatingActionButton: PosUpdateCard(updater: d),
       body: Builder(builder: (c) { page = c; return Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-        PosUpdateChip(updater: d), PosUpdateSetting(updater: d, onAuto: (_) {}, onAutoDownload: (_) {})])); })))));
+        PosUpdateChip(updater: d), LedgerSheet(child: Material(type: MaterialType.transparency, child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const LedgerHead(title: 'Bu bilgisayar', size: 19), UiZoomSetting(save: (_) {}), const Divider(height: 1, color: Ledger.rule),
+            PosUpdateSetting(updater: d, onAuto: (_) {}, onAutoDownload: (_) {})]))) ])); })))));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('%43'), findsOneWidget);
+    // The state is shown once: in the card, or small at the top.
+    expect(find.textContaining('%43'), findsOneWidget);
+    d.show(false);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('%43'), findsOneWidget);
+    await tester.tap(key('pos-update-show'));
+    await tester.pump(const Duration(milliseconds: 300));
     await shot('update-progress');
 
     await tester.runAsync(() async { showPosNotes(page); await Future<void>.delayed(const Duration(milliseconds: 200)); });

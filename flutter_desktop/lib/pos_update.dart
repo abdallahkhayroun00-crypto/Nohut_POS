@@ -467,7 +467,9 @@ class PosUpdateCard extends StatelessWidget {
               icon: updater.ready ? Icons.check : Icons.system_update_alt)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 17, color: NohutBrand.green)),
+              Text('GÜNCELLEME', style: Ledger.caps),
+              const SizedBox(height: 2),
+              Text(title, style: Ledger.title(19)),
               const SizedBox(height: 2),
               Text(text, key: const ValueKey('pos-update-text'), style: Ledger.small),
             ])),
@@ -475,6 +477,7 @@ class PosUpdateCard extends StatelessWidget {
               onPressed: () => count != null ? updater.choose(UpdateChoice.later) : updater.show(false),
               icon: const Icon(Icons.keyboard_arrow_down, size: 20, color: NohutBrand.muted)),
           ]),
+          const Padding(padding: EdgeInsets.fromLTRB(0, 10, 6, 4), child: LedgerDoubleRule()),
           if (!hand) Row(children: [
             PopupMenuButton<UpdateChoice>(key: const ValueKey('update-more'), tooltip: 'Diğer seçenekler',
               icon: const Icon(Icons.more_horiz, color: NohutBrand.green), onSelected: updater.choose,
@@ -487,10 +490,10 @@ class PosUpdateCard extends StatelessWidget {
             const Spacer(),
             TextButton(key: const ValueKey('update-not-now'), onPressed: () => updater.choose(UpdateChoice.later), child: const Text('Şimdi Değil')),
             if (!updater.installing) const SizedBox(width: 4),
-            if (!updater.installing) updater.ready
+            if (!updater.installing && !loading) updater.ready
               ? FilledButton(key: const ValueKey('pos-update-install'), onPressed: () => updater.choose(UpdateChoice.install), child: const Text('Şimdi Kur'))
               : FilledButton(key: const ValueKey('pos-update-download'),
-                  onPressed: loading ? null : () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
+                  onPressed: () => updater.choose(UpdateChoice.download), child: const Text('Şimdi İndir')),
           ]),
         ]))));
   });
@@ -519,14 +522,14 @@ Future<void> showReleaseNotes(BuildContext context, PosRelease r) => showDialog<
     content: SizedBox(width: 460, child: SingleChildScrollView(child: NoticeDetails(r.date, items: r.notes))),
     actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tamam'))]));
 
-/// In the top bar, only while a newer version waits or is being fetched.
+/// In the top bar while the card is small; only while a newer version waits or is being fetched.
 class PosUpdateChip extends StatelessWidget {
   const PosUpdateChip({super.key, required this.updater});
   final PosUpdater updater;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) =>
-    updater.available == null || updater.isSkipped && !updater.downloading ? const SizedBox.shrink() : Padding(
+    updater.available == null || updater.open || updater.isSkipped && !updater.downloading ? const SizedBox.shrink() : Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ActionChip(key: const ValueKey('pos-update-chip'),
         tooltip: updater.downloading ? 'Yeni sürüm indiriliyor, çalışmaya devam edebilirsiniz' : 'Yeni sürümü gör ve kur',
@@ -552,39 +555,25 @@ class PosUpdateSetting extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) {
     final r = updater.available, at = updater.checkedAt;
     String two(int n) => '$n'.padLeft(2, '0');
-    final note = !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
-      : updater.downloading ? 'Yeni sürüm iniyor · %${(updater.progress * 100).round()}'
-      : r != null ? '${updater.isSkipped ? 'Atlanan sürüm' : updater.ready ? 'Kurulmaya hazır' : 'Yeni sürüm var'}: ${r.build}'
-      : at == null ? 'Yeni sürüm saatte bir aranır' : 'Güncel · ${two(at.hour)}:${two(at.minute)}';
-    Widget link(String key, String text, VoidCallback? press) => TextButton(key: ValueKey(key), onPressed: press,
-      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)), child: Text(text));
-    // One low row: everything else is in the corner card.
-    return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Wrap(spacing: 14, runSpacing: 4, alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Text.rich(TextSpan(children: [
-          TextSpan(text: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), style: Ledger.body),
-          TextSpan(text: '  $note', style: Ledger.small),
-        ])),
-        Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (onAutoDownload != null) Tooltip(message: 'Yeni sürüm siz çalışırken arkada iner', child: NohutChip(key: const ValueKey('auto-download'),
-            label: 'Otomatik indir', icon: autoDownload ? Icons.check : Icons.close, selected: autoDownload, onTap: () {
-              onAutoDownload!(!autoDownload);
-              if (!autoDownload) unawaited(updater.check());
-            })),
-          if (onAuto != null) Tooltip(message: '5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur', child: NohutChip(key: const ValueKey('auto-update'),
-            label: 'Otomatik kur', icon: auto ? Icons.check : Icons.close, selected: auto, onTap: () => onAuto!(!auto))),
-          link('pos-update-notes', 'Yenilikler', () => showPosNotes(context)),
-          if (r == null && updater.enabled) link('pos-update-check', updater.phase == PosUpdatePhase.checking ? 'Bakılıyor…' : 'Kontrol Et',
-            updater.phase == PosUpdatePhase.idle ? () => unawaited(updater.check()) : null),
-          if (r != null && !updater.ready) link('pos-update-download-now', 'Şimdi İndir',
-            updater.downloading ? null : () => updater.choose(UpdateChoice.download)),
-          if (r != null && updater.ready) link('pos-update-now', 'Şimdi Kur',
-            updater.installing ? null : () => updater.choose(UpdateChoice.install)),
-        ]),
-      ]),
-      if (updater.error case final e?) Padding(padding: const EdgeInsets.only(top: 4),
-        child: Text(e, style: Ledger.small.copyWith(color: NohutBrand.danger))),
-    ]));
+    Widget link(String key, String text, VoidCallback? press) => TextButton(key: ValueKey(key), onPressed: press, child: Text(text));
+    // One row like the others here; the state itself is in the corner card.
+    return LayoutBuilder(builder: (context, box) => LedgerLine(label: 'Program sürümü ${updater.enabled ? updater.current : ''}'.trim(), rule: false,
+      note: !updater.enabled ? 'Bu kopya kendiliğinden güncellenmez.'
+        : updater.error ?? (r != null ? updater.isSkipped ? 'Sürüm ${r.build} atlandı' : 'Yeni sürüm var: ${r.build}'
+        : at == null ? 'Yeni sürüm saatte bir aranır' : 'Program güncel · ${two(at.hour)}:${two(at.minute)}'),
+      trailing: ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .68), child: Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        link('pos-update-notes', 'Yenilikler', () => showPosNotes(context)),
+        if (r != null) link('pos-update-show', 'Göster', () => updater.show(true))
+        else if (updater.enabled) link('pos-update-check', updater.phase == PosUpdatePhase.checking ? 'Bakılıyor…' : 'Kontrol Et',
+          updater.phase == PosUpdatePhase.idle ? () => unawaited(updater.check()) : null),
+        if (onAutoDownload != null) Tooltip(message: 'Yeni sürüm siz çalışırken arkada iner', child: NohutChip(key: const ValueKey('auto-download'),
+          label: 'Otomatik indir', icon: autoDownload ? Icons.check : Icons.close, selected: autoDownload, onTap: () {
+            onAutoDownload!(!autoDownload);
+            if (!autoDownload) unawaited(updater.check());
+          })),
+        if (onAuto != null) Tooltip(message: '5 dakika kimse kullanmayınca 1 dakika geri sayıp kurulur', child: NohutChip(key: const ValueKey('auto-update'),
+          label: 'Otomatik kur', icon: auto ? Icons.check : Icons.close, selected: auto, onTap: () => onAuto!(!auto))),
+      ]))));
   });
 }
 
