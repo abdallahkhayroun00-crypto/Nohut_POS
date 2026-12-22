@@ -166,8 +166,6 @@ String staffSlipText(Json state, int employeeId, String from, String to,
       final start = DateTime.parse('${w['start']}'), day = istanbulDayOfInstant(start);
       lines.add('${day == last ? '' : '${_wd(day)} ${_dm(day)}'}\t${hmOf(start)}–'
           '${w['end'] == null ? '?' : hmOf(DateTime.parse('${w['end']}'))}\t${w['end'] == null ? 'açık' : _hours(workMinutes(w))}');
-      final pause = w['breakMinutes'] as int? ?? 0;
-      if (pause > 0) lines.add('\tMola\t$pause dk');
       last = day;
     }
     if (d.work.isNotEmpty) lines.add('---');
@@ -390,7 +388,7 @@ class _StaffSlipDialogState extends State<StaffSlipDialog> {
       const SizedBox(height: 14),
       const Text('FİŞTE NE OLSUN', style: Ledger.caps),
       Material(type: MaterialType.transparency, child: Column(children: [
-        toggle('days', 'Gün gün saatler', 'Başlangıç, bitiş, mola ve süre', days),
+        toggle('days', 'Gün gün saatler', 'Başlangıç, bitiş ve süre', days),
         toggle('pay', 'Maaş ve ödemeler', 'Ücret, maaş, avanslar, kalan ödeme', pay),
         toggle('sign', 'İmza yeri', 'Elden ödemede personel imzalar', sign),
         toggle('team', 'Ekip özeti fişi', 'Birden çok kişide sona bir özet ekler', team),

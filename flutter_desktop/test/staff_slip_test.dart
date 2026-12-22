@@ -18,8 +18,8 @@ final monday = DateTime.utc(2026, 12, 21, 7, 5);
 
 Json seed() {
   var n = 0;
-  Json work(int id, String day, String start, String? end, {int pause = 0, String? endDay}) => {
-    'id': 'w${n++}', 'employeeId': id, 'source': 'manual', 'breakMinutes': pause,
+  Json work(int id, String day, String start, String? end, {String? endDay}) => {
+    'id': 'w${n++}', 'employeeId': id, 'source': 'manual', 'breakMinutes': 0,
     'start': instantOf(day, start).toIso8601String(),
     'end': end == null ? null : instantOf(endDay ?? day, end).toIso8601String()};
   final s = <String, dynamic>{...emptyPosState(), 'settings': <String, dynamic>{'printerName': 'XP-237B'}, 'employees': [
@@ -29,7 +29,7 @@ Json seed() {
     {'id': 4, 'name': 'Boş Örnek', 'role': 'Personel', 'active': true},
   ], 'shifts': [
     work(1, '2026-12-15', '10:00', '12:00'),
-    work(2, week, '11:00', '21:45', pause: 30),
+    work(2, week, '11:00', '21:45'),
     work(2, '2026-12-18', '18:00', '01:00', endDay: '2026-12-19'),
     work(2, '2026-12-18', '10:00', '12:00'),
     work(2, sunday, '12:00', null),
@@ -50,14 +50,15 @@ void main() {
 
   test('a week: every day from-to, a late night on its own day, payroll numbers', () {
     final s = seed(), text = staffSlipText(s, 2, week, sunday, now: monday), pay = payrollStatus(s, 2, week, today: '2026-12-21');
-    expect(text, contains('Pzt 14.12\t11:00–21:45\t10 sa 15 dk\n\tMola\t30 dk'));
+    expect(text, contains('Pzt 14.12\t11:00–21:45\t10 sa 45 dk'));
+    expect(text, isNot(contains('Mola')), reason: 'owner 2026-12-22: there are no breaks');
     expect(text, contains('Cum 18.12\t10:00–12:00\t2 sa\n\t18:00–01:00\t7 sa'));
     expect(text, contains('Paz 20.12\t12:00–?\taçık'));
     expect(text, isNot(contains('17.12')), reason: 'a cancelled Mesai is not printed');
     expect(text, isNot(contains('21.12\t')), reason: 'the new week stays out');
-    expect(text, contains('*Toplam süre\t19 sa 15 dk'));
-    expect(pay['earnedCents'], 192500);
-    expect(text, contains('=MAAŞ\t${formatTry(192500)}'));
+    expect(text, contains('*Toplam süre\t19 sa 45 dk'));
+    expect(pay['earnedCents'], 197500);
+    expect(text, contains('=MAAŞ\t${formatTry(197500)}'));
     expect(text, contains('Avans 18.12 · Nakit\t-${formatTry(10000)}'));
     expect(text, isNot(contains(formatTry(99900))), reason: 'a corrected payment and its correction cancel out');
     expect(text, contains('*Kalan ödeme\t${formatTry(pay['remainingCents'] as int)}'));
@@ -68,7 +69,7 @@ void main() {
   test('part of a week: hours are priced, a fixed weekly wage is not guessed, no Kalan', () {
     final s = seed();
     final part = staffSlipText(s, 2, week, '2026-12-15', now: monday);
-    expect(part, contains('=MAAŞ\t${formatTry(102500)}'));
+    expect(part, contains('=MAAŞ\t${formatTry(107500)}'));
     expect(part, isNot(contains('Kalan')));
     expect(staffSlipText(s, 3, '2026-12-15', sunday, now: monday), contains('Haftalık sabit ücret yalnız tam haftada'));
     expect(staffSlipText(s, 3, week, sunday, now: monday), contains('=MAAŞ\t${formatTry(500000)}'));
@@ -83,7 +84,7 @@ void main() {
     expect(await run(DateTime.utc(2026, 12, 21, 4, 59)), isNull, reason: 'before 08:00');
     expect((await run(monday))!.$2, false);
     expect(printed, hasLength(3));
-    expect(printed.last, contains('=KALAN\t${formatTry(182500 + 500000)}'));
+    expect(printed.last, contains('=KALAN\t${formatTry(187500 + 500000)}'));
     expect(printed.join(), isNot(contains('Sahip Test')));
     expect(await run(monday.add(const Duration(minutes: 1))), isNull);
     expect(await run(DateTime.utc(2026, 12, 27, 20)), isNull);
