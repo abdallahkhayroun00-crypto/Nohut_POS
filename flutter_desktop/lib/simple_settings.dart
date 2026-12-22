@@ -419,7 +419,8 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           ],
           if (widget.updater case final updater?) ...[
             const Divider(height: 1, color: Ledger.rule),
-            PosUpdateSetting(updater: updater),
+            PosUpdateSetting(updater: updater, auto: (widget.state['settings'] as Map?)?[autoUpdateKey] != false,
+              onAuto: (v) => _set(autoUpdateKey, v)),
           ],
         ]),
       ],

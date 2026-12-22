@@ -143,8 +143,31 @@ end;
 function RemoveFontResourceEx(Name: String; Flags, Reserved: LongWord): Integer;
   external 'RemoveFontResourceExW@gdi32.dll stdcall';
 
+var
+  FilesInstalled: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then FilesInstalled := True;
+end;
+
+// The POS closed itself for this Setup. If nothing could be installed, the
+// program that is still there must open again: nobody may be at the till.
+procedure ReopenAfterFailure();
+var
+  Folder: String;
+  Code: Integer;
+begin
+  if FilesInstalled or (ExpandConstant('{param:POSUPDATE|0}') <> '1') then Exit;
+  if not RegQueryStringValue(HKCU, '{#UninstallKey}', 'InstallLocation', Folder) then Exit;
+  Folder := AddBackslash(Folder);
+  if FileExists(Folder + '{#AppExe}') then
+    Exec(Folder + '{#AppExe}', '', Folder, SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 procedure DeinitializeSetup();
 begin
+  ReopenAfterFailure();
   RemoveFontResourceEx(ExpandConstant('{tmp}\Barlow-Regular.ttf'), PrivateFont, 0);
   RemoveFontResourceEx(ExpandConstant('{tmp}\BreeSerif-Regular.ttf'), PrivateFont, 0);
 end;

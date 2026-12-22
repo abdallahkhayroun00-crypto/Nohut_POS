@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/brand.dart';
 import 'package:nohut_falafel_desktop/pos_update.dart';
@@ -97,6 +100,112 @@ void main() {
     expect(steps.where((s) => !s.startsWith('found')), isEmpty);
   });
 
+  test('by itself: fetched once in the background, installed only in a quiet moment', () async {
+    final source = FakeSource([release(12)]), steps = <String>[];
+    var auto = true;
+    final u = PosUpdater(current: 10, source: source, folder: Directory('${dir.path}/u'), busy: () => null,
+      automatic: () => auto, copyData: (b) async => steps.add('copy'), launch: (f) async => steps.add('launch'));
+    await u.check();
+    await u.check();
+    expect((u.ready, u.phase, source.downloads), (true, PosUpdatePhase.idle, 1));
+
+    final now = DateTime(2026, 12, 22, 15), quiet = now.subtract(const Duration(minutes: 6));
+    bool may({Map? settings, DateTime? touch, bool free = true, DateTime? off}) => mayUpdateNow(updater: u, settings: settings,
+      now: now, lastTouch: touch ?? quiet, screenFree: free, putOffUntil: off);
+    expect(may(), isTrue);
+    expect(may(settings: {autoUpdateKey: false}), isFalse);
+    expect(may(settings: {autoUpdateTriedKey: 12}), isFalse);
+    expect(may(touch: now.subtract(const Duration(minutes: 1))), isFalse);
+    expect(may(free: false), isFalse);
+    expect(may(off: now.add(const Duration(minutes: 20))), isFalse);
+
+    // The file was swapped while it waited: fetched again, never run as it is.
+    File('${dir.path}/u/$posSetupName').writeAsStringSync('something else');
+    expect(await u.install(), isTrue);
+    expect(source.downloads, 2);
+    expect(steps, ['copy', 'launch']);
+
+    auto = false;
+    final off = PosUpdater(current: 10, source: source, folder: Directory('${dir.path}/v'), busy: () => null,
+      automatic: () => auto, copyData: (_) async {}, launch: (_) async {});
+    await off.check();
+    expect((off.ready, off.available?.build), (false, 12));
+  });
+
+  test('the news file keeps every version, newest first', () {
+    final all = parsePosHistory(File('assets/yenilikler.txt').readAsStringSync());
+    expect(all.length, greaterThan(1));
+    expect(parsePosNotes(File('assets/yenilikler.txt').readAsStringSync()).items, all.first.items);
+    expect(all.every((v) => v.date.isNotEmpty && v.items.isNotEmpty), isTrue);
+  });
+
+  testWidgets('countdown, ring and history', (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final out = Platform.environment['NOHUT_RENDER_DIR'];
+    if (out != null) {
+      await tester.runAsync(() async {
+        for (final (family, files) in [(NohutBrand.bodyFont, ['Barlow-Regular', 'Barlow-Bold']), (NohutBrand.headingFont, ['BreeSerif-Regular'])]) {
+          final l = FontLoader(family);
+          for (final f in files) { l.addFont(rootBundle.load('assets/brand/fonts/$f.ttf')); }
+          await l.load();
+        }
+        await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+      });
+    }
+    final boundary = GlobalKey();
+    Future<void> shot(String name) async {
+      if (out == null) return;
+      await tester.runAsync(() async {
+        final image = await (boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+        File('$out/$name.png').writeAsBytesSync((await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+      });
+    }
+    final u = updater(FakeSource([release(12)]));
+    await tester.runAsync(u.check);
+    late BuildContext page;
+    await tester.pumpWidget(RepaintBoundary(key: boundary, child: MaterialApp(theme: NohutBrand.theme(), home: Scaffold(
+      body: Builder(builder: (c) { page = c; return Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+        PosUpdateChip(updater: u), PosUpdateSetting(updater: u, onAuto: (_) {})])); })))));
+    bool? answer;
+    askAutoUpdate(page, u.available!, seconds: 5).then((v) => answer = v);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('4'), findsOneWidget);
+    await shot('update-countdown');
+    await tester.tap(find.byKey(const ValueKey('auto-update-later')));
+    await tester.pumpAndSettle();
+    expect(answer, isFalse);
+    askAutoUpdate(page, u.available!, seconds: 3).then((v) => answer = v);
+    for (var i = 0; i < 6; i++) { await tester.pump(const Duration(seconds: 1)); }
+    expect(answer, isTrue);
+    await tester.pumpAndSettle();
+
+    u.progress = .43;
+    u.phase = PosUpdatePhase.downloading;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    u.notifyListeners();
+    showPosUpdateProgress(page, u);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('İndiriliyor %43'), findsOneWidget);
+    expect(find.byKey(const ValueKey('update-ring-label')), findsOneWidget);
+    await shot('update-progress');
+    Navigator.of(page).pop();
+    u.phase = PosUpdatePhase.idle;
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.runAsync(() async { showPosNotes(page); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Yenilikler'), findsWidgets);
+    expect(find.byKey(const ValueKey('pos-notes-ok')), findsOneWidget);
+    await shot('update-news');
+    expect(tester.takeException(), isNull);
+  });
+
   test('keeps the newest three copies and nothing else is deleted', () async {
     File('${dir.path}/guncelleme-oncesi/benim.sqlite3')..createSync(recursive: true);
     for (var i = 1; i <= 5; i++) {
@@ -113,6 +222,7 @@ void main() {
     final iss = File('windows/installer/NohutFalafelPOS.iss').readAsStringSync();
     expect(iss, contains("{param:POSUPDATE|0}"));
     expect(iss, contains('Check: StartedByPos'));
+    expect(iss, contains('ReopenAfterFailure();'));
     expect(PosUpdater.setupArguments, contains('/POSUPDATE=1'));
   });
 

@@ -53,6 +53,7 @@ import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -524,6 +525,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       if (_runsServices) _warnWaiting();
+      if (_runsServices && _updater.ready) unawaited(_autoUpdate());
       setState(() {});
     });
     seenNotices.addAll(
@@ -535,6 +537,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       backups.startAutomatic();
       if (!nohutTestBuild) {
         _updater.start();
+        GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
+        HardwareKeyboard.instance.addHandler(_typed);
         _internet.start();
         _welcomeNewBuild();
         // The first minute lets hours written on the phones arrive.
@@ -708,9 +712,42 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     busy: () => terminalBusy ? 'Kart ödemesi sürüyor. Bitince yeniden deneyin.'
         : receiptPrinter.busy ? 'Fiş yazdırılıyor. Bitince yeniden deneyin.'
         : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.' : null,
+    automatic: () => (store.read().data['settings'] as Map?)?[autoUpdateKey] != false,
     onFound: (r) => _windowsToast(title: 'Yeni sürüm hazır', body: r.notes.take(3).join('\n'),
         open: 'update', tag: 'update'),
   );
+
+  DateTime _lastTouch = DateTime.now();
+  DateTime? _updatePutOff;
+  bool _updateAsking = false;
+  void _touched(PointerEvent _) => _lastTouch = DateTime.now();
+  bool _typed(KeyEvent _) { _lastTouch = DateTime.now(); return false; }
+
+  /// Installs a fetched version when nobody is using the POS.
+  Future<void> _autoUpdate() async {
+    if (_updateAsking || !mounted) return;
+    final settings = store.read().data['settings'] as Map?;
+    if (!mayUpdateNow(updater: _updater, settings: settings, now: DateTime.now(), lastTouch: _lastTouch,
+        putOffUntil: _updatePutOff,
+        // An open dialog can hold a half-written order; the menu page a draft.
+        screenFree: ModalRoute.of(context)?.isCurrent != false && !Navigator.of(context).canPop() && page != 'qr-menu')) {
+      return;
+    }
+    _updateAsking = true;
+    try {
+      final release = _updater.available!;
+      if (!await askAutoUpdate(context, release)) {
+        _updatePutOff = DateTime.now().add(const Duration(hours: 1));
+        return;
+      }
+      if (!mounted) return;
+      _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[autoUpdateTriedKey] = release.build);
+      unawaited(_updater.install());
+      await showPosUpdateProgress(context, _updater);
+    } finally {
+      _updateAsking = false;
+    }
+  }
 
   /// After an update: what is new, once.
   void _welcomeNewBuild() {
@@ -1042,6 +1079,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _midnightTimer?.cancel();
     _marketPriceTimer?.cancel();
     _staffSlipTimer?.cancel();
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
+    HardwareKeyboard.instance.removeHandler(_typed);
     _updater.dispose();
     _internet.dispose();
     _serviceTimer?.cancel();
@@ -2356,6 +2395,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         PosUpdateChip(updater: _updater),
                         InternetChip(internet: _internet, runtime: _incrementalSync,
                           onDetails: () => _openSettings('Bulut')),
+                        IconButton(
+                          key: const ValueKey('pos-news'),
+                          tooltip: 'Yenilikler: programa ne eklendi',
+                          onPressed: () => unawaited(showPosNotes(context)),
+                          icon: const Icon(Icons.auto_awesome_outlined, color: NohutBrand.green),
+                        ),
                         IconButton(
                           tooltip: 'Hızlı geçiş',
                           onPressed: _findSection,
