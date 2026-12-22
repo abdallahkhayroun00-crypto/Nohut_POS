@@ -27,6 +27,8 @@ const posBuild = int.fromEnvironment('NOHUT_BUILD');
 const posReleasePrefix = 'pos-build-';
 const posSetupName = 'NohutFalafelPOS-Setup.exe';
 const posNotesAsset = 'assets/yenilikler.txt';
+/// The same news in Arabic, line for line (owner 2026-12-23).
+const posNotesArabicAsset = 'assets/yenilikler.ar.txt';
 const seenBuildKey = 'seenBuild';
 
 /// Installs by itself unless false (owner 2026-12-22: on by default).
@@ -577,22 +579,60 @@ class PosUpdateSetting extends StatelessWidget {
   });
 }
 
-/// What each version brought, newest first.
+/// What each version brought, newest first: Turkish on the left, the same line
+/// in Arabic on the right (owner 2026-12-23).
 Future<void> showPosNotes(BuildContext context, {bool updated = false}) async {
   final all = parsePosHistory(await rootBundle.loadString(posNotesAsset));
+  final arabic = parsePosHistory(await rootBundle.loadString(posNotesArabicAsset));
   if (!context.mounted || all.isEmpty) return;
   final shown = updated ? all.take(1).toList() : all;
   await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-    title: NoticeTitle(updated ? 'Program güncellendi' : 'Yenilikler', icon: Icons.auto_awesome_outlined,
-      tone: NoticeTone.success, kicker: updated ? trUpper(shown.first.date) : posBuild > 0 ? 'SÜRÜM $posBuild' : 'NOHUT POS'),
-    content: SizedBox(width: 500, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
+    title: Row(children: [
+      Expanded(child: NoticeTitle(updated ? 'Program güncellendi' : 'Yenilikler', icon: Icons.auto_awesome_outlined,
+        tone: NoticeTone.success, kicker: updated ? trUpper(shown.first.date) : posBuild > 0 ? 'SÜRÜM $posBuild' : 'NOHUT POS')),
+      const SizedBox(width: 16),
+      _Arabic(updated ? 'تم تحديث البرنامج' : 'الجديد', heading: 24),
+    ]),
+    content: SizedBox(width: 940, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (i, n) in shown.indexed) ...[
-          if (!updated) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 18, bottom: 4),
-            child: Text(n.date, style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 18, color: NohutBrand.green))),
-          NoticeDetails('', items: n.items),
+          if (!updated) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 18, bottom: 8), child: Row(children: [
+            Expanded(child: Text(n.date, style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 18, color: NohutBrand.green))),
+            const SizedBox(width: 16),
+            Expanded(child: _Arabic(arabic.elementAtOrNull(i)?.date ?? '', heading: 18)),
+          ])),
+          for (final (j, item) in n.items.indexed) _NewsLine(item, arabic.elementAtOrNull(i)?.items.elementAtOrNull(j)),
         ],
       ]))),
     actions: [FilledButton(key: const ValueKey('pos-notes-ok'), onPressed: () => Navigator.pop(ctx), child: const Text('Tamam'))],
   ));
+}
+
+class _Arabic extends StatelessWidget {
+  const _Arabic(this.text, {this.heading});
+  final String text;
+  final double? heading;
+  @override
+  Widget build(BuildContext context) => Text(text, textDirection: TextDirection.rtl, textAlign: TextAlign.right,
+    style: heading != null
+      ? TextStyle(fontFamily: 'Marhey', fontFamilyFallback: const [NohutBrand.headingFont], fontSize: heading, height: 1.3, color: NohutBrand.green)
+      : const TextStyle(fontFamily: 'Tajawal', fontFamilyFallback: [NohutBrand.bodyFont], fontSize: 15.5, height: 1.45, color: NohutBrand.ink));
+}
+
+/// One change in both languages, side by side in one card.
+class _NewsLine extends StatelessWidget {
+  const _NewsLine(this.turkish, this.arabic);
+  final String turkish;
+  final String? arabic;
+  @override
+  Widget build(BuildContext context) => arabic == null ? NoticeItem(turkish) : Container(
+    margin: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+    decoration: BoxDecoration(color: NohutBrand.cream, borderRadius: BorderRadius.circular(NohutBrand.controlRadius)),
+    child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(child: Text(turkish, style: const TextStyle(fontSize: 14.5))),
+      const VerticalDivider(width: 29, thickness: 1, color: NohutBrand.lineSoft),
+      Expanded(child: _Arabic(arabic!)),
+    ])),
+  );
 }

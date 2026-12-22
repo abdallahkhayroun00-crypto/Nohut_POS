@@ -160,6 +160,19 @@ void main() {
     expect(all.every((v) => v.date.isNotEmpty && v.items.isNotEmpty), isTrue);
   });
 
+  test('the Arabic news has the same versions and lines', () {
+    final tr = parsePosHistory(File(posNotesAsset).readAsStringSync());
+    final arText = File(posNotesArabicAsset).readAsStringSync(), ar = parsePosHistory(arText);
+    expect([for (final v in ar) v.items.length], [for (final v in tr) v.items.length]);
+    // Date and time of every update, the same in both (owner 2026-12-23).
+    String? when(String date, String comma) => RegExp('^\\d{1,2} \\S+ 20\\d\\d$comma \\d\\d:\\d\\d(?= · )').stringMatch(date)?.replaceAll(RegExp(r'[^\d:]+'), ' ');
+    for (final (i, v) in tr.indexed) {
+      expect(when(v.date, ','), isNotNull, reason: v.date);
+      expect(when(ar[i].date, '،'), when(v.date, ','), reason: ar[i].date);
+    }
+    expect(arText, isNot(matches(RegExp('[٠-٩]'))), reason: 'digits are 0-9');
+  });
+
   testWidgets('countdown, ring and history', (tester) async {
     tester.view.physicalSize = const Size(1100, 620);
     tester.view.devicePixelRatio = 1;
@@ -172,6 +185,7 @@ void main() {
           for (final f in files) { l.addFont(rootBundle.load('assets/brand/fonts/$f.ttf')); }
           await l.load();
         }
+        for (final f in const ['Marhey-600', 'Tajawal-500']) { await (FontLoader(f.split('-').first)..addFont(rootBundle.load('assets/brand/fonts/$f.ttf'))).load(); }
         await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
       });
     }
@@ -266,11 +280,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await shot('update-progress');
 
+    tester.view.physicalSize = const Size(1536, 900);
+    await tester.pump();
     await tester.runAsync(() async { showPosNotes(page); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Yenilikler'), findsWidgets);
     expect(find.byKey(const ValueKey('pos-notes-ok')), findsOneWidget);
+    expect(find.text('الجديد'), findsOneWidget);
+    final turkish = tester.getCenter(find.textContaining('Yenilikler penceresi iki dilde')), arabic = tester.getCenter(find.textContaining('نافذة الجديد بلغتين'));
+    expect(arabic.dx, greaterThan(turkish.dx));
     await shot('update-news');
     expect(tester.takeException(), isNull);
   });
