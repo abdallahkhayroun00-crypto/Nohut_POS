@@ -3,8 +3,8 @@
 library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'pin_pad.dart';
 import 'profile_pages.dart';

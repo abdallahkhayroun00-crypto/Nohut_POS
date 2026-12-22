@@ -2,9 +2,9 @@
 // owner created in Windows › Kullanıcılar, chooses their own 5-digit PIN
 // (no password, no QR). Windows checks everything; nothing is decided
 // on the phone.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
@@ -83,7 +83,7 @@ class _ActivationPageState extends State<ActivationPage> {
         const SizedBox(width: 10),
         Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
       ]),
-      Padding(padding: const EdgeInsets.only(top: 4, bottom: 12, left: 36),
+      Padding(padding: const EdgeInsetsDirectional.only(top: 4, bottom: 12, start: 36),
         child: Text(hint, style: TextStyle(color: nc.muted, fontSize: 13))),
       ...fields,
     ])));

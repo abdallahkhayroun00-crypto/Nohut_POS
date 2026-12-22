@@ -4,8 +4,8 @@
 /// amounts come from the live orders.
 library;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'models.dart';
 import 'pos_api.dart' show Json, money, rows;
 import 'style.dart';
@@ -73,8 +73,8 @@ class OpenAccountRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 12, 12), child: Row(children: [
-          CircleAvatar(radius: 19, backgroundColor: NohutStyle.goldSoft, child: Text(account.name.characters.first.toUpperCase(),
+        child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12), child: Row(children: [
+          CircleAvatar(radius: 19, backgroundColor: NohutStyle.goldSoft, child: Text(upperTr(account.name.characters.first),
               style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xff3d300b)))),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

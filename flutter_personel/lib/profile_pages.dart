@@ -2,10 +2,10 @@
 /// (owner 2026-12-22). A photo is only a link; no file is uploaded.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nohut_core/photo_crop.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'photo_crop_page.dart';
 import 'style.dart';
@@ -42,7 +42,7 @@ class StaffPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final nc = context.nohut, size = radius * 2;
     final letter = Container(width: size, height: size, alignment: Alignment.center, color: nc.heading,
-        child: Text(name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
+        child: Text(name.trim().isEmpty ? '?' : upperTr(name.trim().characters.first),
             style: TextStyle(color: Theme.of(context).colorScheme.surface, fontWeight: FontWeight.w800, fontSize: radius * .8)));
     final crop = photoCrop(url ?? ''), u = crop.url, at = Alignment(crop.x * 2 - 1, crop.y * 2 - 1);
     return ClipOval(child: SizedBox(width: size, height: size, child: u.isEmpty ? letter

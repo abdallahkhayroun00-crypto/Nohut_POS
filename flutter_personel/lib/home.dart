@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:nohut_core/dish_options.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'account_page.dart';
 import 'app_prefs.dart';
 import 'expense_drafts.dart';
@@ -232,7 +233,7 @@ class _StaffHomeState extends State<StaffHome> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(line.qty > 1 ? '${line.name} · ${line.qty} adet' : line.name, textAlign: TextAlign.center,
-            style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
+            style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 24)),
           if (dishText(line.product['description']).isNotEmpty)
             Text(dishText(line.product['description']), textAlign: TextAlign.center, style: TextStyle(color: ctx.nohut.muted)),
           const SizedBox(height: 10),
@@ -405,7 +406,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   String _initial() {
     final label = _signedInLabel().trim();
-    return label.isEmpty ? '?' : label.characters.first.toUpperCase();
+    return label.isEmpty ? '?' : upperTr(label.characters.first);
   }
 
   String _signedInLabel() {
@@ -711,7 +712,7 @@ class _StaffHomeState extends State<StaffHome> {
                 Icon(order['source'] == 'Masa' ? Icons.table_restaurant : Icons.shopping_bag_outlined, color: NohutStyle.gold),
                 const SizedBox(width: 10),
                 Expanded(child: Text(orderLabel(order), overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: 'Bree', fontSize: 22))),
+                  style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 22))),
                 if (opened != null) Text(boardDuration(DateTime.now().difference(opened).inMinutes.clamp(0, 1 << 30)),
                   style: TextStyle(color: nc.muted, fontWeight: FontWeight.w700)),
               ]),
@@ -745,7 +746,7 @@ class _StaffHomeState extends State<StaffHome> {
                       ])),
                       Text(money(line.total), style: const TextStyle(fontWeight: FontWeight.w700)),
                       if (local && canEdit && line.editable)
-                        Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.muted)),
+                        Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.muted)),
                     ]))),
                 ]),
               ),
@@ -1103,7 +1104,7 @@ class _StaffHomeState extends State<StaffHome> {
           SizedBox(height: 48, child: ListView(
             scrollDirection: Axis.horizontal,
             children: [for (final group in categories)
-              Padding(padding: const EdgeInsets.only(right: 6),
+              Padding(padding: const EdgeInsetsDirectional.only(end: 6),
                 child: ChoiceChip(
                   label: Text(menuCategoryLabel(group)),
                   selected: group == category,
@@ -1123,7 +1124,7 @@ class _StaffHomeState extends State<StaffHome> {
               padding: const EdgeInsets.all(13),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisExtent: items.any((p) => dishText(p['description']).isNotEmpty) ? 140 : cart.isEmpty ? 113 : 124,
+                mainAxisExtent: items.any((p) => cardText(p).isNotEmpty) ? 140 : cart.isEmpty ? 113 : 124,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10),
               itemCount: items.length,
@@ -1141,9 +1142,9 @@ class _StaffHomeState extends State<StaffHome> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 16)),
-                          if (dishText(product['description']).isNotEmpty)
+                          if (cardText(product).isNotEmpty)
                             GestureDetector(key: ValueKey('dish-${product['id']}'), onTap: () => _showDish(product),
-                              child: Text(dishText(product['description']), maxLines: 2, overflow: TextOverflow.ellipsis,
+                              child: Text(cardText(product), maxLines: 2, overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12.5, color: context.nohut.muted))),
                           const SizedBox(height: 5),
                           Text(money(asCents(product['price'])),
@@ -1184,7 +1185,7 @@ class _StaffHomeState extends State<StaffHome> {
   Future<void> _showDish(Json product) => showModalBottomSheet<void>(context: context, builder: (ctx) => SafeArea(child: Padding(
     padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${product['name']}', style: const TextStyle(fontFamily: 'Bree', fontSize: 24)),
+      Text('${product['name']}', style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 24)),
       const SizedBox(height: 8),
       Text(dishText(product['description']), style: const TextStyle(fontSize: 16, height: 1.4)),
       const SizedBox(height: 14),
@@ -1202,7 +1203,7 @@ class _StaffHomeState extends State<StaffHome> {
     ];
     final dish = line.parts.isEmpty ? dishText(line.product['description']) : '';
     return Card(margin: const EdgeInsets.only(bottom: 8), child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1211,7 +1212,7 @@ class _StaffHomeState extends State<StaffHome> {
             Text('${line.qty} × ${money(line.unitCents)}',
               style: TextStyle(color: nc.muted, fontSize: 13)),
           ])),
-          Padding(padding: const EdgeInsets.only(right: 6), child: Text(money(line.totalCents),
+          Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Text(money(line.totalCents),
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
         ]),
         for (final p in line.parts)
@@ -1251,7 +1252,7 @@ class _StaffHomeState extends State<StaffHome> {
                 }),
                 icon: const Icon(Icons.add)),
             ])),
-          Expanded(child: Align(alignment: Alignment.centerRight, child: TextButton.icon(
+          Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(
             onPressed: () => _edit(line),
             icon: const Icon(Icons.edit_note_outlined),
             label: Text(details.isNotEmpty ? 'Düzenle' : line.partsEditable ? 'Ürünleri düzenle' : isWrap(line.name, line.product['category']) ? 'Çıkar / Acı / Not' : 'Not / Malzeme', overflow: TextOverflow.ellipsis)))),
@@ -1497,6 +1498,7 @@ class _StaffHomeState extends State<StaffHome> {
         AlertSettings(link: c.api.cloud),
       ],
       const NohutSection('Görünüm'),
+      const LanguageCard(),
       const Card(child: ThemePicker()),
       if (!widget.ownerMode && _cloud) const AppUpdateSettings(),
       if (!widget.ownerMode && !_cloud) ...[
@@ -1635,7 +1637,7 @@ class _StaffHomeState extends State<StaffHome> {
             (1, const NavigationDestination(icon: Icon(Icons.restaurant_menu), label: 'Ürünler')),
             (2, NavigationDestination(icon: cartIcon, label: 'Sepet')),
           ] else
-            (2, NavigationDestination(icon: cartIcon, label: 'Sipariş')),
+            (2, NavigationDestination(icon: cartIcon, label: 'Sipariş¦sepet')),
           (3, const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Siparişler')),
           if (!widget.ownerMode)
             (4, const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Daha Fazla')),
@@ -1672,7 +1674,7 @@ class _StaffHomeState extends State<StaffHome> {
               else if (c.api.signedIn) ...[
                 PopupMenuButton<String>(
                   key: const ValueKey('account-menu'),
-                  tooltip: 'Hesabım',
+                  tooltip: tr('Hesabım'),
                   onSelected: (v) async {
                     if (v == 'work') _openWork();
                     if (v == 'performance') {
@@ -1693,7 +1695,7 @@ class _StaffHomeState extends State<StaffHome> {
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: c.api.cloud != null ? MyPhoto(link: c.api.cloud!, name: _signedInLabel()) : CircleAvatar(radius: 18,
                       backgroundColor: Theme.of(context).colorScheme.primary,
-                      child: Text(_initial(), style: TextStyle(fontFamily: 'Bree', fontSize: 16,
+                      child: Text(_initial(), style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 16,
                         color: Theme.of(context).colorScheme.onPrimary)))),
                 ),
               ]

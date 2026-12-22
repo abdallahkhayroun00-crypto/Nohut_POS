@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 
+import 'tr.dart';
 import 'dish_options_view.dart';
 import 'models.dart';
 import 'pos_api.dart' show Json, asCents, money, rows;
@@ -64,7 +64,7 @@ Widget _sheet(BuildContext context, String title, String subtitle, List<Widget> 
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontFamily: 'Bree', fontSize: 22)),
+        Text(title, style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 22)),
         Text(subtitle, style: TextStyle(color: context.nohut.muted)),
       ])),
       Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
@@ -85,7 +85,7 @@ Future<Map<String, int>?> pickProductsToPay(BuildContext context, Json order) {
       final total = shares.values.fold<int>(0, (a, b) => a + b);
       return _sheet(ctx, 'Ürün Seçerek Öde', 'Ödenmemiş: ${money(due)}', [
         for (final l in lines) Container(
-          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 6),
           decoration: _box(ctx, on: shares.containsKey(l.key)),
           child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,7 +131,7 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
   return showModalBottomSheet<SplitChoice>(context: context, isScrollControlled: true, showDragHandle: true,
     builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
       void act(Json payload, String done) => Navigator.pop(ctx, SplitChoice.action(payload, done));
-      Widget title(String t) => Padding(padding: const EdgeInsets.fromLTRB(2, 12, 0, 8),
+      Widget title(String t) => Padding(padding: const EdgeInsetsDirectional.fromSTEB(2, 12, 0, 8),
         child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)));
       return Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: _sheet(ctx, 'Hesabı Böl', 'Kalan: ${money(boardDue(order))}', [
@@ -151,7 +151,7 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
         ],
         if (guests.isNotEmpty) title('Kişiler'),
         for (final g in guests) Container(
-          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 8, 8, 8), decoration: _box(ctx),
+          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 8, 8), decoration: _box(ctx),
           child: Row(children: [
             const Icon(Icons.person_outline, color: NohutStyle.gold), const SizedBox(width: 10),
             Expanded(child: Text('${g['name'] ?? 'Kişi'}', style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -170,10 +170,10 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
         if (guests.isNotEmpty && lines.any((l) => l.left > 0)) ...[
           title('Dağıtılmamış ürünler'),
           for (final l in lines.where((l) => l.left > 0)) Container(
-            margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 4, 6, 4), decoration: _box(ctx),
+            margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 6, 4), decoration: _box(ctx),
             child: Row(children: [
               Expanded(child: Text('${_units(l.left, l.unit)}× ${l.name}', style: const TextStyle(fontWeight: FontWeight.w600))),
-              PopupMenuButton<Json>(key: ValueKey('assign-${l.key}'), tooltip: '1 adedi kişiye ver',
+              PopupMenuButton<Json>(key: ValueKey('assign-${l.key}'), tooltip: tr('1 adedi kişiye ver'),
                 onSelected: (g) => act({'action': 'allocate', 'guestId': g['id'], 'key': l.key,
                   'cents': sharesOf(g, l.key) + (l.unit < l.left ? l.unit : l.left)}, '${l.name} · ${g['name']} ✓'),
                 itemBuilder: (_) => [for (final g in guests) PopupMenuItem(value: g, child: Text('${g['name']}'))],

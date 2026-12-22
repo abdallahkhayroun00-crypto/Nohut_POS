@@ -2,8 +2,8 @@
 // signed-in person's role. Windows serves them from its own review cache /
 // Google link (`/api/work/reviews`, `/api/work/google`); replying stays on
 // Windows. A missing grant shows the reason, never empty fake data.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;

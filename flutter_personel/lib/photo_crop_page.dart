@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:nohut_core/photo_crop.dart';
 
+import 'tr.dart';
 import 'profile_pages.dart' show StaffPhoto;
 import 'style.dart';
 
@@ -23,7 +23,7 @@ Future<String?> cropPhoto(BuildContext context, String link, String name) {
       ]);
       return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Yüzü Ortala', style: TextStyle(fontFamily: 'Bree', fontSize: 22)),
+          const Text('Yüzü Ortala', style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 22)),
           Text('Resmi kaydırın ve yakınlaştırın.', style: TextStyle(color: ctx.nohut.muted)),
           const SizedBox(height: 14),
           GestureDetector(

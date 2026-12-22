@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import 'cloud_session.dart' show SessionStore;
 import 'face_web_stub.dart' if (dart.library.js_interop) 'face_web.dart' as face;
+import 'tr.dart' show tr;
 
 abstract interface class QuickLock {
   /// This phone can do it at all.
@@ -71,7 +72,7 @@ class AndroidLock implements QuickLock {
 
   Future<bool> _confirm() async {
     try {
-      return await channel.invokeMethod<bool>('confirm') == true;
+      return await channel.invokeMethod<bool>('confirm', [tr('Yüzünüz veya parmak iziniz ile açın'), tr('PIN kullan')]) == true;
     } catch (_) {
       return false;
     }

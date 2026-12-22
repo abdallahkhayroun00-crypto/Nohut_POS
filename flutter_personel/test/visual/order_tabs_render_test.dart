@@ -42,7 +42,7 @@ void main() {
     for (final tab in ['Masalar', 'Sipariş', 'Siparişler', 'Masa 1', 'Sepet']) {
       testWidgets('$tab $label', (t) async {
         final c = busyController();
-        await renderScreen(t, 'order-${tab.toLowerCase().replaceAll(' ', '')}-$label', MaterialApp(
+        await renderScreen(t, 'order-${tab.toLowerCase().replaceAll(' ', '')}-$label', LangApp(
           debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           builder: (ctx, child) => MediaQuery(

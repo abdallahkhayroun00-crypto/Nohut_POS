@@ -4,9 +4,9 @@
 // (`managerWrite` `payroll_payment`). A payment is shown as saved only after
 // Windows confirms it, and a retry after a lost connection reuses its request
 // id, so Windows records it once.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'profile_pages.dart' show copyText, ibanText;
 import 'style.dart';
@@ -233,7 +233,7 @@ class _PersonCard extends StatelessWidget {
           cell('Kalan', m(row['remainingCents']))]),
         if (canPay) ...[
           const SizedBox(height: 10),
-          Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: onPay,
+          Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.icon(onPressed: onPay,
               icon: const Icon(Icons.add_card), label: const Text('Ödeme Kaydet'))),
         ],
       ])));

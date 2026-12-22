@@ -3,6 +3,7 @@
 // Trendyol with the NOHUT_TRENDYOL_* secrets (GET only) and stores a display
 // copy; phones read the copy, never this function and never the key.
 import webpush from "npm:web-push@3.6.7";
+import {alertPayload} from "../_shared/alert_text.mjs";
 import { createReader, loadConfig, runOnce } from "./live.mjs";
 
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -25,7 +26,7 @@ async function push(restaurantId: string) {
   await Promise.all(((claim.body?.messages ?? []) as any[]).map(async (m) => {
     try {
       await webpush.sendNotification({endpoint: m.endpoint, keys: {p256dh: m.p256dh, auth: m.auth}},
-        JSON.stringify({title: m.title, body: m.body, tag: m.id}), {TTL: 1800, urgency: "high", timeout: 8000});
+        alertPayload(m), {TTL: 1800, urgency: "high", timeout: 8000});
     } catch (e) {
       const code = (e as {statusCode?: number}).statusCode;
       if (code === 404 || code === 410) gone.push(m.endpoint);

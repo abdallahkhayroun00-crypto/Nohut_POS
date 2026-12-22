@@ -21,7 +21,7 @@ void main() {
     ('compact', const Size(320, 640), Brightness.light),
   ]) {
     testWidgets('pair $label', (t) async {
-      await renderScreen(t, 'pair-$label', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'pair-$label', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: PairPage(controller: staffController(), onPaired: () {})),
           size: size, brightness: mode);
@@ -34,7 +34,7 @@ void main() {
     t.view.physicalSize = const Size(412, 1400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(MaterialApp(theme: NohutStyle.theme,
+    await t.pumpWidget(LangApp(theme: NohutStyle.theme,
         home: PairPage(controller: staffController(), onPaired: () {})));
     await t.tap(find.text('Bulunamazsa adresi elle girin'));
     await t.pumpAndSettle();

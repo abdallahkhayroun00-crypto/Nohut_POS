@@ -2,9 +2,9 @@
 /// at a time, and number buttons for the PIN instead of a text field.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'tr.dart';
 import 'profile_pages.dart' show StaffPhoto;
 import 'style.dart';
 
@@ -43,7 +43,7 @@ class SignInFrame extends StatelessWidget {
         constraints: BoxConstraints(minHeight: box.maxHeight > 40 ? box.maxHeight - 40 : 0),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))))),
-    if (onBack != null) Positioned(left: 8, top: 8, child: IconButton(key: const ValueKey('sign-in-back'),
+    if (onBack != null) PositionedDirectional(start: 8, top: 8, child: IconButton(key: const ValueKey('sign-in-back'),
         tooltip: 'Geri', onPressed: onBack, icon: const Icon(Icons.arrow_back))),
   ])));
 }
@@ -135,9 +135,9 @@ class _PinPadState extends State<PinPad> {
     Widget line(List<Widget> buttons) => Padding(padding: const EdgeInsets.only(top: 12),
         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: buttons));
     Widget digit(String d) => _button('pin-$d', text: d, onTap: () => _digit(d));
-    return Focus(focusNode: _focus, autofocus: true, onKeyEvent: _key, child: Center(child: SizedBox(width: 300, child: Column(
+    return Focus(focusNode: _focus, autofocus: true, onKeyEvent: _key, child: Center(child: SizedBox(width: 300, child: Directionality(textDirection: TextDirection.ltr, child: Column(
       mainAxisSize: MainAxisSize.min, children: [
-        Semantics(label: 'PIN: $n / $length hane', child: SizedBox(height: 30, child: Row(
+        Semantics(label: tr('PIN: $n / $length hane'), child: SizedBox(height: 30, child: Row(
           key: const ValueKey('pin-dots'), mainAxisAlignment: MainAxisAlignment.center, children: [
             for (var i = 0; i < length; i++)
               if (widget.visible && i < n)
@@ -158,7 +158,7 @@ class _PinPadState extends State<PinPad> {
           digit('0'),
           _button('pin-delete', icon: Icons.backspace_outlined, label: 'Sil', onTap: n == 0 ? null : _delete),
         ]),
-      ]))));
+      ])))));
   }
 }
 

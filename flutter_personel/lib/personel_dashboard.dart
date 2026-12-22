@@ -7,8 +7,8 @@
 // action tiles and the restaurant strip.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
 import 'money_page.dart';
@@ -98,7 +98,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       child: InkWell(
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => PerformancePage(api: widget.api))),
-        child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 12), child: Row(children: [
+        child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12), child: Row(children: [
           Container(width: 36, height: 36,
             decoration: BoxDecoration(color: Theme.of(context).colorScheme.secondaryContainer,
               borderRadius: BorderRadius.circular(10)),
@@ -244,7 +244,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontFamily: 'Barlow', fontSize: 13, color: soft, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value,
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(value,
             style: const TextStyle(fontFamily: 'Barlow', fontSize: 22, color: on, fontWeight: FontWeight.w700))),
       ]));
     return Material(

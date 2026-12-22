@@ -26,7 +26,7 @@ object NohutLock {
         return context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
     }
 
-    fun confirm(activity: Activity, result: MethodChannel.Result) {
+    fun confirm(activity: Activity, texts: List<*>?, result: MethodChannel.Result) {
         if (!supported(activity)) {
             result.success(false)
             return
@@ -39,8 +39,8 @@ object NohutLock {
         }
         val builder = BiometricPrompt.Builder(activity)
             .setTitle("Nohut")
-            .setSubtitle("Yüzünüz veya parmak iziniz ile açın")
-            .setNegativeButton("PIN kullan", activity.mainExecutor) { _, _ -> answer(false) }
+            .setSubtitle(texts?.getOrNull(0) as? String ?: "Yüzünüz veya parmak iziniz ile açın")
+            .setNegativeButton(texts?.getOrNull(1) as? String ?: "PIN kullan", activity.mainExecutor) { _, _ -> answer(false) }
         if (Build.VERSION.SDK_INT >= 29) builder.setConfirmationRequired(false)
         if (Build.VERSION.SDK_INT >= 30) {
             builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)

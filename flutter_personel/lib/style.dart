@@ -4,7 +4,7 @@
 /// both modes stay readable.
 library;
 
-import 'package:flutter/material.dart';
+import 'tr.dart';
 
 /// Brand constants. Prefer `context.nohut` / `Theme.of(context)` in widgets,
 /// so dark mode works; these stay for brand-fixed surfaces (logo panel).
@@ -47,12 +47,12 @@ class NohutStyle {
       outlineVariant: c.outline,
       error: c.danger,
     );
-    final base = ThemeData(useMaterial3: true, brightness: b, colorScheme: scheme, fontFamily: 'Barlow');
+    final base = ThemeData(useMaterial3: true, brightness: b, colorScheme: scheme, fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal']);
     final text = base.textTheme.copyWith(
-      displaySmall: base.textTheme.displaySmall?.copyWith(fontFamily: 'Bree', color: c.heading),
-      headlineMedium: base.textTheme.headlineMedium?.copyWith(fontFamily: 'Bree', color: c.heading),
-      headlineSmall: base.textTheme.headlineSmall?.copyWith(fontFamily: 'Bree', color: c.heading, fontSize: 23),
-      titleLarge: base.textTheme.titleLarge?.copyWith(fontFamily: 'Bree', color: c.heading, fontSize: 21),
+      displaySmall: base.textTheme.displaySmall?.copyWith(fontFamily: 'Bree', fontFamilyFallback: const ['Marhey'], color: c.heading),
+      headlineMedium: base.textTheme.headlineMedium?.copyWith(fontFamily: 'Bree', fontFamilyFallback: const ['Marhey'], color: c.heading),
+      headlineSmall: base.textTheme.headlineSmall?.copyWith(fontFamily: 'Bree', fontFamilyFallback: const ['Marhey'], color: c.heading, fontSize: 23),
+      titleLarge: base.textTheme.titleLarge?.copyWith(fontFamily: 'Bree', fontFamilyFallback: const ['Marhey'], color: c.heading, fontSize: 21),
       titleMedium: base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
       labelLarge: base.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: .2),
     );
@@ -92,7 +92,7 @@ class NohutStyle {
         minimumSize: const Size(48, 50),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
         shape: round,
-        textStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700, fontSize: 15),
+        textStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w700, fontSize: 15),
       )),
       outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
@@ -100,18 +100,18 @@ class NohutStyle {
         side: BorderSide(color: c.outline),
         foregroundColor: c.heading,
         shape: round,
-        textStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w600, fontSize: 15),
+        textStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w600, fontSize: 15),
       )),
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
         foregroundColor: scheme.primary, shape: round,
-        textStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w600),
       )),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: c.card,
         surfaceTintColor: Colors.transparent,
         indicatorColor: scheme.secondaryContainer,
         elevation: 0,
-        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontFamily: 'Barlow', fontSize: 12,
+        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], fontSize: 12,
             fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
             color: s.contains(WidgetState.selected) ? c.heading : c.muted)),
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
@@ -122,26 +122,26 @@ class NohutStyle {
         indicatorColor: scheme.secondaryContainer,
         selectedIconTheme: IconThemeData(color: scheme.onSecondaryContainer),
         unselectedIconTheme: IconThemeData(color: c.muted),
-        selectedLabelTextStyle: TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700, color: c.heading),
-        unselectedLabelTextStyle: TextStyle(fontFamily: 'Barlow', color: c.muted),
+        selectedLabelTextStyle: TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], fontWeight: FontWeight.w700, color: c.heading),
+        unselectedLabelTextStyle: TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], color: c.muted),
       ),
       tabBarTheme: TabBarThemeData(
         labelColor: c.heading,
         unselectedLabelColor: c.muted,
         indicatorColor: scheme.secondary,
         dividerColor: c.outline,
-        labelStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700),
-        unselectedLabelStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w500),
+        labelStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w700),
+        unselectedLabelStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w500),
       ),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: c.card, side: BorderSide(color: c.outline),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        labelStyle: TextStyle(fontFamily: 'Barlow', color: c.ink, fontWeight: FontWeight.w600),
+        labelStyle: TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], color: c.ink, fontWeight: FontWeight.w600),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark ? const Color(0xffe7efe9) : greenDeep,
-        contentTextStyle: TextStyle(fontFamily: 'Barlow', color: dark ? greenDeep : Colors.white, fontSize: 15),
+        contentTextStyle: TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], color: dark ? greenDeep : Colors.white, fontSize: 15),
         shape: round,
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -154,7 +154,7 @@ class NohutStyle {
         backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary,
         elevation: 2, highlightElevation: 4,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        extendedTextStyle: const TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700, fontSize: 15),
+        extendedTextStyle: const TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], fontWeight: FontWeight.w700, fontSize: 15),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: c.card, surfaceTintColor: Colors.transparent),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary, linearTrackColor: c.outline),
@@ -274,7 +274,7 @@ class NohutMetric extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: emphasis ? Colors.white70 : c.muted, fontWeight: FontWeight.w600))),
         ]),
         const SizedBox(height: 6),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
           child: Text(value, maxLines: 1, style: TextStyle(fontSize: emphasis ? 28 : 21, fontWeight: FontWeight.w700,
               color: fg, fontFeatures: const [FontFeature.tabularFigures()]))),
         if (caption != null) ...[
@@ -382,7 +382,7 @@ class NohutBrandHeader extends StatelessWidget {
           children: [
             Text(compact ? 'Nohut' : 'Nohut Falafel', maxLines: 1,
               overflow: TextOverflow.ellipsis, style: TextStyle(
-                fontSize: compact ? 17 : 20, fontFamily: 'Bree', color: c.heading, height: 1.1)),
+                fontSize: compact ? 17 : 20, fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], color: c.heading, height: 1.1)),
             if (subtitle != null) Padding(
               padding: const EdgeInsets.only(top: 3),
               child: Container(
@@ -398,7 +398,7 @@ class NohutBrandHeader extends StatelessWidget {
                   ],
                   Flexible(child: Text(subtitle!, maxLines: 1,
                     overflow: TextOverflow.ellipsis, style:
-                    TextStyle(fontFamily: 'Barlow', fontSize: compact ? 10.5 : 12, color: c.heading, fontWeight: FontWeight.w700))),
+                    TextStyle(fontFamily: 'Barlow', fontFamilyFallback: const ['Tajawal'], fontSize: compact ? 10.5 : 12, color: c.heading, fontWeight: FontWeight.w700))),
                 ]),
               ),
             ),

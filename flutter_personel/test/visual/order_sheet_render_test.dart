@@ -31,7 +31,7 @@ void main() {
         c.state = api.next;
         c.online = true;
         addTearDown(c.dispose);
-        await renderScreen(t, 'order-sheet-$name-${mode.name}', MaterialApp(
+        await renderScreen(t, 'order-sheet-$name-${mode.name}', LangApp(
           debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: StaffHome(controller: c, onUnpair: () {})), brightness: mode, before: (t) async {
           await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Siparişler')));

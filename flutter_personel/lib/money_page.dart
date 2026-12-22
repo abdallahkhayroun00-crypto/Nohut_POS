@@ -7,8 +7,8 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'owner_payroll.dart' show parseTl;
 import 'pos_api.dart' show money, rows;
@@ -100,7 +100,7 @@ class _MoneyCardState extends State<MoneyCard> {
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
             child: Text(d == null ? '—' : money(cents), key: ValueKey(key),
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: cents > 0 ? nc.heading : nc.ink))),
         Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: nc.muted, fontSize: 12)),
@@ -119,7 +119,7 @@ class _MoneyCardState extends State<MoneyCard> {
     return Card(
       key: const ValueKey('home-money'),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 12, 14), child: Column(
+      child: InkWell(onTap: _open, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Icon(Icons.swap_horiz_rounded, color: nc.heading),
@@ -465,7 +465,7 @@ class _MoneyPageState extends State<MoneyPage> {
         ?wait].join('\n')),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Text(money(_i(p['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-        if (edit) Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.heading)),
+        if (edit) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.heading)),
       ]),
     ));
   }
@@ -487,6 +487,13 @@ class _MoneyPageState extends State<MoneyPage> {
     return out;
   }
 
+  /// "21 – 27 Ara": without the days, so it fits beside the buttons.
+  String _weekShort(String week) {
+    String day(String d) => WorkFormat.day(d).split(' ').skip(1).join(' ');
+    final a = day(week).split(' '), b = day(WorkFormat.addDays(week, 6));
+    return a.last == b.split(' ').last ? '${a.first} – $b' : '${a.join(' ')} – $b';
+  }
+
   Widget _balanceCard() {
     final nc = context.nohut;
     return Card(key: const ValueKey('money-balance'), child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: Column(
@@ -497,7 +504,7 @@ class _MoneyPageState extends State<MoneyPage> {
         const SizedBox(height: 6),
         for (final w in balance) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${WorkFormat.day(w.week)} – ${WorkFormat.day(WorkFormat.addDays(w.week, 6))}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(_weekShort(w.week), style: const TextStyle(fontWeight: FontWeight.w700)),
             Text(money(w.cents), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
             if (w.overdue) Text('Ödeme günü geçti.', style: TextStyle(color: nc.danger, fontSize: 12.5)),
           ])),
@@ -653,7 +660,7 @@ class _DayPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final yesterday = WorkFormat.addDays(today, -1), other = day != today && day != yesterday;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text.rich(TextSpan(text: '$label  ', children: [TextSpan(text: WorkFormat.day(day),
+      Text.rich(TextSpan(text: '${tr(label)}  ', children: [TextSpan(text: tr(WorkFormat.day(day)),
           style: TextStyle(color: context.nohut.heading, fontWeight: FontWeight.w800))]), key: const ValueKey('day-chosen'),
           style: TextStyle(color: context.nohut.muted, fontSize: 13, fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),

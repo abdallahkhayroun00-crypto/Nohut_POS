@@ -3,6 +3,7 @@
 // notifications. Who receives what is decided in the database
 // (nohut_agent_app_push_claim): Varım, role, permission, live session.
 import webpush from "npm:web-push@3.6.7";
+import {alertPayload} from "../_shared/alert_text.mjs";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
     await Promise.all(((claim.body?.messages ?? []) as any[]).map(async (m) => {
       try {
         await webpush.sendNotification({endpoint: m.endpoint, keys: {p256dh: m.p256dh, auth: m.auth}},
-          JSON.stringify({title: m.title, body: m.body, tag: m.id}), {TTL: 1800, urgency: "high", timeout: 8000});
+          alertPayload(m), {TTL: 1800, urgency: "high", timeout: 8000});
         sent++;
       } catch (e) {
         failed++;

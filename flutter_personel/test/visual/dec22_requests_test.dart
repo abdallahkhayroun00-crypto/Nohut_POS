@@ -30,7 +30,9 @@ Future<void> settle(WidgetTester t, [int n = 8]) async {
 final _shot = GlobalKey();
 
 /// Saves the screen as it is now (only with NOHUT_RENDER_DIR).
-Future<void> capture(WidgetTester t, String name) async {
+Future<void> capture(WidgetTester t, String name) => inEveryLanguage(t, (suffix) => _save(t, '$name$suffix'));
+
+Future<void> _save(WidgetTester t, String name) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   await t.runAsync(() async {
@@ -62,7 +64,7 @@ void main() {
     await t.runAsync(() => link.login('syn-$role', '47302'));
     final child = app(cloud, link);
     await t.pumpWidget(RepaintBoundary(key: _shot, child: child is NohutPersonelApp || child is NohutOwnerApp ? child
-        : MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme, home: child)));
+        : LangApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme, home: child)));
     await settle(t);
     return cloud;
   }
@@ -299,7 +301,7 @@ void main() {
   testWidgets('Mesai Ekle does not cover the weekly send button', (t) async {
     await open(t, 'personel', (_, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 760);
     final api = t.widget<StaffHome>(find.byType(StaffHome)).controller.api;
-    await t.pumpWidget(RepaintBoundary(key: _shot, child: MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false,
+    await t.pumpWidget(RepaintBoundary(key: _shot, child: LangApp(key: UniqueKey(), debugShowCheckedModeBanner: false,
         theme: NohutStyle.theme, home: WorkPage(api: api))));
     await settle(t);
     final send = find.byKey(const ValueKey('week-send'));

@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pin_pad.dart';
 import 'style.dart';
 

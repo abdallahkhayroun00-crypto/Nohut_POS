@@ -37,7 +37,7 @@ Widget app({double scale = 1}) {
     '4': {'x': .261, 'y': .710, 'width': .346, 'height': .178},
     '5': {'x': .032, 'y': .676, 'width': .076, 'height': .148},
   };
-  return MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
+  return LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
       builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
       home: StaffHome(controller: c, onUnpair: () {}));
 }

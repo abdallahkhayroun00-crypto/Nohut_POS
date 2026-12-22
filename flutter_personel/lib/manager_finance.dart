@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:nohut_core/nohut_core.dart';
 import 'package:nohut_core/report_period.dart';
 
+import 'tr.dart';
 import 'expense_drafts.dart';
 
 /// Windows produces the official financial totals and PDFs. Android caches
@@ -291,7 +291,7 @@ class _ManagerFinancePageState extends State<ManagerFinancePage> {
     }
   }
 
-  Widget _add(String title, String type) => Align(alignment: Alignment.centerLeft,
+  Widget _add(String title, String type) => Align(alignment: AlignmentDirectional.centerStart,
     child: OutlinedButton.icon(onPressed: busy ? null : () => _edit(type),
       icon: const Icon(Icons.add), label: Text(title)));
 

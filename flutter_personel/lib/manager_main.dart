@@ -1,3 +1,5 @@
+import 'app_lang.dart';
+import 'tr.dart';
 import 'account_page.dart';
 import 'app_prefs.dart';
 import 'cloud_team_week.dart';
@@ -8,7 +10,6 @@ import 'dart:async';
 import 'live_sync.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:nohut_core/management_sections.dart';
 import 'package:nohut_core/report_period.dart';
@@ -87,7 +88,7 @@ class _NohutOwnerAppState extends State<NohutOwnerApp> with WidgetsBindingObserv
     super.dispose();
   }
   @override
-  Widget build(BuildContext context)=>NohutMaterialApp(
+  Widget build(BuildContext context)=>NohutMaterialApp(languageServer:widget.cloud?.appLanguage,
     title:'Nohut Yönetim',
     home: !ready ? const Scaffold(body:Center(child:CircularProgressIndicator())) :
       api.paired ? OwnerHome(controller:controller,api:api,onUnpair:(){
@@ -650,7 +651,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             child:ClipOval(child:Image.asset('assets/nohut-logo.webp',width:44,height:44))),
           const SizedBox(width:12),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('Nohut Falafel',style:TextStyle(color:Colors.white,fontFamily:'Bree',fontSize:19)),
+            const Text('Nohut Falafel',style:TextStyle(color:Colors.white,fontFamily: 'Bree', fontFamilyFallback: ['Marhey'],fontSize:19)),
             Text(whoName,maxLines:1,overflow:TextOverflow.ellipsis,
               style:const TextStyle(color:Color(0xffe2c47e),fontSize:13,fontWeight:FontWeight.w600)),
           ])),
@@ -658,7 +659,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       Expanded(child:SingleChildScrollView(padding:const EdgeInsets.only(bottom:12),child:Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         for(final (label,ids) in _groups)...[
-          Padding(padding:const EdgeInsets.fromLTRB(24,14,24,6),child:Text(label.toUpperCase(),
+          Padding(padding:const EdgeInsets.fromLTRB(24,14,24,6),child:Text(upperTr(label),
             style:TextStyle(fontSize:11.5,letterSpacing:1.1,fontWeight:FontWeight.w700,color:nc.muted))),
           for(final id in ids)
             if(id=='staff')item('staff','Personel',Icons.badge_outlined)
@@ -778,18 +779,18 @@ class _OwnerHomeState extends State<OwnerHome> {
           ])),
         ]))),
         for(final r in rows(g['reviews']))Card(key:ValueKey('google-review-${r['reviewId']}'),child:Padding(
-          padding:const EdgeInsets.fromLTRB(16,12,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          padding:const EdgeInsetsDirectional.fromSTEB(16,12,8,8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[starRow(stars(r['starRating'])),const SizedBox(width:8),
               Text(shortTime(r['createTime']),style:TextStyle(color:nc.muted,fontSize:12.5))]),
-            if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6,right:8),
+            if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsetsDirectional.only(top:6,end:8),
               child:Text('${r['comment']}')),
             if((r['reviewReply'] as Map?)?['comment'] is String)Container(
-              margin:const EdgeInsets.only(top:8,right:8),padding:const EdgeInsets.all(10),
+              margin:const EdgeInsetsDirectional.only(top:8,end:8),padding:const EdgeInsets.all(10),
               decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(10)),
               child:Text('Yanıtınız: '+((r['reviewReply'] as Map)['comment'] as String),style:const TextStyle(fontSize:13.5)))
             else if(pendingReplies.contains('${r['reviewId']}'))Padding(padding:const EdgeInsets.only(top:8),
               child:Text('Yanıt Nohut POS’ta yayınlanıyor…',style:TextStyle(color:nc.muted,fontSize:13))),
-            Align(alignment:Alignment.centerRight,child:TextButton.icon(
+            Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(
               key:ValueKey('google-reply-${r['reviewId']}'),
               onPressed:canReply?()=>reply(r):null,icon:const Icon(Icons.reply,size:18),
               label:Text((r['reviewReply'] as Map?)?['comment'] is String?'Yanıtı Düzenle':'Yanıtla'))),
@@ -836,7 +837,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         ])),
       ]))),
       if(all.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-        for(final s in [0,5,4,3,2,1])Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(
+        for(final s in [0,5,4,3,2,1])Padding(padding:const EdgeInsetsDirectional.only(end:6),child:ChoiceChip(
           key:ValueKey('tgo-stars-$s'),
           avatar:s==0?null:const Icon(Icons.star_rounded,size:16,color:NohutStyle.gold),
           label:Text(s==0?'Tümü':'$s · ${(pr?['distribution'] as Map?)?['$s']??0}'),
@@ -1145,6 +1146,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         else Card(child:tile(Icons.verified_user_outlined,whoName,'Yetkili yönetici · kimlik Windows eşleştirmesinden gelir')),
         if(api.cloudMode)AlertSettings(link:api.cloud),
         title('Görünüm'),
+        const LanguageCard(),
         const Card(child:ThemePicker()),
         if(api.cloudMode)const AppUpdateSettings(),
         title('Bağlantı'),
@@ -1198,12 +1200,12 @@ class _OwnerHomeState extends State<OwnerHome> {
     return Scaffold(
       key:scaffoldKey,
       appBar:AppBar(title:Text(section=='notifications'?'Bildirimler':sectionLabel(section)),
-        actionsPadding:const EdgeInsets.only(right:6),
+        actionsPadding:const EdgeInsetsDirectional.only(end:6),
         actions:[if(api.cloudMode)IconButton(tooltip:'Bildirimler',onPressed:(){setState(()=>section='notifications');unawaited(loadNotifications());},icon:Badge(label:Text('${noticeFeed?.unreadCount??0}'),isLabelVisible:(noticeFeed?.unreadCount??0)>0,child:const Icon(Icons.notifications_outlined))),
           IconButton(tooltip:'Yenile',onPressed:loading?null:()async{
           await widget.controller.refresh();await refresh();await loadNotifications();
         },icon:const Icon(Icons.refresh)),
-          if(api.cloudMode)PopupMenuButton<String>(key:const ValueKey('owner-account-menu'),tooltip:'Hesabım',
+          if(api.cloudMode)PopupMenuButton<String>(key:const ValueKey('owner-account-menu'),tooltip:tr('Hesabım'),
             onSelected:(v){if(v=='logout')confirmLogout();if(v=='settings')go('settings');},
             itemBuilder:(_)=>[
               PopupMenuItem(enabled:false,child:Text(whoName,style:const TextStyle(fontWeight:FontWeight.w800))),

@@ -33,7 +33,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "supported" -> result.success(NohutLock.supported(this))
-                        "confirm" -> NohutLock.confirm(this, result)
+                        "confirm" -> NohutLock.confirm(this, call.arguments as? List<*>, result)
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
@@ -105,6 +105,7 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                         "start" -> {
+                            NohutAlertService.texts = call.arguments as? List<*>
                             NohutAlertService.start(app)
                             result.success(null)
                         }

@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'pin_pad.dart';
 import 'sign_in_people.dart';
 import 'style.dart';
@@ -189,7 +190,7 @@ class _WebSignInState extends State<WebSignIn> {
           Text(hint, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: nc.muted)),
         ])))));
 
-    final who = widget.role == 'yonetici' ? 'Yönetici' : 'Personel';
+    final who = widget.role == 'yonetici' ? 'Yönetici' : tr('Personel¦kişi');
     final (title, help) = switch (step) {
       0 => ('Hoş geldiniz', 'Kim olarak giriyorsunuz?'),
       1 when !typing => ('Siz kimsiniz?', '$who girişi · fotoğrafınıza dokunun'),
@@ -201,8 +202,8 @@ class _WebSignInState extends State<WebSignIn> {
           photo: person?.photo, name: person?.name ?? '', letter: person != null),
       const SizedBox(height: 14),
       if (step < 2) Text('Nohut Falafel', textAlign: TextAlign.center,
-          style: TextStyle(fontFamily: 'Bree', fontSize: 16, color: nc.muted)),
-      Text(title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Bree', fontSize: 28, color: nc.heading)),
+          style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 16, color: nc.muted)),
+      Text(title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 28, color: nc.heading)),
       const SizedBox(height: 2),
       Text(help, textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 15)),
       if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, key: const ValueKey('web-error'),
@@ -213,6 +214,8 @@ class _WebSignInState extends State<WebSignIn> {
         const SizedBox(width: 12),
         roleButton('yonetici', Icons.admin_panel_settings_outlined, 'Yönetici', 'Yönetim ve sipariş'),
       ]),
+      if (step == 0) Padding(padding: const EdgeInsets.only(top: 18), child: ValueListenableBuilder<AppLang>(valueListenable: appLang,
+          builder: (_, l, _) => LanguagePicker(value: l, onPick: setAppLang))),
       if (step == 1 && !typing) ...[
         if (asking) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
         PeoplePicker(people: people, onPick: _pickPerson),
