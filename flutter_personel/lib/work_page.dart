@@ -11,6 +11,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'money_page.dart' show MoneyPage;
 import 'pos_api.dart';
 import 'style.dart';
 
@@ -96,6 +97,12 @@ class _WorkPageState extends State<WorkPage> {
   List<Json> shared = const [];
   String? error;
   bool loading = false;
+
+  Future<void> _received(bool part) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MoneyPage(link: widget.api.cloud!, payWeek: '${week['weekStart']}', payPart: part)));
+    if (mounted) await _load();
+  }
 
   Json get week => Map<String, dynamic>.from(data!['week'] as Map);
   String get today => '${data!['today']}';
@@ -832,6 +839,13 @@ class _MaasTab extends StatelessWidget {
         ]),
         if (pay['overdue'] == true) Padding(padding: EdgeInsets.only(top: 10),
             child: Text('Ödeme günü geçti.', style: TextStyle(color: context.nohut.danger))),
+        // Also after the payment day (owner 2026-12-22), whole or in part.
+        if (state.widget.api.cloudMode && pay['remainingCents'] is int && pay['remainingCents'] as int > 0)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
+            Expanded(child: OutlinedButton(key: const ValueKey('pay-part'), onPressed: () => state._received(true), child: const Text('Kısmi aldım'))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(key: const ValueKey('pay-all'), onPressed: () => state._received(false), child: const Text('Maaşımı aldım'))),
+          ])),
         const NohutSection('Ödeme geçmişim'),
         if (payments.isEmpty) Padding(padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Bu hafta için ödeme kaydı yok.', style: TextStyle(color: context.nohut.muted))),

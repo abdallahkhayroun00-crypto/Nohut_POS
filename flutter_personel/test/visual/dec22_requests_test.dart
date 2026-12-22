@@ -173,7 +173,7 @@ void main() {
 
     await t.tap(find.byKey(const ValueKey('money-got')));
     await settle(t);
-    expect(find.text('1275'), findsOneWidget, reason: 'what is left is filled in');
+    expect(find.text('375'), findsOneWidget, reason: 'what is left is filled in');
     await t.tap(find.byKey(const ValueKey('received-save')));
     await settle(t);
     expect(find.text('Nakit mi, IBAN mı seçin.'), findsOneWidget);
@@ -183,6 +183,31 @@ void main() {
     await t.tap(find.byKey(const ValueKey('received-save')));
     await settle(t);
     expect(cloud.commands.single['p_action'], 'pay_received');
+  });
+
+  testWidgets('Salary: what is left per week, and only a part of it received', (t) async {
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
+    expect(find.byKey(const ValueKey('money-balance-total')), findsOneWidget);
+    await capture(t, 'dec22-kalan-maas');
+    final week = WorkFormat.addDays(WorkFormat.mondayOf(cloud.day()), -7);
+    await t.tap(find.byKey(ValueKey('balance-part-$week')));
+    await settle(t);
+    final field = find.byKey(const ValueKey('received-amount'));
+    expect(t.widget<TextField>(field).controller!.text, '');
+    await t.enterText(field, '375');
+    await t.tap(find.text('IBAN / Havale').last);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('received-save')));
+    await settle(t);
+    expect(find.textContaining('Kısmi tutar kalandan'), findsOneWidget);
+    await t.enterText(field, '300');
+    await settle(t);
+    expect(t.widget<Text>(find.byKey(const ValueKey('received-after'))).data, contains('75,00'));
+    await capture(t, 'dec22-kismi-aldim');
+    await t.tap(find.byKey(const ValueKey('received-save')));
+    await settle(t);
+    expect(cloud.commands.single['p_payload'], allOf(containsPair('amountCents', 30000), containsPair('weekStart', week), containsPair('kind', 'Ödeme')));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Avans ve alacak: a shop from the list, every row corrected, "Geri Al" undone, no "Avans iste"', (t) async {
