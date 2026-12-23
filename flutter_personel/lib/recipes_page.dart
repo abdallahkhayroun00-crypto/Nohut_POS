@@ -245,7 +245,7 @@ class _RecipePageState extends State<RecipePage> {
     if (a == null || a == was || !mounted) return;
     setState(() => busy = true);
     try {
-      final all = [for (final (j, x) in items.indexed) j != i ? x : ({...x}..remove('amount'))..addAll({if (a.isNotEmpty) 'amount': a})];
+      final all = [for (final (j, x) in items.indexed) j != i ? x : <String, dynamic>{for (final e in x.entries) if (e.key != 'amount') e.key: e.value, if (a.isNotEmpty) 'amount': a}];
       final re = await widget.link.read('nohut_recipe_save', {'p_id': id, 'p_version': version, 'p_name': _s(r['name']),
         'p_items': all, 'p_note': _s(r['note']), 'p_deleted': false});
       if (!mounted) return;

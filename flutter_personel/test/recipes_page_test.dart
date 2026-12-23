@@ -165,7 +165,7 @@ void main() {
     await t.tap(k('amount-u-tatlı kaşığı'));
     await t.tap(k('amount-ok'));
     await settle(t);
-    expect((cloud.recipes[_id]!['items'] as List)[1], {'text': 'Tuz', 'amount': '1¼ tatlı kaşığı'});
+    expect(cloud.recipes[_id]!['items'], [{'text': 'Yoğurt', 'amount': '1 kase'}, {'text': 'Tuz', 'amount': '1¼ tatlı kaşığı'}, {'text': 'Maydanoz', 'part': 'Üst'}]);
     expect(find.text('1 / 3'), findsOneWidget);
     // Nobody else's change is lost: the newer recipe opens instead.
     cloud.recipes[_id] = {...cloud.recipes[_id]!, 'version': 9, 'name': 'Başkası'};
