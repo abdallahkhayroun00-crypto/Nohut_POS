@@ -77,7 +77,7 @@ class TeamWeek {
 /// One week, with the plans that still wait for Nohut POS laid over it.
 Future<TeamWeek> loadTeamWeek(CloudLink link, [String? weekStart]) async {
   final r = await link.read('nohut_team_week_view', {'p_week_start': weekStart});
-  if (r['status'] != 'ok') throw const FormatException('team');
+  if (r['status'] != 'ok' || DateTime.tryParse('${r['weekStart']}') == null || DateTime.tryParse('${r['today']}') == null) throw const FormatException('team');
   final start = '${r['weekStart']}', people = rows(r['people']);
   // "Geçen haftayı kopyala" that waits: its plans are those of another week.
   final copies = {for (final p in people) for (final w in rows(p['writes']))
