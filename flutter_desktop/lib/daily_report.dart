@@ -26,6 +26,7 @@ import 'platform_net.dart';
 import 'pos_logic.dart';
 import 'workforce.dart' show isCalendarDay;
 import 'trendyol_go_readonly.dart' show tgoOrders, tgoCountsAsSale;
+import 'trendyol_returns.dart';
 import 'package:nohut_core/report_period.dart';
 
 const dailyReportCategory = 'report.daily';
@@ -154,10 +155,11 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
         : orderTotalCents(o);
     if (amount >= 0) atHour(o['createdAt'], amount);
   }
+  final returned = tgoReturnedCents(state);
   for (final o in tgoOrders(state)) {
     if (!tgoCountsAsSale(o) || !period.includesStamp(o['createdAt'])) continue;
-    final amount = o['totalCents'];
-    if (amount is int && amount >= 0) atHour(o['createdAt'], amount);
+    final amount = tgoSaleCents(o, returned);
+    if (amount != null && amount >= 0) atHour(o['createdAt'], amount);
   }
   final onlineOrders = _sum(estimates, (e) => e.orderCount);
   final onlineGross = _sum(estimates, (e) => e.grossCents);
@@ -234,7 +236,7 @@ Json buildDailyReport(Json state, String day, {DateTime? now, bool withCompariso
       'refundsCents': salesRefunds, 'netCents': net,
       'definition': 'Net Satış = Brüt Satış − İadeler (iptal edilen ürünün iadesi '
           'satıştan ikinci kez düşülmez). Online tutarlar platform '
-          'sipariş toplamıdır; komisyon düşülmemiştir.',
+          'sipariş toplamıdır (onaylanan Trendyol iadeleri düşülmüş); komisyon düşülmemiştir.',
     },
     'comparison': comparison,
     'hourlyCents': hourly,

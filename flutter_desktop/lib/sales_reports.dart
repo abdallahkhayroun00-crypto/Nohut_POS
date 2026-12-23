@@ -6,6 +6,7 @@ import 'ledger_ui.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
 import 'pos_logic.dart';
+import 'trendyol_returns.dart';
 import 'order_reporting.dart';
 import 'report_activity.dart';
 import 'platform_net.dart';
@@ -253,6 +254,7 @@ class _SalesReportsState extends State<SalesReports> {
             includes((order['createdAt'] ?? '').toString()) &&
             (source == 'Tümü' || source == 'Trendyol Go'))
         .toList();
+    final returned = tgoReturnedCents(widget.state);
     final hourly = <int, int>{};
     for (final order in trendyolOrders) {
       final created = DateTime.tryParse((order['createdAt'] ?? '').toString());
@@ -473,7 +475,7 @@ class _SalesReportsState extends State<SalesReports> {
                   color: Ledger.debit),
                 LedgerFigure('Teslim edilen toplam', formatTry(
                   trendyolOrders.where((o) => o['status'] == 'Delivered')
-                    .fold<int>(0, (sum, o) => sum + (o['totalCents'] as int? ?? 0)))),
+                    .fold<int>(0, (sum, o) => sum + (tgoSaleCents(o, returned) ?? 0)))),
               ]),
               const SizedBox(height: 22),
               const Text('KURYE TAKİP · POS GÖZLEMLERİ', style: Ledger.caps),

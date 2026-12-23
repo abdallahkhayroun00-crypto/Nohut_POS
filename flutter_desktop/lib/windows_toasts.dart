@@ -161,9 +161,10 @@ class WindowsToasts {
     }
     for (final r in fresh) {
       final category = '${r['category']}', title = '${r['title']}', body = '${r['body'] ?? ''}';
-      final urgent = r['severity'] == 'high' && category != 'order.platform';
+      final isReturn = '${r['eventId']}'.startsWith('tgo:return:');
+      final urgent = r['severity'] == 'high' && (category != 'order.platform' || isReturn);
       if (!hasOwnPopup(r)) onNotice?.call(PosNotice(id: '${r['eventId']}', title: title, body: body, open: category, urgent: urgent));
-      if (windows) await show(title: title, body: body, open: category, tag: '${r['eventId']}', urgent: urgent, silent: _sounded.contains(category));
+      if (windows) await show(title: title, body: body, open: category, tag: '${r['eventId']}', urgent: urgent, silent: _sounded.contains(category) && !isReturn);
     }
   }
 }

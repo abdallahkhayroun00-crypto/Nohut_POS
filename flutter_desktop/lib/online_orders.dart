@@ -11,6 +11,8 @@ import 'platform_statement_ui.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 import 'notice.dart';
+import 'trendyol_returns.dart';
+import 'trendyol_returns_ui.dart';
 
 const onlinePartners = {
   'Trendyol Go': (
@@ -37,7 +39,11 @@ class OnlineOrders extends StatefulWidget {
     required this.initialSource,
     this.statementState,
     this.onEditStatement,
+    this.showReturns = false,
   });
+
+  /// Opens on the return requests.
+  final bool showReturns;
 
   final TrendyolGoReadonly integration;
   final String businessDay, initialSource;
@@ -70,6 +76,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
 
   late String source = widget.initialSource;
   bool history = false;
+  late bool returnsView = widget.showReturns;
   String query = '', status = '';
   String? selectedDay;
   Future<void> _pickDate() async {
@@ -286,13 +293,25 @@ class _OnlineOrdersState extends State<OnlineOrders> {
           setState(() => query = value.trim().toLowerCase()),
     );
 
+    final db = widget.statementState ?? const <String, dynamic>{};
+    final waitingReturns = waitingTgoReturns(db).length;
+    final hasReturns = source == 'Tümü' || source == 'Trendyol Go';
+    if (returnsView && !hasReturns) returnsView = false;
+    final returned = tgoReturnedCents(db);
+    final returns = !returnsView ? <Json>[] : [
+      for (final r in tgoReturns(db))
+        if (query.isEmpty || '${r['orderNumber']}'.toLowerCase().contains(query)) r,
+    ]..sort((a, b) {
+      final open = (tgoReturnState(a) == 'waiting' ? 0 : 1) - (tgoReturnState(b) == 'waiting' ? 0 : 1);
+      return open != 0 ? open : '${b['createdAt']}'.compareTo('${a['createdAt']}');
+    });
     final liveView = !statementSources.contains(source) || orders.isNotEmpty || widget.statementState == null;
-    final summary = history || !liveView ? null : _Summary(
+    final summary = returnsView || history || !liveView ? null : _Summary(
             counts: [for (final g in groups) g.length],
             late: [for (final g in groups) g.where((o) => tgoOrderLate(o, now)).length],
             revenueCents: orders
                 .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
-                .fold<int>(0, (sum, o) => sum + (o['totalCents'] as int? ?? 0)),
+                .fold<int>(0, (sum, o) => sum + (tgoSaleCents(o, returned) ?? 0)),
             orderCount: orders
                 .where((o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']))
                 .length,
@@ -338,8 +357,15 @@ class _OnlineOrdersState extends State<OnlineOrders> {
                         chip(
                           label: label,
                           icon: value ? Icons.history : Icons.today,
-                          selected: history == value,
-                          onTap: () => setState(() { history = value; query = ''; }),
+                          selected: !returnsView && history == value,
+                          onTap: () => setState(() { returnsView = false; history = value; query = ''; }),
+                        ),
+                      if (hasReturns)
+                        chip(
+                          label: waitingReturns > 0 ? 'İadeler ($waitingReturns)' : 'İadeler',
+                          icon: Icons.assignment_return_outlined,
+                          selected: returnsView,
+                          onTap: () => setState(() { returnsView = true; history = false; query = ''; }),
                         ),
                       Container(width: 1, height: 22,
                         margin: const EdgeInsets.symmetric(horizontal: 6),
@@ -408,9 +434,20 @@ class _OnlineOrdersState extends State<OnlineOrders> {
         if (integration.error.isNotEmpty && partners.contains('Trendyol Go'))
           Padding(padding: const EdgeInsets.only(top: 10), child: NohutNote(integration.error, tone: NoticeTone.danger)),
         const SizedBox(height: 14),
+        if (!returnsView && !history && hasReturns)
+          TgoReturnAlert(state: db, now: now, onOpen: () => setState(() { returnsView = true; query = ''; })),
+        if (returnsView) ...[
+          if (integration.returnsError.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(bottom: 12),
+              child: NohutNote(integration.returnsError, title: 'İadeler okunamadı', tone: NoticeTone.danger)),
+          if (returns.isEmpty)
+            const NohutEmpty('İade talebi yok.', icon: Icons.assignment_return_outlined,
+              text: 'Son 30 günün Trendyol Go iadeleri burada görünür. Yemeksepeti ve Migros iadeleri henüz gelmez.')
+          else TgoReturnCards(returns: returns, state: db, now: now, integration: integration, onOpenOrder: _openOrder),
+        ],
         // Partner-panel reports (CSV) imported on Windows: the only order
         // history these platforms have here, since they send no live orders.
-        if (statementSources.contains(source) && widget.statementState != null) ...[
+        if (!returnsView && statementSources.contains(source) && widget.statementState != null) ...[
           ImportedStatementArchive(source: source,
             state: widget.statementState!,
             businessDay: widget.businessDay, history: history,
@@ -418,9 +455,9 @@ class _OnlineOrdersState extends State<OnlineOrders> {
             onEdit: widget.onEditStatement),
           const SizedBox(height: 14),
         ],
-        if (liveView) ...[
+        if (liveView && !returnsView) ...[
         if (history)
-          _HistoryList(orders: orders, onOpen: _openOrder)
+          _HistoryList(orders: orders, returned: returned, onOpen: _openOrder)
         else ...[
           LayoutBuilder(
             builder: (context, constraints) {
@@ -470,7 +507,7 @@ class _OnlineOrdersState extends State<OnlineOrders> {
                 childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                 children: [
                   for (final order in completed)
-                    _OrderRow(order: order, onTap: () => _openOrder(order)),
+                    _OrderRow(order: order, returned: returned, onTap: () => _openOrder(order)),
                 ],
               ),
             ),
@@ -489,7 +526,8 @@ class _OnlineOrdersState extends State<OnlineOrders> {
         constraints: const BoxConstraints(maxWidth: 480, maxHeight: 720),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(6),
-          child: TgoOrderCard(order: order),
+          child: TgoOrderCard(order: order,
+            returnedCents: tgoReturnedCents(widget.statementState ?? const {})[tgoOrderKey(order)] ?? 0),
         ),
       ),
     ),
@@ -608,8 +646,9 @@ class _Lane extends StatelessWidget {
 
 /// One compact line per closed order; tapping opens the full card.
 class _OrderRow extends StatelessWidget {
-  const _OrderRow({required this.order, required this.onTap});
+  const _OrderRow({required this.order, required this.returned, required this.onTap});
   final Json order;
+  final Map<String, int> returned;
   final VoidCallback onTap;
 
   @override
@@ -651,8 +690,13 @@ class _OrderRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(formatTry(order['totalCents'] as int? ?? 0),
-              style: const TextStyle(fontWeight: FontWeight.w700)),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(formatTry(tgoSaleCents(order, returned) ?? 0),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+              if ((returned[tgoOrderKey(order)] ?? 0) > 0)
+                Text('${formatTry(returned[tgoOrderKey(order)]!)} iade',
+                  style: const TextStyle(fontSize: 12, color: NohutBrand.danger, fontWeight: FontWeight.w600)),
+            ]),
             const SizedBox(width: 10),
             Container(
               width: 104,
@@ -672,8 +716,9 @@ class _OrderRow extends StatelessWidget {
 }
 
 class _HistoryList extends StatelessWidget {
-  const _HistoryList({required this.orders, required this.onOpen});
+  const _HistoryList({required this.orders, required this.returned, required this.onOpen});
   final List<Json> orders;
+  final Map<String, int> returned;
   final void Function(Json order) onOpen;
 
   @override
@@ -685,7 +730,7 @@ class _HistoryList extends StatelessWidget {
     final valid = orders.where(
       (o) => !const ['Cancelled', 'UnSupplied'].contains(o['status']));
     final total = valid.fold<int>(
-      0, (sum, o) => sum + (o['totalCents'] as int? ?? 0));
+      0, (sum, o) => sum + (tgoSaleCents(o, returned) ?? 0));
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -702,7 +747,7 @@ class _HistoryList extends StatelessWidget {
             ),
             for (final (i, order) in orders.indexed) ...[
               if (i > 0) const Divider(height: 1),
-              _OrderRow(order: order, onTap: () => onOpen(order)),
+              _OrderRow(order: order, returned: returned, onTap: () => onOpen(order)),
             ],
           ],
         ),

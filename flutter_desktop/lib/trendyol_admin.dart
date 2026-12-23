@@ -25,6 +25,20 @@ class TgoAdminResult {
   final String? pendingBatchId;
 }
 
+/// Documented reasons of `claimUnresolve` (Yemek › İade Entegrasyonu).
+const tgoContestReasons = <int, String>{
+  5000: 'Gönderdiğim ürün yanlış değil',
+  5001: 'Gönderdiğim ürün kusurlu değil',
+  5002: 'Müşteriyle görüşüldü, sorun çözüldü / ürünü yeniden göndereceğim',
+  5003: 'Gönderdiğim ürünlerde eksik yok',
+  5004: 'Satıcı kaynaklı gecikme yok',
+  5005: 'Ürünler müşteriye teslim edildi',
+  5006: 'İletilen görseller veya bilgiler yanlış / yetersiz',
+  5007: 'Fiş gönderilmişti, yeni fiş kesemiyorum',
+  5016: 'Fiş müşteriye yeniden gönderildi, iade yapılmayacak',
+  5017: 'Ürün notu eklenmemişti / eklenen not uygulanabilir değildi',
+};
+
 /// A narrow, allowlisted implementation of published Trendyol Go MEAL
 /// management endpoints. No OAuth tokens or keys are persisted here.
 /// Production calls occur only after an explicit operator confirmation.
@@ -39,9 +53,9 @@ class TgoMealAdmin {
   final bool stage;
   final TgoTransport? _transport;
 
-  Uri _url(String path) {
+  Uri _url(String path, [Map<String, String>? query]) {
     final baseHost = stage ? 'stageapi.tgoapis.com' : 'api.tgoapis.com';
-    return Uri.https(baseHost, '/integrator/' + path);
+    return Uri.https(baseHost, '/integrator/' + path, query);
   }
 
   static void _positive(int id, String name) {
@@ -50,11 +64,11 @@ class TgoMealAdmin {
     }
   }
 
-  Future<TgoResponse> _call(String method, String path, [Json? body]) async {
+  Future<TgoResponse> _call(String method, String path, [Json? body, Map<String, String>? query]) async {
     if (!credentials.valid) {
       throw const FormatException('Trendyol Go API bilgilerini kontrol edin.');
     }
-    final uri = _url(path);
+    final uri = _url(path, query);
     if (_transport != null) return _check(await _transport(method, uri, body));
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 15);
@@ -121,6 +135,40 @@ class TgoMealAdmin {
   }
 
   String get supplier => credentials.supplierId;
+
+  String get _claims => 'claim/meal/suppliers/$supplier/claims';
+
+  Future<Json> readClaims(Map<String, String> query) async => (await _call('GET', _claims, null, query)).body;
+
+  static void _claim(String claimId, List<String> itemIds) {
+    final id = RegExp(r'^[A-Za-z0-9-]{1,80}$');
+    if (!id.hasMatch(claimId) || itemIds.isEmpty || !itemIds.every(id.hasMatch)) {
+      throw const FormatException('İade kimliği geçersiz.');
+    }
+  }
+
+  /// `PUT …/claims/{claimId}/accept`: the refund is given.
+  Future<void> acceptClaim(String claimId, List<String> itemIds) async {
+    _claim(claimId, itemIds);
+    await _call('PUT', '$_claims/$claimId/accept', {'claimItemIds': itemIds});
+  }
+
+  /// `PUT …/claims/{claimId}/unresolve`: Trendyol looks at the case. Not
+  /// offered (404) to restaurants already moved to Uber Eats.
+  Future<void> contestClaim(String claimId, List<String> itemIds, int reasonId, String note) async {
+    _claim(claimId, itemIds);
+    if (!tgoContestReasons.containsKey(reasonId) || note.trim().isEmpty || note.length > 500) {
+      throw const FormatException('Neden ve açıklama gerekli.');
+    }
+    try {
+      await _call('PUT', '$_claims/$claimId/unresolve',
+        {'claimItemIds': itemIds, 'reasonId': reasonId, 'note': note.trim()});
+    } on FormatException catch (e) {
+      if (!e.message.contains('404')) rethrow;
+      throw const FormatException('Trendyol bu restoran için buradan itirazı kabul etmiyor. '
+          'Sorunu Trendyol panelinden bildirin.');
+    }
+  }
 
   /// Required restaurantId prevents accidental changes to every branch.
   Future<TgoAdminResult> updatePrice({

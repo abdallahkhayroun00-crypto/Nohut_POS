@@ -290,8 +290,11 @@ class TgoOrderCard extends StatelessWidget {
     this.onAction,
     this.canWrite = false,
     this.now,
+    this.returnedCents = 0,
   });
   final Json order;
+  /// Given back through accepted returns.
+  final int returnedCents;
   /// Clock for the waiting badge; defaults to DateTime.now().
   final DateTime? now;
   /// Re-queues a ticket whose earlier send needs checking.
@@ -542,6 +545,12 @@ class TgoOrderCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (returnedCents > 0) ...[
+              const SizedBox(height: 4),
+              Text('İade ${formatTry(returnedCents)} · Kalan ${formatTry((order['totalCents'] as int? ?? 0) - returnedCents)}',
+                textAlign: TextAlign.end,
+                style: const TextStyle(color: NohutBrand.danger, fontWeight: FontWeight.w700)),
+            ],
             if (onAction != null && tgoKitchenActive(order)) ...[
               const SizedBox(height: 10),
               Row(

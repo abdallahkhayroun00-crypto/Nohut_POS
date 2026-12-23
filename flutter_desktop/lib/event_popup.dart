@@ -4,6 +4,7 @@ import 'brand.dart';
 import 'ledger_ui.dart';
 import 'notice.dart';
 import 'pos_logic.dart';
+import 'trendyol_returns.dart';
 
 /// Owner request (2026-12-18): website reservations, online platform orders
 /// and new reviews arrive as the same centred card the POS already shows for
@@ -37,6 +38,7 @@ class PosEvent {
   IconData get icon => switch (kind) {
         'reservation' => Icons.event_available_outlined,
         'online' => Icons.delivery_dining_outlined,
+        'return' => Icons.assignment_return_outlined,
         'review' || 'google' => Icons.rate_review_outlined,
         _ => Icons.notifications_active_outlined,
       };
@@ -117,6 +119,23 @@ PosEvent onlineOrderEvent(Json o, {String platform = 'Trendyol Go'}) {
     payload: {'platform': platform},
   );
 }
+
+/// A Trendyol Go return the restaurant has to answer.
+PosEvent returnEvent(Json r, Json? order, DateTime now) => PosEvent(
+  kind: 'return',
+  kicker: 'TRENDYOL GO · İADE TALEBİ',
+  title: 'Sipariş #${r['orderNumber'] ?? ''}',
+  subtitle: ['İade ${formatTry(r['totalCents'] as int? ?? 0)}', tgoReturnTimeLeft(r, now)].join(' · '),
+  lines: tgoReturnLines(r, order),
+  details: [
+    if (tgoReturnReason(r).isNotEmpty) 'Neden: ${tgoReturnReason(r)}',
+    if (order?['totalCents'] is int) 'Sipariş tutarı: ${formatTry(order!['totalCents'] as int)}',
+    if (tgoReturnDeadline(r) case final d?) 'Son cevap: ${_hhmm(d, 180)}',
+  ].join('\n'),
+  note: tgoReturnNote(r).isEmpty ? '' : 'Müşteri notu: ${tgoReturnNote(r)}',
+  openLabel: 'İadeyi Aç',
+  urgent: true,
+);
 
 /// New reviews (already stored as durable notifications by ReviewSyncService).
 PosEvent reviewEvent(List<Json> events) {

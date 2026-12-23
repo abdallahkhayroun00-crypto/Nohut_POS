@@ -251,6 +251,13 @@ const syncEntityRegistry = <String, SyncEntity>{
     policy: 'Business facts durable; customerName/Phone/Email/'
         'deliveryAddress are TRANSIENT_API (see platform-data-policy.md)',
   ),
+  'trendyolGoReturns': SyncEntity(
+    classes: {DataClass.financial, DataClass.internal, DataClass.transientApi},
+    cloudTarget: null,
+    policy: 'Trendyol Go returns (İade) read from the claims API: products, '
+        'reason, customer note, photo links, answer; no customer identity. '
+        'Accepted ones lower the sale; the order row stays as it was',
+  ),
   'tgoSyncInfo': SyncEntity(
     classes: {DataClass.internal},
     cloudTarget: null,

@@ -5,6 +5,7 @@ import 'operations.dart';
 import 'operations_ui.dart';
 import 'pos_logic.dart';
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
 
 class ReportActivity {
   ReportActivity(Json state, bool Function(String) includes, String source) {
@@ -14,6 +15,7 @@ class ReportActivity {
     ];
     if (source != 'Tümü')
       all = all.where((order) => order['source'] == source).toList();
+    final returned = tgoReturnedCents(state);
     for (final order in all) {
       final status = order['status'];
       if (order['cancelled'] == true ||
@@ -26,7 +28,7 @@ class ReportActivity {
       }
       if (status == 'Delivered' &&
           includes('${order['modifiedAt'] ?? order['createdAt']}')) {
-        onlineSales += order['totalCents'] as int? ?? 0;
+        onlineSales += tgoSaleCents(order, returned) ?? 0;
         onlineCount++;
         for (final line in asMaps(order['lines'])) {
           final name = '${line['name'] ?? ''}'.trim();

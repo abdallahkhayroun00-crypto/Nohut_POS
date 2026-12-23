@@ -3,6 +3,33 @@
 part of 'sync_field_registry.dart';
 
 const knownStateFieldPaths = <String>{
+  // Trendyol Go returns (owner 2026-12-23).
+  'trendyolGoReturns','trendyolGoReturns[]',
+  'trendyolGoReturns[].id',
+  'trendyolGoReturns[].supplierId',
+  'trendyolGoReturns[].storeId',
+  'trendyolGoReturns[].orderNumber',
+  'trendyolGoReturns[].packageId',
+  'trendyolGoReturns[].createdAt',
+  'trendyolGoReturns[].type',
+  'trendyolGoReturns[].refundType',
+  'trendyolGoReturns[].totalCents',
+  'trendyolGoReturns[].orderTotalCents',
+  'trendyolGoReturns[].waitingSeenAt',
+  'trendyolGoReturns[].closedSeenAt',
+  'trendyolGoReturns[].items',
+  'trendyolGoReturns[].items[]',
+  'trendyolGoReturns[].items[].id',
+  'trendyolGoReturns[].items[].lineItemId',
+  'trendyolGoReturns[].items[].status',
+  'trendyolGoReturns[].items[].priceCents',
+  'trendyolGoReturns[].items[].reason',
+  'trendyolGoReturns[].items[].note',
+  'trendyolGoReturns[].items[].outcome',
+  'trendyolGoReturns[].items[].sellerPays',
+  'trendyolGoReturns[].items[].completedAt',
+  'trendyolGoReturns[].items[].images',
+  'trendyolGoReturns[].items[].images[]',
   // Reservations (Windows-authoritative, owner 2026-12-18; docs/reservations/PLAN.md).
   'reservations',
   'reservations[]',

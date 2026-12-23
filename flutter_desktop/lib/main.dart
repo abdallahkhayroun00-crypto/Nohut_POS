@@ -20,6 +20,8 @@ import 'customer_accounts.dart';
 import 'open_accounts_ui.dart';
 import 'group_payments.dart';
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
+import 'trendyol_returns_ui.dart';
 import 'trendyol_go_ui.dart';
 import 'overview_metrics.dart';
 import 'overview_panel.dart';
@@ -470,6 +472,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           _queueEvent(onlineOrderEvent(o, platform: 'Trendyol Go'));
         }
         _recordNotifications(); // Windows shows it now, not at the next tick
+      },
+      onNewReturns: (rows) {
+        if (!mounted) return;
+        final data = store.read().data;
+        for (final r in rows) { _queueEvent(returnEvent(r, tgoReturnOrder(data, r), DateTime.now())); }
+        _recordNotifications();
       },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
@@ -1195,6 +1203,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onPressed: () => setState(() {
             page = 'online';
             onlinePlatform = first.platform;
+            _onlineReturns = false;
             _onlineView++;
           }),
           child: const Text('Siparişi Aç'),
@@ -1236,6 +1245,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _scheduleStaffPopup();
   }
 
+  bool _onlineReturns = false;
+  void _openReturns() => setState(() {
+    page = 'online';
+    onlinePlatform = 'Trendyol Go';
+    _onlineReturns = true;
+    _onlineView++;
+  });
+
   void _openEvent(PosEvent event) {
     switch (event.kind) {
       case 'reservation':
@@ -1244,8 +1261,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         setState(() {
           page = 'online';
           onlinePlatform = '${event.payload['platform'] ?? 'Trendyol Go'}';
+          _onlineReturns = false;
           _onlineView++;
         });
+      case 'return':
+        _openReturns();
       case 'review':
         setState(() => page = 'reviews');
       case 'google':
@@ -1311,6 +1331,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       page = next;
       if (next == 'online') {
         onlinePlatform = 'Tümü';
+        _onlineReturns = false;
         _onlineView++;
       }
       selectedOrder = null;
@@ -2987,6 +3008,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           title: 'Personel QR', subtitle: 'Restoran sitesi · PIN',
           onPressed: _staffQr)),
       const SizedBox(height: 12),
+      TgoReturnAlert(state: db, now: DateTime.now(), onOpen: _openReturns),
       // Owner 2026-12-23: the orders that are open now, above the figures.
       LiveOrdersPanel(
         orders: currentOrders(db, businessDay), now: DateTime.now(),
@@ -3985,6 +4007,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   void _showTrendyolOrders() => setState(() {
     page = 'online';
     onlinePlatform = 'Trendyol Go';
+    _onlineReturns = false;
     _onlineView++;
   });
 
@@ -4029,6 +4052,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     initialSource: onlinePlatform,
     statementState: db,
     onEditStatement: _edit,
+    showReturns: _onlineReturns,
     // Explicit local print for any accepted active ticket, also a second
     // copy (orders are auto-confirmed now). Recheck live state after the
     // operator confirmation; never requeue a ticket that is printing.
