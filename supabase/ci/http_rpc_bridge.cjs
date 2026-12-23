@@ -15,7 +15,8 @@ const dbname='nohut_test_http_'+Date.now();
 const role='nohut_test_owner';
 const ids={restaurantId:randomUUID(),authorityEpoch:randomUUID(),userId:randomUUID(),deviceId:randomUUID(),sessionId:randomUUID(),windowsDeviceId:randomUUID(),windowsSessionId:randomUUID()};
 const methods={
-  nohut_agent_ingest:['p_token','p_tx'],nohut_agent_checkpoint:['p_token'],nohut_agent_claim:['p_token','p_max'],
+  nohut_agent_ingest:['p_token','p_tx'],nohut_agent_checkpoint:['p_token'],
+  nohut_agent_recovery:['p_token','p_after_seq','p_after_revision'],nohut_agent_staff_claims:['p_token'],nohut_agent_claim:['p_token','p_max'],
   nohut_agent_validate_claim:['p_token','p_request','p_generation','p_envelope_sha256'],
   nohut_agent_complete:['p_token','p_request','p_generation','p_envelope_sha256','p_result'],
   nohut_agent_report_receipt:['p_token','p_request','p_envelope_sha256','p_result'],
@@ -176,7 +177,9 @@ async function main(){
         const windows=['nohut_windows_owner_session','nohut_enroll_agent','nohut_revoke_agent','nohut_owner_rotate_authority_epoch'].includes(method);
         const app=windows||['nohut_enqueue_command','nohut_command_status','nohut_daily_report_view','nohut_notifications_list'].includes(method);
         if(app&&req.headers.authorization!==`Bearer ${windows?'synthetic-windows-owner-jwt':'synthetic-user-jwt'}`){res.writeHead(403).end('{}');return;}
-        await db.query('begin');
+        // Like PostgREST: a STABLE or IMMUTABLE function runs read-only.
+        const kind=(await db.query("select provolatile from pg_proc where pronamespace='public'::regnamespace and proname=$1",[method])).rows[0]?.provolatile;
+        await db.query(kind==='v'?'begin':'begin read only');
         try{
           await db.query(`set local role ${app?'authenticated':'anon'}`);
           if(app)await db.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:ids.userId,session_id:windows?ids.windowsSessionId:ids.sessionId,aal:'aal2'})]);

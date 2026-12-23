@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 
@@ -88,7 +88,8 @@ class ReservationsPage extends StatelessWidget {
             label: const Text('Yeni Rezervasyon'),
           ),
           body: days.isEmpty && invalidCount == 0
-              ? const Center(child: Text('Yakında rezervasyon yok.'))
+              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: SizedBox(width: 420,
+                  child: NohutEmpty(icon: Icons.event_seat_outlined, message: 'Yakında rezervasyon yok.'))))
               : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
                   if (invalidCount > 0)
                     Padding(
@@ -141,7 +142,7 @@ class ReservationsPage extends StatelessWidget {
             Text('${hhmm(r['start'])} · ${r['party']} kişi · ${tablesLabel(r)} · ${r['source'] ?? ''}'),
             if (r['note'] != null) Text('Not: ${r['note']}'),
             const SizedBox(height: 8),
-            Align(alignment: Alignment.centerLeft, child: _StatusChip(statusText['${r['status']}'] ?? '${r['status']}', '${r['status']}')),
+            Align(alignment: AlignmentDirectional.centerStart, child: _StatusChip(statusText['${r['status']}'] ?? '${r['status']}', '${r['status']}')),
             if (pre.isNotEmpty) ...[
               const Divider(height: 24),
               for (final l in pre) Text('${l['qty']}× ${l['name']}'),

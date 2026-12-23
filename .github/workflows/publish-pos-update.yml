@@ -1,0 +1,66 @@
+name: Publish POS update
+
+# Every tested Windows build of `main` becomes a release the POS can install
+# from inside (lib/pos_update.dart). Nothing is built here: the Setup is the
+# artifact that already passed the tests and the upgrade check.
+# Only when the POS itself changed (owner 2026-12-23: a change of the phone app
+# must not make the POS ask for an update). The phone pages inside the Setup
+# come along with the next one.
+on:
+  workflow_run:
+    workflows: [Build Flutter Windows POS]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-pos-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ github.event.workflow_run.run_number }}
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Did the POS change since its last release?
+        id: need
+        run: |
+          answer=$(.github/scripts/release-needed.sh pos-build- "$REVISION" \
+            '^flutter_desktop/(lib|assets|windows|web|pubspec)|^packages/nohut_core/(lib|pubspec)')
+          echo "release=$answer" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.need.outputs.release == 'yes'
+        with:
+          name: NohutFalafel-Windows-Setup
+          path: setup
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Check the Setup and describe it
+        if: steps.need.outputs.release == 'yes'
+        run: |
+          cd setup
+          tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict
+          notes=../flutter_desktop/assets/yenilikler.txt
+          jq -n --argjson build "$BUILD" --arg revision "$REVISION" \
+            --arg sha256 "$(sha256sum NohutFalafelPOS-Setup.exe | cut -d' ' -f1)" \
+            --argjson bytes "$(stat -c %s NohutFalafelPOS-Setup.exe)" \
+            --rawfile notes "$notes" '$ARGS.named' > nohut-pos-update.json
+          cat nohut-pos-update.json
+      - name: Publish
+        if: steps.need.outputs.release == 'yes'
+        run: |
+          gh release create "pos-build-$BUILD" --target "$REVISION" --title "Nohut POS · sürüm $BUILD" \
+            --notes-file flutter_desktop/assets/yenilikler.txt \
+            setup/NohutFalafelPOS-Setup.exe setup/nohut-pos-update.json

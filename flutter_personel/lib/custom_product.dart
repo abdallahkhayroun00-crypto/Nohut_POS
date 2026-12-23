@@ -2,8 +2,8 @@
 /// that is not on the menu, with its own name and price, for this order only.
 library;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'models.dart';
 import 'owner_payroll.dart' show parseTl;
 import 'pos_api.dart' show money;

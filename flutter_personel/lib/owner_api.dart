@@ -403,7 +403,8 @@ class OwnerApi extends NohutApi {
       rethrow;
     }
   }
-  // From anywhere: the same Windows-acknowledged cloud commands Personel uses.
+  // In the cloud a manager's order, payment or change goes the same way as a
+  // Personel's: queued for Nohut POS.
   @override
   Future<Json> submitOrder(Json payload) => cloudMode ? super.submitOrder(payload)
     : request({'operation':'ownerOrder','data':payload});

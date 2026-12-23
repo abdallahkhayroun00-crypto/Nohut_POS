@@ -5,10 +5,12 @@ window.nohutPush = {
     return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   },
+  installed() {
+    return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  },
   state() {
     const ios = this.ios();
-    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-    if (ios && !standalone) return 'install';
+    if (ios && !this.installed()) return 'install';
     if (!isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   },

@@ -1,5 +1,6 @@
 import 'campaign_menu.dart';
 import 'order_reporting.dart';
+import 'sold_out.dart';
 
 import 'dart:convert';
 
@@ -179,7 +180,11 @@ void validateVisibleProductLines(Json state, List<Json> lines) {
       .where((p) => p['active'] == false && p['id'] is int)
       .map((p) => p['id'] as int)
       .toSet();
+  final out = soldOutToday(state);
   for (final line in lines) {
+    if (line['customItem'] != true && isSoldOut(out, {...line, 'id': line['productId']})) {
+      throw FormatException('${line['name'] ?? 'Ürün'} bugün tükendi. Siparişten çıkarın.');
+    }
     if (line['campaignId'] != null ||
         (line['productId'] is int && (line['productId'] as int) < 0))
       prepareCampaignLine(state, line);
@@ -549,6 +554,42 @@ void recordPayment(
   (order['events'] as List).add(
     '${nowTime()} · Kasa (PC) · $method ${fromCents(amountCents)} TL',
   );
+}
+
+/// The money was taken on an earlier day but only written now (owner
+/// 2026-12-23). The payments from index [first] on move to [day], so that
+/// day's reports count them; the order keeps a note of when it was written.
+/// Not before the order's own day and never in the future.
+void backdatePayments(Json order, int first, String day, {DateTime? now}) {
+  final clock = (now ?? DateTime.now()).toUtc();
+  if (!validBusinessDate(day) || day.compareTo(istanbulDay(clock)) > 0 || day.compareTo(earliestPaymentDay(order)) < 0) {
+    throw const FormatException('Ödeme tarihi sipariş tarihinden önce veya gelecekte olamaz');
+  }
+  if (day == istanbulDay(clock)) return;
+  // Noon in Türkiye, but never earlier than the order itself on that day.
+  var at = DateTime.parse('${day}T09:00:00.000Z');
+  final opened = DateTime.tryParse('${order['createdAt']}')?.toUtc();
+  if (opened != null && istanbulDay(opened) == day && !at.isAfter(opened)) at = opened.add(const Duration(milliseconds: 1));
+  stampPayments(order, first, at);
+  (order['events'] as List).add('Ödeme $day tarihine yazıldı · Kasa (PC) · ${clock.toIso8601String()}');
+}
+
+/// Payments [first]… of [order] were taken at [at], not now.
+void stampPayments(Json order, int first, DateTime at) {
+  final opened = DateTime.tryParse('${order['createdAt']}')?.toUtc();
+  final t = opened != null && !at.toUtc().isAfter(opened) ? opened.add(const Duration(milliseconds: 1)) : at.toUtc();
+  for (final p in (order['payments'] as List? ?? const []).skip(first)) {
+    (p as Map)['createdAt'] = t.toIso8601String();
+    p['time'] = istanbulStamp(t.toIso8601String()).substring(11);
+  }
+}
+
+/// An open account can carry an earlier day than the moment it was typed in.
+String earliestPaymentDay(Map order) {
+  final opened = DateTime.tryParse('${order['createdAt']}');
+  final created = opened == null ? '2000-01-01' : istanbulDay(opened);
+  final account = '${order['accountDate'] ?? ''}';
+  return validBusinessDate(account) && account.compareTo(created) < 0 ? account : created;
 }
 
 void validateProductLines(List<Json> lines) {

@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 import 'brand.dart';
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
 import 'floor_plan.dart';
 import 'order_reporting.dart';
+import 'service_watch.dart';
 import 'staff_stats.dart';
 import 'pos_logic.dart';
 
-const _border = Color(0xffE1E7E3);
+const _border = NohutBrand.line;
 
 /// Minutes since the order was opened.
 int openMinutes(Json order, DateTime now) {
@@ -43,18 +46,18 @@ List<Json> openLocalOrders(Json state, String source) => asMaps(state['orders'])
 /// Status pill for a local order row.
 (String, Color, Color) localStatusStyle(Json order) {
   if (order['cancelled'] == true) {
-    return ('İptal', const Color(0xff8d3930), const Color(0xfff6e6e3));
+    return ('İptal', NohutBrand.danger, NohutBrand.dangerSoft);
   }
   if (order['closed'] == true) {
-    return ('Kapalı', NohutBrand.muted, const Color(0xffeeeeea));
+    return ('Kapalı', NohutBrand.muted, NohutBrand.fill);
   }
   if (orderDueCents(order) == 0) {
-    return ('Ödendi', const Color(0xff2C6E86), const Color(0xffE3F1F5));
+    return ('Ödendi', NohutBrand.paid, NohutBrand.paidSoft);
   }
   if (orderPaidCents(order) > 0) {
-    return ('Kısmi ödendi', const Color(0xff765720), const Color(0xfff7ecd4));
+    return ('Kısmi ödendi', NohutBrand.warning, NohutBrand.warningSoft);
   }
-  return ('Açık', const Color(0xff765720), const Color(0xfffff1d6));
+  return ('Açık', NohutBrand.warning, NohutBrand.warningSoft);
 }
 
 class StatusPill extends StatelessWidget {
@@ -100,53 +103,10 @@ class TablesSummaryStrip extends StatelessWidget {
         longest == null ? '—' : durationLabel(openMinutes(longest, now)),
         longest == null ? 'Açık masa yok' : 'Masa ${longest['table']}'),
     ];
-    return LayoutBuilder(builder: (context, box) {
-      final columns = box.maxWidth >= 900 ? 4 : 2;
-      final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-      return Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (final (icon, label, value, note) in items)
-            SizedBox(
-              width: width,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: _border),
-                ),
-                child: Row(children: [
-                  Container(
-                    width: 38, height: 38,
-                    decoration: BoxDecoration(
-                      color: NohutBrand.green.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10)),
-                    child: Icon(icon, size: 20, color: NohutBrand.green),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(label, style: const TextStyle(fontSize: 12,
-                          color: NohutBrand.muted, fontWeight: FontWeight.w600)),
-                        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 19,
-                            fontWeight: FontWeight.w800)),
-                        Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5,
-                            color: NohutBrand.muted)),
-                      ],
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-        ],
-      );
-    });
+    return NohutFigures([
+      for (final (icon, label, value, note) in items)
+        NohutFigure(icon: icon, label: label, value: value, foot: note),
+    ]);
   }
 }
 
@@ -169,16 +129,16 @@ class OpenOrdersPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tables = openLocalOrders(state, 'Masa');
     final pickups = openLocalOrders(state, 'Gel-Al');
+    final limits = WatchLimits.of(state);
     Widget section(String title, int count) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
       child: Row(children: [
-        Text(title, style: const TextStyle(fontSize: 15,
-          fontWeight: FontWeight.w800)),
+        Text(title, style: Ledger.title(17)),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(
-            color: count == 0 ? const Color(0xffEEF2EF) : NohutBrand.green,
+            color: count == 0 ? NohutBrand.fill : NohutBrand.green,
             borderRadius: BorderRadius.circular(12)),
           child: Text('$count', style: TextStyle(fontSize: 12,
             fontWeight: FontWeight.w800,
@@ -198,8 +158,8 @@ class OpenOrdersPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xffF4F6F2),
-        borderRadius: BorderRadius.circular(16),
+        color: NohutBrand.fill,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,6 +174,7 @@ class OpenOrdersPanel extends StatelessWidget {
                 for (final o in tables)
                   _OpenOrderCard(
                     order: o,
+                    limits: limits,
                     title: 'Masa ${o['table']}',
                     now: now,
                     onOpen: () => onOpenTable(o['table'] as int),
@@ -232,6 +193,7 @@ class OpenOrdersPanel extends StatelessWidget {
                 for (final o in pickups)
                   _OpenOrderCard(
                     order: o,
+                    limits: limits,
                     title: () {
                       final name = o['customer'] is Map
                           ? '${(o['customer'] as Map)['name'] ?? ''}'.trim() : '';
@@ -257,7 +219,9 @@ class _OpenOrderCard extends StatelessWidget {
     required this.now,
     required this.onOpen,
     required this.onPrint,
+    required this.limits,
   });
+  final WatchLimits limits;
   final Json order;
   final String title;
   final DateTime now;
@@ -266,7 +230,8 @@ class _OpenOrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final minutes = openMinutes(order, now);
-    final long = minutes >= 90;
+    final heat = order['source'] == 'Masa' && orderDueCents(order) > 0 ? tableHeat(limits, minutes) : 0;
+    final timeInk = heat == 2 ? NohutBrand.danger : heat == 1 ? NohutBrand.warning : NohutBrand.muted;
     final due = orderDueCents(order);
     return Material(
       color: Colors.white,
@@ -278,7 +243,7 @@ class _OpenOrderCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _border)),
+            border: Border.all(color: heat == 2 ? NohutBrand.danger : heat == 1 ? NohutBrand.warning : _border)),
           child: Row(
             children: [
               Expanded(
@@ -292,11 +257,11 @@ class _OpenOrderCard extends StatelessWidget {
                           fontSize: 14.5))),
                       const SizedBox(width: 8),
                       Icon(Icons.timer_outlined, size: 13,
-                        color: long ? const Color(0xffB3261E) : NohutBrand.muted),
+                        color: timeInk),
                       const SizedBox(width: 2),
                       Text(durationLabel(minutes), style: TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w700,
-                        color: long ? const Color(0xffB3261E) : NohutBrand.muted)),
+                        color: timeInk)),
                     ]),
                     const SizedBox(height: 2),
                     Text(itemsSummary(order), maxLines: 1,
@@ -372,7 +337,7 @@ class MasalarBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final order = selectedOrder;
-    const hintColor = Color(0xff647a67);
+    const hintColor = NohutBrand.muted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -383,9 +348,9 @@ class MasalarBoard extends StatelessWidget {
             key: const ValueKey('floor-edit-bar'),
             padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
             decoration: BoxDecoration(
-              color: const Color(0xffFFF7E6),
+              color: NohutBrand.warningSoft,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xffE9CF97)),
+              border: Border.all(color: NohutBrand.warningLine),
             ),
             child: Wrap(
               spacing: 8,
@@ -396,11 +361,11 @@ class MasalarBoard extends StatelessWidget {
                 const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.open_with, size: 18, color: Color(0xff765720)),
+                    Icon(Icons.open_with, size: 18, color: NohutBrand.warning),
                     SizedBox(width: 8),
                     Text('Yerleşim düzenleniyor',
                       style: TextStyle(fontWeight: FontWeight.w800,
-                        color: Color(0xff765720))),
+                        color: NohutBrand.warning)),
                   ],
                 ),
                 Wrap(spacing: 8, runSpacing: 8, children: [
@@ -514,8 +479,8 @@ class _LayoutRules extends StatelessWidget {
       key: const ValueKey('floor-edit-rules'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xffF4F6F2),
-        borderRadius: BorderRadius.circular(16),
+        color: NohutBrand.fill,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -17,6 +17,7 @@ import 'package:nohut_personel/cloud_link.dart';
 import 'package:nohut_personel/cloud_session.dart';
 import 'package:nohut_personel/style.dart';
 
+import 'package:nohut_personel/requests_page.dart';
 import 'render_harness.dart';
 
 class Mem implements SessionStore {
@@ -79,8 +80,10 @@ class FakeCloud {
             return j({'status': 'ok', 'requests': requests});
           case 'nohut_decide_link':
             decided['${body['p_request_id']}'] = body['p_approve'] == true;
-            requests.removeWhere((x) => x['requestId'] == body['p_request_id']);
-            return j({'status': body['p_approve'] == true ? 'approved' : 'rejected'});
+            final asked = requests.firstWhere((x) => x['requestId'] == body['p_request_id']);
+            requests.remove(asked);
+            return j({'status': body['p_approve'] == true ? 'approved' : 'rejected',
+              if (body['p_approve'] == true && asked['kind'] == 'device') ...{'kind': 'device', 'code': '204913'}});
           case 'nohut_sign_in_people':
             return j({'status': 'ok', 'people': people[body['p_client']] ?? []});
           case 'logout':
@@ -95,7 +98,7 @@ class FakeCloud {
         client: role, store: Mem(), http: client(role));
 }
 
-Widget homeStub(String role, CloudLink link, VoidCallback out) => MaterialApp(
+Widget homeStub(String role, CloudLink link, VoidCallback out) => LangApp(
     home: Scaffold(body: Center(child: Text('HOME $role ${link.info?.username}', key: const ValueKey('home-stub')))));
 
 final shot = GlobalKey();
@@ -109,7 +112,9 @@ Future<void> start(WidgetTester t, Widget app) async {
   await t.pumpAndSettle();
 }
 
-Future<void> snap(WidgetTester t, String name) async {
+Future<void> snap(WidgetTester t, String name) => inEveryLanguage(t, (suffix) => _save(t, '$name$suffix'));
+
+Future<void> _save(WidgetTester t, String name) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   final shadows = debugDisableShadows;
@@ -219,7 +224,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('5 haneli rakam'), findsOneWidget);
 
-    await renderScreen(t, 'app-5-pin-ile-ac', MaterialApp(theme: NohutStyle.darkTheme, home: UnlockPage(username: 'test-personel', role: 'personel',
+    await renderScreen(t, 'app-5-pin-ile-ac', LangApp(theme: NohutStyle.darkTheme, home: UnlockPage(username: 'test-personel', role: 'personel',
         unlock: (_) async {}, onOtherUser: () async {}, quick: () async => null)));
     expect(find.text('test-personel'), findsOneWidget);
     expect(find.text('Başka kullanıcıyla gir'), findsOneWidget);
@@ -277,5 +282,52 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('web-user-note')), findsOneWidget);
     expect(find.byKey(const ValueKey('web-pin')), findsOneWidget);
+  });
+
+  Map<String, dynamic> newPhone(String id, String kind, String label) => {'requestId': id, 'username': 'sahip', 'client': 'yonetici', 'kind': kind,
+    'role': 'Yönetici', 'label': label, 'requestedAt': '2026-12-22T18:05:00Z'};
+
+  testWidgets('a Yönetici phone accepts another Yönetici phone and reads out the code', (t) async {
+    final cloud = FakeCloud();
+    cloud.requests.add(newPhone('r1', 'device', 'PWA · Chrome · Android · Yer: Paris, Fransa'));
+    final link = cloud.link('yonetici');
+    await link.join('test-yonetici', '48263');
+    await start(t, WithApprovals(link: link, child: LangApp(theme: NohutStyle.theme, home: const Scaffold())));
+    expect(find.byKey(const ValueKey('phone-approval-user')), findsOneWidget);
+    expect(find.textContaining('Paris, Fransa'), findsOneWidget);
+    await snap(t, 'app-8-yeni-yonetici-telefonu');
+    await t.tap(find.byKey(const ValueKey('phone-approval-approve')));
+    await t.pumpAndSettle();
+    expect(cloud.decided['r1'], isTrue);
+    expect(find.text('204 913'), findsOneWidget);
+    await snap(t, 'app-9-kod');
+    // The code stays while the list refreshes, until it is closed.
+    await t.pump(const Duration(seconds: 7));
+    expect(find.text('204 913'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('device-code-close')));
+    await t.pumpAndSettle();
+    expect(find.text('204 913'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Talepler: new phone with a code; a new PIN stays on the POS', (t) async {
+    final cloud = FakeCloud();
+    cloud.requests.addAll([newPhone('r1', 'device', 'APK · Samsung SM-A546B · Android 14 · Yer: Türkiye'), newPhone('r2', 'pin_reset', 'Web · Safari · iPhone')]);
+    final link = cloud.link('yonetici');
+    await link.join('test-yonetici', '48263');
+    await start(t, LangApp(theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme, home: RequestsPage(link: link, poll: Duration.zero)));
+    expect(find.byKey(const ValueKey('request-approve-r2')), findsNothing);
+    expect(find.byKey(const ValueKey('request-pos-only-r2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('request-role-r1')), findsNothing);
+    expect(find.text('Türkiye (yaklaşık)'), findsOneWidget);
+    expect(find.text('Web sitesi · Safari · iPhone'), findsOneWidget);
+    await snap(t, 'app-10-talepler');
+    await t.tap(find.byKey(const ValueKey('request-approve-r1')));
+    await t.pumpAndSettle();
+    expect(find.text('204 913'), findsOneWidget);
+    await snap(t, 'app-11-talepler-kod');
+    await t.tap(find.byKey(const ValueKey('device-code-close')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('request-device-r1')), findsNothing);
   });
 }

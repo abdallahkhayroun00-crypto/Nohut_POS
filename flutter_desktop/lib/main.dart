@@ -1,4 +1,4 @@
-import 'dart:io' show File;
+import 'dart:io' show Directory, Platform, File;
 import 'package:path/path.dart' as paths;
 import 'reservation_pilot.dart';
 import 'reservation_checkin.dart' show createStaffReservation, linkSeatedReservation;
@@ -40,7 +40,8 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'receipt_printer.dart';
-import 'receipt_preview.dart';
+import 'receipt_language.dart';
+import 'slip_dialog.dart';
 import 'qr_menu_sync.dart';
 import 'qr_menu_remote.dart';
 import 'qr_publisher_client.dart';
@@ -52,16 +53,30 @@ import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'brand.dart';
+import 'live_orders_panel.dart';
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
 import 'payment_dialog.dart';
 import 'floor_plan.dart';
 import 'lan_server.dart';
+import 'internet_state.dart';
+import 'pos_check.dart';
+import 'printer_management.dart' show enumerateWindowsPrinters;
+import 'receipt_settings.dart' show unclearPrintJobs;
+import 'service_watch.dart';
 import 'pos_logic.dart';
+import 'pos_notices.dart';
 import 'campaign_menu.dart';
 import 'pos_store.dart';
+import 'products_section.dart';
+import 'sold_out_today.dart';
+import 'stock.dart';
+import 'pos_update.dart';
 import 'operations.dart';
 import 'operations_ui.dart';
 import 'backup_container.dart';
@@ -86,8 +101,11 @@ import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'incremental_sync_runtime.dart';
 import 'cloud_device_approval.dart';
-import 'remote_commands.dart' show RemoteCommandWorker;
+import 'remote_commands.dart' show CommandOutcome, RemoteCommandWorker, isReplayableCommand, replayConfirmedCommand;
 import 'supabase_agent_transport.dart';
+import 'ui_zoom.dart';
+import 'windows_autostart.dart';
+import 'windows_toasts.dart';
 import 'windows_vault.dart';
 import 'incremental_sync_status.dart';
 import 'platform_management.dart';
@@ -100,21 +118,27 @@ import 'cloud_pin_check.dart';
 import 'cloud_projection_reporter.dart';
 import 'staff_hub.dart';
 import 'staff_profiles.dart';
+import 'staff_slip.dart';
 import 'staff_stats.dart';
 import 'staff_qr_dialog.dart';
 import 'desktop_authority.dart';
 import 'remote_windows_app.dart';
 import 'remote_windows_supabase.dart';
 import 'remote_windows_dashboard.dart';
+import 'notice.dart';
 
 part 'order_composer.dart';
 
-const dark = Color(0xff123e30);
-const cream = Color(0xfff6f2e7);
-const emerald = Color(0xff3b7550);
+const dark = NohutBrand.green;
+const cream = NohutBrand.cream;
+const emerald = NohutBrand.success;
 
 void main([List<String> arguments = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
+  // Windows starts it in System32; the shortcut starts it in its own folder.
+  if (arguments.contains(WindowsAutostart.argument)) {
+    try { Directory.current = File(Platform.resolvedExecutable).parent; } catch (_) { /* keep */ }
+  }
   if (isRemoteWindowsLaunch(arguments)) {
     final api = nohutTestBuild ? null : configuredRemoteWindowsOwner();
     runApp(RemoteWindowsApp(auth: api, authenticatedBuilder: api == null ? null :
@@ -194,13 +218,13 @@ class NohutFalafelApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: nohutTestBuild ? 'Nohut Falafel · TEST' : 'Nohut Falafel · Yönetici Paneli',
     theme: NohutBrand.theme(),
-    builder: nohutTestBuild ? (context, child) => Column(children: [
-      Material(color: const Color(0xffB3261E), child: SafeArea(bottom: false, child: SizedBox(
+    builder: nohutTestBuild ? (context, child) => UiZoom(child: Column(children: [
+      Material(color: NohutBrand.danger, child: SafeArea(bottom: false, child: SizedBox(
         width: double.infinity, height: 28,
         child: const Center(child: Text(testBuildBanner, key: ValueKey('test-build-banner'),
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)))))),
       Expanded(child: child ?? const SizedBox()),
-    ]) : null,
+    ])) : (context, child) => UiZoom(child: child ?? const SizedBox()),
     home: ManagerDesktop(
       databaseFile: databaseFile,
       startServer: startServer,
@@ -304,7 +328,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   late final OnlineOrderAlarm onlineAlarm;
   late final GoogleBusiness google;
   late final MarketPriceClient marketApi;
-  Timer? _marketPriceTimer;
+  Timer? _marketPriceTimer, _staffSlipTimer;
+  bool _staffSlipBusy = false;
   Timer? _midnightTimer;
   Timer? _serviceTimer, _notificationTimer;
   final Set<String> seenNotices = {};
@@ -356,6 +381,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ('all-orders', Icons.receipt_long_outlined, 'Tüm Siparişler'),
           // Owner 2026-12-22: everything about the staff, out of Ayarlar.
           ('staff', Icons.groups_2_outlined, 'Personel'),
+          // Owner 2026-12-22: best sellers of every channel, weak products, stock.
+          ('products', Icons.inventory_2_outlined, 'Ürünler & Stok'),
         ],
       ],
   ];
@@ -379,6 +406,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final initial = store.read(), migrated = copyJson(initial.data);
     final settings =
         migrated.putIfAbsent('settings', () => <String, dynamic>{}) as Map;
+    final zoom = uiZoomOf(settings);
+    WidgetsBinding.instance.addPostFrameCallback((_) => uiZoom.value = zoom);
     // One-time move away from the old forced "print on payment only"
     // policy: every order prints one Sipariş Fişi again. Afterwards the
     // "Otomatik Masa / Gel-Al Fişi" switch alone decides; the start time
@@ -440,6 +469,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         for (final o in orders) {
           _queueEvent(onlineOrderEvent(o, platform: 'Trendyol Go'));
         }
+        _recordNotifications(); // Windows shows it now, not at the next tick
       },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
@@ -462,7 +492,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     google = GoogleBusiness(
       store.filePath,
       onNewReviews: (count) {
-        if (mounted) _queueEvent(googleReviewEvent(count));
+        if (!mounted) return;
+        final event = googleReviewEvent(count);
+        _queueEvent(event);
+        _windowsToast(title: event.title, body: event.subtitle, open: 'google', tag: 'google-reviews', inside: false);
       },
     );
     if (_runsServices) {
@@ -487,17 +520,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices) {
       // Operational notification history (§23.5): derived from committed
       // state with stable ids, so repeated runs never duplicate.
-      _notificationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-        try {
-          ensureOwnerPayrollDefault(store, localAuth.ownerEmployeeIds());
-          recordOperationalNotifications(store);
-        } catch (e) {
-          debugPrint('Notification history: $e');
-        }
-      });
+      _notificationTimer = Timer.periodic(const Duration(seconds: 5), (_) => _recordNotifications());
     }
     _serviceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (_runsServices) _warnWaiting();
+      if (_runsServices) _warnStock();
+      if (_runsServices && _updater.ready) _autoUpdate();
+      setState(() {});
     });
     seenNotices.addAll(
       asMaps(store.read().data['staffNotices']).map((n) => '${n['id']}'),
@@ -507,9 +537,20 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
       if (!nohutTestBuild) {
+        _updater.start();
+        _watchingTouch = true;
+        GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
+        HardwareKeyboard.instance.addHandler(_typed);
+        _internet.start();
+        _welcomeNewBuild();
+        // The first minute lets hours written on the phones arrive.
+        _staffSlipTimer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_autoStaffSlips()));
         try {
           final runtime = IncrementalSyncRuntime.open(store.filePath,
-            FirstSyncController.agentVaultFile(store.filePath));
+            FirstSyncController.agentVaultFile(store.filePath),
+            replay: (e) => replayConfirmedCommand(store, e).outcome == CommandOutcome.confirmed,
+            replayable: isReplayableCommand,
+            localRevision: () => store.read().revision);
           _incrementalSync = runtime;
           store.addListener(runtime.notifyCommitted);
           runtime.start();
@@ -618,6 +659,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     });
   }
 
+  Future<void> _loadStaffClaims(SupabaseAgentTransport transport) async {
+    try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
+  }
+
   Future<void> _cloudPhoneTick(File vault) async {
     if (_cloudPhoneBusy || !mounted) return;
     _cloudPhoneBusy = true;
@@ -634,6 +679,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         // After the commands: an order just sent from a phone alerts the others.
         try {
           recordOperationalNotifications(store);
+          _windowsNotifications();
           final snap = store.read();
           await _phoneNotices.push(snapshot: (data: snap.data, revision: snap.revision), now: DateTime.now(),
               report: transport.reportNotifications, flush: transport.flushAppPush);
@@ -651,6 +697,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (asked == null || clock.difference(asked) >= const Duration(minutes: 5)) {
           _profilesAt = clock;
           try { setStaffProfiles(await transport.staffProfiles()); } catch (e) { debugPrint('Staff profiles: $e'); }
+          await _loadStaffClaims(transport);
         }
         if (!_linkDialogOpen) {
           final pending = [
@@ -669,9 +716,181 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     }
   }
 
+  late final WindowsAutostart _autostart = WindowsAutostart();
+  late final PosUpdater _updater = PosUpdater(
+    copyData: (build) => copyBeforeUpdate(store.filePath, build, store.backup),
+    busy: () => terminalBusy ? 'Kart ödemesi sürüyor. Bitince yeniden deneyin.'
+        : receiptPrinter.busy ? 'Fiş yazdırılıyor. Bitince yeniden deneyin.'
+        : backups.running ? 'Yedek alınıyor. Bitince yeniden deneyin.'
+        // An open window can hold a half-written order.
+        : mounted && Navigator.of(context).canPop() ? 'Açık bir pencere var.' : null,
+    automatic: () => (store.read().data['settings'] as Map?)?[autoDownloadKey] != false,
+    skipped: () => (store.read().data['settings'] as Map?)?[skippedUpdateKey] as int? ?? 0,
+    onSkip: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[skippedUpdateKey] = build),
+    onFound: (r) {
+      // The card in the corner is its pop-up inside the POS.
+      _updater.show(true);
+      _windowsToast(title: 'Yeni sürüm var', open: 'update', tag: 'update', inside: false,
+        body: (store.read().data['settings'] as Map?)?[autoDownloadKey] != false
+            ? 'Arkada iniyor, çalışmaya devam edebilirsiniz.' : 'Görmek için tıklayın.');
+    },
+  );
+
+  DateTime _lastTouch = DateTime.now();
+  bool _watchingTouch = false, _touchedCard = false;
+  void _touched(PointerEvent e) {
+    _lastTouch = DateTime.now();
+    if (e is! PointerDownEvent) return;
+    if (!_touchedCard) _updater.stopCountdown(close: true);
+    _touchedCard = false;
+  }
+  bool _typed(KeyEvent _) {
+    _lastTouch = DateTime.now();
+    _updater.stopCountdown(close: true);
+    return false;
+  }
+
+  /// Installs a fetched version when nobody is using the POS.
+  void _autoUpdate() {
+    if (!mayUpdateNow(updater: _updater, settings: store.read().data['settings'] as Map?, now: DateTime.now(),
+        lastTouch: _lastTouch,
+        // The menu page can hold a draft.
+        screenFree: ModalRoute.of(context)?.isCurrent != false && page != 'qr-menu')) {
+      return;
+    }
+    _updater.startCountdown((build) => _edit((s) =>
+        (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[autoUpdateTriedKey] = build));
+  }
+
+  /// After an update: what is new, once.
+  void _welcomeNewBuild() {
+    if (posBuild == 0) return;
+    final seen = (store.read().data['settings'] as Map?)?[seenBuildKey];
+    if (seen == posBuild) return;
+    _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[seenBuildKey] = posBuild);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(showPosNotes(context, updated: true)); });
+  }
+
+  final _watch = ServiceWatch();
+  final _internet = InternetState();
+
+  /// Late orders ring once each; a table that is open too long only shows.
+  void _warnWaiting() {
+    final data = store.read().data, items = _watch.fresh(store.read().data, DateTime.now());
+    if (items.isEmpty) return;
+    final late = items.where((i) => !i.table);
+    if (late.isNotEmpty && data['settings']?['soundAlerts'] != false) {
+      unawaited(onlineSound.play('Geciken', 2).catchError((Object _) {}));
+    }
+    for (final i in items) {
+      _windowsToast(title: i.table ? '${i.title} uzun süredir açık' : '${i.title} gecikti',
+        body: '${durationLabel(i.minutes)}${i.table ? ' açık' : ' bekliyor'}',
+        open: i.online ? 'order.platform' : 'order.table', tag: i.key.hashCode.toUnsigned(32).toRadixString(16), urgent: !i.table);
+    }
+  }
+
+  void _openWatched(WatchItem i) {
+    if (i.online) { _switch('online'); return; }
+    _showOrder(i.order['id'] as int);
+  }
+
+  void _checkAll() {
+    Map cfg() => store.read().data['settings'] as Map? ?? const {};
+    unawaited(showPosCheck(context, [
+      PosCheck('printer', 'Fiş yazıcısı', Icons.print_outlined, open: () => _openSettings('Yazıcı'), () async {
+        final name = '${cfg()['printerName'] ?? ''}'.trim();
+        final unclear = unclearPrintJobs(store.read().data).length;
+        final found = await enumerateWindowsPrinters();
+        if (name.isEmpty) return (ok: false, text: 'Yazıcı seçilmedi. Ayarlar’dan seçin.');
+        final p = found.where((p) => p.name == name).firstOrNull;
+        if (p == null) return (ok: false, text: '$name bulunamadı. Kabloyu ve açık olduğunu kontrol edin.');
+        if (p.offline) return (ok: false, text: '$name çevrimdışı. Açık olduğunu ve kabloyu kontrol edin.');
+        await windowsPrint('NOHUT FALAFEL · TEST FİŞİ\nTürkçe: ğ ı İ ş ç ö ü\nBu bir sipariş değildir.', name, settings: cfg());
+        return unclear > 0 ? (ok: false, text: 'Test fişi gönderildi, ama $unclear eski fişin çıkıp çıkmadığı belli değil')
+            : (ok: true, text: '$name · test fişi gönderildi, kağıda bakın');
+      }),
+      PosCheck('sound', 'Ses', Icons.volume_up_outlined, open: () => _openSettings('Bildirimler'), () async {
+        if (cfg()['onlineOrderSound'] == false || cfg()['soundAlerts'] == false) {
+          return (ok: false, text: 'Sipariş sesi Ayarlar’da kapalı');
+        }
+        await onlineSound.play('Trendyol Go', 0);
+        return (ok: true, text: 'Sipariş sesi çalındı. Duymadıysanız Windows’un ses düzeyine bakın.');
+      }),
+      PosCheck('internet', 'İnternet', Icons.language, () async => await _internet.check()
+          ? (ok: true, text: 'Bağlantı var') : (ok: false, text: 'İnternet yok. Modemi ve kabloyu kontrol edin.')),
+      PosCheck('trendyol', 'Trendyol Go', Icons.delivery_dining_outlined, open: () => _openSettings('Entegrasyonlar'), () async {
+        if (!tgo.localTransportAllowed || tgo.credentials?.valid != true) return (ok: null, text: tgo.status);
+        await tgo.sync();
+        for (var i = 0; tgo.syncing && i < 60; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        return tgo.error.isEmpty ? (ok: true, text: 'Siparişler okunuyor') : (ok: false, text: tgo.error);
+      }),
+      PosCheck('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, open: () => _openSettings('Bulut'), () async {
+        await _incrementalSync?.tick();
+        return _cloudStatus;
+      }),
+      PosCheck('backup', 'Yedek', Icons.backup_outlined, open: () => _openSettings('Yedekleme'),
+        () async => backupStatus(cfg(), DateTime.now())),
+      PosCheck('phones', 'Restoran içi bağlantı', Icons.wifi_tethering, () async => lan.running
+          ? (ok: true, text: 'Telefonlar aynı Wi-Fi’dan bağlanabilir') : (ok: false, text: 'Kapalı. Programı kapatıp açın.')),
+    ]));
+  }
+
+  /// Notifications of Windows itself; a click opens the page of the event.
+  late final PosNotices _notices = PosNotices(free: () =>
+      mounted && !Navigator.of(context).canPop() && ModalRoute.of(context)?.isCurrent != false);
+  late final WindowsToasts _toasts = WindowsToasts(onOpen: _openNotice, onNotice: _notices.add);
+
+  void _openNotice(String category) {
+    if (!mounted || Navigator.of(context).canPop()) return; // An open window stays.
+    if (category == 'google') { _switch('google'); return; }
+    if (category == 'stock') { _openStock(); return; }
+    if (category == 'update') { _updater.show(true); return; }
+    if (notificationCategories.containsKey(category)) _openNotification(category);
+  }
+
+  void _recordNotifications() {
+    try {
+      ensureOwnerPayrollDefault(store, localAuth.ownerEmployeeIds());
+      recordOperationalNotifications(store);
+    } catch (e) {
+      debugPrint('Notification history: $e');
+    }
+    _windowsNotifications();
+  }
+
+  void _windowsNotifications() {
+    if (nohutTestBuild) return;
+    unawaited(_toasts.sync(store.read().data));
+    final r = _incrementalSync;
+    if (r == null) return;
+    ({String title, String text})? problem;
+    try {
+      final s = r.status;
+      problem = syncProblem(active: r.active, stopped: s.stopped, pending: s.pending,
+        lastError: s.lastError, lastSuccessAt: s.lastSuccessAt);
+    } catch (_) { return; }
+    // Once per problem, again only after it was solved.
+    if (problem != null && problem.title != _toastedProblem) {
+      _windowsToast(title: problem.title, body: problem.text, open: 'sync', tag: 'sync', urgent: true, silent: false);
+    }
+    _toastedProblem = problem?.title;
+  }
+  String? _toastedProblem;
+
+  void _windowsToast({required String title, String body = '', String open = '', String tag = '',
+      bool urgent = false, bool silent = true, bool inside = true}) {
+    if (inside) _notices.add(PosNotice(id: tag.isEmpty ? title : tag, title: title, body: body, open: open, urgent: urgent));
+    if (nohutTestBuild || !windowsToastsOn(store.read().data)) return;
+    unawaited(_toasts.show(title: title, body: body, open: open, tag: tag, urgent: urgent, silent: silent));
+  }
+
   Future<void> _askDeviceLink(DeviceLinkRequest request, SupabaseAgentTransport transport) async {
     _linkDialogOpen = true;
     _linkSeen.add(request.id);
+    _windowsToast(title: 'Yeni cihaz onay bekliyor', body: deviceRequestDetails(request),
+      open: 'device', tag: 'device-${request.id}', urgent: true, inside: false);
     try {
       if (store.read().data['settings']?['soundAlerts'] != false) queueStaffPhoneOrderSoundTwice();
       final employees = {
@@ -888,6 +1107,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   void dispose() {
     _midnightTimer?.cancel();
     _marketPriceTimer?.cancel();
+    _staffSlipTimer?.cancel();
+    if (_watchingTouch) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
+      HardwareKeyboard.instance.removeHandler(_typed);
+    }
+    _updater.dispose();
+    _notices.dispose();
+    _internet.dispose();
     _serviceTimer?.cancel();
     _notificationTimer?.cancel();
     _projectionTimer?.cancel();
@@ -919,15 +1146,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (active.isEmpty) return const SizedBox.shrink();
     final severity = onlineAlarm.maxSeverity;
     final bg = severity >= 2
-        ? const Color(0xffFFE2E1)
+        ? NohutBrand.dangerSoft
         : severity == 1
-            ? const Color(0xffFFF0D6)
-            : const Color(0xffEDF5E9);
+            ? NohutBrand.warningSoft
+            : NohutBrand.fill;
     final ink = severity >= 2
-        ? const Color(0xff9B2226)
+        ? NohutBrand.danger
         : severity == 1
-            ? const Color(0xff8A5000)
-            : const Color(0xff184C3A);
+            ? NohutBrand.warning
+            : NohutBrand.green;
     final first = active.first;
     final elapsed = first.elapsedSeconds(DateTime.now());
     final sourceNames = active.map((o) => o.platform).toSet().join(' · ');
@@ -956,7 +1183,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           if (tgo.error.isNotEmpty)
             const Text(
               'Bağlantı hatası: Son doğrulanmış durum korunuyor. Partner panelini kontrol edin.',
-              style: TextStyle(color: Color(0xff9B2226), fontSize: 11),
+              style: TextStyle(color: NohutBrand.danger, fontSize: 11),
             ),
           if (!onlineAlarm.audioEnabled)
             Text('Ses kapalı · Ayarlar > Bildirimler',
@@ -1034,13 +1261,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (open) _openEvent(event);
   }
 
-  void _notify(String message, {bool error = false}) {
+  void _notify(String message, {bool error = false, NoticeTone? tone, List<String> details = const []}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: error ? const Color(0xffa63831) : dark,
-        content: Text(message),
-      ),
+      noticeBar(message, tone: error ? NoticeTone.danger : tone, details: details),
     );
   }
 
@@ -1081,6 +1305,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       }
       if (next == 'reports') next = 'finance';
       if (page == 'staff' && next != 'staff') _staffTab = 'Ekip';
+      _productsTab = 'En Çok Satan';
       _financeTab = 'Özet';
       _settingsTab = 'Genel';
       page = next;
@@ -1234,6 +1459,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final request = await showDialog<OrderRequest>(
       context: context,
       builder: (ctx) => _OrderComposer(
+        soldOut: soldOutToday(store.read().data),
+        onSoldOut: !_authoritative ? null : (context) async {
+          final data = store.read().data;
+          await showSoldOutToday(context, products: orderingProducts({...data, 'qrCampaigns': const []}),
+            selected: soldOutToday(data), change: (id, out) => _edit((s) => setSoldOutToday(s, id, out)));
+          return soldOutToday(store.read().data);
+        },
         products: menu,
         customers: savedCustomers(store.read().data),
         employees: asMaps(store.read().data['employees'])
@@ -1314,7 +1546,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       width: 61, height: 61,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        border: Border.all(color: const Color(0xffDEE7DC)),
+        border: Border.all(color: NohutBrand.line),
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
       ),
@@ -1350,14 +1582,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Row(children: [
-          const Icon(Icons.notifications_active_rounded,
-            color: Color(0xffB45E32)),
-          const SizedBox(width: 9),
-          Expanded(child: Text(
-            alerts.length == 1 ? 'Market Fiyat Uyarısı' :
-                'Market Fiyat Uyarıları (' + alerts.length.toString() + ')')),
-        ]),
+        title: NoticeTitle(alerts.length == 1 ? 'Market Fiyat Uyarısı'
+            : 'Market Fiyat Uyarıları (${alerts.length})', kicker: 'FİYAT DEĞİŞTİ',
+          tone: NoticeTone.warning, icon: Icons.trending_up),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: Column(mainAxisSize: MainAxisSize.min,
@@ -1371,7 +1598,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
-                    color: const Color(0xffF4F7F3),
+                    color: NohutBrand.fill,
                     borderRadius: BorderRadius.circular(12)),
                   child: Row(children: [
                     _marketAlertProductImage(alert),
@@ -1389,8 +1616,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           (alert['depotName'] ?? alert['market'] ?? '').toString(),
                           style: TextStyle(fontSize: 11,
                             color: alert['direction'] == 'down'
-                              ? const Color(0xff277A4E)
-                              : const Color(0xffB3453A),
+                              ? NohutBrand.success
+                              : NohutBrand.danger,
                             fontWeight: FontWeight.w800)),
                         Text(
                           ((alert['oldPriceCents'] as num) / 100)
@@ -1451,22 +1678,32 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _showNextStaffPopup();
     });
+    // An idle screen draws nothing by itself; without this the pop-up would
+    // wait for the next touch.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// A payment, order or other dialog is open: try again shortly.
+  void _retryPopup() {
+    if (_eventRetry) return;
+    _eventRetry = true;
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      _eventRetry = false;
+      if (mounted) _scheduleStaffPopup();
+    });
   }
 
   void _showNextStaffPopup() {
-    if (!mounted || _staffPopupOpen || _marketPopupOpen || orderModalOpen) return;
+    if (!mounted || _staffPopupOpen) return;
+    if (_marketPopupOpen || orderModalOpen) {
+      if (_eventPopupQueue.isNotEmpty) _retryPopup();
+      return;
+    }
     if (_staffPopupQueue.isEmpty) {
       if (_eventPopupQueue.isEmpty) return;
       final route = ModalRoute.of(context);
       if (Navigator.of(context).canPop() || (route != null && !route.isCurrent)) {
-        // A payment, order or other dialog is open: try again shortly.
-        if (!_eventRetry) {
-          _eventRetry = true;
-          Future<void>.delayed(const Duration(seconds: 3), () {
-            _eventRetry = false;
-            _scheduleStaffPopup();
-          });
-        }
+        _retryPopup();
         return;
       }
       final event = _eventPopupQueue.removeFirst();
@@ -1875,13 +2112,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         orderDueCents(order);
     final paymentSnapshot = jsonEncode(order);
     if (due <= 0) {
-      _notify('Bu hesapta kalan ödeme bulunmuyor.');
+      _notify('Bu hesapta kalan ödeme bulunmuyor.', tone: NoticeTone.info);
       return;
     }
+    final paidDay = ValueNotifier<String?>(null);
     final result = await showDialog<(int, String, int?, int?)>(
       context: context,
       builder: (ctx) => PaymentEntryDialog(
         dueCents: due,
+        paidDay: paidDay, firstDay: earliestPaymentDay(order),
         fixedAmount: productShares != null,
         orderNumber: displayOrderNumber(order),
         guestName: guestName ?? '',
@@ -1893,12 +2132,24 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final confirmed = await confirmAction(
       context,
       'Ödemeyi Onayla',
-      'Sipariş #${displayOrderNumber(order)} · ${guestName ?? ''}\nTutar: ${formatTry(amountCents)}\nYöntem: $methodName\n'
-          '${methodName == 'Karışık'
-              ? 'Nakit: ${formatTry(receivedCents!)} · Kart: ${formatTry(amountCents - receivedCents)}. Terminalde kart tahsilatını doğrulayın.'
-              : receivedCents == null
-              ? 'Banka terminalinde başarılı tahsilatı doğrulayın. Bu kayıt banka işlemi başlatmaz.'
-              : 'Alınan: ${formatTry(receivedCents)} · Para üstü: ${formatTry(receivedCents - amountCents)}'}',
+      [
+        'Sipariş: #${displayOrderNumber(order)}${order['table'] == null ? '' : ' · Masa ${order['table']}'}',
+        if ((guestName ?? '').isNotEmpty) 'Kişi: $guestName',
+        'Tutar: ${formatTry(amountCents)}',
+        'Yöntem: $methodName',
+        if (paidDay.value != null) 'Ödeme günü: ${_dayTr(paidDay.value!)}',
+        if (methodName == 'Karışık') ...[
+          'Nakit: ${formatTry(receivedCents!)}',
+          'Kart: ${formatTry(amountCents - receivedCents)}',
+          'Terminalde kart tahsilatını doğrulayın.',
+        ] else if (receivedCents == null)
+          'Banka terminalinde başarılı tahsilatı doğrulayın. Bu kayıt banka işlemi başlatmaz.'
+        else ...[
+          'Alınan: ${formatTry(receivedCents)}',
+          'Para üstü: ${formatTry(receivedCents - amountCents)}',
+        ],
+      ].join('\n'),
+      items: guestId == null && productShares == null ? orderItemLines(order) : const [],
       confirm: methodName == 'Karışık'
           ? 'Nakit ve Kart Onaylandı · Kaydet'
           : methodName == 'Kart'
@@ -1916,6 +2167,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (jsonEncode(target) != paymentSnapshot) {
         throw const FormatException('Hesap değişti. Ödemeyi tekrar açın.');
       }
+      final before = (target['payments'] as List).length;
       if (productShares != null) {
         receipt = recordProductPayment(
           target,
@@ -1943,6 +2195,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           receivedCents: receivedCents,
           guestId: guestId,
         );
+      if (paidDay.value != null) backdatePayments(target, before, paidDay.value!);
       finishPickupIfSettled(target);
       if (guestId != null) {
         final payments = target['payments'] as List;
@@ -1952,11 +2205,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       }
     });
     if (ok) {
-      _notify('Ödeme kaydedildi · ${formatTry(amountCents)}');
+      final saved = mutableOrder(store.read().data, order['id'] as int);
+      _notify('Ödeme kaydedildi · ${formatTry(amountCents)}', details: [
+        'Sipariş #${displayOrderNumber(order)}${order['table'] == null ? '' : ' · Masa ${order['table']}'} · $methodName',
+        if (saved != null) orderDueCents(saved) > 0
+          ? 'Kalan ${formatTry(orderDueCents(saved))}' : 'Hesap tamamen ödendi',
+      ]);
       if (!mounted) return;
       await _offerReceipt(order['id'] as int, receipt: receipt);
     }
   }
+
+  static String _dayTr(String day) => '${day.substring(8)}.${day.substring(5, 7)}.${day.substring(0, 4)}';
 
   Future<void> _payOpenAccount(List<Json> selectedOrders) async {
     final ids = selectedOrders.map((o) => o['id'] as int).toList();
@@ -1985,10 +2245,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       originals[id] = jsonEncode(order);
       total += orderDueCents(order);
     }
+    final paidDay = ValueNotifier<String?>(null);
+    // The newest order decides: no order may be paid before it existed.
+    final firstDay = selectedOrders.map(earliestPaymentDay).reduce((a, b) => a.compareTo(b) > 0 ? a : b);
     final result = await showDialog<(int, String, int?, int?)>(
       context: context,
       builder: (ctx) => PaymentEntryDialog(
         dueCents: total,
+        paidDay: paidDay, firstDay: firstDay,
         fixedAmount: true,
         orderNumber: 'TOPLU GEL-AL',
         guestName: ids.length.toString() + ' sipariş',
@@ -2011,12 +2275,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       'Toplu Ödemeyi Onayla',
       ids.length.toString() + ' Gel-Al siparişi\nToplam: ' +
       formatTry(amount) + '\nYöntem: ' + method +
+      (paidDay.value == null ? '' : '\nÖdeme günü: ' + _dayTr(paidDay.value!)) +
       (method == 'Karışık'
         ? '\nNakit: ' + formatTry(cash!) +
-          ' · Kart: ' + formatTry(amount - cash)
+          '\nKart: ' + formatTry(amount - cash)
         : '') +
       '\nKart tahsilatını banka terminalinde ayrıca doğrulayın. '
       'Bu işlem kart terminaline ödeme göndermez.',
+      items: [for (final o in selectedOrders)
+        '#${displayOrderNumber(o)} · ${formatTry(orderDueCents(o))}'],
       confirm: method == 'Nakit'
           ? 'Nakdi Aldım · Kaydet'
           : 'Terminalde Onaylandı · Kaydet',
@@ -2041,6 +2308,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         cashCents: cash,
         receivedCents: received,
         transactionId: operationId,
+        paidDay: paidDay.value,
       );
     });
     if (!ok || !mounted) return;
@@ -2053,42 +2321,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Future<void> _printBillBeforePayment(Json order) async {
     if (isPlatform(order) ||
         !['Masa', 'Gel-Al'].contains(order['source'])) return;
-    final settings = store.read().data['settings'] as Map?;
-    final selectedPrinter =
-        (settings?['printerName'] ?? '').toString().trim();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Ödeme Öncesi Hesap Fişi · #'+
-          displayOrderNumber(order).toString()),
-        content: SizedBox(
-          width: 330,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bu belge sadece hesap özetidir. '
-                'Ödeme almaz, siparişi kapatmaz, mali fiş yerine geçmez.',
-                style: TextStyle(color: NohutBrand.muted, fontSize: 12)),
-              const SizedBox(height: 11),
-              ReceiptPreview(order: order, settings: settings),
-            ]),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton.icon(
-            onPressed: selectedPrinter.isEmpty ? null :
-                () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.print_outlined, size: 18),
-            label: const Text('Ön Fiş Yazdır')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final state = store.read().data, settings = state['settings'] as Map?;
+    final slip = await askSlip(context, title: 'Ödeme Öncesi Hesap Fişi · #${displayOrderNumber(order)}',
+      note: 'Bu belge sadece hesap özetidir. Ödeme almaz, siparişi kapatmaz, mali fiş yerine geçmez.',
+      text: billText(order), state: state, confirm: 'Ön Fiş Yazdır');
+    if (slip == null || !mounted) return;
     try {
-      await windowsPrint(billText(order), selectedPrinter, settings: settings);
+      await windowsPrint(slip, '${settings?['printerName'] ?? ''}'.trim(), settings: settings);
       _notify('Hesap özeti yazıcıya gönderildi. Ödeme kaydedilmedi.');
     } catch (e) {
       _notify('Ön fiş yazdırılamadı: $e', error: true);
@@ -2098,40 +2337,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   /// Açık Hesaplar › Tümünün Fişini Yazdır: one NON-fiscal slip with every
   /// unpaid order of the customer (different days included). Prints only.
   Future<void> _printAccountStatement(PickupAccount account) async {
-    final settings = store.read().data['settings'] as Map?;
-    final selectedPrinter = (settings?['printerName'] ?? '').toString().trim();
-    final text = accountStatementText(account);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Toplu Hesap Fişi · ' + account.name),
-        content: SizedBox(
-          width: 330,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(account.orders.length.toString() + ' ödenmemiş sipariş tek fişte. '
-                'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
-                style: const TextStyle(color: NohutBrand.muted, fontSize: 12)),
-              const SizedBox(height: 11),
-              ReceiptPreview(text: text, settings: settings),
-            ]),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç')),
-          FilledButton.icon(
-            key: const ValueKey('account-print-confirm'),
-            onPressed: selectedPrinter.isEmpty ? null : () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.print_outlined, size: 18),
-            label: Text(selectedPrinter.isEmpty ? 'Yazıcı seçilmedi' : 'Yazdır')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final state = store.read().data, settings = state['settings'] as Map?;
+    final slip = await askSlip(context, title: 'Toplu Hesap Fişi · ${account.name}',
+      note: '${account.orders.length} ödenmemiş sipariş tek fişte. '
+        'Ödeme almaz, siparişleri kapatmaz, mali fiş yerine geçmez.',
+      text: accountStatementText(account), state: state, confirmKey: const ValueKey('account-print-confirm'));
+    if (slip == null || !mounted) return;
     try {
-      await windowsPrint(text, selectedPrinter, settings: settings);
+      await windowsPrint(slip, '${settings?['printerName'] ?? ''}'.trim(), settings: settings);
       _notify('Toplu hesap fişi yazıcıya gönderildi. Ödeme kaydedilmedi.');
     } catch (e) {
       _notify('Toplu hesap fişi yazdırılamadı: $e', error: true);
@@ -2140,19 +2353,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
   Future<void> _offerReceipt(int orderId, {String? receipt}) async {
     if (!mounted) return;
-    final print = await confirmAction(
-      context,
-      'Fiş yazdırılsın mı?',
-      'Bu ödeme için hesap özeti yazdırabilirsiniz. Mali fiş ödeme cihazından alınır.',
-      confirm: 'Evet · Yazdır',
-    );
-    if (print)
+    final language = await askPaymentSlip(context);
+    if (language != null)
       _edit(
         (data) => queuePaymentReceipt(
           data,
           mutableOrder(data, orderId)!,
           requestId: 'pc_${DateTime.now().microsecondsSinceEpoch}',
           receipt: receipt,
+          language: language == ReceiptLanguage.tr ? null : language.name,
         ),
       );
   }
@@ -2192,6 +2401,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       final condensed = width < 1050;
       return Scaffold(
         drawer: condensed ? Drawer(child: _sidebar(false)) : null,
+        floatingActionButton: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          PosNoticeStack(notices: _notices, onOpen: _openNotice),
+          PosUpdateCard(updater: _updater, onTouch: () => _touchedCard = true),
+        ]),
         body: Row(
           children: [
             if (!condensed) SizedBox(width: 248, child: _sidebar(false)),
@@ -2201,7 +2414,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(colors: [Colors.white, Color(0xffF4F8F2)]),
-                      border: Border(bottom: BorderSide(color: Color(0xffD5E2D9))),
+                      border: Border(bottom: BorderSide(color: NohutBrand.line)),
                       boxShadow: [BoxShadow(color: Color(0x08123B2D), blurRadius: 12)],
                     ),
                     // Grows with the Windows text size.
@@ -2225,7 +2438,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                               const Text(
                                 'NOHUT FALAFEL / YÖNETİCİ',
                                 style: TextStyle(
-                                  color: Color(0xff526251),
+                                  color: NohutBrand.muted,
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 1.3,
@@ -2246,6 +2459,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             ],
                           ),
                         ),
+                        PosUpdateChip(updater: _updater),
+                        InternetChip(internet: _internet, runtime: _incrementalSync,
+                          onDetails: () => _openSettings('Bulut')),
+                        IconButton(
+                          key: const ValueKey('pos-news'),
+                          tooltip: 'Yenilikler: programa ne eklendi',
+                          onPressed: () => unawaited(showPosNotes(context)),
+                          icon: const Icon(Icons.auto_awesome_outlined, color: NohutBrand.green),
+                        ),
                         IconButton(
                           tooltip: 'Hızlı geçiş',
                           onPressed: _findSection,
@@ -2258,7 +2480,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         const SizedBox(width: 8),
                         Icon(
                           lan.running ? Icons.wifi_tethering : Icons.wifi_off,
-                          color: lan.running ? emerald : Colors.orange,
+                          color: lan.running ? emerald : NohutBrand.warning,
                         ),
                         const SizedBox(width: 8),
                         Text(
@@ -2266,7 +2488,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: lan.running ? emerald : Colors.orange,
+                            color: lan.running ? emerald : NohutBrand.warning,
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -2281,9 +2503,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     ),
                   ),
                   if (onlineAlarm.hasPending) _onlineAlarmBanner(),
+                  if (_low.isNotEmpty && !_lowHidden && page != 'products') Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                    child: NohutNote([for (final i in _low.take(6)) '${i.name}: ${stockAmount(i.left, i.unit)}'].join(' · '),
+                      key: const ValueKey('low-stock-note'), title: _low.length == 1 ? 'Malzeme azaldı' : '${_low.length} malzeme azaldı',
+                      tone: NoticeTone.warning, actions: [
+                        TextButton(onPressed: () => setState(() => _lowHidden = true), child: const Text('Gizle')),
+                        FilledButton(onPressed: _openStock, child: const Text('Stoku Aç')),
+                      ])),
+                  ServiceWatchBanner(items: _watch.visible(data, DateTime.now()),
+                    onOpen: _openWatched,
+                    onHide: (i) => setState(() => _watch.hide(i)),
+                    onDelivered: (i) {
+                      if (_edit((s) => markPickupDelivered(mutableOrder(s, i.order['id'] as int)!))) {
+                        _notify('${i.title}: Teslim Edildi');
+                      }
+                    }),
                   if (latestNotice != null)
                     MaterialBanner(
-                      backgroundColor: const Color(0xffE7F3EB),
+                      backgroundColor: NohutBrand.successSoft,
                       contentTextStyle: const TextStyle(color: NohutBrand.green, fontWeight: FontWeight.w700),
                       content: Text(
                         '${latestNotice!['staff']} · ${latestNotice!['action']} · ${latestNotice!['table'] == null ? 'Gel-Al' : 'Masa ${latestNotice!['table']}'}',
@@ -2353,7 +2591,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   for (final item in matches) ListTile(
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     selected: page == item.$1,
-                    selectedTileColor: const Color(0xffEAF2EC),
+                    selectedTileColor: NohutBrand.fill,
                     leading: Icon(item.$2), title: Text(item.$3),
                     trailing: Icon(page == item.$1 ? Icons.check : Icons.arrow_forward_ios, size: 16),
                     onTap: () => Navigator.pop(ctx, item.$1),
@@ -2419,12 +2657,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           ),
         ),
         Expanded(
-          child: ListView(
+          child: LayoutBuilder(builder: (context, box) {
+            // Every section stays in sight, also on a low screen.
+            final each = (box.maxHeight / sections.length).clamp(37.0, 52.0), gap = each < 46 ? 1.0 : 4.0;
+            return ListView(
             padding: const EdgeInsets.symmetric(horizontal: 9),
             children: [
               for (final item in sections)
                 Padding(
-                  padding: EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height < 800 ? 1 : 4),
+                  padding: EdgeInsets.only(bottom: gap),
                   child: Tooltip(
                     message: item.$3,
                     child: ListTile(
@@ -2433,7 +2674,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         horizontal: condensed ? 15 : 12,
                       ),
                       dense: true,
-                      minTileHeight: MediaQuery.sizeOf(context).height < 800 ? 44 : 48,
+                      minTileHeight: each - gap,
                       minVerticalPadding: 4,
                       hoverColor: const Color(0x223EB879),
                       minLeadingWidth: 24,
@@ -2451,6 +2692,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           ? null
                           : Text(
                               item.$3,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: page == item.$1
@@ -2460,7 +2703,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                               ),
                             ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       tileColor: page == item.$1
                           ? const Color(0xff225E46)
@@ -2475,7 +2718,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   ),
                 ),
             ],
-          ),
+          ); }),
         ),
         if (!condensed && MediaQuery.sizeOf(context).height >= 800)
           const Padding(
@@ -2499,37 +2742,23 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'plan',
-                      icon: Icon(Icons.grid_view_outlined, size: 18),
-                      label: Text('Masa Planı')),
-                    ButtonSegment(value: 'list',
-                      icon: Icon(Icons.list_alt_outlined, size: 18),
-                      label: Text('Liste')),
-                    ButtonSegment(value: 'pickup',
-                      icon: Icon(Icons.shopping_bag_outlined, size: 18),
-                      label: Text('Gel-Al')),
-                    ButtonSegment(value: 'unpaid',
-                      icon: Icon(Icons.payments_outlined, size: 18),
-                      label: Text('Ödeme Bekleyen')),
-                  ],
-                  selected: {localView},
-                  onSelectionChanged: (value) => setState(() {
-                    localView = value.single;
-                    orderFilter = 'Tümü';
-                  }),
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
+            NohutBar(
+              leading: LedgerTabs(
+                keyPrefix: 'tables-tab-',
+                tabs: const ['Masa Planı', 'Liste', 'Gel-Al', 'Ödeme Bekleyen'],
+                icons: const {
+                  'Masa Planı': Icons.grid_view_outlined, 'Liste': Icons.list_alt_outlined,
+                  'Gel-Al': Icons.shopping_bag_outlined, 'Ödeme Bekleyen': Icons.payments_outlined,
+                },
+                selected: const {'plan': 'Masa Planı', 'list': 'Liste', 'pickup': 'Gel-Al',
+                  'unpaid': 'Ödeme Bekleyen'}[localView]!,
+                onSelect: (name) => setState(() {
+                  localView = const {'Masa Planı': 'plan', 'Liste': 'list', 'Gel-Al': 'pickup',
+                    'Ödeme Bekleyen': 'unpaid'}[name]!;
+                  orderFilter = 'Tümü';
+                }),
+              ),
+              actions: [
                     if (!nohutTestBuild && _authoritative)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.event_seat_outlined),
@@ -2571,21 +2800,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         icon: const Icon(Icons.open_with),
                         label: const Text('Yerleşimi Düzenle'),
                       ),
-                    if (localView == 'plan')
-                      FilledButton.icon(
-                        onPressed: () => _composer(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Masa Siparişi'),
-                      )
-                    else
-                      FilledButton.icon(
-                        onPressed: () => _composer(pickup: localView == 'pickup'),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Sipariş Al'),
-                      ),
-                  ],
-                ),
               ],
+              primary: FilledButton.icon(
+                onPressed: () => localView == 'plan' ? _composer() : _composer(pickup: localView == 'pickup'),
+                icon: const Icon(Icons.add),
+                label: Text(localView == 'plan' ? 'Masa Siparişi' : 'Sipariş Al'),
+              ),
             ),
             const SizedBox(height: 16),
             if (localView == 'plan')
@@ -2618,6 +2838,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onPayOrder: (order) => unawaited(_pay(order)),
           onPayAccount: (orders) => unawaited(_payOpenAccount(orders)),
           onPrintAccount: (account) => unawaited(_printAccountStatement(account)),
+          onRename: !_authoritative ? null : (key, name, phone) {
+            if (_edit((state) => renamePickupAccount(state, key, name: name, phone: phone))) {
+              _notify('Müşteri adı güncellendi · $name');
+            }
+          },
           onCorrectDate: !_authoritative ? null : (id, before, date, reason) {
             if (_edit((state) => correctPickupAccountDate(state,
                 orderId: id, expectedDate: before, date: date, reason: reason))) {
@@ -2648,6 +2873,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         return MarketPriceTracking(state: db, edit: _edit, store: store, api: marketApi);
       case 'staff':
         return _staff(db);
+      case 'products':
+        return ProductsSection(key: ValueKey('products-$_productsTab'), initialTab: _productsTab, state: db, edit: _edit);
       case 'settings':
         return _settings(db);
       default:
@@ -2678,7 +2905,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     description,
                     style: const TextStyle(
                       fontSize: 12,
-                      color: Color(0xff526251),
+                      color: NohutBrand.muted,
                     ),
                   ),
                 ],
@@ -2722,15 +2949,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Widget _dashboard(Json db) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _sectionTitle(
-        'Bugün',
-        turkishLongDate(businessDay),
-        action: FilledButton.icon(
+      NohutBar(kicker: turkishLongDate(businessDay), title: 'Bugün',
+        primary: FilledButton.icon(
           onPressed: () => _composer(),
           icon: const Icon(Icons.add),
           label: const Text('Sipariş Al'),
         ),
       ),
+      const SizedBox(height: 14),
       SyncAlert(runtime: _incrementalSync, startupFailed: _incrementalStartupFailed,
         onDetails: () => _openSettings('Bulut')),
       // Owner 2026-12-22: the three platforms and the staff QR on top.
@@ -2740,6 +2966,17 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           icon: Icons.qr_code_2, color: NohutBrand.green,
           title: 'Personel QR', subtitle: 'Restoran sitesi · PIN',
           onPressed: _staffQr)),
+      const SizedBox(height: 12),
+      // Owner 2026-12-23: the orders that are open now, above the figures.
+      LiveOrdersPanel(
+        orders: currentOrders(db, businessDay), now: DateTime.now(),
+        onOpen: (o) => _showOrder(o['id'] as int),
+        onAdd: (o) => unawaited(_composer(table: o['table'] as int?, addToOrder: o['id'] as int)),
+        onPay: (o) => unawaited(_pay(o)),
+        onClose: _closeTable,
+        onOnline: () => _switch('online'),
+        onAll: () => _switch('tables'),
+      ),
       const SizedBox(height: 12),
       OverviewPanel(
         read: () => store.read().data,
@@ -2798,6 +3035,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
+  Widget _qtyButton(String key, IconData icon, String tip, VoidCallback onTap) =>
+      IconButton.outlined(
+        key: ValueKey(key), tooltip: tip, onPressed: onTap, iconSize: 21,
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44),
+          minimumSize: const Size(44, 44), padding: EdgeInsets.zero,
+          foregroundColor: NohutBrand.green,
+          side: const BorderSide(color: NohutBrand.line)),
+        icon: Icon(icon));
+
+  /// − / + on a product of the open bill. It counts from the saved amount, so
+  /// quick taps add up; note, price and removed items stay as they are.
+  Future<void> _stepLine(int id, String key, int by) async {
+    CheckLine? current(Json? order) => order == null ? null
+        : checkLines(order).where((l) => l.key == key).firstOrNull;
+    final shown = current(mutableOrder(store.read().data, id));
+    if (shown == null) return;
+    if ((shown.line['qty'] as int) + by <= 0) {
+      if (!await askNotice(context, 'Ürün silinsin mi?',
+          '${shown.line['name']} bu hesaptan çıkarılır.',
+          confirm: 'Sil', tone: NoticeTone.danger, kicker: 'ÜRÜNÜ SİL',
+          confirmKey: const ValueKey('line-delete-confirm')) || !mounted) return;
+    }
+    _edit((s) {
+      final order = mutableOrder(s, id), line = current(order)?.line;
+      if (order == null || line == null) {
+        throw const FormatException('Ürün artık bu hesapta yok.');
+      }
+      final next = (line['qty'] as int) + by;
+      // Someone may have changed it while the question was open.
+      if (next <= 0 && line['qty'] != shown.line['qty']) {
+        throw const FormatException('Ürün başka bir cihazda değişti. Yeniden deneyin.');
+      }
+      editLocalLine(order, key, next, '${line['note'] ?? ''}',
+        (line['removed'] as List? ?? const []).cast<String>(), 'Kasa (PC)');
+    });
+  }
+
   Widget _orderDetail(Json o) {
     final id = o['id'] as int;
     final closed = o['closed'] == true;
@@ -2815,17 +3089,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         : o['deliveredAt'] != null
             ? 'Teslim Edildi'
             : 'Açık';
-    const border = Color(0xffE1E7E3);
+    const border = NohutBrand.line;
     // No fill by default: the dialog is white, and ListTiles inside need
     // their Material ancestor to stay visible.
     BoxDecoration panel([Color? color]) => BoxDecoration(
       color: color,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       border: Border.all(color: border),
     );
 
     Widget wide(Widget button) => SizedBox(width: double.infinity, child: button);
 
+    final editable = local && !closed;
     final items = Container(
       padding: const EdgeInsets.all(16),
       decoration: panel(),
@@ -2840,18 +3115,32 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               color: NohutBrand.muted, fontSize: 12.5)),
           ]),
           const SizedBox(height: 8),
-          for (final line in activeLines(o))
+          for (final CheckLine(:key, :line) in checkLines(o))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: editable
+                    ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
-                  Container(
+                  // Owner 2026-12-23: the amount changes here, one tap each.
+                  if (editable) ...[
+                    _qtyButton('line-minus-$key',
+                      line['qty'] == 1 ? Icons.delete_outline : Icons.remove,
+                      line['qty'] == 1 ? 'Ürünü sil' : 'Azalt',
+                      () => _stepLine(id, key, -1)),
+                    SizedBox(width: 40, child: Text('${line['qty']}',
+                      key: ValueKey('line-qty-$key'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 18,
+                        fontWeight: FontWeight.w900, color: NohutBrand.green))),
+                    _qtyButton('line-plus-$key', Icons.add, 'Artır',
+                      () => _stepLine(id, key, 1)),
+                  ] else Container(
                     width: 34,
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     decoration: BoxDecoration(
-                      color: const Color(0xffEEF3EF),
-                      borderRadius: BorderRadius.circular(7),
+                      color: NohutBrand.fill,
+                      borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text('${line['qty']}×',
                       textAlign: TextAlign.center,
@@ -2870,7 +3159,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         ),
                         if ('${line['note'] ?? ''}'.isNotEmpty)
                           Text('Not: ${line['note']}', style: const TextStyle(
-                            fontSize: 12.5, color: Color(0xff8A6516))),
+                            fontSize: 12.5, color: NohutBrand.warning)),
                         for (final c in asMaps(line['components']))
                           Text('› ${[c['name'], campaignComponentDetails(c)].where((x) => '$x'.isNotEmpty).join(' · ')}',
                             style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
@@ -2897,7 +3186,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             const Divider(height: 24),
             const Text(
               'Kişi Hesapları',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 17, color: NohutBrand.green),
             ),
             for (final guest in split)
               Builder(
@@ -2912,7 +3201,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     contentPadding: EdgeInsets.zero,
                     leading: CircleAvatar(
                       radius: 16,
-                      backgroundColor: const Color(0xffEEF3EF),
+                      backgroundColor: NohutBrand.fill,
                       child: Icon(rest > 0 ? Icons.person_outline : Icons.check,
                         size: 18, color: NohutBrand.green),
                     ),
@@ -2944,7 +3233,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         checkLines(o).any((line) => line.total > allocatedTo(o, line.key));
     final payment = Container(
       padding: const EdgeInsets.all(16),
-      decoration: panel(const Color(0xffF4F6F2)),
+      decoration: panel(NohutBrand.fill),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2956,7 +3245,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             alignment: Alignment.centerLeft,
             child: Text(formatTry(due), style: TextStyle(
               fontSize: 34, fontWeight: FontWeight.w900,
-              color: due > 0 ? NohutBrand.ink : const Color(0xff2C6E86))),
+              color: due > 0 ? NohutBrand.ink : NohutBrand.paid)),
           ),
           const SizedBox(height: 8),
           ClipRRect(
@@ -2964,8 +3253,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
             child: LinearProgressIndicator(
               value: total <= 0 ? 0 : (paid / total).clamp(0, 1).toDouble(),
               minHeight: 7,
-              color: const Color(0xff2E7D4F),
-              backgroundColor: const Color(0xffDCE3DE),
+              color: NohutBrand.success,
+              backgroundColor: NohutBrand.line,
             ),
           ),
           const SizedBox(height: 8),
@@ -2981,14 +3270,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               'İndirim %$discount · ${formatTry(-orderDiscountCents(o))} · ${(o['discount'] as Map)['reason']} '
               '(${(o['discount'] as Map)['by']}) · Ara toplam ${formatTry(orderGrossCents(o))}',
               key: const ValueKey('order-discount-line'),
-              style: const TextStyle(color: Color(0xff8A6A2E), fontWeight: FontWeight.w600),
+              style: const TextStyle(color: NohutBrand.warning, fontWeight: FontWeight.w600),
             ),
           ],
           if (o['terminalPending'] != null) ...[
             const SizedBox(height: 12),
             const Text(
               'Terminal sonucu bekleniyor. Yeniden ödeme başlatmayın.',
-              style: TextStyle(color: Color(0xff8c352e),
+              style: TextStyle(color: NohutBrand.danger,
                 fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
@@ -3035,8 +3324,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                 key: const ValueKey('order-delivered'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(46),
-                  side: const BorderSide(color: Color(0xff2E7D4F), width: 1.4),
-                  foregroundColor: const Color(0xff2E7D4F),
+                  side: const BorderSide(color: NohutBrand.success, width: 1.4),
+                  foregroundColor: NohutBrand.success,
                 ),
                 onPressed: () {
                   if (_edit((s) => markPickupDelivered(mutableOrder(s, id)!))) {
@@ -3052,7 +3341,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               wide(FilledButton.icon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
-                  backgroundColor: const Color(0xff2C6E86),
+                  backgroundColor: NohutBrand.paid,
                 ),
                 onPressed: () => _closeTable(o),
                 icon: const Icon(Icons.done_all),
@@ -3092,7 +3381,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xffBECFC5)),
+                        border: Border.all(color: NohutBrand.line),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
@@ -3165,7 +3454,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               ),
             const Text(
               'Bu hesap kapalı. Ek ürün ve yeni ödeme eklenemez.',
-              style: TextStyle(color: Colors.teal),
+              style: TextStyle(color: NohutBrand.success),
             ),
           ],
         ],
@@ -3185,13 +3474,13 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               Container(
                 width: 46, height: 46,
                 decoration: BoxDecoration(
-                  color: const Color(0xffFFF1D6),
+                  color: NohutBrand.warningSoft,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(o['source'] == 'Masa'
                     ? Icons.table_restaurant_outlined
                     : Icons.shopping_bag_outlined,
-                  color: const Color(0xff6E4614)),
+                  color: NohutBrand.warning),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -3210,7 +3499,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           ? localStatusStyle(o)
                           : statusText == 'Teslim Edildi'
                               ? ('Teslim Edildi', NohutBrand.green,
-                                  const Color(0xffe5ebdf))
+                                  NohutBrand.line)
                               : localStatusStyle(o)),
                     ]),
                     const SizedBox(height: 2),
@@ -3226,7 +3515,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       '${istanbulStamp(o['createdAt']).substring(11)} açıldı'
                       '${closed ? '' : ' · ${durationLabel(openMinutes(o, DateTime.now()))}'}'
                       ' · ${orderOwnerName(o)}',
-                      style: const TextStyle(color: Color(0xff708273),
+                      style: const TextStyle(color: NohutBrand.muted,
                         fontSize: 12),
                     ))]),
                   ],
@@ -3275,6 +3564,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           decoration: panel(),
           child: OrderOperations(
             printSettings: store.read().data['settings'] as Map?,
+            state: store.read().data,
             order: o,
             edit: _edit,
             printerName:
@@ -3312,12 +3602,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (await confirmAction(
       context,
       'Sipariş silinsin mi?',
-      '#${displayOrderNumber(o)} · Toplam ${formatTry(total)} · Tahsilat ${formatTry(paid)}\n'
+      'Sipariş: #${displayOrderNumber(o)}${o['table'] == null ? '' : ' · Masa ${o['table']}'}\n'
+          'Toplam: ${formatTry(total)}\nTahsilat: ${formatTry(paid)}\nNeden: ${v[0].trim()}\n'
           'Sipariş raporlardan ve listelerden çıkar, ancak tüm '
           'kaydı (ürünler, ödemeler, fişler) kimin, ne zaman ve '
           'neden sildiği ile birlikte arşivde saklanır. Son günlük '
           'numara yeniden kullanılabilir.',
       confirm: 'Sil (Arşive Taşı)',
+      tone: NoticeTone.warning,
+      items: orderItemLines(o),
     )) {
       try {
         store.deleteOrder(
@@ -3429,70 +3722,48 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final sumDue = combined.where((o) => !isRemote(o))
         .fold<int>(0, (n, o) => n + orderDueCents(o));
     const muted = TextStyle(color: NohutBrand.muted, fontSize: 12);
-    const head = TextStyle(color: NohutBrand.muted, fontSize: 12,
-      fontWeight: FontWeight.w700);
 
-    Widget chip(String label, bool selected, VoidCallback onTap) => ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => onTap(),
-    );
+    Widget chip(String label, bool selected, VoidCallback onTap) =>
+        NohutChip(label: label, selected: selected, onTap: onTap);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xffE1E7E3)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 320,
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'Sipariş, masa, müşteri veya ürün ara',
-                        prefixIcon: Icon(Icons.search, size: 20),
-                      ),
-                      onChanged: (v) => setState(() => orderSearch = v),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  for (final status in [
-                    '', 'Kalan', 'Ödendi',
-                    if (localView == 'pickup') 'Teslim Edildi',
-                    'Kapalı',
-                  ])
-                    chip(status.isEmpty ? 'Tümü' : status, orderStatus == status,
-                      () => setState(() => orderStatus = status)),
-                  Container(width: 1, height: 24,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    color: const Color(0xffD5DED8)),
-                  for (final filter in [
-                    'Tümü', 'Masa', 'Gel-Al',
-                    if (localView != 'pickup') 'Trendyol Go',
-                  ])
-                    chip(filter == 'Tümü' ? 'Tüm kaynaklar' : filter,
-                      orderFilter == filter,
-                      () => setState(() {
-                        orderFilter = filter;
-                        selectedOrder = null;
-                      })),
-                ],
-              ),
-              const SizedBox(height: 10),
+        NohutFilters(
+          rows: [
+            ('Ara', [
+              SizedBox(width: 380, child: TextField(
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Sipariş, masa, müşteri veya ürün ara',
+                  prefixIcon: Icon(Icons.search, size: 20),
+                ),
+                onChanged: (v) => setState(() => orderSearch = v),
+              )),
+            ]),
+            ('Durum', [
+              for (final status in [
+                '', 'Kalan', 'Ödendi',
+                if (localView == 'pickup') 'Teslim Edildi',
+                'Kapalı',
+              ])
+                chip(status.isEmpty ? 'Tümü' : status, orderStatus == status,
+                  () => setState(() => orderStatus = status)),
+            ]),
+            ('Kaynak', [
+              for (final filter in [
+                'Tümü', 'Masa', 'Gel-Al',
+                if (localView != 'pickup') 'Trendyol Go',
+              ])
+                chip(filter == 'Tümü' ? 'Tüm kaynaklar' : filter,
+                  orderFilter == filter,
+                  () => setState(() {
+                    orderFilter = filter;
+                    selectedOrder = null;
+                  })),
+            ]),
+          ],
+          footer:
               Row(
                 children: [
                   Expanded(
@@ -3548,27 +3819,18 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                   ),
                 ],
               ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xffE1E7E3)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: NohutBrand.line),
           ),
           clipBehavior: Clip.antiAlias,
           child: combined.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Column(children: [
-                    Icon(Icons.inbox_outlined, size: 32, color: Color(0xffA9B3AD)),
-                    SizedBox(height: 6),
-                    Text('Sipariş bulunamadı',
-                      style: TextStyle(color: NohutBrand.muted)),
-                  ]),
-                )
+              ? const NohutEmpty('Sipariş bulunamadı', card: false,
+                  text: 'Aramayı veya filtreleri değiştirin.')
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final compact = constraints.maxWidth < 760;
@@ -3582,21 +3844,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                     final rows = <Widget>[
                       if (!compact)
                         Container(
-                          color: const Color(0xffF4F6F2),
+                          color: NohutBrand.fill,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                           child: const Row(children: [
-                            SizedBox(width: 70, child: Text('Sipariş', style: head)),
-                            SizedBox(width: 150, child: Text('Masa / Kaynak', style: head)),
-                            SizedBox(width: 120, child: Text('Saat', style: head)),
-                            Expanded(child: Text('Ürünler', style: head)),
-                            SizedBox(width: 100, child: Text('Toplam',
-                              textAlign: TextAlign.right, style: head)),
-                            SizedBox(width: 100, child: Text('Kalan',
-                              textAlign: TextAlign.right, style: head)),
+                            SizedBox(width: 70, child: Text('SİPARİŞ', style: Ledger.caps)),
+                            SizedBox(width: 150, child: Text('MASA / KAYNAK', style: Ledger.caps)),
+                            SizedBox(width: 120, child: Text('SAAT', style: Ledger.caps)),
+                            Expanded(child: Text('ÜRÜNLER', style: Ledger.caps)),
+                            SizedBox(width: 100, child: Text('TOPLAM',
+                              textAlign: TextAlign.right, style: Ledger.caps)),
+                            SizedBox(width: 100, child: Text('KALAN',
+                              textAlign: TextAlign.right, style: Ledger.caps)),
                             SizedBox(width: 16),
-                            SizedBox(width: 112, child: Text('Durum', style: head)),
-                            SizedBox(width: 172, child: Text('İşlem', style: head)),
+                            SizedBox(width: 112, child: Text('DURUM', style: Ledger.caps)),
+                            SizedBox(width: 172, child: Text('İŞLEM', style: Ledger.caps)),
                           ]),
                         ),
                       for (final (i, o) in combined.indexed) ...[
@@ -3781,39 +4043,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     final today = dayCollections(db, businessDay);
     final now = DateTime.now();
     Widget stat(IconData icon, String label, String value, String note) =>
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xffE1E7E3)),
-          ),
-          child: Row(children: [
-            Container(
-              width: 38, height: 38,
-              decoration: BoxDecoration(
-                color: NohutBrand.green.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, size: 20, color: NohutBrand.green),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(fontSize: 12,
-                    color: NohutBrand.muted, fontWeight: FontWeight.w600)),
-                  Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 19,
-                      fontWeight: FontWeight.w800)),
-                  Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11.5,
-                      color: NohutBrand.muted)),
-                ],
-              ),
-            ),
-          ]),
-        );
+        NohutFigure(icon: icon, label: label, value: value, foot: note);
     final stats = [
       stat(Icons.receipt_long_outlined, 'Açık Hesap', '${locals.length}',
         'Ödemesi tamamlanmamış masa ve Gel-Al'),
@@ -3828,44 +4058,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(builder: (context, box) {
-          final columns = box.maxWidth >= 900 ? 4 : 2;
-          final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-          return Wrap(spacing: 12, runSpacing: 12, children: [
-            for (final s in stats) SizedBox(width: width, child: s),
-          ]);
-        }),
+        NohutFigures(stats),
         const SizedBox(height: 14),
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xffE1E7E3)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: NohutBrand.line),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                child: Text(
-                  locals.isEmpty
-                      ? 'Ödeme bekleyen hesap yok'
-                      : 'Ödeme Bekleyen Hesaplar · en eskisi üstte',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                ),
+              if (locals.isNotEmpty) const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: NohutCardHead('Ödeme Bekleyen Hesaplar', subtitle: 'En eskisi üstte'),
               ),
               if (locals.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 28),
-                  child: Column(children: [
-                    Icon(Icons.check_circle_outline, size: 32,
-                      color: Color(0xff7FB08F)),
-                    SizedBox(height: 4),
-                    Text('Tüm hesaplar ödendi',
-                      style: TextStyle(color: NohutBrand.muted)),
-                  ]),
-                ),
+                const NohutEmpty('Ödeme bekleyen hesap yok', icon: Icons.task_alt, card: false,
+                  text: 'Tüm hesaplar ödendi.'),
               for (final o in locals) ...[
                 const Divider(height: 1),
                 InkWell(
@@ -3922,12 +4133,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         ),
         const SizedBox(height: 12),
         const Row(children: [
-          Icon(Icons.info_outline, size: 16, color: Color(0xff8A6516)),
+          Icon(Icons.info_outline, size: 16, color: NohutBrand.warning),
           SizedBox(width: 6),
           Expanded(
             child: Text(
               'Kart tahsilatı bu sürümde banka POS terminaline otomatik aktarılmaz. Fiziksel mali fiş / ÖKC entegrasyonu yoktur.',
-              style: TextStyle(color: Color(0xff8A6516), fontSize: 12),
+              style: TextStyle(color: NohutBrand.warning, fontSize: 12),
             ),
           ),
         ]),
@@ -3952,6 +4163,31 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     'backup' => _openSettings('Yedekleme'),
     _ => _switch('tables'),
   };
+
+  String _productsTab = 'En Çok Satan';
+  void _openStock() {
+    _switch('products');
+    setState(() => _productsTab = 'Stok');
+  }
+
+  /// Ingredients at or below their warning amount, looked at every few
+  /// minutes; each one is told once until it is filled up again.
+  List<StockItem> _low = const [];
+  final _lowTold = <int>{};
+  DateTime? _stockAt;
+  bool _lowHidden = false;
+  void _warnStock() {
+    final now = DateTime.now(), data = store.read().data;
+    if (data['stock'] == null || _stockAt != null && now.difference(_stockAt!) < const Duration(minutes: 3)) return;
+    _stockAt = now;
+    _low = lowStock(data);
+    _lowTold.retainWhere((id) => _low.any((i) => i.id == id));
+    final fresh = [for (final i in _low) if (_lowTold.add(i.id)) i];
+    if (fresh.isEmpty) return;
+    _lowHidden = false;
+    _windowsToast(title: fresh.length == 1 ? '${fresh.first.name} azaldı' : '${fresh.length} malzeme azaldı',
+      body: [for (final i in fresh.take(5)) '${i.name}: ${stockAmount(i.left, i.unit)} kaldı'].join('\n'), open: 'stock', tag: 'stock');
+  }
 
   String _financeTab = 'Özet';
   void _openFinance(String tab) {
@@ -3982,7 +4218,28 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         yoneticiUrl: lan.staffUrl.replaceFirst('/personel', '/yonetici')),
     connection: _wifi(db),
     saveProfile: _incrementalSync == null ? null : _saveStaffProfile,
+    printSlip: _printStaffSlip,
   );
+
+  Future<void> _printStaffSlip(String text) async {
+    final settings = store.read().data['settings'] as Map?;
+    final printer = '${settings?['printerName'] ?? ''}'.trim();
+    if (printer.isEmpty) throw const FormatException('Ayarlar › Yazıcı’dan yazıcı seçin.');
+    await windowsPrint(text, printer, settings: settings);
+  }
+
+  /// Monday: last week's hours and wages for each person (owner 2026-12-22).
+  Future<void> _autoStaffSlips() async {
+    if (_staffSlipBusy || !mounted) return;
+    _staffSlipBusy = true;
+    try {
+      final told = await printDueStaffSlips(read: () => store.read().data, edit: _edit,
+        print: _printStaffSlip, now: DateTime.now().toUtc());
+      if (told != null) _notify(told.$1, error: told.$2);
+    } finally {
+      _staffSlipBusy = false;
+    }
+  }
 
   Future<Map<String, dynamic>> _saveStaffProfile(int employeeId, Map<String, Object?> profile, String? expected) async {
     final credentials = await AgentCredentials.load(WindowsVault(FirstSyncController.agentVaultFile(store.filePath)));
@@ -4032,7 +4289,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             lan.running
                                 ? Icons.check_circle
                                 : Icons.error_outline,
-                            color: lan.running ? Colors.green : Colors.orange,
+                            color: lan.running ? NohutBrand.success : NohutBrand.warning,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -4103,7 +4360,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           padding: const EdgeInsets.only(top: 12),
                           child: Text(
                             lan.error!,
-                            style: const TextStyle(color: Colors.red),
+                            style: const TextStyle(color: NohutBrand.danger),
                           ),
                         ),
                       if (!lan.available)
@@ -4111,7 +4368,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           padding: EdgeInsets.symmetric(vertical: 11),
                           child: Text(
                             'Yerel ağ IPv4 bulunamadı. Telefon QR çalışmayabilir.',
-                            style: TextStyle(color: Colors.deepOrange),
+                            style: TextStyle(color: NohutBrand.warning),
                           ),
                         ),
                       const SizedBox(height: 15),
@@ -4162,7 +4419,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         'misafir Wi-Fi ve internet port yönlendirme kullanmayın.',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.deepOrange,
+                          color: NohutBrand.warning,
                         ),
                       ),
                     ],
@@ -4189,8 +4446,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(17),
-                          border: Border.all(color: const Color(0xffdce7da)),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: NohutBrand.line),
                         ),
                         child: lan.running && lan.available
                             ? QrImageView(
@@ -4274,15 +4531,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         icon: const Icon(Icons.admin_panel_settings_outlined),
                         label: const Text('Yönetim APK Eşleştir'),
                         onPressed: !lan.available ? null : () async {
-                          final approve = await showDialog<bool>(context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('İşletme sahibi yönetici erişimi'),
-                              content: const Text('Yalnızca işletme sahibinin cihazına verin. Eski finans anahtarı iptal edilir.'),
-                              actions: [
-                                TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Vazgeç')),
-                                FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Oluştur')),
-                              ]));
-                          if (approve != true || !context.mounted) return;
+                          final approve = await askNotice(context, 'İşletme sahibi yönetici erişimi',
+                            'Yalnızca işletme sahibinin cihazına verin. Eski finans anahtarı iptal edilir.',
+                            confirm: 'Oluştur', tone: NoticeTone.warning);
+                          if (!approve || !context.mounted) return;
                           try {
                             final secret = await lan.financeSync.rotateOwnerKey();
                             if (!context.mounted) return;
@@ -4303,7 +4555,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                               ]));
                           } catch(e) {
                             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content:Text('Yönetim eşleştirme: ' + e.toString())));
+                              noticeBar('Yönetim eşleştirme: ' + e.toString()));
                           }
                         }),
                       const Divider(height: 22),
@@ -4315,22 +4567,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                         icon: const Icon(Icons.vpn_key_outlined),
                         label: const Text('Finans Anahtarı Oluştur'),
                         onPressed: () async {
-                          final confirmed = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Finans erişimi oluşturulsun mu?'),
-                              content: const Text('Bu anahtar giderleri değiştirme, maaşları ve '
-                                'finans raporlarını okuma yetkisi verir. Eski '
-                                'anahtarlar geçersiz olur. Yalnızca yöneticiye verin.'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('Vazgeç')),
-                                FilledButton(onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Oluştur')),
-                              ],
-                            ),
-                          );
-                          if (confirmed != true || !context.mounted) return;
+                          final confirmed = await askNotice(context, 'Finans erişimi oluşturulsun mu?',
+                            'Bu anahtar giderleri değiştirme, maaşları ve finans raporlarını okuma yetkisi verir. '
+                            'Eski anahtarlar geçersiz olur. Yalnızca yöneticiye verin.',
+                            confirm: 'Oluştur', tone: NoticeTone.warning);
+                          if (!confirmed || !context.mounted) return;
                           try {
                             final key = await lan.financeSync.rotateKey();
                             if (!context.mounted) return;
@@ -4346,7 +4587,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                           } catch (_) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Finans anahtarı kaydedilemedi.')));
+                                noticeBar('Finans anahtarı kaydedilemedi.', tone: NoticeTone.danger));
                             }
                           }
                         },
@@ -4359,12 +4600,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                             await lan.financeSync.revoke();
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Finans erişimi kapatıldı.')));
+                                noticeBar('Finans erişimi kapatıldı.'));
                             }
                           } catch (_) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Finans erişimi kapatılamadı.')));
+                                noticeBar('Finans erişimi kapatılamadı.', tone: NoticeTone.danger));
                             }
                           }
                         },
@@ -4389,7 +4630,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
                       const Text(
                         'iPhone · Safari Web Paneli',
                         style: TextStyle(
-                          color: Color(0xff526251),
+                          color: NohutBrand.muted,
                           fontSize: 11,
                         ),
                       ),
@@ -4444,6 +4685,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       onlineSound.play(platform, 0).catchError((Object _) {}),
     ),
     onTestStaffSound: queueStaffPhoneOrderSoundTwice,
+    toasts: _toasts,
+    autostart: Platform.isWindows && !nohutTestBuild ? _autostart : null,
+    updater: _runsServices && !nohutTestBuild ? _updater : null,
+    onCheckAll: _runsServices ? _checkAll : null,
     onOpenGoogle: () => _switch('google'),
     onOpen: _switch,
     onOpenRates: () => _openFinance('Satış Raporu'),
@@ -4464,14 +4709,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   Widget _notice(String text) => Container(
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
-      color: const Color(0xfffff1d9),
-      border: Border.all(color: const Color(0xfff0dbb2)),
+      color: NohutBrand.warningSoft,
+      border: Border.all(color: NohutBrand.warningLine),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Text(
       text,
       style: const TextStyle(
-        color: Color(0xff775624),
+        color: NohutBrand.warning,
         fontSize: 12,
         height: 1.5,
       ),

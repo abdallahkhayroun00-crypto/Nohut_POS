@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
+import 'market_price_line.dart';
 import 'market_prices.dart';
 import 'market_refresh_schedule.dart' as clock_schedule;
 import 'market_watch_transfer.dart';
 import 'operations_ui.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
+import 'notice.dart';
 
 /// Manager-only product price watch. No purchasing, shopping basket or costs.
 class MarketPriceTracking extends StatefulWidget {
@@ -96,7 +99,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
     if (!mounted) return;
     notice(message);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)));
+      noticeBar(message));
   }
 
   Future<void> findBranches() async {
@@ -488,7 +491,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
                 if (preview.conflicts > 0)
                   Text(preview.conflicts.toString() +
                     ' şube uyuşmazlığı veya sınır nedeniyle atlanacak',
-                    style: const TextStyle(color: Colors.deepOrange)),
+                    style: const TextStyle(color: NohutBrand.warning)),
                 const SizedBox(height: 12),
                 const Text('Mevcut ürünler, fiyatlar, fotoğraflar, '
                   'kategoriler ve mağaza eşleştirmeleri korunur. '
@@ -549,30 +552,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
   }
 
   Widget _sectionLabel(IconData icon, String title, String caption) =>
-      Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Container(
-          width: 42, height: 42,
-          decoration: BoxDecoration(
-            color: const Color(0xffEBF2ED),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(icon, size: 21, color: NohutBrand.green),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(
-              fontSize: 20, fontWeight: FontWeight.w800,
-              color: NohutBrand.ink,
-            )),
-            const SizedBox(height: 3),
-            Text(caption, style: const TextStyle(
-              fontSize: 12, color: NohutBrand.muted,
-            )),
-          ],
-        )),
-      ]);
+      NohutCardHead(title, icon: icon, subtitle: caption);
 
   Widget _pill(String label, IconData icon, Color color, Color background) =>
       Container(
@@ -602,14 +582,14 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
           : 'Ürün fotoğrafını değiştir',
       child: InkWell(
         onTap: () => _editPhoto(item),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           width: size, height: size,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: const Color(0xffF3F5EF),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xffE0E9DF))),
+            color: NohutBrand.fill,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: NohutBrand.line)),
           child: Stack(fit: StackFit.expand, children: [
             if (url == null)
               _missingProductPhoto()
@@ -682,8 +662,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
             onPressed: () {
               final url = marketImageUrl(controller.text);
               if (url == null) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('Geçerli HTTPS fotoğraf bağlantısı girin.')));
+                ScaffoldMessenger.of(context).showSnackBar(noticeBar('Geçerli HTTPS fotoğraf bağlantısı girin.'));
                 return;
               }
               Navigator.pop(dialogContext, url);
@@ -727,8 +706,8 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
     final up = item['change'] == 'up';
     final changed = hasMarketPriceChange(item);
     final delta = changed ? (price! - old!) * 100 / old : 0.0;
-    final trend = down ? const Color(0xff25784B)
-      : up ? const Color(0xffB64637) : NohutBrand.muted;
+    final trend = down ? NohutBrand.success
+      : up ? NohutBrand.danger : NohutBrand.muted;
     return LayoutBuilder(builder: (context, constraints) {
       final narrow = constraints.maxWidth < 360;
       final photoSize = narrow ? 70.0 : 82.0;
@@ -737,7 +716,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: marketColor.withValues(alpha: 0.35)), 
         ),
@@ -795,8 +774,9 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
               )),
             ]),
           ),
+          PriceLine(points: marketPriceHistory(widget.state, '${item['key']}')),
           Container(
-            color: const Color(0xffF7FAF6),
+            color: NohutBrand.fill,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Row(children: [
               if (changed) ...[
@@ -882,9 +862,9 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
       margin: const EdgeInsets.only(bottom: 18),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xffFFF9F0),
-        border: Border.all(color: const Color(0xffECD9B5)),
-        borderRadius: BorderRadius.circular(17),
+        color: NohutBrand.warningSoft,
+        border: Border.all(color: NohutBrand.warningLine),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 12, runSpacing: 8,
@@ -907,13 +887,13 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(11)),
+              borderRadius: BorderRadius.circular(12)),
             child: Row(children: [
               Icon(alert['direction'] == 'down'
                 ? Icons.south_east_rounded : Icons.north_east_rounded,
                 color: alert['direction'] == 'down'
-                  ? const Color(0xff277A4E)
-                  : const Color(0xffB3453A),
+                  ? NohutBrand.success
+                  : NohutBrand.danger,
                 size: 22),
               const SizedBox(width: 9),
               Expanded(child: Column(
@@ -974,93 +954,41 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
         'Fiyat Uyarıları',
         'İndirim ve zamlar en üstte · Ürünler kategoriye göre yan yana'),
       const SizedBox(height: 13),
-      Wrap(spacing: 7, runSpacing: 7,
-        crossAxisAlignment: WrapCrossAlignment.center, children: [
-          for (final filter in const ['Tümü', 'İndirim', 'Zam'])
-            ChoiceChip(
-              label: Text(filter == 'Tümü'
-                ? 'Tümü  (' + watched.length.toString() + ')'
-                : filter == 'İndirim'
-                  ? 'Fiyat Düştü  (' +
-                    watched.where((p) => hasMarketPriceChange(p) &&
-                      p['change'] == 'down').length.toString() + ')'
-                  : 'Zam Geldi  (' +
-                    watched.where((p) => hasMarketPriceChange(p) &&
-                      p['change'] == 'up').length.toString() + ')'),
-              selected: alertFilter == filter,
-              onSelected: (_) => setState(() => alertFilter = filter),
-              avatar: Icon(filter == 'İndirim' ? Icons.south_east_rounded
-                : filter == 'Zam' ? Icons.north_east_rounded
-                : Icons.widgets_outlined, size: 17),
-            ),
+      NohutFilters(rows: [
+        ('Fiyat', [
+          for (final (filter, label, icon, change) in const [('Tümü', 'Tümü', null, null),
+              ('İndirim', 'Fiyat Düştü', Icons.south_east_rounded, 'down'), ('Zam', 'Zam Geldi', Icons.north_east_rounded, 'up')])
+            NohutChip(label: label, icon: icon, selected: alertFilter == filter,
+              count: '${change == null ? watched.length : watched.where((p) => hasMarketPriceChange(p) && p['change'] == change).length}',
+              onTap: () => setState(() => alertFilter = filter)),
         ]),
-      const SizedBox(height: 9),
-      Wrap(spacing: 7, runSpacing: 7,
-        crossAxisAlignment: WrapCrossAlignment.center, children: [
+        ('Kategori', [
           for (final category in marketWatchCategoryOptions(widget.state))
-            ChoiceChip(
-              label: Text(category + ' (' +
-                watched.where((item) =>
-                  category == 'Tümü' ||
-                  marketProductCategory(item) == category).length.toString() +
-                ')'),
-              selected: categoryFilter == category,
-              onSelected: (_) => setState(() => categoryFilter = category),
-            ),
-          ActionChip(
-            avatar: const Icon(Icons.add_circle_outline_rounded,
-              size: 17, color: NohutBrand.green),
-            label: const Text('Yeni Kategori',
-              style: TextStyle(fontWeight: FontWeight.w800,
-                color: NohutBrand.green)),
-            onPressed: _createCategory,
-          ),
+            NohutChip(label: category, selected: categoryFilter == category,
+              count: '${watched.where((item) => category == 'Tümü' || marketProductCategory(item) == category).length}',
+              onTap: () => setState(() => categoryFilter = category)),
+          TextButton.icon(onPressed: _createCategory,
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 17), label: const Text('Yeni Kategori')),
         ]),
+      ]),
       const SizedBox(height: 17),
       if ((config['lastRefreshError'] ?? '').toString().isNotEmpty)
-        Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xffFCF2E9),
-            borderRadius: BorderRadius.circular(12)),
-          child: Row(children: [
-            const Icon(Icons.info_outline,
-              color: Color(0xff9A6040), size: 19),
-            const SizedBox(width: 9),
-            Expanded(child: Text(config['lastRefreshError'].toString(),
-              style: const TextStyle(fontSize: 12,
-                color: Color(0xff78432A)))),
-          ]),
-        ),
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: NohutNote(config['lastRefreshError'].toString())),
       if (shown.isEmpty)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-          decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xffDEE8DF))),
-          child: Column(children: [
-            const Icon(Icons.inventory_2_outlined,
-              size: 32, color: NohutBrand.green),
-            const SizedBox(height: 9),
-            Text(watched.isEmpty
-              ? 'Henüz takip edilen ürün yok'
-              : 'Bu filtrede fiyat değişimi yok',
-              style: const TextStyle(fontSize: 16,
-                color: NohutBrand.ink, fontWeight: FontWeight.w800)),
-          ]),
-        )
+        NohutEmpty(watched.isEmpty ? 'Henüz takip edilen ürün yok' : 'Bu filtrede fiyat değişimi yok',
+          icon: Icons.inventory_2_outlined,
+          text: watched.isEmpty ? 'Aşağıdan market seçip ürün ekleyin.' : 'Başka bir fiyat veya kategori seçin.')
       else ...[
         if (changed.isNotEmpty)
           _cardGroup('Son Fiyat Değişiklikleri', changed,
-            const Color(0xffB45E32)),
+            NohutBrand.warning),
         for (final category in categories)
           if (unchanged.any((item) =>
               marketProductCategory(item) == category))
             _cardGroup(category,
               unchanged.where((item) =>
                 marketProductCategory(item) == category).toList(),
-              const Color(0xff39734D)),
+              NohutBrand.success),
       ],
     ]);
   }
@@ -1071,9 +999,9 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
       width: 74, height: 74,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xffF3F5EF),
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: const Color(0xffE2EBE1))),
+        color: NohutBrand.fill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NohutBrand.line)),
       child: url == null
         ? const Icon(Icons.image_not_supported_outlined,
             color: NohutBrand.muted, size: 27)
@@ -1088,10 +1016,8 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
   Widget _searchPanel(Set<Object?> trackedKeys) => Container(
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(21),
-      border: Border.all(color: const Color(0xffDCE7DF)),
-      boxShadow: const [BoxShadow(
-        color: Color(0x0718372C), blurRadius: 16, offset: Offset(0, 4))],
+      borderRadius: BorderRadius.circular(NohutBrand.radius),
+      border: Border.all(color: NohutBrand.line),
     ),
     padding: const EdgeInsets.all(21),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1140,9 +1066,9 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xffF3F7F2),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: const Color(0xffE0EBDF))),
+          color: NohutBrand.fill,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: NohutBrand.line)),
         child: Wrap(
           spacing: 13, runSpacing: 9,
           crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -1161,7 +1087,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
             ]),
             if (selected != null)
               _pill('Kaynak şubesi eşleşti', Icons.check_circle_outline,
-                const Color(0xff27734B), const Color(0xffE3F2E8)),
+                NohutBrand.success, NohutBrand.successSoft),
             OutlinedButton.icon(
               onPressed: loading ? null : findBranches,
               icon: const Icon(Icons.link_rounded, size: 17),
@@ -1190,7 +1116,7 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xffE3EAE1))),
+              border: Border.all(color: NohutBrand.line)),
             child: Wrap(spacing: 10, runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center, children: [
               const Icon(Icons.store_mall_directory_outlined,
@@ -1269,9 +1195,9 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
-              color: const Color(0xffF7F9F5),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xffE6EEE7))),
+              color: NohutBrand.fill,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: NohutBrand.line)),
             child: Wrap(spacing: 12, runSpacing: 9,
               crossAxisAlignment: WrapCrossAlignment.center,
               alignment: WrapAlignment.spaceBetween,
@@ -1440,83 +1366,32 @@ class _MarketPriceTrackingState extends State<MarketPriceTracking> {
     final watched = trackedMarketProducts(widget.state);
     final keys = watched.map((p) => p['key']).toSet();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(23),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft, end: Alignment.bottomRight,
-            colors: [Color(0xff123B2D), Color(0xff285F42)]),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 23, 24),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 18,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 15,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 410),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.radar_rounded,
-                        color: NohutBrand.gold, size: 18),
-                      const SizedBox(width: 8),
-                      Text('NOHUT  /  MARKET RADARI',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.75),
-                          letterSpacing: 1.6, fontSize: 11,
-                          fontWeight: FontWeight.w800)),
-                    ]),
-                    const SizedBox(height: 9),
-                    const Text('Fiyatları tek bakışta gör.',
-                      style: TextStyle(
-                        fontFamily: NohutBrand.headingFont,
-                        color: Colors.white, fontSize: 27)),
-                    const SizedBox(height: 7),
-                    const Text('Gerçek şubeler · Ürün fotoğrafları · Fiyat değişiklikleri',
-                      style: TextStyle(color: Color(0xffDFEAE1),
-                        height: 1.45, fontSize: 13)),
-                  ])),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                _pill(watched.length.toString() + ' ürün takipte',
-                  Icons.visibility_outlined,
-                  NohutBrand.green, const Color(0xffF3F5ED)),
-                const SizedBox(height: 11),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: NohutBrand.green),
-                  onPressed: enabled && !loading && watched.isNotEmpty
-                    ? refresh : null,
-                  icon: const Icon(Icons.sync_rounded),
-                  label: const Text('Fiyatları Kontrol Et')),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 7,
-                  alignment: WrapAlignment.end, children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xAAFFFFFF))),
-                    onPressed: loading ? null : _exportWatchlist,
-                    icon: const Icon(Icons.file_download_outlined, size: 17),
-                    label: const Text('Dışa Aktar')),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xAAFFFFFF))),
-                    onPressed: loading ? null : _importWatchlist,
-                    icon: const Icon(Icons.file_upload_outlined, size: 17),
-                    label: const Text('İçe Aktar')),
-                ]),
-              ]),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 24),
+      NohutBar(kicker: 'Market radarı', title: 'Fiyatları tek bakışta gör',
+        subtitle: 'Gerçek şubeler · Ürün fotoğrafları · Fiyat değişiklikleri',
+        actions: [
+          OutlinedButton.icon(
+            onPressed: loading ? null : _exportWatchlist,
+            icon: const Icon(Icons.file_download_outlined, size: 18),
+            label: const Text('Dışa Aktar')),
+          OutlinedButton.icon(
+            onPressed: loading ? null : _importWatchlist,
+            icon: const Icon(Icons.file_upload_outlined, size: 18),
+            label: const Text('İçe Aktar')),
+        ],
+        primary: FilledButton.icon(
+          onPressed: enabled && !loading && watched.isNotEmpty ? refresh : null,
+          icon: const Icon(Icons.sync_rounded, size: 18),
+          label: const Text('Fiyatları Kontrol Et'))),
+      const SizedBox(height: 14),
+      NohutFigures([
+        NohutFigure(icon: Icons.visibility_outlined, label: 'Takipteki ürün', value: '${watched.length}',
+          foot: '${marketWatchCategoryOptions(widget.state).length - 1} kategori'),
+        NohutFigure(icon: Icons.south_east_rounded, label: 'Fiyatı düşen', foot: 'Önceki fiyata göre',
+          value: '${watched.where((p) => hasMarketPriceChange(p) && p['change'] == 'down').length}', color: NohutBrand.success),
+        NohutFigure(icon: Icons.north_east_rounded, label: 'Zam gelen', foot: 'Önceki fiyata göre',
+          value: '${watched.where((p) => hasMarketPriceChange(p) && p['change'] == 'up').length}', color: NohutBrand.danger),
+      ]),
+      const SizedBox(height: 18),
       _unreadPriceAlerts(),
       _alerts(watched),
       const SizedBox(height: 26),

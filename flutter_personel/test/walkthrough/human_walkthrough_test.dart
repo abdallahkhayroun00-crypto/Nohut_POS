@@ -1,7 +1,7 @@
 // Acts like a person: signs in as Personel and as Yönetici, opens every
 // screen and taps everything that can be tapped, two levels deep. Each tap is
 // one case. A case fails when the app throws or when nothing happens.
-// NOHUT_WALK_OUT=<file> writes the case list.
+// NOHUT_WALK_OUT=<file> writes the case list, NOHUT_WALK_LANG=ar walks in Arabic.
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +11,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/main.dart';
 import 'package:nohut_personel/manager_main.dart';
+
+import 'package:nohut_personel/tr.dart' show AppLang, appLang;
 
 import '../visual/render_harness.dart';
 import 'synthetic_cloud.dart';
@@ -29,7 +31,7 @@ Future<void> settle(WidgetTester t, [int rounds = 5]) async {
 }
 
 List<String> texts() => [
-      for (final e in find.byType(Text).hitTestable().evaluate())
+      for (final e in find.byWidgetPredicate((w) => w is Text).hitTestable().evaluate())
         (e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText() ?? '',
     ];
 
@@ -102,6 +104,7 @@ void main() {
   for (final role in ['personel', 'yonetici']) {
     testWidgets('$role: every screen, every button', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
+      appLang.value = AppLang.values.byName(Platform.environment['NOHUT_WALK_LANG'] ?? 'tr');
       t.view.physicalSize = const Size(412, 3200);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);

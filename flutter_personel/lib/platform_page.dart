@@ -5,9 +5,9 @@
 /// the answer is shown, never retried.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:nohut_core/platform_status.dart';
 
+import 'tr.dart';
 import 'style.dart';
 
 typedef PlatformRequest = Future<Map<String, dynamic>> Function(Map<String, dynamic> payload);
@@ -236,7 +236,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
     decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colors.white.withValues(alpha: 0.12))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(label.toUpperCase(), style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 10,
+      Text(upperTr(label), style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 10,
           fontWeight: FontWeight.w700, letterSpacing: 0.5)),
       const SizedBox(height: 2),
       Text(value, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800)),
@@ -261,7 +261,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
           gradient: const LinearGradient(colors: [Color(0xff123B2D), Color(0xff1D5541)],
-              begin: Alignment.topLeft, end: Alignment.bottomRight)),
+              begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(width: 46, height: 46, alignment: Alignment.center,
@@ -270,7 +270,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text(c.displayName, style: const TextStyle(fontFamily: 'Bree', fontSize: 21, color: Colors.white)),
+              Text(c.displayName, style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 21, color: Colors.white)),
               Container(
                 key: ValueKey('platform-status-${c.provider}'),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -324,7 +324,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
     final menu = c.menu;
     final reason = offline ? 'Bağlantı yok.' : c.catalogBlockedReason(granted: snap.canToggle);
     final q = _query.trim().toLowerCase();
-    return _panel(const ValueKey('platform-menu'), Icons.restaurant_menu, '${c.displayName} Menüsü',
+    return _panel(const ValueKey('platform-menu'), Icons.restaurant_menu, appLang.value == AppLang.tr ? '${c.displayName} Menüsü' : '${tr('Menü')} · ${c.displayName}',
       menu == null ? 'Platformda müşterinin gördüğü menü' : 'Okundu ${platformStamp(menu.readAt.toIso8601String())} · POS ve QR menü etkilenmez',
       action: snap.canToggle && c.connection == PlatformConnection.connected && !offline
           ? IconButton(key: const ValueKey('platform-menu-refresh'), tooltip: 'Menüyü Yenile',
@@ -356,7 +356,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
                   InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () => setState(() => _open.contains(sec.id) ? _open.remove(sec.id) : _open.add(sec.id)),
-                    child: Padding(padding: const EdgeInsets.fromLTRB(10, 4, 4, 4), child: Row(children: [
+                    child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 4, 4), child: Row(children: [
                       Icon(q.isNotEmpty || _open.contains(sec.id) ? Icons.expand_less : Icons.expand_more, color: context.nohut.muted),
                       const SizedBox(width: 4),
                       Expanded(child: Text(sec.name, style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -374,7 +374,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
                     for (final p in sec.products.where((p) => q.isEmpty || p.name.toLowerCase().contains(q)))
                       Container(
                         decoration: BoxDecoration(border: Border(top: BorderSide(color: context.nohut.outline))),
-                        padding: const EdgeInsets.fromLTRB(14, 0, 4, 0),
+                        padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 4, 0),
                         child: Row(children: [
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(p.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600,
@@ -433,7 +433,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
 
   Widget _other(PlatformCard c, DateTime now) => Card(
     key: ValueKey('platform-card-${c.provider}'),
-    child: Padding(padding: const EdgeInsets.fromLTRB(14, 10, 10, 10), child: Row(children: [
+    child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10), child: Row(children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Flexible(child: Text(c.displayName, overflow: TextOverflow.ellipsis,
@@ -479,7 +479,7 @@ class _PlatformPageState extends State<PlatformPage> with _Loader<PlatformPage> 
           Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: side)),
         ]) else ...[_menu(tgo), const SizedBox(height: 12), ...side],
         const SizedBox(height: 14),
-        Padding(padding: const EdgeInsets.only(left: 4, bottom: 6), child: Text('DİĞER PLATFORMLAR',
+        Padding(padding: const EdgeInsetsDirectional.only(start: 4, bottom: 6), child: Text('DİĞER PLATFORMLAR',
             style: TextStyle(color: context.nohut.muted, fontWeight: FontWeight.w800, fontSize: 11.5, letterSpacing: 0.8))),
         for (final c in others) _other(c, now),
       ]);
@@ -517,7 +517,7 @@ class _PlatformQuickCardState extends State<PlatformQuickCard> with _Loader<Plat
     final now = widget.now().toUtc();
     return Card(
       key: const ValueKey('platform-quick'),
-      child: Padding(padding: const EdgeInsets.fromLTRB(14, 6, 6, 8), child: Column(
+      child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 6, 8), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           const Expanded(child: Text('Platformlar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
@@ -532,7 +532,7 @@ class _PlatformQuickCardState extends State<PlatformQuickCard> with _Loader<Plat
             child: Row(children: [
               Expanded(child: Text(c.displayName, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w600))),
-              Expanded(flex: 2, child: Align(alignment: Alignment.centerRight, child: FittedBox(
+              Expanded(flex: 2, child: Align(alignment: AlignmentDirectional.centerEnd, child: FittedBox(
                   fit: BoxFit.scaleDown, child: PlatformStatusChip(c.statusLabel(now))))),
               SizedBox(width: 86, child: TextButton(
                 key: ValueKey('platform-quick-toggle-${c.provider}'),
@@ -541,7 +541,7 @@ class _PlatformQuickCardState extends State<PlatformQuickCard> with _Loader<Plat
             ]),
           ),
         if (message.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 4, right: 8), child: Text(message,
+          Padding(padding: const EdgeInsetsDirectional.only(top: 4, end: 8), child: Text(message,
               style: TextStyle(fontSize: 12.5, color: context.nohut.muted))),
       ])),
     );

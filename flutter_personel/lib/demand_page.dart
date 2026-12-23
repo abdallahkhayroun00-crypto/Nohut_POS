@@ -1,7 +1,7 @@
 // Yoğunluk (Yönetici): weekday × hour order counts, from
 // `ownerDemand`, the same numbers as Windows Raporlar › Yoğunluk.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -107,7 +107,7 @@ class _DemandPageState extends State<DemandPage> {
             SizedBox(width: label, child: Text(_days[d],
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: nc.muted))),
             for (final h in hours)
-              Padding(padding: const EdgeInsets.only(right: gap), child: Tooltip(
+              Padding(padding: const EdgeInsetsDirectional.only(end: gap), child: Tooltip(
                 message: '${_dayNames[d]} ${h.toString().padLeft(2, '0')}:00 · ${row[h]} sipariş',
                 child: Container(width: size, height: size,
                   key: ValueKey('heat-$d-$h'),

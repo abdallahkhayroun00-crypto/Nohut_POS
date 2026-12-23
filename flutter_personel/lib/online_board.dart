@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart' show Json, money;
 import 'style.dart';
 import 'tables_board.dart' show boardDuration, boardMinutes;
@@ -247,7 +247,7 @@ Future<void> showPlatformOrder(BuildContext context, Json order,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('${order['source'] ?? 'Trendyol Go'} #${order['dailyNumber'] ?? order['orderNumber'] ?? ''}',
-              style: const TextStyle(fontFamily: 'Bree', fontSize: 27)),
+              style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 27)),
             Text([if (order['orderNumber'] != null) 'Platform no: ${order['orderNumber']}', onlineStatusLabel(order)].join(' · ')),
             const Divider(height: 22),
             for (final line in lines)

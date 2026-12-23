@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:nohut_core/nohut_core.dart';
 import 'package:nohut_core/report_period.dart';
 
+import 'tr.dart';
 import 'expense_drafts.dart';
 
 /// Windows produces the official financial totals and PDFs. Android caches
@@ -291,7 +291,7 @@ class _ManagerFinancePageState extends State<ManagerFinancePage> {
     }
   }
 
-  Widget _add(String title, String type) => Align(alignment: Alignment.centerLeft,
+  Widget _add(String title, String type) => Align(alignment: AlignmentDirectional.centerStart,
     child: OutlinedButton.icon(onPressed: busy ? null : () => _edit(type),
       icon: const Icon(Icons.add), label: Text(title)));
 
@@ -345,7 +345,7 @@ class _ManagerFinancePageState extends State<ManagerFinancePage> {
         ]),
         if (data != null) ...[
           Text((offline ? 'Çevrimdışı kopya · ' : 'Windows kaydı · ') +
-            (data['snapshotAt'] ?? '').toString()),
+            _when(data['snapshotAt'])),
           _section('Genel Bakış', [
             _line('Yerel tahsilat', summary['localReceiptsCents']),
             _line('Online bilinen net', summary['onlineKnownNetCents']),
@@ -494,4 +494,11 @@ class _ReportDialogState extends State<_ReportDialog> {
         }
       }, child: const Text('Tek PDF Oluştur')),
     ]);
+}
+
+/// "22.12 19:57" on this phone's clock.
+String _when(Object? iso) {
+  final t = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  String two(int v) => '$v'.padLeft(2, '0');
+  return t == null ? '—' : '${two(t.day)}.${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
 }

@@ -35,7 +35,7 @@ import 'permission_catalogue.g.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'shifts.dart';
-import 'workforce.dart' show applyWorkCommand, applyPlanCommand, submitWeek, WorkforceConflict, OverlapWarning;
+import 'workforce.dart' show insertLostWorkEdit, applyWorkCommand, applyPlanCommand, submitWeek, WorkforceConflict, OverlapWarning;
 import 'staff_commands.dart';
 import 'trendyol_go_readonly.dart';
 
@@ -87,10 +87,10 @@ const _untilOpen = Duration(days: 7);
 const _routes = <String, _Route>{
   'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
   'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
-  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: Duration(minutes: 15)),
+  'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: _untilOpen),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
-  'close_order': _Route('orders.release', 'action', actions: {'close'}),
+  'close_order': _Route('orders.release', 'action', actions: {'close'}, ttl: _untilOpen),
   'mark_delivered': _Route('orders.release', 'action', actions: {'status'}),
   'edit_order_line': _Route('orders.edit', 'action', actions: {'editLine'}),
   'delete_order': _Route('orders.edit', 'action', actions: {'delete'}),
@@ -409,7 +409,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
           'requestId': body['requestId'], 'action': c.type,
           'data': {...body}..remove('requestId')..remove('staffId'),
           'actor': '${c.employee['name'] ?? 'Yönetici'} (Yönetici, bulut)'}),
-      _ => submitStaffAction(store, _cloudActionRevision(store, c.type, body)),
+      _ => submitStaffAction(store, _cloudActionRevision(store, c.type, body), writtenAt: _writtenAt(envelope)),
     }, guard: executionGuard);
     return RemoteCommandResult(CommandOutcome.confirmed, 'ok', Map<String, dynamic>.from(result));
   } on WorkforceConflict catch (e) {
@@ -426,6 +426,43 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
     final mismatch = e.message == 'Request ID reused with different payload';
     return _reject(mismatch ? 'idempotency_payload_mismatch' : 'invalid_request', mismatch ? 'İstek kimliği farklı içerikle tekrar kullanıldı' : e.message);
   }
+}
+
+/// Commands that only write staff, salary, finance or menu records. After a
+/// lost local write they may run again; anything that prints, touches an order
+/// or calls a platform may not.
+const _replayable = {'manualWork', 'manualPlan', 'weekSubmit', 'payReceived', 'profileName', 'shift', 'shiftCorrect',
+  'menuSale', 'financeGeneric', 'financeWrite'};
+
+bool isReplayableCommand(Map<String, dynamic> envelope) => _replayable.contains(_routes['${envelope['action_type']}']?.kind);
+
+/// Runs a command again that the cloud holds as confirmed by this POS but
+/// whose local write is gone (sync_recovery.dart), as of the moment it was
+/// written. A command this database still has returns its receipt.
+RemoteCommandResult replayConfirmedCommand(PosStore store, Map<String, dynamic> envelope) {
+  if (!isReplayableCommand(envelope)) return _reject('not_replayable', 'Bu işlem yeniden uygulanamaz');
+  final written = _writtenAt(envelope);
+  final at = written?.add(const Duration(milliseconds: 1));
+  var result = executeRemoteCommand(store, envelope, now: at);
+  // The record was changed on this computer after the loss: both stay.
+  if (result.outcome == CommandOutcome.conflict && envelope['action_type'] == 'work_save' && written != null) {
+    if (_check(store, envelope, at) case final _Checked c when c.body['id'] != null) {
+      try {
+        store.command('late_${envelope['request_id']}', c.body, (s) {
+          if (!insertLostWorkEdit(s, c.body, actorId: c.employee['id'] as int, actorName: '${c.employee['name']}', writtenAt: written)) {
+            throw const FormatException('Kayıt eşleştirilemedi');
+          }
+          return {'ok': true, 'id': c.body['id']};
+        });
+        result = RemoteCommandResult(CommandOutcome.confirmed, 'ok', {'id': c.body['id']});
+      } on FormatException {/* the conflict stands */}
+    }
+  }
+  // The cloud already has the answer of the first run.
+  if (result.outcome == CommandOutcome.confirmed) {
+    store.acknowledgeRemoteReport('${envelope['request_id']}', envelopeSha256(envelope));
+  }
+  return result;
 }
 
 /// Calls the delivery platform (Trendyol Go today). Returns whether the

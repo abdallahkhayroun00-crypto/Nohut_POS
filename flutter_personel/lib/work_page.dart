@@ -8,9 +8,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'tr.dart';
+import 'desk.dart';
+import 'money_page.dart' show MoneyPage;
 import 'pos_api.dart';
 import 'style.dart';
 
@@ -96,6 +98,12 @@ class _WorkPageState extends State<WorkPage> {
   List<Json> shared = const [];
   String? error;
   bool loading = false;
+
+  Future<void> _received(bool part) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MoneyPage(link: widget.api.cloud!, payWeek: '${week['weekStart']}', payPart: part)));
+    if (mounted) await _load();
+  }
 
   Json get week => Map<String, dynamic>.from(data!['week'] as Map);
   String get today => '${data!['today']}';
@@ -214,7 +222,7 @@ class _WorkPageState extends State<WorkPage> {
     return DefaultTabController(
       length: 3,
       initialIndex: widget.initialTab,
-      child: Builder(builder: (context) => Scaffold(
+      child: Builder(builder: (context) => _MenuFollows(child: Scaffold(
         // Its own bar, not a floating button: that one covered "Haftalık
         // Mesailerimi Gönder" (owner 2026-12-22).
         bottomNavigationBar: data == null ? null : AnimatedBuilder(
@@ -232,9 +240,9 @@ class _WorkPageState extends State<WorkPage> {
             IconButton(tooltip: 'Yenile', onPressed: loading ? null : _load, icon: const Icon(Icons.sync)),
           ],
           bottom: const TabBar(tabs: [
-            Tab(icon: Icon(Icons.schedule_outlined), text: 'Mesai'),
-            Tab(icon: Icon(Icons.calendar_month_outlined), text: 'Vardiya'),
-            Tab(icon: Icon(Icons.payments_outlined), text: 'Maaş'),
+            Tab(icon: Icon(Icons.schedule_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Mesai', maxLines: 1, softWrap: false))),
+            Tab(icon: Icon(Icons.calendar_month_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Vardiya', maxLines: 1, softWrap: false))),
+            Tab(icon: Icon(Icons.payments_outlined), child: FittedBox(fit: BoxFit.scaleDown, child: Text('Maaş', maxLines: 1, softWrap: false))),
           ]),
         ),
         body: data == null
@@ -255,9 +263,39 @@ class _WorkPageState extends State<WorkPage> {
                   _MaasTab(state: this),
                 ])),
               ]),
-      )),
+      ))),
     );
   }
+}
+
+/// The side menu lights the tab that is open (Mesai, Vardiya, Maaş).
+class _MenuFollows extends StatefulWidget {
+  const _MenuFollows({required this.child});
+  final Widget child;
+  @override
+  State<_MenuFollows> createState() => _MenuFollowsState();
+}
+
+class _MenuFollowsState extends State<_MenuFollows> {
+  TabController? _tabs;
+  void _moved() {
+    if (!_tabs!.indexIsChanging) DeskMenu.moved.value = 'work-${_tabs!.index}';
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = DefaultTabController.of(context);
+    if (now == _tabs) return;
+    _tabs?.removeListener(_moved);
+    _tabs = now..addListener(_moved);
+  }
+
+  @override
+  void dispose() { _tabs?.removeListener(_moved); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _AddBar extends StatelessWidget {
@@ -362,21 +400,21 @@ class _MesaiTab extends StatelessWidget {
           _Stat('Çalışılan', WorkFormat.hours(((st['closedMinutes'] ?? st['minutes']) as int? ?? 0) +
               work.where(WorkFormat.isOpen).fold<int>(0, (a, x) => a + WorkFormat.liveMinutes(x))),
               icon: Icons.timer_outlined),
-          _Stat('Gün', '${st['daysWorked'] ?? 0}', icon: Icons.event_available_outlined),
+          _Stat('Gün¦sayı', '${st['daysWorked'] ?? 0}', icon: Icons.event_available_outlined),
           _Stat('Plan', WorkFormat.hours(w['plannedMinutes']), icon: Icons.calendar_month_outlined),
         ]),
         const SizedBox(height: 16),
         ...failedWrites(context, w, plans: false, onFix: (f) => WorkForm.open(context, state,
             existing: Map<String, dynamic>.from(f['existing'] as Map), start: '${f['start']}', end: '${f['end'] ?? ''}')),
-        for (final d in days) ...[
+        DeskSplit(leftFlex: 3, rightFlex: 2, left: [for (final d in days) ...[
           for (final x in work.where((x) => x['date'] == d)) _WorkTile(state: state, x: x),
           if (!work.any((x) => x['date'] == d))
             ListTile(dense: true, contentPadding: EdgeInsets.zero,
               title: Text(WorkFormat.day(d)),
               trailing: Text(d.compareTo(state.today) > 0 ? '' : 'Kayıt yok',
                   style: TextStyle(color: context.nohut.muted))),
-        ],
-        const SizedBox(height: 12),
+        ]], right: [
+        if (!isDesk(context)) const SizedBox(height: 12),
         if (hasWork && !sendable) _SentCard(at: st['submittedAt'] == null ? '' : _stamp('${st['submittedAt']}')),
         if (hasWork && !sendable) OutlinedButton.icon(
             key: const ValueKey('week-update'),
@@ -396,6 +434,7 @@ class _MesaiTab extends StatelessWidget {
         const SizedBox(height: 8),
         Text('Gönderim bilgilendirmedir, onay beklemez. Gönderdikten sonra da düzeltme yapabilirsiniz.',
             style: TextStyle(color: context.nohut.muted, fontSize: 12)),
+        ]),
       ]),
     );
   }
@@ -465,7 +504,7 @@ class _WorkTile extends StatelessWidget {
           style: TextStyle(decoration: voided ? TextDecoration.lineThrough : null, fontWeight: FontWeight.w600)),
         subtitle: Text(details),
         trailing: x['editable'] == true ? PopupMenuButton<String>(
-          tooltip: 'İşlemler',
+          tooltip: tr('İşlemler'),
           onSelected: (v) => v == 'edit' ? WorkForm.open(context, state, existing: x) : _void(context),
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'edit', child: Text('Düzenle')),
@@ -669,7 +708,7 @@ class _VardiyaTab extends StatelessWidget {
               if (p['waiting'] == true) 'Nohut POS bekleniyor',
               if ('${p['note'] ?? ''}'.isNotEmpty) '${p['note']}'].join(' · ')),
             trailing: p['locked'] != true && '${p['date']}'.compareTo(state.today) >= 0 ? PopupMenuButton<String>(
-              tooltip: 'İşlemler',
+              tooltip: tr('İşlemler'),
               onSelected: (v) => v == 'edit' ? PlanForm.open(context, state, existing: p) : _cancel(context, p),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'edit', child: Text('Düzenle')),
@@ -832,6 +871,13 @@ class _MaasTab extends StatelessWidget {
         ]),
         if (pay['overdue'] == true) Padding(padding: EdgeInsets.only(top: 10),
             child: Text('Ödeme günü geçti.', style: TextStyle(color: context.nohut.danger))),
+        // Also after the payment day (owner 2026-12-22), whole or in part.
+        if (state.widget.api.cloudMode && pay['remainingCents'] is int && pay['remainingCents'] as int > 0)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
+            Expanded(child: OutlinedButton(key: const ValueKey('pay-part'), onPressed: () => state._received(true), child: const Text('Kısmi aldım'))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(key: const ValueKey('pay-all'), onPressed: () => state._received(false), child: const Text('Maaşımı aldım'))),
+          ])),
         const NohutSection('Ödeme geçmişim'),
         if (payments.isEmpty) Padding(padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Bu hafta için ödeme kaydı yok.', style: TextStyle(color: context.nohut.muted))),
@@ -839,7 +885,7 @@ class _MaasTab extends StatelessWidget {
           ListTile(contentPadding: EdgeInsets.zero,
             leading: Icon(p['reverses'] != null ? Icons.undo : Icons.payments_outlined, color: context.nohut.heading),
             title: Text('${p['kind']} · ${p['method']}'),
-            subtitle: Text(WorkFormat.day('${p['paidOn']}')),
+            subtitle: Text([WorkFormat.day('${p['paidOn']}'), if (p['waiting'] == true) 'POS bekleniyor'].join(' · ')),
             trailing: Text(p['amountCents'] is int ? money(p['amountCents'] as int) : '—',
                 style: const TextStyle(fontWeight: FontWeight.w700))),
         const SizedBox(height: 12),

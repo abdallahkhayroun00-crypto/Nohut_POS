@@ -33,11 +33,43 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "supported" -> result.success(NohutLock.supported(this))
-                        "confirm" -> NohutLock.confirm(this, result)
+                        "confirm" -> NohutLock.confirm(this, call.arguments as? List<*>, result)
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
                     result.error("lock", e.javaClass.simpleName, null)
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/update")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "status" -> result.success(
+                            mapOf(
+                                "allowed" to NohutUpdate.allowed(app),
+                                "silent" to NohutUpdate.silent(app),
+                                "working" to NohutUpdate.working,
+                                "problem" to NohutUpdate.problem,
+                                "alerts" to NohutAlertService.running,
+                            )
+                        )
+                        // Shown to the person who accepts this phone.
+                        "phone" -> result.success(
+                            "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}"
+                        )
+                        "wifi" -> result.success(NohutUpdate.onWifi(app))
+                        "allow" -> {
+                            startActivity(NohutUpdate.permissionPage(app))
+                            result.success(null)
+                        }
+                        "install" -> {
+                            NohutUpdate.install(app, call.arguments as String)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("update", e.javaClass.simpleName, null)
                 }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/alerts")
@@ -78,6 +110,7 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                         "start" -> {
+                            NohutAlertService.texts = call.arguments as? List<*>
                             NohutAlertService.start(app)
                             result.success(null)
                         }

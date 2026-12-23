@@ -80,7 +80,9 @@ void main() {
           ..addFont(rootBundle.load('assets/brand/fonts/Barlow-Regular.ttf'))
           ..addFont(rootBundle.load('assets/brand/fonts/Barlow-Bold.ttf'));
         final icons = FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-        await Future.wait([body.load(), icons.load()]);
+        final head = FontLoader(NohutBrand.headingFont)
+          ..addFont(rootBundle.load('assets/brand/fonts/BreeSerif-Regular.ttf'));
+        await Future.wait([body.load(), icons.load(), head.load()]);
       });
     }
     await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: NohutBrand.theme(),

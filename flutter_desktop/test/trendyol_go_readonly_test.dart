@@ -3,6 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_falafel_desktop/trendyol_go_readonly.dart';
 
 void main() {
+  test('a look every few seconds only syncs when there is news', () {
+    Map<String, dynamic> o(String id, String status, [String at = '2026-12-22T14:00:00.000Z']) =>
+      {'supplierId': '1', 'storeId': '2', 'packageId': id, 'status': status, 'modifiedAt': at};
+    final known = [o('a', 'Picking'), o('b', 'Delivered')];
+    expect(tgoHasNews(known, []), isFalse);
+    expect(tgoHasNews(known, [o('a', 'Picking')]), isFalse);
+    expect(tgoHasNews(known, [o('c', 'Created')]), isTrue);
+    expect(tgoHasNews(known, [o('a', 'Invoiced')]), isTrue);
+    expect(tgoHasNews(known, [o('b', 'Delivered', '2026-12-22T14:01:00.000Z')]), isTrue);
+  });
+
   final payload = <String, dynamic>{
     'id': 5000,
     'orderNumber': 'TG-101',

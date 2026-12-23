@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'order_reporting.dart';
@@ -14,6 +15,7 @@ import 'review_sync_service.dart';
 import 'tgo_review_api.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_saved_config.dart';
+import 'notice.dart';
 
 class TgoSettingsPanel extends StatefulWidget {
   const TgoSettingsPanel({super.key, required this.integration, this.importSavedConfig});
@@ -76,18 +78,18 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
       apiSecret.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('API bilgileri güvenle kaydedildi.')),
+          noticeBar('API bilgileri güvenle kaydedildi.'),
         );
       }
     } on FormatException catch (e) {
       if (mounted)
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ).showSnackBar(noticeBar(e.message, tone: NoticeTone.danger));
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('API bilgileri kaydedilemedi.')),
+          noticeBar('API bilgileri kaydedilemedi.', tone: NoticeTone.danger),
         );
     } finally {
       if (mounted) setState(() => saving = false);
@@ -107,9 +109,9 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
     setState(() => sharing = true);
     try {
       await action();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kayıtlı API bilgileri bulutta güvenli olarak kaydedildi.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(noticeBar('Kayıtlı API bilgileri bulutta güvenli olarak kaydedildi.'));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(savedConfigMessage(e))));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(noticeBar(savedConfigMessage(e), tone: NoticeTone.danger));
     } finally { if (mounted) setState(() => sharing = false); }
   }
 
@@ -229,7 +231,7 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
               if (s.lastSync.isNotEmpty)
                 Text('Son senkronizasyon: ' + s.lastSync),
               if (s.error.isNotEmpty)
-                Text(s.error, style: const TextStyle(color: Colors.red)),
+                Text(s.error, style: const TextStyle(color: NohutBrand.danger)),
               const SizedBox(height: 8),
               const Text(
                 'Gizli anahtarlar Windows DPAPI ile şifrelenir ve güncellemelerden bağımsız olarak AppData klasöründe kalır.',
@@ -245,15 +247,15 @@ class _TgoSettingsPanelState extends State<TgoSettingsPanel> {
 
 /// Label, foreground and background for a platform package status.
 (String, Color, Color) tgoStatusStyle(String status) => switch (status) {
-  'Created' => ('Yeni', const Color(0xff325577), const Color(0xffe9f0f5)),
-  'Picking' => ('Hazırlanıyor', const Color(0xff765720), const Color(0xfff7ecd4)),
-  'Invoiced' => ('Hazırlandı', NohutBrand.green, const Color(0xffe5ebdf)),
-  'Shipped' => ('Yolda', const Color(0xff325577), const Color(0xffe9f0f5)),
-  'Delivered' => ('Teslim Edildi', NohutBrand.green, const Color(0xffe5ebdf)),
-  'Cancelled' => ('İptal', const Color(0xff8d3930), const Color(0xfff6e6e3)),
-  'UnSupplied' => ('Karşılanamadı', const Color(0xff8d3930), const Color(0xfff6e6e3)),
+  'Created' => ('Yeni', NohutBrand.info, NohutBrand.infoSoft),
+  'Picking' => ('Hazırlanıyor', NohutBrand.warning, NohutBrand.warningSoft),
+  'Invoiced' => ('Hazırlandı', NohutBrand.green, NohutBrand.line),
+  'Shipped' => ('Yolda', NohutBrand.info, NohutBrand.infoSoft),
+  'Delivered' => ('Teslim Edildi', NohutBrand.green, NohutBrand.line),
+  'Cancelled' => ('İptal', NohutBrand.danger, NohutBrand.dangerSoft),
+  'UnSupplied' => ('Karşılanamadı', NohutBrand.danger, NohutBrand.dangerSoft),
   _ => (status.isEmpty ? 'Durum bilinmiyor' : status, NohutBrand.muted,
-      const Color(0xffeeeeea)),
+      NohutBrand.fill),
 };
 
 /// Minutes an active order has been waiting, or null when not active.
@@ -345,7 +347,7 @@ class TgoOrderCard extends StatelessWidget {
         side: BorderSide(
           color: status == 'Created'
               ? const Color(0xff6E93BC)
-              : const Color(0xffE1E7E3),
+              : NohutBrand.line,
           width: status == 'Created' ? 1.6 : 1,
         ),
       ),
@@ -375,20 +377,20 @@ class TgoOrderCard extends StatelessWidget {
                         horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: late
-                            ? const Color(0xffFBE4E0) : const Color(0xffF1F4F2),
-                        borderRadius: BorderRadius.circular(16),
+                            ? NohutBrand.dangerSoft : NohutBrand.fill,
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.timer_outlined, size: 14,
                             color: late
-                                ? const Color(0xffB3261E) : NohutBrand.muted),
+                                ? NohutBrand.danger : NohutBrand.muted),
                           const SizedBox(width: 3),
                           Text('$waiting dk', style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700,
                             color: late
-                                ? const Color(0xffB3261E) : NohutBrand.muted)),
+                                ? NohutBrand.danger : NohutBrand.muted)),
                         ],
                       ),
                     ),
@@ -399,7 +401,7 @@ class TgoOrderCard extends StatelessWidget {
                 DecoratedBox(
                   decoration: BoxDecoration(
                     color: statusBg,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -452,7 +454,7 @@ class TgoOrderCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xffEEF3EF),
+                        color: NohutBrand.fill,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
@@ -479,7 +481,7 @@ class TgoOrderCard extends StatelessWidget {
                               'Çıkar: ${removed.join(', ')}',
                               style: const TextStyle(fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xffB3261E)),
+                                color: NohutBrand.danger),
                             ),
                           if (line['extras'] case final List extras
                               when extras.isNotEmpty)
@@ -487,7 +489,7 @@ class TgoOrderCard extends StatelessWidget {
                               'Ekstra: ${extras.join(', ')}',
                               style: const TextStyle(fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xff2E7D4F)),
+                                color: NohutBrand.success),
                             ),
                         ],
                       ),
@@ -500,18 +502,18 @@ class TgoOrderCard extends StatelessWidget {
                 margin: const EdgeInsets.only(top: 4),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
-                  color: const Color(0xffFFF6E0),
+                  color: NohutBrand.warningSoft,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xffEED9A6)),
+                  border: Border.all(color: NohutBrand.warningLine),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(Icons.sticky_note_2_outlined,
-                      size: 16, color: Color(0xff8A6516)),
+                      size: 16, color: NohutBrand.warning),
                     const SizedBox(width: 6),
                     Expanded(child: Text('Müşteri notu: $note',
-                      style: const TextStyle(color: Color(0xff6B4E10),
+                      style: const TextStyle(color: NohutBrand.warning,
                         fontWeight: FontWeight.w600))),
                   ],
                 ),
@@ -520,7 +522,7 @@ class TgoOrderCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text('İptal nedeni: $reason',
-                  style: const TextStyle(color: Color(0xff8d3930),
+                  style: const TextStyle(color: NohutBrand.danger,
                     fontWeight: FontWeight.w600)),
               ),
             const Divider(height: 18),
@@ -592,7 +594,7 @@ class TgoOrderCard extends StatelessWidget {
                           : Icons.print_outlined,
                       size: 15,
                       color: printState == 'Kontrol gerekli'
-                          ? const Color(0xffB3261E) : NohutBrand.muted,
+                          ? NohutBrand.danger : NohutBrand.muted,
                     ),
                     const SizedBox(width: 4),
                     Expanded(
@@ -665,7 +667,7 @@ class TgoOrderCard extends StatelessWidget {
                             height: 2,
                             margin: const EdgeInsets.symmetric(horizontal: 4),
                             color: reached(step.$1)
-                                ? NohutBrand.green : const Color(0xffDCE3DE),
+                                ? NohutBrand.green : NohutBrand.line,
                           ),
                         ),
                       Tooltip(
@@ -679,7 +681,7 @@ class TgoOrderCard extends StatelessWidget {
                                   : Icons.radio_button_unchecked,
                               size: 15,
                               color: reached(step.$1)
-                                  ? NohutBrand.green : const Color(0xffA9B3AD),
+                                  ? NohutBrand.green : NohutBrand.faint,
                             ),
                             const SizedBox(width: 4),
                             Text(step.$2, style: TextStyle(
@@ -701,7 +703,7 @@ class TgoOrderCard extends StatelessWidget {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(top: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xffF3F7F3),
+                  color: NohutBrand.fill,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: DefaultTextStyle.merge(
@@ -759,6 +761,8 @@ class _FeedbackPanelState extends State<FeedbackPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const NohutBar(kicker: 'Müşteri defteri', title: 'Yorumlar ve puanlar'),
+        const SizedBox(height: 6),
         LedgerTabs(
           tabs: _labels.values.toList(),
           selected: _labels[source]!,
@@ -819,7 +823,7 @@ Future<bool> openExternalPage(BuildContext context, String url) async {
   if (!context.mounted) return false;
   ScaffoldMessenger.of(
     context,
-  ).showSnackBar(SnackBar(content: SelectableText('Tarayıcı açılamadı. $url')));
+  ).showSnackBar(noticeBar('Tarayıcı açılamadı. $url'));
   return false;
 }
 
@@ -905,20 +909,9 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       builder: (_) => const _TgoReplyDialog(),
     );
     if (!mounted || draft == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Yanıt önizleme'),
-        content: SizedBox(width: 460, child: Text(draft)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Düzenle / Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Herkese açık gönder')),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) return;
+    final confirmed = await askNotice(context, 'Yanıt önizleme', 'Bu yanıtı müşteri ve herkes görür.',
+      items: [draft], confirm: 'Herkese açık gönder', cancel: 'Düzenle / Vazgeç');
+    if (!mounted || !confirmed) return;
     String nowIso() => DateTime.now().toUtc().toIso8601String();
     setState(() => busy.add(key));
     // Persist BEFORE the request: a crash mid-request leaves "sending",
@@ -951,7 +944,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       if (errorText != null) 'error': errorText});
     if (!mounted) return;
     setState(() => busy.remove(key));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(noticeBar(message));
     if (state == 'submitted') unawaited(widget.reviewSync.syncNow(manual: true));
   }
 
@@ -973,7 +966,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     Widget row(String k, String v) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 150, child: Text(k.toUpperCase(),
+        SizedBox(width: 150, child: Text(trUpper(k),
           style: Ledger.caps.copyWith(fontSize: 10.5, color: Ledger.muted))),
         Expanded(child: SelectableText(v, style: const TextStyle(
           fontFamily: NohutBrand.bodyFont, fontSize: 12.5))),
@@ -1059,22 +1052,8 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     );
   }
 
-  Widget _toggle(String label, bool on, VoidCallback onTap, {Key? key,
-      Widget? leading}) => InkWell(
-    key: key,
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(0, 6, 0, 4),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(
-        color: on ? NohutBrand.green : Colors.transparent, width: 2))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(label, style: TextStyle(fontFamily: NohutBrand.bodyFont,
-          fontSize: 14, color: on ? NohutBrand.green : Ledger.muted,
-          fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
-        if (leading != null) ...[const SizedBox(width: 3), leading],
-      ]),
-    ),
-  );
+  Widget _toggle(String label, bool on, VoidCallback onTap, {Key? key, IconData? icon}) =>
+      NohutChip(key: key, label: label, icon: icon, selected: on, onTap: onTap);
 
   Widget _summary(ReviewStats stats) {
     final avg = stats.average10 == null ? null : stats.average10! / 10;
@@ -1161,14 +1140,12 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final filters = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(spacing: 18, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           for (final star in [0, 5, 4, 3, 2, 1])
             _toggle(star == 0 ? 'Tüm Yorumlar' : '$star', ratingFilter == star,
               () => setState(() => ratingFilter = star),
               key: ValueKey('review-stars-$star'),
-              leading: star == 0 ? null
-                : const Icon(Icons.star, size: 13, color: NohutBrand.gold)),
-          Container(width: 1, height: 18, color: Ledger.rule),
+              icon: star == 0 ? null : Icons.star),
           _toggle('Okunmamış', unreadOnly, () => setState(() => unreadOnly = !unreadOnly)),
           _toggle('Yazılı yorum', withText == true,
             () => setState(() => withText = withText == true ? null : true)),
@@ -1219,12 +1196,9 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
           const SizedBox(height: 12),
           Container(height: 1, color: Ledger.ink),
           if (shown.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 30),
-              child: Text(all.isEmpty ? 'Henüz eşitlenmiş yorum yok.' : 'Bu filtrede değerlendirme yok.',
-                textAlign: TextAlign.center,
-                style: Ledger.small.copyWith(fontStyle: FontStyle.italic)),
-            ),
+            NohutEmpty(all.isEmpty ? 'Henüz eşitlenmiş yorum yok.' : 'Bu filtrede değerlendirme yok.', card: false,
+              icon: Icons.reviews_outlined,
+              text: all.isEmpty ? null : 'Başka bir puan veya durum seçin.'),
           for (final review in shown) _reviewTile(review),
           if (visible.length > shown.length)
             TextButton(

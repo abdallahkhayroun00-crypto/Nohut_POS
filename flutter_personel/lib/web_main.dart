@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'app_prefs.dart';
 import 'browser_storage.dart';
 import 'main.dart' show NohutPersonelApp;
@@ -13,6 +14,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   useBrowserStorageIfNeeded();
   loadAppTheme();
+  loadAppLang();
   runApp(const NohutWebApp());
 }
 

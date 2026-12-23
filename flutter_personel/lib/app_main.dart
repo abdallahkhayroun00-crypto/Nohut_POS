@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_lang.dart';
+import 'tr.dart';
 import 'app_prefs.dart';
+import 'app_update.dart';
 import 'cloud_link.dart';
 import 'cloud_session.dart' show authMessage, lastCloudFailure;
 import 'main.dart' show NohutPersonelApp;
@@ -13,7 +15,8 @@ import 'manager_main.dart' show NohutOwnerApp;
 import 'phone_alerts.dart';
 import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
-import 'requests_page.dart' show linkDecisionText, posOnlyRequest;
+import 'requests_page.dart' show DeviceCodeBox, RequestOrigin, linkDecisionText, posOnlyRequest;
+import 'desk.dart' show DeskCard;
 import 'style.dart';
 import 'web_sign_in.dart';
 
@@ -26,6 +29,7 @@ import 'web_sign_in.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(loadAppTheme());
+  unawaited(loadAppLang());
   runApp(const NohutCloudApp());
 }
 
@@ -129,6 +133,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
   bool covered = false, quick = false;
   Future<void> _cover() async {
     if (gate == CloudGate.home && await (link?.quickOn() ?? Future.value(false)) && mounted) {
+      link!.session.forgetPage(); // a refresh must not skip the face check
       setState(() => covered = quick = true);
     }
   }
@@ -141,6 +146,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     final at = l.session.accessAt;
     // Only covered and still signed in: no server needed.
     if (pin != null && covered && at != null && DateTime.now().difference(at) <= tokenLife) {
+      l.session.keepPage();
       if (mounted) setState(() => covered = false);
       return null;
     }
@@ -178,7 +184,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     await l.restore();
     if (!mounted) return;
     quick = await l.quickOn();
-    if (l.info != null && !quick && await l.autoUnlock() == AutoUnlock.ok) {
+    if (l.info != null && (l.session.resumePage() || !quick && await l.autoUnlock() == AutoUnlock.ok)) {
       try {
         await _enter(l);
         return;
@@ -372,14 +378,14 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     if (gate == CloudGate.home && l != null) {
       final home = widget.home;
       if (home != null) return home(role, l, signedOut);
-      return Stack(textDirection: TextDirection.ltr, children: [
-        WithPhoneAlerts(
+      return Stack(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, children: [
+        WithAppUpdate(child: WithPhoneAlerts(
           key: ValueKey('alerts-$role'),
           link: l,
           always: role == 'yonetici',
           child: role == 'yonetici'
-              ? _WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
-              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut)),
+              ? WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
+              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut))),
         if (covered)
           Positioned.fill(child: NohutMaterialApp(title: 'Nohut', home: UnlockPage(key: const ValueKey('cover'),
               username: l.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser,
@@ -467,7 +473,7 @@ class _Message extends StatelessWidget {
       );
 }
 
-String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : 'Personel';
+String roleLabel(String role) => role == 'yonetici' ? 'Yönetici' : tr('Personel¦kişi');
 
 /// "Onay bekleniyor": the POS (or a Yönetici phone) shows this request now.
 class PendingApprovalPage extends StatefulWidget {
@@ -475,8 +481,8 @@ class PendingApprovalPage extends StatefulWidget {
       this.device = false, this.codeRequired = false, this.onCode});
   final String username, role;
   final VoidCallback onCancel;
-  /// Yönetici / owner on a new device: only the Nohut POS approves, then the
-  /// code it shows is typed here (owner 2026-12-20).
+  /// Yönetici / owner on a new device: the Nohut POS or another Yönetici's
+  /// phone approves, then the code it shows is typed here.
   final bool device, codeRequired;
   final Future<String?> Function(String code)? onCode;
   @override
@@ -510,7 +516,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
     final codeStep = widget.codeRequired && widget.onCode != null;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -535,7 +541,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
                     Text('${widget.username} · ${roleLabel(widget.role)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 10),
                     if (codeStep) ...[
-                      Text('Nohut POS ekranında 6 haneli bir kod göründü. O kodu buraya yazın.',
+                      Text('Onaylayan ekranda 6 haneli bir kod göründü. O kodu buraya yazın.',
                           style: TextStyle(color: nc.muted, height: 1.4)),
                       const SizedBox(height: 14),
                       TextField(
@@ -554,8 +560,8 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
                           child: Text(busy ? 'Kontrol ediliyor…' : 'Girişi tamamla')),
                     ] else ...[
                       Text(widget.device
-                          ? 'Yeni cihaz: Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasada “Onayla”ya basın; '
-                            'sonra POS’ta görünen 6 haneli kodu burada isteyeceğiz.'
+                          ? 'Yeni cihaz: Nohut POS’ta veya kayıtlı bir Yönetici telefonunda “Onayla”ya basın. '
+                            'Sonra orada görünen 6 haneli kodu burada isteyeceğiz.'
                           : 'Nohut POS ekranında “Yeni cihaz girişi” açıldı. Kasadaki kişi ya da işletme sahibi '
                             'telefonundan “Onayla”ya bastığında bu ekran kendiliğinden açılır.',
                           style: TextStyle(color: nc.muted, height: 1.4)),
@@ -571,7 +577,7 @@ class _PendingApprovalPageState extends State<PendingApprovalPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -639,7 +645,7 @@ class _UnlockPageState extends State<UnlockPage> {
       const SizedBox(height: 16),
       Text('Tekrar hoş geldiniz', textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 15)),
       Text(widget.name.isEmpty ? widget.username : widget.name, key: const ValueKey('unlock-user'), textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 27, fontFamily: 'Bree', color: nc.heading)),
+          style: TextStyle(fontSize: 27, fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], color: nc.heading)),
       Text(roleLabel(widget.role), textAlign: TextAlign.center, style: TextStyle(color: nc.muted)),
       const SizedBox(height: 22),
       SizedBox(height: error == null ? 22 : null, child: Text(error ?? 'PIN’inizi girin', key: const ValueKey('unlock-hint'),
@@ -700,7 +706,7 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
   Widget build(BuildContext context) {
     final nc = context.nohut;
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return DeskCard(child: Scaffold(
       appBar: AppBar(leading: BackButton(onPressed: widget.onBack), title: const Text('İşletme sahibi')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Text('${widget.username} işletme sahibi hesabı. Yeni telefonda bir kez sahip şifresi ve '
@@ -721,26 +727,28 @@ class _OwnerVerifyPageState extends State<OwnerVerifyPage> {
           Padding(padding: const EdgeInsets.only(top: 10),
               child: Text(error!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700))),
       ]),
-    );
+    ));
   }
 }
 
 /// Yönetici phone: first-sign-in requests of other people appear at the
 /// bottom within seconds ("old phone approves"). Only accounts the server
 /// allows (staff.manage) see anything; others never poll again.
-class _WithApprovals extends StatefulWidget {
-  const _WithApprovals({required this.link, required this.child});
+class WithApprovals extends StatefulWidget {
+  const WithApprovals({super.key, required this.link, required this.child});
   final CloudLink link;
   final Widget child;
   @override
-  State<_WithApprovals> createState() => _WithApprovalsState();
+  State<WithApprovals> createState() => _WithApprovalsState();
 }
 
-class _WithApprovalsState extends State<_WithApprovals> {
+class _WithApprovalsState extends State<WithApprovals> {
   List<Json> requests = const [];
   Timer? _timer;
   bool _allowed = true, _busy = false;
   String? _note;
+  /// Shown until closed: the code for a Yönetici's new phone.
+  ({String user, String code})? _code;
 
   @override
   void initState() {
@@ -769,14 +777,14 @@ class _WithApprovalsState extends State<_WithApprovals> {
     if (!phone.initialized) await phone.init();
     for (final r in fresh) {
       await phone.feedEvent({'id': 'link-${r['requestId']}', 'title': 'Yeni cihaz girişi',
-        'body': '${r['username']} · ${r['role']} onay bekliyor. Onayla veya Reddet.'});
+        'body': [tr('${r['username']} · ${r['role']} onay bekliyor. Onayla veya Reddet.'), if ('${r['label'] ?? ''}'.isNotEmpty) '${r['label']}'].join('\n')});
     }
   }
 
   Future<void> _load() async {
     if (_busy || !widget.link.signedIn) return;
     try {
-      // Yönetici requests are decided on the Nohut POS only (owner 2026-12-20).
+      // New Yönetici accounts and new PINs are decided on the Nohut POS only.
       final next = [for (final r in await widget.link.linkRequests()) if (!posOnlyRequest(r)) r];
       unawaited(_notify(next));
       if (mounted) setState(() => requests = next);
@@ -788,8 +796,12 @@ class _WithApprovalsState extends State<_WithApprovals> {
   Future<void> _decide(Json r, bool approve) async {
     setState(() { _busy = true; _note = null; });
     try {
-      final status = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
-      _note = linkDecisionText(status, '${r['username']}');
+      final done = await widget.link.decideLink('${r['requestId']}', approve: approve, role: '${r['role']}');
+      if (done.code != null && mounted) {
+        setState(() => _code = (user: '${r['username']}', code: done.code!));
+      } else {
+        _note = linkDecisionText(done.status, '${r['username']}');
+      }
     } catch (_) {
       _note = 'Bağlantı yok, tekrar deneyin.';
     } finally {
@@ -801,10 +813,10 @@ class _WithApprovalsState extends State<_WithApprovals> {
 
   @override
   Widget build(BuildContext context) {
-    final ask = _allowed && (requests.isNotEmpty || _note != null);
+    final ask = _allowed && (requests.isNotEmpty || _note != null || _code != null);
     final first = requests.isEmpty ? null : requests.first;
     return Directionality(
-      textDirection: TextDirection.ltr,
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Column(children: [
         Expanded(child: widget.child),
         if (ask) Theme(
@@ -816,7 +828,21 @@ class _WithApprovalsState extends State<_WithApprovals> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: first == null
+                child: _code != null
+                    ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text('${_code!.user} onaylandı', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        const SizedBox(height: 2),
+                        const Text('Yeni telefona bu kodu yazın:'),
+                        const SizedBox(height: 10),
+                        DeviceCodeBox(_code!.code),
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          const Expanded(child: Text('10 dakika geçerli · 5 deneme hakkı', style: TextStyle(fontSize: 12.5))),
+                          FilledButton(key: const ValueKey('device-code-close'),
+                              onPressed: () => setState(() => _code = null), child: const Text('Tamam')),
+                        ]),
+                      ])
+                    : first == null
                     ? Row(children: [
                         Expanded(child: Text(_note!, style: const TextStyle(fontWeight: FontWeight.w700))),
                         TextButton(onPressed: () => setState(() => _note = null), child: const Text('Tamam')),
@@ -830,6 +856,7 @@ class _WithApprovalsState extends State<_WithApprovals> {
                             Text('${first['username']} · ${first['role']}',
                                 key: const ValueKey('phone-approval-user'),
                                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                            RequestOrigin('${first['label'] ?? ''}'),
                             if (requests.length > 1) Text('+${requests.length - 1} istek daha', style: const TextStyle(fontSize: 12)),
                           ]),
                         ),

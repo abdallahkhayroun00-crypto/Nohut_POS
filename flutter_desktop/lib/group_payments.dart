@@ -13,6 +13,7 @@ String recordCombinedPickupPayment(
   int? cashCents,
   int? receivedCents,
   String? transactionId,
+  String? paidDay,
 }) {
   if (orderIds.isEmpty || orderIds.toSet().length != orderIds.length) {
     throw const FormatException('Bir veya daha fazla farklı sipariş seçin.');
@@ -134,6 +135,7 @@ String recordCombinedPickupPayment(
     for (var index = oldPaymentCount; index < payments.length; index++) {
       (payments[index] as Map)['combinedPaymentId'] = ref;
     }
+    if (paidDay != null) backdatePayments(trial, oldPaymentCount, paidDay);
     finishPickupIfSettled(trial);
     updated.add(trial);
   }
@@ -152,7 +154,7 @@ String recordCombinedPickupPayment(
     'card': fromCents(total - requiredCash),
     'received': receivedCents == null ? null : fromCents(receivedCents),
     'method': method,
-    'createdAt': DateTime.now().toUtc().toIso8601String(),
+    'createdAt': paidDay == null || paidDay == istanbulDay(DateTime.now()) ? DateTime.now().toUtc().toIso8601String() : '${paidDay}T09:00:00.000Z',
   });
   final lines = <String>[
     'NOHUT FALAFEL · TOPLU HESAP ÖZETİ',

@@ -64,7 +64,7 @@ void main() {
     final m = mode.name;
     testWidgets('cloud Market Fiyat $m', (t) async {
       final api = _CloudOwner();
-      await renderScreen(t, 'owner-market-cloud-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-market-cloud-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode, before: (t) => open(t, 'market-prices'));
@@ -75,7 +75,7 @@ void main() {
     });
     testWidgets('cloud Geri Bildirimler $m', (t) async {
       final api = _CloudOwner();
-      await renderScreen(t, 'owner-reviews-cloud-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-reviews-cloud-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           size: const Size(412, 1500), brightness: mode, before: (t) async {
@@ -93,7 +93,7 @@ void main() {
     });
     testWidgets('cloud Google $m', (t) async {
       final api = _CloudOwner();
-      await renderScreen(t, 'owner-google-cloud-$m', MaterialApp(debugShowCheckedModeBanner: false,
+      await renderScreen(t, 'owner-google-cloud-$m', LangApp(debugShowCheckedModeBanner: false,
           theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
           home: OwnerHome(controller: PersonelController(api, StaffNotifications()), api: api, onUnpair: () {})),
           brightness: mode, before: (t) => open(t, 'google'));

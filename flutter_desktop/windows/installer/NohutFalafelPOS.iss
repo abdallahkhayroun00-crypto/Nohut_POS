@@ -41,9 +41,10 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+; The first one is used when Windows speaks another language.
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
-Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Messages]
 english.WelcomeLabel1=Welcome to Nohut Falafel POS
@@ -52,8 +53,24 @@ french.WelcomeLabel1=Bienvenue dans Nohut Falafel POS
 french.WelcomeLabel2=Cet assistant installe ou met à jour le logiciel de caisse. Vos commandes et vos réglages sont conservés. Cliquez sur Suivant pour continuer.
 turkish.WelcomeLabel1=Nohut Falafel POS'a hoş geldiniz
 turkish.WelcomeLabel2=Bu sihirbaz kasa uygulamasını kurar veya günceller. Mevcut siparişleriniz ve ayarlarınız korunur. Devam etmek için İleri'ye tıklayın.
+turkish.WizardSelectTasks=Masaüstü kısayolu
+turkish.SelectTasksDesc=Kasa programını nereden açacaksınız?
+turkish.SelectTasksLabel2=Kısayol isterseniz işaretleyin, sonra İleri'ye tıklayın.
+turkish.WizardReady=Kuruluma hazır
+turkish.ReadyLabel1=Nohut Falafel POS bu bilgisayara kurulacak.
+turkish.ReadyLabel2a=Açık olan kasa programı kapatılır. Siparişler, ödemeler, personel ve ayarlar yerinde kalır. Başlamak için Kur'a tıklayın.
+turkish.ReadyLabel2b=Açık olan kasa programı kapatılır. Siparişler, ödemeler, personel ve ayarlar yerinde kalır. Başlamak için Kur'a tıklayın.
+turkish.WizardInstalling=Kuruluyor
+turkish.InstallingLabel=Nohut Falafel POS kuruluyor. Bu birkaç saniye sürer, lütfen bekleyin.
+turkish.FinishedHeadingLabel=Nohut Falafel POS hazır
+turkish.FinishedLabelNoIcons=Program kuruldu. Eski siparişleriniz ve ayarlarınız duruyor.
+turkish.FinishedLabel=Program kuruldu. Eski siparişleriniz ve ayarlarınız duruyor. Başlat menüsünden "Nohut Falafel POS" ile açabilirsiniz.
+turkish.ClickFinish=Kurulumu kapatmak için Son'a tıklayın.
 
 [Files]
+; Brand fonts, only for the pages of this wizard.
+Source: "..\..\assets\brand\fonts\BreeSerif-Regular.ttf"; Flags: dontcopy
+Source: "..\..\assets\brand\fonts\Barlow-Regular.ttf"; Flags: dontcopy
 Source: "{#ReleaseDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -85,6 +102,13 @@ Name: "{userprograms}\{#AppTitle} - Uzak Bilgisayar"; Filename: "{app}\{#AppExe}
 ; Setup runs no scripts. POS starts (or, after an upgrade, replaces) the
 ; local QR publisher itself when it opens; QR Menü Yönetimi shows any fix.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
+; "Şimdi Güncelle" inside the POS closes it, runs this Setup silently and
+; expects the new program to open by itself.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: StartedByPos
+
+[Registry]
+; POS registers its name and logo for Windows notifications when it runs.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\NohutFalafel.POS"; Flags: dontcreatekey uninsdeletekey
 
 [UninstallDelete]
 Type: files; Name: "{userstartup}\Nohut QR Publisher.lnk"
@@ -95,6 +119,106 @@ french.NewerInstalled=Une version plus récente de Nohut Falafel POS est déjà 
 turkish.NewerInstalled=Nohut Falafel POS'un daha yeni bir sürümü zaten kurulu.
 
 [Code]
+const
+  // Nohut colours, as BGR.
+  NohutGreen = $2D3B12;
+  NohutCream = $EEF5F7;
+  NohutInk = $2C3718;
+  PrivateFont = $10;
+
+function AddFontResourceEx(Name: String; Flags, Reserved: LongWord): Integer;
+  external 'AddFontResourceExW@gdi32.dll stdcall';
+
+function LoadBrandFont(const Name: String): Boolean;
+begin
+  Result := False;
+  try
+    ExtractTemporaryFile(Name);
+    Result := AddFontResourceEx(ExpandConstant('{tmp}\') + Name, PrivateFont, 0) > 0;
+  except
+    Log('Brand font not loaded: ' + Name);
+  end;
+end;
+
+function RemoveFontResourceEx(Name: String; Flags, Reserved: LongWord): Integer;
+  external 'RemoveFontResourceExW@gdi32.dll stdcall';
+
+var
+  FilesInstalled: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then FilesInstalled := True;
+end;
+
+// The POS closed itself for this Setup. If nothing could be installed, the
+// program that is still there must open again: nobody may be at the till.
+procedure ReopenAfterFailure();
+var
+  Folder: String;
+  Code: Integer;
+begin
+  if FilesInstalled or (ExpandConstant('{param:POSUPDATE|0}') <> '1') then Exit;
+  if not RegQueryStringValue(HKCU, '{#UninstallKey}', 'InstallLocation', Folder) then Exit;
+  Folder := AddBackslash(Folder);
+  if FileExists(Folder + '{#AppExe}') then
+    Exec(Folder + '{#AppExe}', '', Folder, SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+procedure DeinitializeSetup();
+begin
+  ReopenAfterFailure();
+  RemoveFontResourceEx(ExpandConstant('{tmp}\Barlow-Regular.ttf'), PrivateFont, 0);
+  RemoveFontResourceEx(ExpandConstant('{tmp}\BreeSerif-Regular.ttf'), PrivateFont, 0);
+end;
+
+// The wizard looks like the POS: cream pages, green Bree titles, Barlow text.
+procedure InitializeWizard();
+var
+  Body, Title: Boolean;
+begin
+  if WizardSilent then Exit;
+  Body := LoadBrandFont('Barlow-Regular.ttf');
+  Title := LoadBrandFont('BreeSerif-Regular.ttf');
+
+  WizardForm.Color := NohutCream;
+  WizardForm.WelcomePage.Color := NohutCream;
+  WizardForm.InnerPage.Color := NohutCream;
+  WizardForm.FinishedPage.Color := NohutCream;
+  WizardForm.MainPanel.Color := clWhite;
+  WizardForm.TasksList.Color := NohutCream;
+  WizardForm.ReadyMemo.Color := clWhite;
+
+  if Body then begin
+    WizardForm.WelcomeLabel2.Font.Name := 'Barlow Semi Condensed';
+    WizardForm.FinishedLabel.Font.Name := 'Barlow Semi Condensed';
+    WizardForm.PageDescriptionLabel.Font.Name := 'Barlow Semi Condensed';
+  end;
+  WizardForm.WelcomeLabel2.Font.Size := 11;
+  WizardForm.WelcomeLabel2.Font.Color := NohutInk;
+  WizardForm.FinishedLabel.Font.Size := 11;
+  WizardForm.FinishedLabel.Font.Color := NohutInk;
+  WizardForm.PageDescriptionLabel.Font.Color := NohutInk;
+
+  if Title then begin
+    WizardForm.WelcomeLabel1.Font.Name := 'Bree Serif';
+    WizardForm.FinishedHeadingLabel.Font.Name := 'Bree Serif';
+    WizardForm.PageNameLabel.Font.Name := 'Bree Serif';
+    WizardForm.WelcomeLabel1.Font.Style := [];
+    WizardForm.FinishedHeadingLabel.Font.Style := [];
+    WizardForm.PageNameLabel.Font.Style := [];
+  end;
+  WizardForm.PageNameLabel.Font.Size := 12;
+  WizardForm.WelcomeLabel1.Font.Color := NohutGreen;
+  WizardForm.FinishedHeadingLabel.Font.Color := NohutGreen;
+  WizardForm.PageNameLabel.Font.Color := NohutGreen;
+end;
+
+function StartedByPos(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:POSUPDATE|0}') = '1');
+end;
+
 function InitializeSetup(): Boolean;
 var
   InstalledVersion: String;
@@ -125,6 +249,8 @@ var
   I: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  // "Windows açılınca POS'u aç" (Ayarlar) must not outlive the program.
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NohutFalafelPOS');
   if not LoadStringFromFile(ExpandConstant('{userappdata}\NohutFalafel\QrPublisher\publisher.pid'), PidText) then Exit;
   Pid := StrToIntDef(Trim(String(PidText)), 0);
   if Pid <= 0 then Exit;

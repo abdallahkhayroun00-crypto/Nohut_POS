@@ -20,6 +20,9 @@ import 'agent_setup_ui.dart';
 import 'backup_service.dart';
 import 'first_sync_reconcile.dart';
 import 'initial_sync.dart';
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
+import 'notice.dart';
 import 'initial_sync_snapshot.dart';
 import 'initial_sync_transport.dart';
 import 'supabase_agent_transport.dart';
@@ -368,10 +371,10 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
             child: done ? Icon(Icons.check, size: 16, color: scheme.onPrimary)
                 : Text('$n', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w800, fontSize: 13))),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5))),
+          Expanded(child: Text(title, style: Ledger.title(18))),
         ]),
         Padding(padding: const EdgeInsets.only(left: 36, top: 4),
-          child: Text(hint, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))),
+          child: Text(hint, style: Ledger.small)),
         if (children.isNotEmpty)
           Padding(padding: const EdgeInsets.only(left: 36, top: 10), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: children)),
@@ -380,18 +383,12 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
   }
 
   Future<void> _confirmRecover() async {
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Eski planı güvenle kapat'),
-      content: const Text('Bu plan, bulutun tanımadığı bir yetki dönemiyle dondurulmuş ve hiçbir veri gönderilmemiş. '
-          'Önce şifreli yedek alınıp doğrulanır. Bulut planı yalnızca boşsa kapatılır; bilgisayardaki siparişler, '
-          'menü ve kasa kayıtları değişmez. Ardından ilk senkronizasyonu yeniden başlatırsınız.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
-        FilledButton(key: const ValueKey('first-sync-recover-confirm'),
-          onPressed: () => Navigator.pop(ctx, true), child: const Text('Kapat')),
-      ],
-    ));
-    if (ok == true) await c.recover();
+    final ok = await askNotice(context, 'Eski planı güvenle kapat',
+      'Bu plan, bulutun tanımadığı bir yetki dönemiyle dondurulmuş ve hiçbir veri gönderilmemiş. '
+      'Önce şifreli yedek alınıp doğrulanır. Bulut planı yalnızca boşsa kapatılır; bilgisayardaki siparişler, '
+      'menü ve kasa kayıtları değişmez. Ardından ilk senkronizasyonu yeniden başlatırsınız.',
+      confirm: 'Kapat', tone: NoticeTone.warning, confirmKey: const ValueKey('first-sync-recover-confirm'));
+    if (ok) await c.recover();
   }
 
   Widget _summary(SnapshotBuild b) {
@@ -436,9 +433,8 @@ class _FirstSyncPanelState extends State<FirstSyncPanel> {
       if (c.connected && !c.active)
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Tek tuşla ilk senkronizasyon', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          const SizedBox(height: 4),
-          const Text('Şifreli yedek otomatik alınıp doğrulanır; veriler hazırlanır, gönderilir, doğrulanır ve etkinleştirilir. '
+          const NohutCardHead('Tek tuşla ilk senkronizasyon', icon: Icons.cloud_sync_outlined,
+            subtitle: 'Şifreli yedek otomatik alınıp doğrulanır; veriler hazırlanır, gönderilir, doğrulanır ve etkinleştirilir. '
               'Yarıda kalırsa buradan devam edilir.'),
           const SizedBox(height: 10),
           FilledButton.icon(key: const ValueKey('first-sync-one-click'),

@@ -19,6 +19,7 @@ import 'review_repository.dart';
 import 'review_sync_service.dart' show reviewRowsStateKey;
 import 'campaign_menu.dart';
 import 'customer_accounts.dart';
+import 'sold_out.dart';
 import 'pos_logic.dart' show Json;
 import 'sales_view.dart';
 
@@ -136,6 +137,8 @@ class PhoneListsReporter {
     final lists = {
       // payEdit: this build understands a corrected "aldım" (`replaces`).
       'ordering_menu': {'payEdit': true, 'products': orderingExtras(state, now: now.toUtc()), 'popular': bestSellerIds(state, now: now),
+        // Sold out for today only: phones hide these ids.
+        'soldOut': soldOutToday(state, now: now).toList()..sort(),
         'descriptions': menuDescriptions(state)},
       'open_accounts': {'accounts': openAccountRows(state)},
     };

@@ -1,7 +1,7 @@
 import 'dart:convert' show htmlEscape;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart' show Json;
 import 'style.dart';
 
@@ -52,7 +52,7 @@ class AlertBody {
   final double? stars;
 
   /// The closed notification: everything on one line.
-  String get summary => items.isEmpty ? [if (stars != null) '$stars ★', ...text].join(' ')
+  String get summary => items.isEmpty ? [if (stars != null) '$stars ★', ...text.map(tr)].join(' ')
       : [for (final i in items) '${i.qty}× ${i.name}'].join(', ');
 
   /// The opened notification on Android (simple HTML).
@@ -60,10 +60,10 @@ class AlertBody {
     String e(String s) => htmlEscape.convert(s);
     return [
       if (stars != null) '<b>${'★' * stars!.round()}${'☆' * (5 - stars!.round().clamp(0, 5))}  $stars</b>',
-      for (final t in text) e(t),
-      for (final i in items) ...['<b>${e(i.qty)}×  ${e(i.name)}</b>', for (final d in i.details) '&nbsp;&nbsp;&nbsp;&nbsp;<i>${e(d)}</i>'],
-      if (customerNote.isNotEmpty) '<b>Müşteri notu:</b> ${e(customerNote)}',
-      if (total.isNotEmpty) '<b>Toplam $total</b>${who.isEmpty ? '' : ' · ${e(who)}'}',
+      for (final t in text) e(tr(t)),
+      for (final i in items) ...['<b>${e(i.qty)}×  ${e(i.name)}</b>', for (final d in i.details) '&nbsp;&nbsp;&nbsp;&nbsp;<i>${e(tr(d))}</i>'],
+      if (customerNote.isNotEmpty) '<b>${e(tr('Müşteri notu: $customerNote'))}</b>',
+      if (total.isNotEmpty) '<b>${e(tr('Toplam $total'))}</b>${who.isEmpty ? '' : ' · ${e(tr(who))}'}',
     ].join('<br>');
   }
 
@@ -107,7 +107,7 @@ class EventPopup extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: const BorderSide(color: NohutStyle.gold, width: 1.6)),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(
-          color: nc.brandPanel, padding: const EdgeInsets.fromLTRB(16, 14, 6, 16),
+          color: nc.brandPanel, padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 6, 16),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(padding: const EdgeInsets.all(2), decoration: const BoxDecoration(shape: BoxShape.circle, color: NohutStyle.gold),
               child: ClipOval(child: Image.asset('assets/nohut-logo.webp', width: 50, height: 50))),
@@ -118,7 +118,7 @@ class EventPopup extends StatelessWidget {
                 Flexible(child: Text(label, style: const TextStyle(fontSize: 12.5, letterSpacing: .8, fontWeight: FontWeight.w800, color: NohutStyle.goldSoft))),
               ]),
               const SizedBox(height: 3),
-              Text('${event['title']}', style: const TextStyle(fontFamily: 'Bree', fontSize: 21, height: 1.15, color: cream)),
+              Text('${event['title']}', style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 21, height: 1.15, color: cream)),
             ])),
             IconButton(key: const ValueKey('event-popup-minimize'), tooltip: 'Küçült', color: cream,
               onPressed: () => Navigator.pop(context, 'later'), icon: const Icon(Icons.remove)),

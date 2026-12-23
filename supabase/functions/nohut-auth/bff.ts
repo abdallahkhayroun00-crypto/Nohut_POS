@@ -57,6 +57,36 @@ class BffError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 
+/** Who asks, in words for the approval card (owner 2026-12-22): "PWA ·
+ *  Chrome · Android · Yer: Paris, Fransa". The place comes from the network address
+ *  (Cloudflare), never from the phone; on mobile data it can be another city.
+ *  Room for the place is kept inside the 60 characters the database stores. */
+export function deviceLabel(request: Request, sent: unknown): string {
+  const ua = request.headers.get('User-Agent') ?? '';
+  const own = String(sent ?? '').replace(/Yer:/gi, '').replace(/[^\p{L}\p{N} ·.,_()+-]/gu, '').replace(/\s+/g, ' ').trim();
+  let who: string;
+  if (/^Mozilla\//.test(ua)) {
+    const browser = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /OPR\/|Opera/.test(ua) ? 'Opera'
+      : /Edg(e|A|iOS)?\//.test(ua) ? 'Edge' : /YaBrowser/.test(ua) ? 'Yandex' : /Firefox|FxiOS/.test(ua) ? 'Firefox'
+      : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari|iPhone|iPad/.test(ua) ? 'Safari' : '';
+    const system = /iPhone|iPod/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+      : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+    who = [own === 'PWA' ? 'PWA' : 'Web', browser, system].filter(Boolean).join(' · ');
+  } else {
+    who = own ? `APK · ${own}` : 'APK';
+  }
+  const cf = (request as unknown as { cf?: { country?: unknown; city?: unknown } }).cf;
+  const code = String(cf?.country ?? request.headers.get('CF-IPCountry') ?? '').toUpperCase();
+  const city = String(cf?.city ?? '').replace(/[^\p{L} .'-]/gu, '').trim();
+  let country = '';
+  if (code === 'T1') country = 'Tor';
+  else if (/^[A-Z]{2}$/.test(code) && code !== 'XX') {
+    try { country = new Intl.DisplayNames(['tr'], { type: 'region' }).of(code) ?? code; } catch { country = code; }
+  }
+  const place = [city, country].filter(Boolean).join(', ').slice(0, 28);
+  return place ? `${who.slice(0, 52 - place.length).replace(/[ ·]+$/, '')} · Yer: ${place}` : who.slice(0, 60);
+}
+
 function json(status: number, body: unknown, cookie?: string): Response {
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
@@ -185,10 +215,12 @@ export class LoginBff {
       const client = String(body.client ?? '');
       if (!UUID.test(deviceId) || !CLIENTS.has(client)) throw new BffError(400, 'bad_request');
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+      if (action === 'join' || action === 'join-status') body.label = deviceLabel(request, body.label);
       switch (action) {
         case 'login': return await this.login(body, deviceId, client, ip);
         case 'owner-login': return await this.ownerLogin(body, deviceId, client, ip);
         case 'unlock': return await this.unlock(request, body, deviceId, client, ip);
+        case 'renew': return await this.renew(request, deviceId, client);
         case 'account': return await this.account(request, body, deviceId, client, ip);
         case 'pin': return await this.setPin(request, body, deviceId, client, ip);
         case 'mfa': return await this.mfa(request, body, deviceId, client, ip);
@@ -538,6 +570,24 @@ export class LoginBff {
     // 'locked' (5th wrong PIN cleared it) or 'no_pin': username + PIN sign-in again.
     await this.auth('logout', {}, t.access_token).catch(() => undefined);
     return json(403, { error: 'password_required' }, clearCookie());
+  }
+
+  /** Owner 2026-12-22: an open browser page stays signed in without a new PIN.
+   *  Needs BOTH the HttpOnly cookie and this page's access token, still valid:
+   *  only a page that passed the PIN has one. A page opened later has none
+   *  and asks for the PIN. */
+  private async renew(request: Request, deviceId: string, client: string) {
+    const access = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+    const refresh = readCookie(request);
+    if (access.length < 20 || !refresh) throw new BffError(403, 'renew_refused');
+    const me = await this.whoami(access, deviceId, client);
+    let t: Tokens;
+    try { t = await this.auth('token?grant_type=refresh_token', { refresh_token: refresh }); }
+    catch { throw new BffError(403, 'renew_refused'); }
+    const w = await this.whoami(t.access_token, deviceId, client).catch(() => null);
+    // Another tab may have signed in as somebody else on this browser.
+    if (!w || w.username !== me.username) return json(403, { error: 'renew_refused' }, setCookie(t.refresh_token));
+    return json(200, { session: w, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, setCookie(t.refresh_token));
   }
 
   /** Owner 2026-12-22: change the PIN and / or the username from the phone.

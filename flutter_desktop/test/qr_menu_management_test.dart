@@ -517,13 +517,13 @@ void main() {
     expect(find.text('90,00 ₺'), findsOneWidget);
     expect(text(t, 'qr-fact-changes'), '1 değişiklik');
     // Tabs.
-    await t.tap(find.text('Kategoriler · 2'));
+    await t.tap(find.byKey(const ValueKey('qr-tab-Kategoriler')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('qr-category-meze')), findsOneWidget);
-    await t.tap(find.text('Kampanyalar · 1'));
+    await t.tap(find.byKey(const ValueKey('qr-tab-Kampanyalar')));
     await t.pumpAndSettle();
     expect(find.text('199,00 ₺ · Lunch'), findsOneWidget);
-    await t.tap(find.text('Ürünler · 4'));
+    await t.tap(find.byKey(const ValueKey('qr-tab-Ürünler')));
     await t.pumpAndSettle();
     // Preview is a stable header button; setup stays in the overflow menu.
     await tapKey(t, 'qr-preview-button');

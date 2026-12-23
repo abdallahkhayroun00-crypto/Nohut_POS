@@ -1,8 +1,8 @@
 // Ekip Performansı (W5, Yönetici): every person's orders, additions, sales
 // and Mesai hours for today, this week or this month, from Windows
 // `ownerTeamPerformance`. Same attribution as each person's Performansım.
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'online_share.dart';
 import 'pos_api.dart';
 import 'style.dart';

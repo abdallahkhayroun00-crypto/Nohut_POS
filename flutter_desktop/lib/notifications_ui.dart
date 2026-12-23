@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'brand.dart';
+import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'notification_center.dart';
 import 'notification_events.dart';
@@ -74,8 +75,8 @@ class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
       ),
       const SizedBox(height: 10),
       Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        FilterChip(label: Text('Okunmamış · $unread'),
-          selected: onlyUnread, onSelected: (v) => setState(() => onlyUnread = v)),
+        NohutChip(label: 'Okunmamış', count: '$unread', selected: onlyUnread,
+          onTap: () => setState(() => onlyUnread = !onlyUnread)),
         SizedBox(width: 190, child: DropdownButton<String?>(
           isDense: true,
           isExpanded: true,
@@ -95,12 +96,12 @@ class _NotificationHistoryPanelState extends State<NotificationHistoryPanel> {
           child: Text(query.isEmpty && category == null ? 'Tümünü okundu say' : 'Sonuçları okundu say'),
         ),
       ]),
-      if (rows.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Center(child: Text(
-          onlyUnread || query.isNotEmpty ? 'Bu filtreye uygun bildirim yok.' : 'Henüz bildirim yok.', style: Ledger.small))),
+      if (rows.isEmpty) NohutEmpty(onlyUnread || query.isNotEmpty ? 'Bu filtreye uygun bildirim yok.' : 'Henüz bildirim yok.',
+        icon: Icons.notifications_none, card: false),
       for (final (i, r) in rows.indexed) ...[
         if (i == 0 || _day(rows[i - 1]['createdAt']) != _day(r['createdAt']))
           Padding(padding: const EdgeInsets.fromLTRB(0, 18, 0, 6),
-            child: Text(_day(r['createdAt']).toUpperCase(), style: Ledger.caps)),
+            child: Text(trUpper(_day(r['createdAt'])), style: Ledger.caps)),
         InkWell(key: ValueKey('notification-${r['eventId']}'), onTap: () => _open(r), child: Container(
           padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
           decoration: BoxDecoration(border: Border(

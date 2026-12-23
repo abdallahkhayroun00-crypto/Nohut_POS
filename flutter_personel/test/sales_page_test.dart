@@ -57,7 +57,7 @@ void main() {
   testWidgets('28 days fit without overflow', (t) async {
     await t.pumpWidget(MaterialApp(home: SalesPage(request: salesRequest([]), initialRange: 'last4')));
     await t.pumpAndSettle();
-    expect(find.byType(Tooltip), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is Tooltip), findsWidgets);
     expect(t.takeException(), isNull);
   });
 }

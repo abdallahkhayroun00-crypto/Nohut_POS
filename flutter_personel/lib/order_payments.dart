@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:nohut_core/dish_options.dart';
 
+import 'tr.dart';
 import 'dish_options_view.dart';
 import 'models.dart';
 import 'pos_api.dart' show Json, asCents, money, rows;
@@ -47,6 +47,48 @@ List<BillLine> billLines(Json order) {
   return out;
 }
 
+/// Total of the bill once [changes] (line key: new amount) are saved, counted
+/// like Nohut POS: the discount follows the products.
+int totalAfter(Json order, Map<String, int> changes) {
+  final lines = billLines(order);
+  int gross(Map<String, int> by) => lines.fold(0, (n, l) => n + l.unit * (by[l.key] ?? l.qty));
+  final percent = order['discount'] is Map ? ((order['discount'] as Map)['percent'] as num? ?? 0) : 0;
+  final next = gross(changes);
+  if (percent > 0) return next - (next * percent / 100).round();
+  return orderTotal(order) + next - gross(const {});
+}
+
+/// The order as [_cloudActionRevision] on Nohut POS compares it: it runs the
+/// change only when the bill still has these amounts.
+Json billSeen(Json order, int total) {
+  final paid = boardPaid(order);
+  return {'totalCents': total, 'paidCents': paid, 'dueCents': total > paid ? total - paid : 0,
+    if (order['source'] == 'Masa' && order['table'] is int) 'table': order['table']};
+}
+
+/// − 2 + next to a product. At 1 the minus is a bin; + brings it back.
+class QtyStepper extends StatelessWidget {
+  const QtyStepper({super.key, required this.id, required this.qty, required this.onStep});
+  final String id;
+  final int qty;
+  /// +1 or −1: two quick taps before the next frame both count.
+  final ValueChanged<int> onStep;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    Widget button(String key, IconData icon, String tip, int? by) => SizedBox(width: 44, height: 44, child: IconButton.outlined(
+      key: ValueKey('$key-$id'), tooltip: tip, padding: EdgeInsets.zero, iconSize: 20,
+      style: ButtonStyle(side: WidgetStatePropertyAll(BorderSide(color: nc.outline)), foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? nc.muted : nc.heading)),
+      onPressed: by == null ? null : () => onStep(by), icon: Icon(icon)));
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      button('qty-less', qty <= 1 ? Icons.delete_outline : Icons.remove, 'Azalt', qty > 0 ? -1 : null),
+      SizedBox(width: 32, child: Text('$qty', key: ValueKey('qty-$id'), textAlign: TextAlign.center,
+        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: qty == 0 ? nc.danger : nc.heading))),
+      button('qty-more', Icons.add, 'Artır', qty < 1000 ? 1 : null),
+    ]);
+  }
+}
+
 /// A discounted bill is paid by amount only (the POS rule).
 bool billDiscounted(Json order) => order['discount'] is Map ||
     billLines(order).fold<int>(0, (n, l) => n + l.total) > orderTotal(order);
@@ -64,7 +106,7 @@ Widget _sheet(BuildContext context, String title, String subtitle, List<Widget> 
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontFamily: 'Bree', fontSize: 22)),
+        Text(title, style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 22)),
         Text(subtitle, style: TextStyle(color: context.nohut.muted)),
       ])),
       Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
@@ -85,7 +127,7 @@ Future<Map<String, int>?> pickProductsToPay(BuildContext context, Json order) {
       final total = shares.values.fold<int>(0, (a, b) => a + b);
       return _sheet(ctx, 'Ürün Seçerek Öde', 'Ödenmemiş: ${money(due)}', [
         for (final l in lines) Container(
-          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 6),
           decoration: _box(ctx, on: shares.containsKey(l.key)),
           child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,7 +173,7 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
   return showModalBottomSheet<SplitChoice>(context: context, isScrollControlled: true, showDragHandle: true,
     builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
       void act(Json payload, String done) => Navigator.pop(ctx, SplitChoice.action(payload, done));
-      Widget title(String t) => Padding(padding: const EdgeInsets.fromLTRB(2, 12, 0, 8),
+      Widget title(String t) => Padding(padding: const EdgeInsetsDirectional.fromSTEB(2, 12, 0, 8),
         child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)));
       return Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: _sheet(ctx, 'Hesabı Böl', 'Kalan: ${money(boardDue(order))}', [
@@ -151,7 +193,7 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
         ],
         if (guests.isNotEmpty) title('Kişiler'),
         for (final g in guests) Container(
-          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 8, 8, 8), decoration: _box(ctx),
+          margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 8, 8), decoration: _box(ctx),
           child: Row(children: [
             const Icon(Icons.person_outline, color: NohutStyle.gold), const SizedBox(width: 10),
             Expanded(child: Text('${g['name'] ?? 'Kişi'}', style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -170,10 +212,10 @@ Future<SplitChoice?> showSplitBill(BuildContext context, Json order) {
         if (guests.isNotEmpty && lines.any((l) => l.left > 0)) ...[
           title('Dağıtılmamış ürünler'),
           for (final l in lines.where((l) => l.left > 0)) Container(
-            margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(12, 4, 6, 4), decoration: _box(ctx),
+            margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 6, 4), decoration: _box(ctx),
             child: Row(children: [
               Expanded(child: Text('${_units(l.left, l.unit)}× ${l.name}', style: const TextStyle(fontWeight: FontWeight.w600))),
-              PopupMenuButton<Json>(key: ValueKey('assign-${l.key}'), tooltip: '1 adedi kişiye ver',
+              PopupMenuButton<Json>(key: ValueKey('assign-${l.key}'), tooltip: tr('1 adedi kişiye ver'),
                 onSelected: (g) => act({'action': 'allocate', 'guestId': g['id'], 'key': l.key,
                   'cents': sharesOf(g, l.key) + (l.unit < l.left ? l.unit : l.left)}, '${l.name} · ${g['name']} ✓'),
                 itemBuilder: (_) => [for (final g in guests) PopupMenuItem(value: g, child: Text('${g['name']}'))],

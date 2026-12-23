@@ -18,6 +18,7 @@ import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
 import 'quick_lock.dart';
 import 'trendyol_live.dart';
+import 'waiting_orders.dart';
 import 'sign_in_people.dart';
 export 'trendyol_live.dart' show Json;
 
@@ -112,7 +113,7 @@ class CloudLink {
   /// Owner 2026-12-21: the APK stays signed in until Çıkış Yap. The PIN is
   /// kept in the Android Keystore (secure storage, no backup) and reopens the
   /// session by itself on restart and before the hourly token runs out.
-  /// Browsers keep asking for the PIN.
+  /// A browser asks for the PIN once per opened page (see [CloudSession.keepPage]).
   bool rememberPin = !kIsWeb;
 
   /// Face / fingerprint (Ayarlar). In a browser the PIN of this opened page is
@@ -154,6 +155,12 @@ class CloudLink {
   /// forgotten so the person types it once.
   Future<AutoUnlock> autoUnlock() async {
     if (info == null) return AutoUnlock.none;
+    // An open browser page renews itself without the PIN.
+    if (session.browserCookie && session.accessToken.isNotEmpty) {
+      final out = await session.renew();
+      if (out is AuthOk) { await _remember(out.session); return AutoUnlock.ok; }
+      if (out is AuthRefused && out.code == 'unavailable') return AutoUnlock.offline;
+    }
     final pin = rememberPin ? await _storeRef.read(_pinKey) : _pagePin;
     if (pin == null || pin.isEmpty) return AutoUnlock.none;
     try {
@@ -258,9 +265,11 @@ class CloudLink {
     return [for (final x in r['requests'] as List) if (x is Map) Map<String, dynamic>.from(x)];
   }
 
-  Future<String> decideLink(String requestId, {required bool approve, String? role}) async {
+  /// A Yönetici's new phone also returns the one-time code to read out.
+  Future<({String status, String? code})> decideLink(String requestId, {required bool approve, String? role}) async {
     final r = await _rpc('nohut_decide_link', {'p_request_id': requestId, 'p_approve': approve, 'p_role': role});
-    return '${r['status']}';
+    final code = r['code'];
+    return (status: '${r['status']}', code: code is String && RegExp(r'^[0-9]{6}$').hasMatch(code) ? code : null);
   }
   Future<void> ownerLogin(String username, String password, String code, String pin) =>
       _apply(session.ownerLogin(username, password, code, pin), pin);
@@ -349,6 +358,10 @@ class CloudLink {
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
+    List<Json> maps(Object? v) => [if (v is List) for (final x in v) if (x is Map) Map<String, dynamic>.from(x)];
+    // Before _orderSeen: the next payment of the same bill counts on the ones
+    // that wait, and Nohut POS runs them in this order.
+    s['orders'] = overlayWaiting(maps(s['orders']), maps(s['waitingOrders']));
     s['trendyolGoOrders'] = results[1];
     s['openAccounts'] = results[3];
     s['openAccountsReported'] = _posReported.contains('open_accounts');
@@ -356,8 +369,8 @@ class CloudLink {
     // catalogue; owner 2026-12-22 "kampanyalar not shown").
     final known = {for (final p in s['localMenu'] as List) if (p is Map) p['id']}, now = DateTime.now().toUtc();
     s['localMenu'] = bestSellersFirst([
-      for (final p in s['localMenu'] as List) if (p is Map) Map<String, dynamic>.from(p),
-      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now)) p], _bestSellers);
+      for (final p in s['localMenu'] as List) if (p is Map && _onSale(p)) Map<String, dynamic>.from(p),
+      for (final p in results[2] as List<Json>) if (!known.contains(p['id']) && _validNow(p, now) && _onSale(p)) p], _bestSellers);
     // What is in each dish: from Nohut POS, the cloud menu has names only.
     for (final p in s['localMenu'] as List) {
       final text = _descriptions['${p['id']}'];
@@ -386,6 +399,10 @@ class CloudLink {
   final _posLists = <String, List<Json>>{};
   final _posReported = <String>{};
   List<int> _bestSellers = const [];
+  /// "Bugün tükendi" in Nohut POS: hidden here until tomorrow.
+  Set<int> _soldOut = const {};
+  bool _onSale(Map p) => !_soldOut.contains(p['id']) &&
+      !(p['components'] is List && (p['components'] as List).any((c) => c is Map && _soldOut.contains(c['productId'])));
   Map _descriptions = const {};
   final _posListAt = <String, DateTime>{};
 
@@ -400,6 +417,7 @@ class CloudLink {
         final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
         if (kind == 'ordering_menu' && r['payload'] is Map) {
           _bestSellers = _ids((r['payload'] as Map)['popular']);
+          _soldOut = _ids((r['payload'] as Map)['soldOut']).toSet();
           if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
         }
         r['status'] == 'ok' ? _posReported.add(kind) : _posReported.remove(kind);
@@ -425,6 +443,10 @@ class CloudLink {
     if (r['status'] != 'ok') throw const FormatException('Varım kaydedilemedi.');
     presence.value = (always: r['always'] == true, on: r['on'] == true);
   }
+
+  /// The language of this person's notifications; [lang] saves it.
+  Future<String?> appLanguage([String? lang]) async =>
+      (await read('nohut_app_language', {'p_lang': lang}))['lang'] as String?;
 
   Future<String> pushKey() async {
     final key = (await read('nohut_app_push_key', {}))['key'];
@@ -552,7 +574,8 @@ class CloudLink {
     }
     if (_orderActions.contains(action) && body['orderId'] is int) {
       final seen = _orderSeen[body['orderId']];
-      if (seen != null) body['expectedOrder'] = {...seen};
+      // A screen that changes several lines says itself what it saw.
+      if (seen != null) body['expectedOrder'] ??= {...seen};
     }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'pos_logic.dart';
+import 'service_watch.dart';
 import 'reservation_checkin.dart' show reservationBadgeForTable, reservationGroupHost;
 
 const floorDefaults = <int, Rect>{
@@ -79,6 +80,7 @@ class RestaurantFloorPlan extends StatelessWidget {
       floorDefaults.length,
       (i) => activeTable(state, i + 1),
     ).where((o) => o != null).length;
+    final limits = WatchLimits.of(state);
     return Card(
       margin: EdgeInsets.zero,
       color: const Color(0xfffefefb),
@@ -111,6 +113,10 @@ class RestaurantFloorPlan extends StatelessWidget {
                   children: [
                     _legend('Boş ${floorDefaults.length - occupied}', TableTone.free),
                     _legend('Dolu $occupied', TableTone.busy),
+                    if (limits.tableOn) ...[
+                      _legend('${limits.warn} dk+', TableTone.slow),
+                      _legend('${limits.long} dk+', TableTone.long),
+                    ],
                     _legend('Ödendi', TableTone.paid),
                   ],
                 ),
@@ -119,11 +125,11 @@ class RestaurantFloorPlan extends StatelessWidget {
             if (editing) ...[
               const SizedBox(height: 8),
               const Row(children: [
-                Icon(Icons.open_with, size: 15, color: Color(0xff718275)),
+                Icon(Icons.open_with, size: 15, color: NohutBrand.muted),
                 SizedBox(width: 6),
                 Expanded(child: Text(
                   'Sürükle · Yeni konumları kaydet veya iptal et.',
-                  style: TextStyle(color: Color(0xff718275), fontSize: 12),
+                  style: TextStyle(color: NohutBrand.muted, fontSize: 12),
                 )),
               ]),
             ],
@@ -140,6 +146,7 @@ class RestaurantFloorPlan extends StatelessWidget {
                           key: ValueKey('table-tile-$n'),
                           number: n,
                           order: activeTable(state, reservationGroupHost(state, n)?.table ?? n),
+                          limits: limits,
                           minutes: activeTable(state, reservationGroupHost(state, n)?.table ?? n) == null
                               ? 0 : _minutes(activeTable(state, reservationGroupHost(state, n)?.table ?? n)!),
                           selected: selected == n,
@@ -228,12 +235,13 @@ class RestaurantFloorPlan extends StatelessWidget {
     final order = activeTable(state, group?.table ?? n);
     final busy = order != null;
     final paid = busy && orderDueCents(order) == 0;
-    final tone = TableTone.of(order);
+    final minutes = busy ? _minutes(order) : 0;
+    final limits = WatchLimits.of(state);
+    final tone = TableTone.of(order, heat: tableHeat(limits, minutes));
     final (fill, accent, ink) = (tone.fill, tone.accent, tone.ink);
     final small = n == 5;
     // Only large tables have room for the status pill and item/staff line.
     final roomy = r.height * height >= 85 && r.width * width >= 200;
-    final minutes = busy ? _minutes(order) : 0;
     final status = !busy ? 'Boş' : paid ? 'Ödendi · Masa açık' : 'Dolu';
     final booked = group?.label ?? reservationBadgeForTable(state, n, (now ?? DateTime.now()).toUtc());
     return Positioned(
@@ -332,16 +340,16 @@ class RestaurantFloorPlan extends StatelessWidget {
                             children: [
                               Icon(Icons.timer_outlined,
                                 size: small ? 10 : 12,
-                                color: minutes >= 90
-                                    ? const Color(0xffB3261E) : ink),
+                                color: minutes >= limits.long
+                                    ? NohutBrand.danger : ink),
                               const SizedBox(width: 3),
                               Text(
                                 '${minutes < 60 ? '$minutes dk' : '${minutes ~/ 60} sa ${minutes % 60} dk'}'
                                 '${roomy ? ' · ${_items(order)} ürün · ${orderOwnerName(order)}' : ''}',
                                 style: TextStyle(
                                   fontSize: small ? 9.5 : 11.5,
-                                  color: minutes >= 90
-                                      ? const Color(0xffB3261E) : ink),
+                                  color: minutes >= limits.long
+                                      ? NohutBrand.danger : ink),
                               ),
                             ],
                           ),
@@ -444,9 +452,15 @@ class TableTone {
   static const paid = TableTone._(
     Color(0xffE3F1F5), Color(0xff5E9CB0), Color(0xff1F5566));
 
-  static TableTone of(Json? order) => order == null
+  /// Open longer than the owner's two limits (Ayarlar › Bildirimler).
+  static const slow = TableTone._(
+    Color(0xffFFD8A3), Color(0xffE07B1A), Color(0xff7A3A00));
+  static const long = TableTone._(
+    Color(0xffF9CFC8), Color(0xffC0392B), Color(0xff7E1D13));
+
+  static TableTone of(Json? order, {int heat = 0}) => order == null
       ? free
-      : orderDueCents(order) == 0 ? paid : busy;
+      : orderDueCents(order) == 0 ? paid : heat == 2 ? long : heat == 1 ? slow : busy;
 }
 
 /// One table as a compact card, used when the window is too narrow for the
@@ -460,7 +474,9 @@ class TableStatusTile extends StatelessWidget {
     required this.onTap,
     this.selected = false,
     this.reservation,
+    this.limits = const WatchLimits(),
   });
+  final WatchLimits limits;
   final String? reservation;
   final int number;
   final Json? order;
@@ -471,8 +487,8 @@ class TableStatusTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
-    final tone = TableTone.of(o);
-    final long = minutes >= 90;
+    final tone = TableTone.of(o, heat: tableHeat(limits, minutes));
+    final long = minutes >= limits.long;
     final status = o == null
         ? 'Boş'
         : orderDueCents(o) == 0 ? 'Ödendi · Masa açık' : 'Dolu';
@@ -505,7 +521,7 @@ class TableStatusTile extends StatelessWidget {
                 else
                   Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.timer_outlined, size: 13,
-                      color: long ? const Color(0xffB3261E) : tone.ink),
+                      color: long ? NohutBrand.danger : tone.ink),
                     const SizedBox(width: 2),
                     Flexible(
                       child: Text(minutes < 60 ? '$minutes dk'
@@ -513,7 +529,7 @@ class TableStatusTile extends StatelessWidget {
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: long ? const Color(0xffB3261E) : tone.ink)),
+                          color: long ? NohutBrand.danger : tone.ink)),
                     ),
                   ])),
               ]),
@@ -561,13 +577,13 @@ class ReservationChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: const Color(0xffD9B35F))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.event_seat_outlined, size: small ? 11 : 13, color: const Color(0xff7A5514)),
+          Icon(Icons.event_seat_outlined, size: small ? 11 : 13, color: NohutBrand.warning),
           const SizedBox(width: 3),
           Flexible(
             child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: small ? 10 : 11.5, fontWeight: FontWeight.w800, color: const Color(0xff7A5514))),
+                style: TextStyle(fontSize: small ? 10 : 11.5, fontWeight: FontWeight.w800, color: NohutBrand.warning)),
           ),
         ]),
       );

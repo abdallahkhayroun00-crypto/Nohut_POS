@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart' show money;
 import 'style.dart';
 

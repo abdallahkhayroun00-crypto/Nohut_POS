@@ -11,6 +11,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
+import 'app_update.dart' show androidPhoneName;
+import 'page_token.dart';
+import 'web_push.dart' show webInstalled;
+
 abstract interface class SessionStore {
   Future<String?> read(String key);
   Future<void> write(String key, String? value);
@@ -125,7 +129,9 @@ class CloudSession {
   /// the browser keeps and sends itself (same origin). Only a marker that a
   /// session exists is stored here; the token never reaches Dart code.
   bool browserCookie = kIsWeb;
-  String get _label => browserCookie ? 'Web' : 'Android';
+  /// What asks for access; the server adds the browser and the place.
+  String? phoneName;
+  String get _label => browserCookie ? (webInstalled() ? 'PWA' : 'Web') : phoneName ?? 'Android';
 
   /// One phone id per username: the database ties a device id to one person,
   /// so two people (or two test accounts) can use the same phone.
@@ -140,10 +146,46 @@ class CloudSession {
   /// When the current access token was issued (it lives about an hour).
   DateTime? accessAt;
 
-  /// Drops the in-memory token: the app asks for the PIN again (unlock).
+  /// Owner 2026-12-22: refreshing the page does not ask for the PIN again.
+  /// The short-lived access token stays in this browser tab (sessionStorage);
+  /// closing the tab forgets it. The PIN itself is never stored.
+  String? Function(String key) readTab = readPage;
+  void Function(String key, String? value) writeTab = writePage;
+  String? _tabUser;
+  String get _tabKey => 'nohut.page.$client';
+  static const _pageLife = Duration(minutes: 55);
+
+  void keepPage() {
+    if (!browserCookie || _access.isEmpty) return;
+    writeTab(_tabKey, jsonEncode({'t': _access, 'u': _tabUser, 'at': accessAt?.millisecondsSinceEpoch}));
+  }
+  void forgetPage() { if (browserCookie) writeTab(_tabKey, null); }
+
+  /// True: this tab was already unlocked before the refresh.
+  bool resumePage() {
+    if (!browserCookie) return false;
+    try {
+      final j = jsonDecode(readTab(_tabKey) ?? '') as Map;
+      final at = DateTime.fromMillisecondsSinceEpoch(j['at'] as int), age = DateTime.now().difference(at);
+      if (j['u'] != deviceUser || deviceUser == null || age.isNegative || age > _pageLife) throw const FormatException('old');
+      _access = j['t'] as String;
+      accessAt = at;
+      _tabUser = deviceUser;
+      return _access.isNotEmpty;
+    } catch (_) {
+      forgetPage();
+      return false;
+    }
+  }
+
+  /// A new token for a page that is still signed in, without the PIN.
+  Future<AuthOutcome> renew() => _call('renew', const {}, bearer: true);
+
+  /// Drops the token: the app asks for the PIN again (unlock).
   void lock() {
     _access = '';
     accessAt = null;
+    forgetPage();
   }
   /// Pages BFF: https://host/api/auth/<action>. Supabase Edge Function
   /// (APK): https://ref.supabase.co/functions/v1/nohut-auth/<action>.
@@ -193,6 +235,7 @@ class CloudSession {
         final code = '${data['error'] ?? 'unavailable'}';
         if (const {'session_revoked', 'device_revoked', 'password_required', 'auth_required', 'inactive'}.contains(code)) {
           _access = '';
+          forgetPage();
           await store.write(_cookieKey, null);
         }
         return AuthRefused(code, response.statusCode);
@@ -201,7 +244,10 @@ class CloudSession {
       if (token is String) {
         _access = token;
         accessAt = DateTime.now();
-        return AuthOk(CloudSessionInfo.fromJson((data['session'] as Map).cast<String, dynamic>()), token);
+        final who = CloudSessionInfo.fromJson((data['session'] as Map).cast<String, dynamic>());
+        _tabUser = who.username.toLowerCase();
+        keepPage();
+        return AuthOk(who, token);
       }
       return AuthOk(CloudSessionInfo.fromJson(((data['session'] ?? const {'status': 'ok'}) as Map).cast<String, dynamic>()), _access);
     } on Object catch (e) {
@@ -246,8 +292,9 @@ class CloudSession {
       _call('login', {'username': username.trim(), 'pin': pin.trim(), 'label': _label});
 
   /// One app for everyone: a member signs in, a new name waits for approval.
-  Future<AuthOutcome> join(String username, String pin) {
+  Future<AuthOutcome> join(String username, String pin) async {
     deviceUser = username.trim().toLowerCase();
+    if (!browserCookie) phoneName ??= await androidPhoneName();
     return _call('join', {'username': deviceUser, 'pin': pin.trim(), 'label': _label});
   }
 
@@ -290,6 +337,7 @@ class CloudSession {
   Future<void> logout() async {
     await _call('logout', const {}, bearer: true);
     _access = '';
+    forgetPage();
     await store.write(_cookieKey, null);
   }
 }

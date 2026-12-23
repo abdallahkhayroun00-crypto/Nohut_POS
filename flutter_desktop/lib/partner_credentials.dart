@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as paths;
 
 import 'brand.dart';
+import 'ledger_ui.dart';
+import 'notice.dart';
+import 'nohut_ui.dart';
 import 'partner_connection_check.dart';
 import 'test_build.dart';
 import 'windows_vault.dart';
@@ -50,6 +53,8 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
   String restaurantId = '';
   String chainId = '';
   String apiBase = '';
+  /// Saved by the old form: shown as not verified, never tested or reused.
+  bool stale = false;
   String message = '';
   PartnerCheckResult? checkResult;
 
@@ -66,10 +71,11 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
       final details = await vault.load();
       if (!mounted) return;
       setState(() {
-        saved = details != null && details['apiKey'] != null;
-        restaurantId = '${details?['restaurantId'] ?? ''}';
-        chainId = '${details?['chainId'] ?? ''}';
-        apiBase = '${details?['apiBase'] ?? ''}';
+        stale = details != null && details['apiKey'] != null && !partnerRecordCurrent(details);
+        saved = details != null && details['apiKey'] != null && !stale;
+        restaurantId = saved ? '${details!['restaurantId'] ?? ''}' : '';
+        chainId = saved ? '${details!['chainId'] ?? ''}' : '';
+        apiBase = saved ? '${details!['apiBase'] ?? ''}' : '';
         message = '';
         busy = false;
       });
@@ -91,6 +97,7 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
     var nextAddress = apiBase;
     var key = '';
     var secret = '';
+    var webhookSecret = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -103,68 +110,57 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'API bilgilerini kaydedin, ardından '
-                    'Bağlantıyı Test Et düğmesini kullanın.',
-                    style: TextStyle(fontSize: 13),
+                  Text(
+                    isMigros
+                        ? 'Migros paneli → Restoran Bilgileri → POS Entegrasyonları '
+                          'ekranındaki üç bilgiyi girin.'
+                        : 'Delivery Hero’nun restoran POS entegrasyonu için verdiği bilgileri '
+                          'girin. Mağaza/market Partner API bilgileri (client_id, '
+                          'client_secret) burada çalışmaz.',
+                    style: const TextStyle(fontSize: 13),
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
-                    initialValue: nextRestaurant,
-                    onChanged: (value) => nextRestaurant = value.trim(),
-                    validator: (value) => (value ?? '').trim().isEmpty
-                        ? 'Restoran / şube kimliği gerekli.'
-                        : null,
-                    decoration: const InputDecoration(
-                      labelText: 'Restoran ID / Şube kimliği',
-                      prefixIcon: Icon(Icons.storefront_outlined),
-                      border: OutlineInputBorder(),
-                    ),
+                  _field(
+                    key: 'partner-chain',
+                    label: isMigros ? 'Zincir ID' : 'Chain Code',
+                    icon: Icons.hub_outlined,
+                    initial: nextChain,
+                    onChanged: (value) => nextChain = value.trim(),
+                    validator: (value) =>
+                        partnerChainIdError(widget.partner, value ?? ''),
                   ),
-                  if (isMigros) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      initialValue: nextChain,
-                      onChanged: (value) => nextChain = value.trim(),
-                      decoration: const InputDecoration(
-                        labelText: 'Zincir ID (varsa)',
-                        prefixIcon: Icon(Icons.hub_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    const Text(
-                      'Migros paneli → Restoran Bilgileri → '
-                      'POS Entegrasyonları. Şubeyi ve yetkiyi doğrulayın.',
-                      style: TextStyle(fontSize: 11, color: NohutBrand.muted),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextFormField(
+                  _field(
+                    key: 'partner-restaurant',
+                    label: isMigros ? 'Restoran ID' : 'Platform Vendor ID',
+                    icon: Icons.storefront_outlined,
+                    initial: nextRestaurant,
+                    onChanged: (value) => nextRestaurant = value.trim(),
+                    validator: (value) =>
+                        partnerRestaurantIdError(widget.partner, value ?? ''),
+                  ),
+                  _field(
+                    key: 'partner-key',
+                    label: isMigros ? 'API Key' : 'POS Kullanıcı Adı',
+                    icon: Icons.vpn_key_outlined,
+                    hidden: true,
                     onChanged: (value) => key = value.trim(),
-                    obscureText: true,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: isMigros ? 'API Key' : 'POS Kullanıcı Adı',
-                      prefixIcon: const Icon(Icons.vpn_key_outlined),
-                      border: const OutlineInputBorder(),
-                    ),
                   ),
                   if (!isMigros) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
+                    _field(
+                      key: 'partner-password',
+                      label: 'POS Parolası',
+                      icon: Icons.lock_outline,
+                      hidden: true,
                       onChanged: (value) => secret = value.trim(),
-                      obscureText: true,
-                      enableSuggestions: false,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'POS Parolası',
-                        border: OutlineInputBorder(),
-                      ),
+                    ),
+                    _field(
+                      key: 'partner-webhook-secret',
+                      label: 'Secret (gelen siparişleri doğrular)',
+                      icon: Icons.shield_outlined,
+                      hidden: true,
+                      onChanged: (value) => webhookSecret = value.trim(),
                     ),
                   ],
-                  const SizedBox(height: 10),
                   TextFormField(
                     initialValue: nextAddress,
                     onChanged: (value) => nextAddress = value.trim(),
@@ -183,7 +179,7 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
                       hintText: 'https://…',
                       helperText: isMigros
                           ? 'Migros’un entegrasyon için verdiği API adresi'
-                          : 'Delivery Hero’nun verdiği Restaurant POS Middleware adresi',
+                          : 'Delivery Hero’nun verdiği adres. İçinde “.stg.” olan adres test ortamıdır.',
                       helperMaxLines: 2,
                       border: const OutlineInputBorder(),
                     ),
@@ -213,7 +209,9 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
       message = '';
     });
     try {
-      final previous = await vault.load() ?? <String, dynamic>{};
+      final stored = await vault.load();
+      // A key from the old form is never carried into a verified record.
+      final previous = partnerRecordCurrent(stored) ? stored! : <String, dynamic>{};
       final nextKey = key.isNotEmpty ? key : '${previous['apiKey'] ?? ''}';
       final nextSecret = secret.isNotEmpty
           ? secret
@@ -233,11 +231,17 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
         'chainId': nextChain,
         'apiKey': nextKey,
         'apiSecret': nextSecret,
+        if (!isMigros)
+          'webhookSecret': webhookSecret.isNotEmpty
+              ? webhookSecret
+              : '${previous['webhookSecret'] ?? ''}',
+        'formVersion': partnerFormVersion,
         'apiBase': nextAddress,
       });
       if (mounted) {
         setState(() {
           saved = true;
+          stale = false;
           restaurantId = nextRestaurant;
           chainId = nextChain;
           apiBase = nextAddress;
@@ -283,32 +287,18 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
 
   Future<void> _remove() async {
     if (busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${widget.partner.label} bağlantı bilgilerini sil?'),
-        content: const Text(
-          'Kaydedilen API anahtarları bu bilgisayardan silinir.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sil'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final confirmed = await askNotice(context,
+      '${widget.partner.label} bağlantı bilgilerini sil?',
+      'Kaydedilen API anahtarları bu bilgisayardan silinir.',
+      confirm: 'Sil', tone: NoticeTone.danger);
+    if (!confirmed || !mounted) return;
     setState(() => busy = true);
     try {
       await vault.clear();
       if (mounted) {
         setState(() {
           saved = false;
+          stale = false;
           restaurantId = '';
           chainId = '';
           apiBase = '';
@@ -323,6 +313,34 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
     }
   }
 
+  Widget _field({
+    required String key,
+    required String label,
+    required IconData icon,
+    required ValueChanged<String> onChanged,
+    String? initial,
+    FormFieldValidator<String>? validator,
+    bool hidden = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextFormField(
+      key: ValueKey(key),
+      initialValue: initial,
+      onChanged: onChanged,
+      validator: validator,
+      obscureText: hidden,
+      enableSuggestions: false,
+      autocorrect: false,
+      decoration: InputDecoration(
+        labelText: label,
+        // Never shows the stored value, only that there is one.
+        helperText: hidden && saved ? 'Boş bırakırsanız kayıtlı değer kalır.' : null,
+        prefixIcon: Icon(icon),
+        border: const OutlineInputBorder(),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -330,86 +348,42 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: const Color(0xffFFF3DF),
-                child: Icon(
-                  saved ? Icons.lock_outline : Icons.link_off_outlined,
-                  color: NohutBrand.gold,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.partner.label,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: NohutBrand.green,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(
-                      saved
-                          ? 'API bilgileri şifreli kayıtlı'
-                          : busy
-                          ? 'API bilgileri okunuyor…'
-                          : 'API bilgileri kayıtlı değil',
-                      style: const TextStyle(
-                        color: NohutBrand.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    if (restaurantId.isNotEmpty)
-                      Text(
-                        chainId.isEmpty
-                            ? 'Restoran: $restaurantId'
-                            : 'Restoran: $restaurantId · Zincir: $chainId',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                  ],
-                ),
-              ),
-              if (busy && !checking)
-                const Icon(
-                  Icons.hourglass_empty_outlined,
-                  color: NohutBrand.muted,
-                  size: 20,
-                ),
-            ],
-          ),
+          NohutCardHead(widget.partner.label,
+            icon: saved ? Icons.lock_outline : Icons.link_off_outlined,
+            subtitle: [
+              saved ? 'API bilgileri şifreli kayıtlı'
+                : busy ? 'API bilgileri okunuyor…' : 'API bilgileri kayıtlı değil',
+              if (chainId.isNotEmpty) '${isMigros ? 'Zincir ID' : 'Chain Code'}: $chainId',
+              if (restaurantId.isNotEmpty) '${isMigros ? 'Restoran ID' : 'Vendor ID'}: $restaurantId',
+              if (partnerTestAddress(apiBase)) 'Test ortamı',
+            ].join(' · ')),
+          if (stale) ...[
+            const SizedBox(height: 10),
+            NohutNote(PartnerCheckResult.reentryNeeded.message, tone: NoticeTone.warning),
+          ],
           if (message.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(message, style: const TextStyle(fontSize: 12)),
+            NohutNote(message, tone: noticeToneOf(message)),
           ],
           if (checkResult case final result?) ...[
             const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  result.verified
-                      ? Icons.verified_outlined
-                      : Icons.info_outline,
-                  size: 18,
-                  color: result.verified ? NohutBrand.green : NohutBrand.gold,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      result.message,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            Semantics(liveRegion: true, child: NohutNote(result.message,
+              tone: result.connected ? NoticeTone.success
+                : result.passed.isNotEmpty && result.failed == null ? NoticeTone.info
+                : NoticeTone.warning)),
           ],
+          const SizedBox(height: 10),
+          for (final stage in PartnerStage.values)
+            LedgerLine(
+              key: ValueKey('partner-stage-${stage.name}'),
+              label: stage.label,
+              rule: stage != PartnerStage.values.last,
+              trailing: switch (checkResult?.stage(stage) ?? PartnerStageState.unknown) {
+                PartnerStageState.ok => const LedgerStatus('Doğrulandı', NohutBrand.success),
+                PartnerStageState.failed => const LedgerStatus('Olmadı', NohutBrand.danger),
+                PartnerStageState.unknown => const LedgerStatus('Doğrulanmadı', NohutBrand.muted),
+              },
+            ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -444,8 +418,9 @@ class _PartnerCredentialsCardState extends State<PartnerCredentialsCard> {
                   icon: const Icon(Icons.menu_book_outlined, size: 16),
                   label: const Text('API Dokümanı'),
                 ),
-              if (saved)
+              if (saved || stale)
                 TextButton(
+                  style: TextButton.styleFrom(foregroundColor: NohutBrand.danger),
                   onPressed: busy ? null : _remove,
                   child: const Text('Anahtarları Sil'),
                 ),

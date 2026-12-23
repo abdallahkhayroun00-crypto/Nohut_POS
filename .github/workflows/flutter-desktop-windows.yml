@@ -117,7 +117,13 @@ jobs:
         env:
           NOHUT_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NOHUT_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-        run: flutter build windows --release "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+          # Rises with every build, so a newer Setup is always recognised. When
+          # release.yml calls this file the number is its own: keep pubspec's.
+          NOHUT_BUILD: ${{ github.workflow == 'Build Flutter Windows POS' && github.run_number || '0' }}
+        run: |
+          $number = if ($env:NOHUT_BUILD -ne '0') { @("--build-number=$env:NOHUT_BUILD", "--dart-define=NOHUT_BUILD=$env:NOHUT_BUILD") } else { @() }
+          flutter build windows --release @number "--dart-define=NOHUT_SUPABASE_URL=$env:NOHUT_SUPABASE_URL" "--dart-define=NOHUT_SUPABASE_PUBLISHABLE_KEY=$env:NOHUT_SUPABASE_PUBLISHABLE_KEY"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
       - name: Build the restaurant browser app (Personel + Yönetim in one, /app/)
         working-directory: flutter_personel
         shell: pwsh
@@ -186,6 +192,22 @@ jobs:
           name: NohutFalafel-Windows-Setup
           path: flutter_desktop/build/windows/installer/
           if-no-files-found: error
+          retention-days: 14
+      - name: Pictures of the Setup pages
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          & ./flutter_desktop/windows/installer/capture-setup.ps1 `
+            -SetupFile flutter_desktop/build/windows/installer/NohutFalafelPOS-Setup.exe `
+            -OutputDir flutter_desktop/build/setup-pictures
+      - name: Upload the Setup pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NohutFalafel-Setup-Pictures
+          path: flutter_desktop/build/setup-pictures/
+          if-no-files-found: ignore
           retention-days: 14
       - name: Upload Windows program (folder with exe and DLL files)
         uses: actions/upload-artifact@v4

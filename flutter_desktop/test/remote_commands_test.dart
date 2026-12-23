@@ -340,6 +340,33 @@ void main() {
     expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
+  test('a payment taken while this computer was off keeps its time and prints no late slip', () {
+    // Owner 2026-12-23: phones work without waiting for the kasa.
+    final issued = DateTime.now().toUtc().subtract(const Duration(hours: 10));
+    store.command('late_setup', {}, (s) {
+      (s['settings'] as Map)['printerName'] = 'Synthetic';
+      return {'ok': true};
+    });
+    expect(run(envelope('create_order', newOrder(), id: 'cmd_late_order')).outcome, CommandOutcome.confirmed);
+    store.command('late_opened', {}, (s) {
+      ((s['orders'] as List).single as Map)['createdAt'] = issued.subtract(const Duration(hours: 1)).toIso8601String();
+      return {'ok': true};
+    });
+    final order = asMaps(store.read().data['orders']).single;
+    Map<String, dynamic> pay(int amount, int paid) => {'action': 'pay', 'orderId': order['id'], 'method': 'Nakit', 'amountCents': amount, 'receivedCents': amount,
+      'confirmed': true, 'printReceipt': true, 'expectedRevision': 0,
+      'expectedOrder': {'totalCents': 28000, 'paidCents': paid, 'dueCents': 28000 - paid, 'table': 1}};
+    int slips() => asMaps(store.read().data['printJobs']).length;
+    final before = slips();
+    final r = run(envelope('record_payment', pay(20000, 0), id: 'cmd_late_pay', issued: issued, ttl: const Duration(days: 7)), now: DateTime.now());
+    expect((r.outcome, r.result['message']), (CommandOutcome.confirmed, null));
+    final paid = asMaps(asMaps(store.read().data['orders']).single['payments']).single;
+    expect(DateTime.parse('${paid['createdAt']}'), issued);
+    expect(slips(), before);
+    final again = run(envelope('record_payment', pay(20000, 0), id: 'cmd_late_twice', issued: issued, ttl: const Duration(days: 7)), now: DateTime.now());
+    expect(again.outcome, CommandOutcome.conflict, reason: 'paid at the kasa meanwhile: never twice');
+  });
+
   test('the acting employee comes from the envelope, not the payload', () {
     final p = newOrder()..['staffId'] = 999;
     final r = run(envelope('create_order', p, employeeId: 2));
@@ -429,10 +456,17 @@ void main() {
   test('expired commands never run (server expiry and local TTL)', () {
     final late = run(envelope('create_order', newOrder()), now: t0.add(const Duration(minutes: 11)));
     expect(late.outcome, CommandOutcome.expired);
-    // Server gave a long expiry but the payment TTL is 15 minutes.
+    // Server gave a long expiry but the order TTL is 15 minutes: the kitchen
+    // never gets yesterday's order. A payment waits 7 days (owner 2026-12-23).
+    expect(run(envelope('create_order', newOrder(), ttl: const Duration(hours: 3)), now: t0.add(const Duration(minutes: 20))).outcome,
+        CommandOutcome.expired);
     final pay = envelope('record_payment', {'action': 'pay', 'orderId': 1, 'method': 'Nakit', 'amountCents': 100, 'confirmed': true, 'printReceipt': false, 'expectedRevision': 1},
-        ttl: const Duration(hours: 3));
-    expect(run(pay, now: t0.add(const Duration(minutes: 20))).outcome, CommandOutcome.expired);
+        ttl: const Duration(days: 9));
+    expect(run(pay, now: t0.add(const Duration(days: 7))).outcome, CommandOutcome.expired);
+    // Closing the paid table waits with it.
+    final close = envelope('close_order', {'action': 'close', 'orderId': 1, 'expectedRevision': 1}, ttl: const Duration(days: 9));
+    expect(run(close, now: t0.add(const Duration(days: 3))).outcome, isNot(CommandOutcome.expired));
+    expect(run(close, now: t0.add(const Duration(days: 7))).outcome, CommandOutcome.expired);
     expect(asMaps(store.read().data['orders']), isEmpty);
   });
 

@@ -6,12 +6,13 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'pos_api.dart' show StaffNotifications;
+import 'desk.dart' show onComputer;
 import 'style.dart';
 import 'web_push.dart' as push;
 
@@ -49,7 +50,7 @@ class PhoneAlerts {
   Future<void> allowBattery() => _do('askBattery');
   Future<void> openAppSettings() => _do('openAppSettings');
   Future<void> keepRunning(bool on) async {
-    if (available) await _do(on ? 'start' : 'stop');
+    if (available) on ? await _do('start', [tr('Nohut bildirimleri açık'), tr('Yeni sipariş ve haberler telefonunuza gelir.'), tr('Arka planda çalışma')]) : await _do('stop');
   }
 
   Future<void> test() async {
@@ -58,9 +59,9 @@ class PhoneAlerts {
       'title': 'Deneme bildirimi', 'body': 'Bildirimler bu telefona geliyor.'});
   }
 
-  static Future<void> _do(String method) async {
+  static Future<void> _do(String method, [Object? args]) async {
     try {
-      await channel.invokeMethod<void>(method);
+      await channel.invokeMethod<void>(method, args);
     } catch (_) {}
   }
 
@@ -100,6 +101,8 @@ class WebAlerts {
     'install' => 'iPhone bildirimi yalnız ana ekrandaki uygulamaya verir: Paylaş › Ana Ekrana Ekle, sonra Nohut’u oradan açın.',
     'denied' when ios() => 'İzin daha önce reddedilmiş; iPhone ikinci kez sormaz. iPhone Ayarlar › Bildirimler › Nohut › '
         '“Bildirimlere İzin Ver”i açın, sonra buraya dönün.',
+    'denied' when onComputer => 'İzin daha önce reddedilmiş; tarayıcı ikinci kez sormaz. Adres çubuğunun solundaki simgeye basın › '
+        'Bildirimler › İzin ver, sonra sayfayı yenileyin. Windows’ta Ayarlar › Sistem › Bildirimler de açık olmalı.',
     'denied' => 'İzin daha önce reddedilmiş; tarayıcı ikinci kez sormaz. Nohut simgesine basılı tutun › Uygulama bilgileri › '
         'Bildirimler’i açın (tarayıcıda: adres çubuğundaki simge › İzinler › Bildirimler), sonra buraya dönün.',
     'unsupported' => 'Bu tarayıcı bildirim göndermeyi desteklemiyor.',
@@ -141,6 +144,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
     if (!alerts.available) return;
     WidgetsBinding.instance.addObserver(this);
     widget.link.presence.addListener(_service);
+    appLang.addListener(_language);
     unawaited(_check());
   }
 
@@ -151,6 +155,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
     } else if (alerts.available) {
       WidgetsBinding.instance.removeObserver(this);
       widget.link.presence.removeListener(_service);
+      appLang.removeListener(_language);
       unawaited(alerts.keepRunning(false)); // Çıkış
     }
     super.dispose();
@@ -174,6 +179,9 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
     _service();
   }
 
+  /// The lasting notification says it in the new language.
+  void _language() { if (_running == true) unawaited(alerts.keepRunning(true)); }
+
   void _service() {
     final p = widget.link.presence.value;
     final on = (_status?.allowed ?? false) && (widget.always || (p != null && (p.always || p.on)));
@@ -188,7 +196,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
     final bar = s != null && !_later && (web.available ? const {'default', 'denied', 'install'}.contains(_webState) : !(s.allowed && s.battery));
     final colors = NohutStyle.theme.colorScheme;
     return Directionality(
-      textDirection: TextDirection.ltr,
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Column(children: [
         // Always the same tree, so the app below is never rebuilt from zero.
         if (bar) Theme(
@@ -198,7 +206,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [
                   Icon(s.allowed ? Icons.battery_alert_outlined : Icons.notifications_off_outlined, color: colors.onPrimaryContainer),
                   const SizedBox(width: 10),
@@ -222,7 +230,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
                     await _check();
                   }, child: Text(web.available && web.steps() != null ? 'Nasıl?' : s.allowed ? 'İzin ver' : 'Aç')),
                 ]),
-                if (_steps && web.available) Padding(padding: const EdgeInsets.fromLTRB(2, 0, 8, 6), child: Text(web.steps() ?? '',
+                if (_steps && web.available) Padding(padding: const EdgeInsetsDirectional.fromSTEB(2, 0, 8, 6), child: Text(web.steps() ?? '',
                     key: const ValueKey('alerts-steps'), style: TextStyle(color: colors.onPrimaryContainer, height: 1.35))),
                 ]),
               ),
@@ -297,7 +305,7 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
   Future<void> _testWeb() async {
     var ok = true;
     try {
-      await web.test('Deneme bildirimi', 'Bildirimler bu telefona geliyor.');
+      await web.test(tr('Deneme bildirimi'), tr(onComputer ? 'Bildirimler bu bilgisayara geliyor.' : 'Bildirimler bu telefona geliyor.'));
     } catch (_) {
       ok = false;
     }
@@ -312,11 +320,11 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
       Card(child: Column(children: [
         ListTile(key: const ValueKey('web-alerts-state'),
           leading: Icon(on ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
-          title: const Text('Bu telefonda bildirimler'),
+          title: Text(onComputer ? 'Bu bilgisayarda bildirimler' : 'Bu telefonda bildirimler'),
           subtitle: Text(on ? 'Açık. Uygulama kapalıyken de gelir.'
               : !granted ? steps ?? 'Kapalı. “Bildirimleri aç”a dokunun, sonra izin verin.'
               : _linked == null ? 'Kontrol ediliyor…' : 'İzin var ama sunucuya bağlanamadı. Tekrar kontrol edin.'),
-          trailing: NohutPill(on ? 'Açık' : granted && _linked == null ? '…' : 'Kapalı', tone: on ? NohutTone.success : NohutTone.danger)),
+          trailing: NohutPill(on ? 'Açık¦bildirim' : granted && _linked == null ? '…' : 'Kapalı¦bildirim', tone: on ? NohutTone.success : NohutTone.danger)),
         if (!granted && steps == null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: SizedBox(width: double.infinity,
           child: FilledButton.icon(key: const ValueKey('web-alerts-enable'), onPressed: _busy ? null : _enableWeb,
               icon: const Icon(Icons.notifications_active_outlined), label: const Text('Bildirimleri aç')))),
@@ -338,7 +346,7 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
       key: ValueKey(key),
       leading: Icon(icon),
       title: Text(title),
-      trailing: NohutPill(ok ? 'Açık' : 'Kapalı', tone: ok ? NohutTone.success : NohutTone.danger),
+      trailing: NohutPill(ok ? 'Açık¦bildirim' : 'Kapalı¦bildirim', tone: ok ? NohutTone.success : NohutTone.danger),
       onTap: ok ? null : () async {
         await open();
         await _load();

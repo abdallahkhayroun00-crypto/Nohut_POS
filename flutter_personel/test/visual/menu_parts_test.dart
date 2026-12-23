@@ -18,7 +18,9 @@ import 'render_harness.dart';
 
 final _shot = GlobalKey();
 
-Future<void> _capture(WidgetTester t, String name) async {
+Future<void> _capture(WidgetTester t, String name) => inEveryLanguage(t, (suffix) => _save(t, '$name$suffix'));
+
+Future<void> _save(WidgetTester t, String name) async {
   final dir = Platform.environment['NOHUT_RENDER_DIR'];
   if (dir == null) return;
   await t.runAsync(() async {
@@ -43,7 +45,7 @@ void main() {
       c.state = Map<String, dynamic>.from((await link.staffBootstrap())['state'] as Map);
     });
     c.online = true;
-    await t.pumpWidget(RepaintBoundary(key: _shot, child: MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme,
+    await t.pumpWidget(RepaintBoundary(key: _shot, child: LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme,
       home: StaffHome(controller: c, onUnpair: () {}))));
     await t.pumpAndSettle();
     return c;
@@ -132,7 +134,7 @@ void main() {
     expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Uygula')).onPressed, isNotNull);
 
     Json? edit;
-    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => TextButton(child: const Text('aç'), onPressed: () async =>
+    await t.pumpWidget(LangApp(home: Builder(builder: (ctx) => TextButton(child: const Text('aç'), onPressed: () async =>
       edit = await editBillLine(ctx, const BillLine(key: '1:0', name: 'Falafel Porsiyon', qty: 1, unit: 20000, allocated: 0, editable: true))))));
     await tap(t, find.text('aç'));
     await tap(t, find.byKey(const ValueKey('half')));

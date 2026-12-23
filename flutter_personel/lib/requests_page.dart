@@ -10,21 +10,101 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'style.dart';
 
 typedef Json = Map<String, dynamic>;
 
 /// Turkish text for a decide result (shared by the page and the banner).
-/// Owner 2026-12-20: Yönetici access and a Yönetici's new device are
-/// approved only on the Nohut POS (which then shows a one-time code).
-bool posOnlyRequest(Map<String, dynamic> r) =>
-    '${r['kind'] ?? 'account'}' != 'account' || r['role'] == 'Yönetici';
+/// Owner 2026-12-22: a Yönetici's new phone may be accepted here too (then a
+/// one-time code appears); a new Yönetici account and a new PIN only on the
+/// Nohut POS.
+bool posOnlyRequest(Map<String, dynamic> r) => switch (r['kind'] ?? 'account') {
+      'device' => false,
+      'account' => r['role'] == 'Yönetici',
+      _ => true,
+    };
+
+/// Countries the server may name; others stay as sent.
+const _countries = {'Türkiye', 'Fransa', 'Almanya', 'Suriye', 'Fas', 'Cezayir'};
+
+/// "Samsung SM-A546B · Android 14 · Türkiye": app or website, and the place.
+class RequestOrigin extends StatelessWidget {
+  const RequestOrigin(this.label, {super.key});
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    final at = label.lastIndexOf(' · Yer: ');
+    final placed = at < 0 ? null : label.substring(at + 8);
+    final parts = (at < 0 ? label : label.substring(0, at)).split(' · ').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return const SizedBox.shrink();
+    final app = parts.first == 'APK' || parts.first == 'Android';
+    final country = placed?.split(', ').last;
+    final city = placed == null || !placed.contains(', ') ? null : placed.substring(0, placed.lastIndexOf(', '));
+    Widget row(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(children: [
+        Icon(icon, size: 17, color: nc.muted),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(color: nc.muted, fontSize: 13))),
+      ]),
+    );
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      row(app ? Icons.android : Icons.language, [
+        switch (parts.first) { 'APK' => tr('Android uygulaması'), 'PWA' => tr('Ana ekrandaki uygulama (PWA)'), 'Web' => tr('Web sitesi'), _ => parts.first },
+        ...parts.skip(1),
+      ].join(' · ')),
+      if (placed != null) row(Icons.place_outlined, '${city == null ? '' : '$city, '}${_countries.contains(country) ? tr(country!) : country} ${tr('(yaklaşık)')}'),
+    ]);
+  }
+}
+
+/// The six digits, large and always left to right.
+class DeviceCodeBox extends StatelessWidget {
+  const DeviceCodeBox(this.code, {super.key});
+  final String code;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+      decoration: BoxDecoration(color: nc.successSoft, borderRadius: BorderRadius.circular(16)),
+      child: FittedBox(fit: BoxFit.scaleDown, child: Text('${code.substring(0, 3)} ${code.substring(3)}',
+          key: const ValueKey('device-code-value'), textDirection: TextDirection.ltr,
+          style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 6, color: nc.heading))),
+    );
+  }
+}
+
+/// After Onayla on a Yönetici's new phone: read this code out to them. Shown
+/// once, valid 10 minutes and 5 tries (the same rule as on the Nohut POS).
+Future<void> showDeviceCode(BuildContext context, String username, String code) => showDialog<void>(
+  context: context,
+  barrierDismissible: false,
+  builder: (d) {
+    final nc = d.nohut;
+    return AlertDialog(
+      key: const ValueKey('device-code-dialog'),
+      icon: Icon(Icons.verified_user_outlined, size: 40, color: nc.success),
+      title: Text('$username onaylandı', textAlign: TextAlign.center),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Yeni telefona bu kodu yazın:', textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        DeviceCodeBox(code),
+        const SizedBox(height: 12),
+        Text('10 dakika geçerli · 5 deneme hakkı', textAlign: TextAlign.center, style: TextStyle(color: nc.muted, fontSize: 13)),
+      ]),
+      actions: [FilledButton(key: const ValueKey('device-code-close'), onPressed: () => Navigator.pop(d), child: const Text('Tamam'))],
+    );
+  },
+);
 
 String linkDecisionText(String status, String username) => switch (status) {
-      'pos_only' => 'Yönetici girişini yalnız Nohut POS onaylar.',
+      'pos_only' => 'Bu isteği yalnız Nohut POS onaylar.',
       'approved' => '$username onaylandı. Telefonda giriş birkaç saniye içinde açılır.',
       'rejected' => '$username reddedildi.',
       'forbidden' => 'Yönetici yetkisini yalnızca işletme sahibi veya bir Yönetici verebilir.',
@@ -120,13 +200,17 @@ class _RequestsPageState extends State<RequestsPage> {
       if (go != true || !mounted) return;
     }
     setState(() { busy.add(id); note = null; });
+    String? code;
     try {
-      final status = await widget.link.decideLink(id, approve: approve, role: roles[id] ?? '${r['role']}');
-      note = linkDecisionText(status, '${r['username']}');
+      final done = await widget.link.decideLink(id, approve: approve, role: roles[id] ?? '${r['role']}');
+      code = done.code;
+      if (code == null) note = linkDecisionText(done.status, '${r['username']}');
     } catch (_) {
       note = 'Bağlantı yok, tekrar deneyin.';
     } finally {
       busy.remove(id);
+      if (mounted) setState(() {});
+      if (code != null && mounted) unawaited(showDeviceCode(context, '${r['username']}', code));
       await _load(quiet: true);
       if (mounted) setState(() {});
     }
@@ -162,17 +246,21 @@ class _RequestsPageState extends State<RequestsPage> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${r['username']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
               Text([
-                '${r['role']} olarak giriş istiyor',
-                if (label.isNotEmpty) label,
+                if (r['kind'] == 'device') ...['Yönetici', 'yeni telefon'] else '${r['role']} olarak giriş istiyor',
                 if (_time(r['requestedAt']).isNotEmpty) _time(r['requestedAt']),
               ].join(' · '), style: TextStyle(color: nc.muted, fontSize: 13)),
             ])),
             const NohutPill('Bekliyor', tone: NohutTone.warning),
           ]),
+          RequestOrigin(label),
           const SizedBox(height: 12),
-          if (posOnlyRequest(r))
-            Text(r['kind'] == 'pin_reset' || r['kind'] == 'device'
-                ? 'Yeni Yönetici cihazı: yalnız Nohut POS onaylar ve giriş kodunu gösterir.'
+          if (r['kind'] == 'device')
+            Text('Onaylayınca 6 haneli bir kod çıkar. O kodu yeni telefona yazın. Tanımıyorsanız reddedin.',
+                key: ValueKey('request-device-note-$id'),
+                style: TextStyle(color: nc.muted, fontSize: 13))
+          else if (posOnlyRequest(r))
+            Text(r['kind'] == 'pin_reset'
+                ? 'Yeni cihaz ve yeni PIN: yalnız Nohut POS onaylar ve giriş kodunu gösterir.'
                 : 'Yönetici yetkisini yalnız Nohut POS verir. Buradan yalnız reddedebilirsiniz.',
                 key: ValueKey('request-pos-only-$id'),
                 style: TextStyle(color: nc.muted, fontSize: 13))
@@ -181,7 +269,7 @@ class _RequestsPageState extends State<RequestsPage> {
               key: ValueKey('request-role-$id'),
               initialValue: const ['Personel', 'Müdür'].contains(role) ? role : 'Personel',
               decoration: const InputDecoration(labelText: 'Yetki', isDense: true),
-              items: [for (final x in const ['Personel', 'Müdür']) DropdownMenuItem(value: x, child: Text(x))],
+              items: [for (final x in const ['Personel', 'Müdür']) DropdownMenuItem(value: x, child: Text(x == 'Personel' ? 'Personel¦kişi' : x))],
               onChanged: working ? null : (v) => setState(() => roles[id] = v ?? role),
             ),
           const SizedBox(height: 10),
@@ -190,7 +278,7 @@ class _RequestsPageState extends State<RequestsPage> {
               key: ValueKey('request-reject-$id'),
               onPressed: working ? null : () => _decide(r, false),
               child: const Text('Reddet'))),
-            const SizedBox(width: 10),
+            if (!posOnlyRequest(r)) const SizedBox(width: 10),
             if (!posOnlyRequest(r)) Expanded(child: FilledButton.icon(
               key: ValueKey('request-approve-$id'),
               onPressed: working ? null : () => _decide(r, true),

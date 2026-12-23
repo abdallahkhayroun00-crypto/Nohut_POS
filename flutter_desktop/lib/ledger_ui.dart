@@ -15,9 +15,9 @@ abstract final class Ledger {
   static const ink = NohutBrand.ink;
   static const muted = NohutBrand.muted;
   static const kicker = Color(0xff8C7443);
-  static const debit = Color(0xffA3402E);
-  static const credit = Color(0xff1E6A46);
-  static const amber = Color(0xffA36A0C);
+  static const debit = NohutBrand.danger;
+  static const credit = NohutBrand.success;
+  static const amber = NohutBrand.warning;
   static const wash = Color(0xffF4F1E8);
 
   static const tabular = [FontFeature.tabularFigures()];
@@ -32,6 +32,9 @@ abstract final class Ledger {
       fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700,
       color: kicker);
 
+  static const body = TextStyle(fontFamily: NohutBrand.bodyFont,
+      fontSize: 14, color: ink, height: 1.4);
+
   static const small = TextStyle(fontFamily: NohutBrand.bodyFont,
       fontSize: 12.5, color: muted, height: 1.35);
 
@@ -39,6 +42,10 @@ abstract final class Ledger {
       fontFamily: NohutBrand.headingFont, fontSize: size,
       color: NohutBrand.green, height: 1.15);
 }
+
+/// Upper case the Turkish way (i → İ, ı → I); Dart alone writes "VARDIYA".
+String trUpper(String text) =>
+    text.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
 
 /// One sheet of paper. The only container the pages use.
 class LedgerSheet extends StatelessWidget {
@@ -53,8 +60,8 @@ class LedgerSheet extends StatelessWidget {
     padding: padding,
     decoration: BoxDecoration(
       color: Ledger.paper,
-      borderRadius: BorderRadius.circular(3),
-      border: Border.all(color: Ledger.rule),
+      borderRadius: BorderRadius.circular(NohutBrand.radius),
+      border: Border.all(color: NohutBrand.line),
     ),
     child: child,
   );
@@ -80,7 +87,7 @@ class LedgerHead extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (kicker != null) ...[
-              Text(kicker!.toUpperCase(), style: Ledger.caps),
+              Text(trUpper(kicker!), style: Ledger.caps),
               const SizedBox(height: 4),
             ],
             Text(title, style: Ledger.title(size)),
@@ -123,12 +130,14 @@ class LedgerRule extends StatelessWidget {
 /// Book-style text tabs on a hairline; the open tab is underlined.
 class LedgerTabs extends StatelessWidget {
   const LedgerTabs({super.key, required this.tabs, required this.selected,
-      required this.onSelect, this.keyPrefix = 'ledger-tab-', this.counts});
+      required this.onSelect, this.keyPrefix = 'ledger-tab-', this.counts,
+      this.icons});
   final List<String> tabs;
   final String selected;
   final ValueChanged<String> onSelect;
   final String keyPrefix;
   final Map<String, String>? counts;
+  final Map<String, IconData>? icons;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -146,16 +155,17 @@ class LedgerTabs extends StatelessWidget {
               decoration: BoxDecoration(border: Border(bottom: BorderSide(
                 color: tab == selected ? NohutBrand.green : Colors.transparent,
                 width: 3))),
-              child: Text.rich(TextSpan(children: [
-                TextSpan(text: tab),
-                if (counts?[tab] != null)
-                  TextSpan(text: '  ${counts![tab]}', style: const TextStyle(
-                    color: Ledger.kicker, fontWeight: FontWeight.w700,
-                    fontFeatures: Ledger.tabular)),
-              ]), style: TextStyle(
-                fontFamily: NohutBrand.bodyFont, fontSize: 14.5,
-                fontWeight: tab == selected ? FontWeight.w700 : FontWeight.w400,
-                color: tab == selected ? NohutBrand.green : Ledger.muted)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (icons?[tab] case final icon?) Padding(padding: const EdgeInsets.only(right: 7),
+                  child: Icon(icon, size: 18, color: tab == selected ? NohutBrand.green : Ledger.muted)),
+                Flexible(child: Text(tab, style: TextStyle(
+                  fontFamily: NohutBrand.bodyFont, fontSize: 14.5,
+                  fontWeight: tab == selected ? FontWeight.w700 : FontWeight.w400,
+                  color: tab == selected ? NohutBrand.green : Ledger.muted))),
+                if (counts?[tab] case final count?) Padding(padding: const EdgeInsets.only(left: 7),
+                  child: Text(count, style: const TextStyle(fontFamily: NohutBrand.bodyFont, fontSize: 14.5,
+                    color: Ledger.kicker, fontWeight: FontWeight.w700, fontFeatures: Ledger.tabular))),
+              ]),
             ),
           ),
       ],
@@ -187,7 +197,7 @@ class LedgerFigures extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(f.label.toUpperCase(), style: Ledger.caps,
+        Text(trUpper(f.label), style: Ledger.caps,
           maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         FittedBox(
@@ -397,7 +407,7 @@ class LedgerTable extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _cells([
-        for (final c in columns) Text(c.label.toUpperCase(), style: Ledger.caps),
+        for (final c in columns) Text(trUpper(c.label), style: Ledger.caps),
       ], padding: const EdgeInsets.only(bottom: 8)),
       Container(height: 1, color: Ledger.ink),
       if (rows.isEmpty && empty != null)

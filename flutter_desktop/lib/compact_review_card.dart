@@ -123,7 +123,7 @@ class _CompactReviewCardState extends State<CompactReviewCard> {
                 runSpacing: 2,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(widget.platform.toUpperCase(), style: Ledger.caps),
+                  Text(trUpper(widget.platform), style: Ledger.caps),
                   if ((widget.customerName ?? '').trim().isNotEmpty)
                     Text(widget.customerName!,
                       style: const TextStyle(fontFamily: NohutBrand.bodyFont,
@@ -221,7 +221,7 @@ class _CompactReviewCardState extends State<CompactReviewCard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(width: 130,
-          child: Text(label.toUpperCase(), style: Ledger.caps.copyWith(
+          child: Text(trUpper(label), style: Ledger.caps.copyWith(
             fontSize: 10.5, color: Ledger.muted))),
         Expanded(child: SelectableText(value,
           style: const TextStyle(fontFamily: NohutBrand.bodyFont,

@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "win32_window.h"
+#include "windows_toasts.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -28,6 +29,9 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Windows notifications; must be destroyed before the controller.
+  std::unique_ptr<WindowsToasts> toasts_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

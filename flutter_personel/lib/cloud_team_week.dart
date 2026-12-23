@@ -5,8 +5,8 @@
 /// correcting someone else's Mesai.
 library;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'pos_api.dart' show Json, money;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -69,14 +69,14 @@ class _TeamWeekCardState extends State<TeamWeekCard> {
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 14),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 14),
           decoration: const BoxDecoration(gradient: LinearGradient(
-              colors: [NohutStyle.greenDeep, NohutStyle.green], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+              colors: [NohutStyle.greenDeep, NohutStyle.green], begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               const Icon(Icons.event_available, color: Color(0xffe2c47e)),
               const SizedBox(width: 8),
-              const Expanded(child: Text('Vardiya & Mesai', style: TextStyle(fontFamily: 'Bree', fontSize: 18, color: Colors.white))),
+              const Expanded(child: Text('Vardiya & Mesai', style: TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 18, color: Colors.white))),
               IconButton(key: const ValueKey('team-week-prev'), onPressed: busy ? null : () => shift(-1),
                   icon: const Icon(Icons.chevron_left, color: Colors.white), tooltip: 'Önceki hafta'),
               IconButton(key: const ValueKey('team-week-next'), onPressed: busy || offset == 0 ? null : () => shift(1),
@@ -160,7 +160,7 @@ class _Person extends StatelessWidget {
     final earned = p['earnedCents'];
     final days = p['days'] is Map ? Map<String, dynamic>.from(p['days'] as Map) : <String, dynamic>{};
     final keys = days.keys.toList()..sort();
-    final initials = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).take(2).map((s) => s[0].toUpperCase()).join();
+    final initials = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).take(2).map((s) => upperTr(s[0])).join();
     return Container(
       key: ValueKey('team-week-person-${p['id']}'),
       margin: const EdgeInsets.fromLTRB(10, 10, 10, 0),

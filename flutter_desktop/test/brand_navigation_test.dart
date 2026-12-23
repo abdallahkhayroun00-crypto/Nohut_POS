@@ -12,7 +12,7 @@ import 'package:nohut_falafel_desktop/order_reporting.dart';
 
 void main() {
   testWidgets(
-    'fourteen branded destinations include reservations, finance, staff, QR management, platforms, orders and reviews',
+    'fifteen branded destinations include reservations, finance, staff, products, QR management, platforms, orders and reviews',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('nohut-brand-');
       final file = '${dir.path}/db';
@@ -79,7 +79,7 @@ void main() {
               w.key is ValueKey<String> &&
               (w.key as ValueKey<String>).value.startsWith('navigation-'),
         ),
-        findsNWidgets(14),
+        findsNWidgets(15),
       );
       expect(find.byKey(const ValueKey('navigation-reservations')), findsOneWidget);
       expect(find.byKey(const ValueKey('navigation-all-orders')), findsOneWidget);
@@ -153,8 +153,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.textContaining('Platform no: PLATFORM-98'), findsOneWidget);
-      await t.ensureVisible(find.widgetWithText(ChoiceChip, 'Bugün'));
-      await t.tap(find.widgetWithText(ChoiceChip, 'Bugün'));
+      await t.ensureVisible(find.widgetWithText(FilterChip, 'Bugün'));
+      await t.tap(find.widgetWithText(FilterChip, 'Bugün'));
       await t.pumpAndSettle();
       expect(find.textContaining('Tamamlanan ve iptal edilenler'), findsOneWidget);
       await t.ensureVisible(find.textContaining('Tamamlanan ve iptal edilenler'));
@@ -196,7 +196,7 @@ void main() {
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
       }
-      expect(find.text('Windows · Fiş görseli'), findsOneWidget);
+      expect(find.byKey(const ValueKey('receipt-transport-windows')), findsOneWidget);
       expect(find.byKey(const ValueKey('printer-test')), findsOneWidget);
     },
   );

@@ -100,7 +100,7 @@ class _PayrollPanelState extends State<PayrollPanel> {
                       payType + ' · ' + formatTry(rate) :
                       'Önce kişinin Hesap & Ayarlar sekmesinde ücret girin.',
                       style: TextStyle(
-                        color: configured ? NohutBrand.green : Colors.red,
+                        color: configured ? NohutBrand.green : NohutBrand.danger,
                         fontWeight: FontWeight.w700)),
                     const SizedBox(height: 12),
                     if (hourly) ...[
@@ -135,7 +135,7 @@ class _PayrollPanelState extends State<PayrollPanel> {
                         changeDialog(() => paid = v ?? false),
                     ),
                     if (error != null)
-                      Text(error!, style: const TextStyle(color: Colors.red)),
+                      Text(error!, style: const TextStyle(color: NohutBrand.danger)),
                   ],
                 ),
               ),

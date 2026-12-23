@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'brand.dart';
+import 'notice.dart';
 import 'pos_logic.dart';
 import 'staff_stats.dart';
 import 'order_reporting.dart';
@@ -29,34 +29,17 @@ class StaffOrderPopup extends StatelessWidget {
     final batches = order == null ? <Json>[] : asMaps(order!['batches']);
     // An extra order notice displays the most recent staff-submitted batch.
     final lines = batches.isEmpty ? <Json>[] : asMaps(batches.last['lines']);
+    final added = lines.fold<int>(0, (n, l) => n + cents(l['price']) * ((l['qty'] as num?)?.toInt() ?? 1));
+    final when = DateTime.tryParse('${notice['at'] ?? ''}')?.toLocal();
+    final at = when == null ? null : '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}';
     final width = MediaQuery.sizeOf(context).width;
     return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 10),
       contentPadding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
       actionsPadding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-      title: Row(children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isExtra ? const Color(0xffFBEDCE) : const Color(0xffE7F3EA),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: const Icon(Icons.notifications_active_outlined,
-              color: NohutBrand.green, size: 28),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(isExtra ? 'PERSONELDEN EK SİPARİŞ' : 'PERSONELDEN YENİ SİPARİŞ',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17,
-                color: NohutBrand.green)),
-            Text(place, style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 22, color: NohutBrand.green)),
-          ],
-        )),
-      ]),
+      title: NoticeTitle(place, icon: Icons.notifications_active_outlined,
+        kicker: isExtra ? 'PERSONELDEN EK SİPARİŞ' : 'PERSONELDEN YENİ SİPARİŞ',
+        tone: isExtra ? NoticeTone.warning : NoticeTone.ask),
       content: SizedBox(
         width: width < 550 ? width - 95 : 470,
         child: SingleChildScrollView(
@@ -77,20 +60,17 @@ class StaffOrderPopup extends StatelessWidget {
               if (lines.isEmpty)
                 const Text('Sipariş kaydedildi. Ayrıntılar için açın.'),
               for (final line in lines)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    color: NohutBrand.cream,
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                  child: Text(
-                    '${line['qty'] ?? 1} × ${line['name'] ?? line['productKey'] ?? 'Ürün'}'
-                    '${(line['note'] ?? '').toString().trim().isEmpty ? '' : ' · ${line['note']}'}',
-                    style: const TextStyle(fontSize: 15),
-                  ),
+                NoticeItem(
+                  '${line['qty'] ?? 1} × ${line['name'] ?? line['productKey'] ?? 'Ürün'}'
+                  '${(line['note'] ?? '').toString().trim().isEmpty ? '' : ' · ${line['note']}'}',
+                  trailing: line['price'] == null ? null
+                    : formatTry(cents(line['price']) * ((line['qty'] as num?)?.toInt() ?? 1)),
                 ),
+              if (order != null) NoticeDetails([
+                if (at != null) 'Saat: $at',
+                if (isExtra) 'Bu ekleme: ${formatTry(added)}',
+                'Hesap toplamı: ${formatTry(orderTotalCents(order!))}',
+              ].join('\n')),
             ],
           ),
         ),

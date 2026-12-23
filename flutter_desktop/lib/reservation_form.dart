@@ -113,10 +113,10 @@ Future<Json?> showReservationForm(
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Material(
-                        color: const Color(0xfffbf4e4),
+                        color: NohutBrand.warningSoft,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
-                          side: const BorderSide(color: Color(0xffE9D9B4)),
+                          side: const BorderSide(color: NohutBrand.warningLine),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Column(
@@ -296,7 +296,7 @@ Future<Json?> showReservationForm(
                     Text(
                       error!,
                       style: const TextStyle(
-                        color: Color(0xffB3261E),
+                        color: NohutBrand.danger,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

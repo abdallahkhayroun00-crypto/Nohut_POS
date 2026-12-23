@@ -18,6 +18,8 @@ class MemStore implements SessionStore {
 String _two(int v) => v.toString().padLeft(2, '0');
 
 class SyntheticCloud {
+  /// Personel may change amounts too (the owner decides it per role).
+  bool staffEdits = false;
   final commands = <Map<String, dynamic>>[];
   final unknown = <String>{};
   final decided = <String, String>{};
@@ -25,6 +27,7 @@ class SyntheticCloud {
   final cancelled = <String>[];
   final now = DateTime.now().toUtc();
   bool varim = true;
+  String? appLanguage;
   final claims = <Map<String, dynamic>>[];
   final profile = <String, dynamic>{'name': 'Test Personel'};
   Map<String, dynamic> _claim(String id, String kind, int cents, String what, {String? place, String name = 'Test Personel', String state = 'open', String? method}) => {
@@ -44,8 +47,8 @@ class SyntheticCloud {
         'createdAt': ago(minutes), 'serviceStatus': status, 'customer': source == 'Gel-Al' ? {'time': '20:30', 'channel': 'Telefon'} : null,
         'totalCents': cents, 'paidCents': paid, 'dueCents': cents - paid,
         'batches': [{'id': 1, 'at': ago(minutes), 'staff': 'Test Personel', 'lines': [
-          {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false},
-          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false},
+          {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false, 'note': '', 'removed': []},
+          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false, 'note': '', 'removed': []},
           if (table == 3) {'key': 'l3', 'productId': -100007, 'name': 'Öğrenci Menüsü', 'qty': 1, 'price': 0, 'voided': false, 'note': '', 'removed': [],
             'components': [{'name': 'Falafel Dürüm', 'removed': ['Nane'], 'note': 'Acısız'}, {'name': 'Ayran', 'removed': [], 'note': ''}]}]}],
         'guestChecks': [],
@@ -119,6 +122,7 @@ class SyntheticCloud {
           'has_pin': true, 'employee_id': 3, 'permission_version': 1,
           'grants': ['tables.view', 'menu.view', 'orders.create', 'orders.modify', 'orders.release', 'payments.take', 'online.view', 'online.act',
             'shifts.self', 'performance.self', 'reviews.view',
+            if (boss || staffEdits) 'orders.edit',
             if (boss) ...['dashboard.view', 'staff.manage', 'sales.view', 'finance.view', 'google.view', 'reviews.reply', 'platform.view']]}};
       case 'logout': return {'ok': true};
       case 'nohut_staff_state': return {'status': 'ok', 'state': staffState};
@@ -172,6 +176,7 @@ class SyntheticCloud {
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
       case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
+      case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':
         if (b['p_on'] is bool) varim = b['p_on'] as bool;
         return {'status': 'ok', 'always': boss, 'on': boss || varim};

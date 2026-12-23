@@ -14,7 +14,12 @@ class _OrderComposer extends StatefulWidget {
     this.onSubmit,
     this.refreshProducts,
     this.refreshTables,
+    this.soldOut = const {},
+    this.onSoldOut,
   });
+  /// Sold out for today only, and the window that changes it.
+  final Set<int> soldOut;
+  final Future<Set<int>> Function(BuildContext context)? onSoldOut;
   final List<Product> products;
   final List<Json> employees;
   final List<Json> customers;
@@ -41,6 +46,8 @@ class _OrderComposerState extends State<_OrderComposer> {
   int nextLine = 0;
   String? saveError;
   late List<Product> products;
+  late Set<int> soldOut = widget.soldOut;
+  bool out(Product p) => isSoldOut(soldOut, p.campaignData ?? {'id': p.id});
   late Map<int, Json> tableOrders;
   @override
   void initState() {
@@ -137,7 +144,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                       const Align(
                         alignment: Alignment.centerLeft,
                         child: Text('Kayıtlı müşteri seçildi',
-                            style: TextStyle(color: Colors.green)),
+                            style: TextStyle(color: NohutBrand.success)),
                       ),
                     const SizedBox(height: 10),
                     TextField(
@@ -168,7 +175,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                 onPressed: () {
                   if ((save || customerId != null) && name.text.trim().isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Müşteri adı gerekli.')),
+                      noticeBar('Müşteri adı gerekli.'),
                     );
                     return;
                   }
@@ -381,6 +388,16 @@ class _OrderComposerState extends State<_OrderComposer> {
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Özel Ürün Ekle'),
             ),
+            if (widget.onSoldOut case final change?) ...[
+              const SizedBox(width: 4),
+              Badge(isLabelVisible: soldOut.isNotEmpty, label: Text('${soldOut.length}'), backgroundColor: NohutBrand.danger,
+                child: IconButton(key: const ValueKey('composer-sold-out'), tooltip: 'Bugün tükenenler',
+                  icon: const Icon(Icons.event_busy_outlined, color: NohutBrand.green),
+                  onPressed: () async {
+                    final next = await change(context);
+                    if (mounted) setState(() => soldOut = next);
+                  })),
+            ],
           ],
         ),
         const SizedBox(height: 10),
@@ -438,7 +455,7 @@ class _OrderComposerState extends State<_OrderComposer> {
 
   Widget productTile(Product p) {
     final count = inCart(p);
-    final available = p.price != null;
+    final gone = out(p), available = p.price != null && !gone;
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
@@ -446,11 +463,11 @@ class _OrderComposerState extends State<_OrderComposer> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: count > 0 ? NohutBrand.green : const Color(0xffE1E7E3),
+          color: count > 0 ? NohutBrand.green : NohutBrand.line,
           width: count > 0 ? 1.6 : 1,
         ),
       ),
-      color: count > 0 ? const Color(0xffF3F8F4) : Colors.white,
+      color: count > 0 ? NohutBrand.fill : Colors.white,
       child: InkWell(
         onTap: available ? () => add(p) : null,
         child: LayoutBuilder(builder: (context, box) {
@@ -467,7 +484,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(
-                      color: const Color(0xffF1F4F2),
+                      color: NohutBrand.fill,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -505,11 +522,11 @@ class _OrderComposerState extends State<_OrderComposer> {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            available ? formatTry(cents(p.price)) : 'Fiyat yok',
+                            gone ? 'Bugün tükendi' : available ? formatTry(cents(p.price)) : 'Fiyat yok',
                             style: TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 14.5,
                               color: available
-                                  ? NohutBrand.ink : NohutBrand.muted),
+                                  ? NohutBrand.ink : gone ? NohutBrand.danger : NohutBrand.muted),
                           ),
                         ),
                         if (count > 0)
@@ -610,7 +627,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.shopping_basket_outlined,
-                      size: 34, color: Color(0xffA9B3AD)),
+                      size: 34, color: NohutBrand.faint),
                     SizedBox(height: 6),
                     Text('Sepet boş', style: TextStyle(
                       color: NohutBrand.muted, fontWeight: FontWeight.w600)),
@@ -636,16 +653,16 @@ class _OrderComposerState extends State<_OrderComposer> {
                     key: ValueKey(line['_draftId']),
                     padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
                     decoration: BoxDecoration(
-                      color: unavailable ? const Color(0xffFBE9E6) : Colors.white,
+                      color: unavailable ? NohutBrand.dangerSoft : Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xffE1E7E3)),
+                      border: Border.all(color: NohutBrand.line),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Container(
                           decoration: BoxDecoration(
-                            color: const Color(0xffF1F4F2),
+                            color: NohutBrand.fill,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
@@ -691,7 +708,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: unavailable
-                                      ? const Color(0xff8c352e) : NohutBrand.ink,
+                                      ? NohutBrand.danger : NohutBrand.ink,
                                 ),
                               ),
                               for (final d in details)
@@ -831,7 +848,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                       constraints: const BoxConstraints(maxWidth: 350),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
                       decoration: BoxDecoration(
-                        color: const Color(0xffEAF2EC),
+                        color: NohutBrand.fill,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
@@ -851,7 +868,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                   if (lockedOrder == null && widget.employees.isEmpty)
                     const Text(
                       'Aktif personel yok. Ayarlar → Personel bölümünden ekleyin.',
-                      style: TextStyle(color: Color(0xff9E4A38), fontSize: 12),
+                      style: TextStyle(color: NohutBrand.danger, fontSize: 12),
                     ),
                   if (source == 'Masa')
                     SizedBox(
@@ -876,10 +893,11 @@ class _OrderComposerState extends State<_OrderComposer> {
                             : (v) => setState(() => table = v),
                       ),
                     ),
-                  if (source == 'Gel-Al')
+                  if (source == 'Gel-Al' && !widget.adding)
                     SizedBox(
                       width: 180,
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: pickup,
                         decoration: const InputDecoration(
                           labelText: 'Teslim alma',
@@ -897,6 +915,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                       width: 150,
                       child: DropdownButtonFormField<String>(
                         key: const ValueKey('service-mode'),
+                        isExpanded: true,
                         initialValue: serviceMode,
                         decoration: const InputDecoration(labelText: 'Servis'),
                         items: ['Paket', 'Yerinde']
@@ -938,8 +957,8 @@ class _OrderComposerState extends State<_OrderComposer> {
                     final cart = Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xffF4F6F2),
-                        borderRadius: BorderRadius.circular(16),
+                        color: NohutBrand.fill,
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -948,7 +967,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                         if (saveError != null) ...[
                           Text(
                             saveError!,
-                            style: const TextStyle(color: Color(0xff8c352e)),
+                            style: const TextStyle(color: NohutBrand.danger),
                           ),
                           OutlinedButton.icon(
                             onPressed: () => setState(() {

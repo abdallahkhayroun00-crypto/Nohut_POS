@@ -21,14 +21,21 @@ import 'payroll_reminders.dart';
 import 'platform_net.dart' show deliveryDeductionPercent;
 import 'pos_logic.dart';
 import 'pos_store.dart';
+import 'pos_update.dart';
 import 'qr_menu_sync.dart';
 import 'qr_publisher_settings.dart';
 import 'receipt_settings.dart';
+import 'service_watch.dart';
 import 'supabase_agent_transport.dart';
 import 'trendyol_go_readonly.dart';
 import 'trendyol_go_ui.dart';
 import 'trendyol_saved_config.dart';
+import 'ui_zoom.dart';
+import 'windows_autostart.dart';
+import 'windows_toast_settings.dart';
+import 'windows_toasts.dart';
 import 'windows_vault.dart';
+import 'notice.dart';
 
 /// One line of the Durum page. [ok] null = not set up, nothing is wrong.
 typedef SettingsStatus = ({bool? ok, String text});
@@ -61,6 +68,10 @@ class SimpleSettings extends StatefulWidget {
     this.cloudStatus,
     this.onTestOnlineSound,
     this.onTestStaffSound,
+    this.toasts,
+    this.autostart,
+    this.updater,
+    this.onCheckAll,
     this.importSavedTrendyolConfig,
     this.importSavedGoogleConfig,
     this.secondaryIntegrationPanel,
@@ -84,6 +95,11 @@ class SimpleSettings extends StatefulWidget {
   final SettingsStatus? googleStatus, cloudStatus;
   final ValueChanged<String>? onTestOnlineSound;
   final VoidCallback? onTestStaffSound;
+  final WindowsToasts? toasts;
+  final WindowsAutostart? autostart;
+  final PosUpdater? updater;
+  /// Ayarlar › Durum: "Her Şeyi Dene".
+  final VoidCallback? onCheckAll;
   final Future<int> Function()? importSavedTrendyolConfig;
   final Future<int> Function()? importSavedGoogleConfig;
   final Widget? secondaryIntegrationPanel;
@@ -105,18 +121,13 @@ class _SimpleSettingsState extends State<SimpleSettings> {
   Future<void> _shareGoogle() async {
     final action = widget.importSavedGoogleConfig;
     if (action == null || _sharingGoogle) return;
-    final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Google · Buluta Güvenli Kaydet'),
-      content: const Text('Mevcut Google bağlantısı güvenli bulut kasasına aktarılacak. Yerel bağlantı korunur; '
-          'yeniden Google girişi gerekmez, bağlantı geçerli olmalıdır.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sahip olarak doğrula')),
-      ]));
-    if (approved != true || !mounted) return;
+    final approved = await askNotice(context, 'Google · Buluta Güvenli Kaydet',
+      'Mevcut Google bağlantısı güvenli bulut kasasına aktarılacak. Yerel bağlantı korunur; '
+      'yeniden Google girişi gerekmez, bağlantı geçerli olmalıdır.', confirm: 'Sahip olarak doğrula');
+    if (!approved || !mounted) return;
     setState(() => _sharingGoogle = true);
     void say(String text) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(noticeBar(text));
     }
     try {
       await action();
@@ -197,7 +208,10 @@ class _SimpleSettingsState extends State<SimpleSettings> {
               const SizedBox(width: 6),
               const Icon(Icons.chevron_right, size: 18, color: Ledger.muted),
             ]))),
-    ], subtitle: 'Bu bilgisayar ve bağlantıları. Satıra dokununca ayarı açılır.');
+    ], subtitle: 'Bu bilgisayar ve bağlantıları. Satıra dokununca ayarı açılır.',
+      trailing: widget.onCheckAll == null ? null : FilledButton.icon(key: const ValueKey('check-all'),
+        onPressed: widget.onCheckAll, icon: const Icon(Icons.fact_check_outlined, size: 18),
+        label: const Text('Her Şeyi Dene')));
   }
 
   // ---- Bildirimler & Sesler
@@ -226,6 +240,10 @@ class _SimpleSettingsState extends State<SimpleSettings> {
     void save({bool? enabled, int? offset, List<String>? sunday, List<String>? payday}) => widget.edit((s) =>
         savePayrollReminderSettings(s, enabled: enabled, paydayOffset: offset, sundayTimes: sunday, paydayTimes: payday));
     return [
+      if (widget.toasts case final toasts?) _sheet('Windows bildirimleri', [
+        WindowsToastSettings(toasts: toasts, on: _on(windowsToastsSettingKey),
+          change: (v) => _set(windowsToastsSettingKey, v)),
+      ], subtitle: 'Program küçükken veya başka pencere açıkken de ekranın köşesinde görünür.'),
       _sheet('Sesler', [
         _switch('sound-staff', 'Masa / Gel-Al siparişi', 'Personel telefondan sipariş girince çalar.',
           _on('soundAlerts'), (v) => _set('soundAlerts', v)),
@@ -239,12 +257,15 @@ class _SimpleSettingsState extends State<SimpleSettings> {
           if (widget.onTestStaffSound != null)
             OutlinedButton.icon(key: const ValueKey('sound-test-staff'), onPressed: widget.onTestStaffSound,
               icon: const Icon(Icons.volume_up_outlined, size: 18), label: const Text('Masa')),
-          for (final provider in const ['Trendyol Go', 'Yemeksepeti', 'Migros Yemek'])
-            OutlinedButton.icon(
-              onPressed: widget.onTestOnlineSound == null ? null : () => widget.onTestOnlineSound!(provider),
-              icon: const Icon(Icons.volume_up_outlined, size: 18), label: Text(provider)),
+          // One melody for all platforms (owner 2026-12-22).
+          OutlinedButton.icon(key: const ValueKey('test-online-sound'),
+            onPressed: widget.onTestOnlineSound == null ? null : () => widget.onTestOnlineSound!('Trendyol Go'),
+            icon: const Icon(Icons.volume_up_outlined, size: 18), label: const Text('Online sipariş')),
         ]),
       ], subtitle: 'Ses düzeyi Windows’un ses ayarından değişir.'),
+      _sheet('Bekleme süreleri', [
+        ServiceWatchSettings(state: widget.state, save: _set),
+      ], subtitle: 'Geciken siparişler ve uzun süre açık kalan masalar.'),
       _sheet('Gün Sonu Raporu', [DailyReportSettings(state: widget.state, edit: widget.edit)],
         subtitle: 'Kapanış saatinde Yönetici telefonuna günün özeti gider.'),
       _sheet('Mesai ve maaş hatırlatmaları', [
@@ -345,11 +366,11 @@ class _SimpleSettingsState extends State<SimpleSettings> {
 
   List<_SettingsPage> get _pages => [
     const _SettingsPage('Genel', 'Durum', '', Icons.fact_check_outlined,
-      'özet durum bağlantı sorun genel'),
+      'özet durum bağlantı sorun genel windows açılınca otomatik başlat aç ekran boyutu zoom küçült büyüt yakınlaştır güncelleme sürüm yenilikler dene test kontrol'),
     const _SettingsPage('Yazıcı', 'Yazıcı & Fiş', 'RESTORAN', Icons.print_outlined,
       'xp-237b kağıt fiş logo hizalama esc/pos test böl parça'),
     const _SettingsPage('Bildirimler', 'Bildirimler & Sesler', 'RESTORAN', Icons.notifications_active_outlined,
-      'ses alarm uyarı bildirim yorum gün sonu kapanış saat tatil maaş ödeme günü mesai hatırlatma'),
+      'ses alarm uyarı bildirim geciken bekleme süre masa renk turuncu kırmızı yorum gün sonu kapanış saat tatil maaş ödeme günü mesai hatırlatma'),
     const _SettingsPage('Entegrasyonlar', 'Entegrasyonlar', 'RESTORAN', Icons.hub_outlined,
       'trendyol yemeksepeti migros google api qr yayın kesinti komisyon oran'),
     if (widget.pinPanel != null)
@@ -388,7 +409,23 @@ class _SimpleSettingsState extends State<SimpleSettings> {
             children: [SelectableText(widget.store.filePath)]),
         ], subtitle: 'Yedekler şifrelidir; kurtarma anahtarı sizdedir. Hiçbir yedek kendiliğinden silinmez.'),
       ],
-      _ => <Widget>[_statusPage()],
+      _ => <Widget>[
+        _statusPage(),
+        _sheet('Bu bilgisayar', [
+          UiZoomSetting(save: (v) => _set(uiZoomKey, v)),
+          if (widget.autostart case final autostart?) ...[
+            const Divider(height: 1, color: Ledger.rule),
+            WindowsAutostartSetting(autostart: autostart),
+          ],
+          if (widget.updater case final updater?) ...[
+            const Divider(height: 1, color: Ledger.rule),
+            PosUpdateSetting(updater: updater, auto: (widget.state['settings'] as Map?)?[autoUpdateKey] != false,
+              onAuto: (v) => _set(autoUpdateKey, v),
+              autoDownload: (widget.state['settings'] as Map?)?[autoDownloadKey] != false,
+              onAutoDownload: (v) => _set(autoDownloadKey, v)),
+          ],
+        ]),
+      ],
     };
     return LayoutBuilder(builder: (context, box) {
       final body = Column(key: ValueKey('settings-page-${page.id}'),

@@ -2,8 +2,8 @@
 /// month with its channel, brüt, platform cut and net.
 library;
 
-import 'package:flutter/material.dart';
 
+import 'tr.dart';
 import 'cloud_link.dart';
 import 'cloud_overview.dart' show CloudOverview;
 import 'pos_api.dart' show money, rows;
@@ -85,7 +85,7 @@ class _OrdersLedgerState extends State<OrdersLedger> {
     Widget sum(String label, String value, String key, Color color) => Expanded(child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: const TextStyle(color: Color(0xffBFD6C8), fontSize: 12.5, fontWeight: FontWeight.w700)),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, key: ValueKey(key),
+        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(value, key: ValueKey(key),
             style: TextStyle(color: color, fontSize: 21, fontWeight: FontWeight.w900))),
       ]));
     String? last;

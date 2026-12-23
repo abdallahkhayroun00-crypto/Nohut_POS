@@ -7,9 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:nohut_core/report_period.dart';
 
 import 'brand.dart';
+import 'ledger_ui.dart';
+import 'nohut_ui.dart';
 import 'finance_pdf.dart' show generateOrderLedgerPdf;
 import 'order_ledger.dart';
 import 'pos_logic.dart';
+import 'notice.dart';
 
 const ledgerChannelColors = <String, Color>{
   'Masa': Color(0xff184C3A),
@@ -60,7 +63,7 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
       p.validate();
       setState(() { preset = 'Özel Tarih'; period = p; });
     } on FormatException catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(noticeBar(e.message, tone: NoticeTone.danger));
     }
   }
 
@@ -80,12 +83,12 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
         if (!path.toLowerCase().endsWith('.pdf')) path += '.pdf';
         await File(path).writeAsBytes(bytes, flush: true);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF kaydedildi: $path')));
+          ScaffoldMessenger.of(context).showSnackBar(noticeBar('PDF kaydedildi: $path'));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF oluşturulamadı: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(noticeBar('PDF oluşturulamadı: $e', tone: NoticeTone.danger));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -137,103 +140,74 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
             .any((s) => s.toLowerCase().contains(q)))).toList();
     final sum = LedgerSummary(channel == 'Tümü' ? all : all.where((r) => r.channel == channel).toList());
     final per = LedgerSummary(all).byChannel();
-    Widget metric(String label, String value, String detail, {Color? color, Key? key}) => Expanded(child: Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xffE1E7E3))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: NohutBrand.muted, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text(value, key: key, style: TextStyle(fontSize: 22, fontFamily: NohutBrand.headingFont,
-          color: color ?? NohutBrand.green)),
-        Text(detail, style: const TextStyle(fontSize: 11, color: NohutBrand.muted)),
-      ])));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      // Branded header with period and PDF.
-      Container(
-        padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
-          gradient: const LinearGradient(colors: [NohutBrand.green, Color(0xff1E5A43)])),
-        child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          const Icon(Icons.receipt_long_rounded, color: NohutBrand.gold),
-          Text('${period.from.substring(8)}.${period.from.substring(5, 7)} – ${period.to.substring(8)}.${period.to.substring(5, 7)}.${period.to.substring(0, 4)}',
-            key: const ValueKey('ledger-range'),
-            style: const TextStyle(color: Colors.white, fontFamily: NohutBrand.headingFont, fontSize: 18)),
+      NohutBar(kicker: 'Sipariş defteri', titleKey: const ValueKey('ledger-range'),
+        title: '${period.from.substring(8)}.${period.from.substring(5, 7)} – ${period.to.substring(8)}.${period.to.substring(5, 7)}.${period.to.substring(0, 4)}',
+        primary: FilledButton.icon(key: const ValueKey('ledger-pdf'), onPressed: busy ? null : _pdf,
+          icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.picture_as_pdf_outlined),
+          label: const Text('PDF Raporu İndir'))),
+      const SizedBox(height: 14),
+      NohutFigures([
+        NohutFigure(label: 'Sipariş', value: '${sum.orders}', foot: '${sum.cancelled} iptal (sayılmaz)',
+          icon: Icons.receipt_long_outlined, valueKey: const ValueKey('ledger-count')),
+        NohutFigure(label: 'Brüt', value: formatTry(sum.grossCents), foot: 'Sipariş tutarları',
+          icon: Icons.payments_outlined, valueKey: const ValueKey('ledger-gross')),
+        NohutFigure(label: 'Kesinti', value: sum.feeKnown ? formatTry(sum.feeCents) : 'Eksik oran',
+          foot: 'Platform komisyonu (tahmini)', icon: Icons.percent, color: NohutBrand.danger),
+        NohutFigure(label: 'Net', value: formatTry(sum.netCents), foot: 'Brüt − kesinti',
+          icon: Icons.account_balance_wallet_outlined, valueKey: const ValueKey('ledger-net')),
+      ]),
+      const SizedBox(height: 14),
+      NohutFilters(rows: [
+        ('Dönem', [
           for (final p in const ['Bugün', 'Son 7 Gün', 'Bu Ay', 'Geçen Ay', 'Bu Yıl'])
-            InkWell(key: ValueKey('ledger-preset-$p'),
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => setState(() { preset = p; period = ReportPeriod.preset(p, now: _today); }),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
-                  color: preset == p ? NohutBrand.gold : Colors.white.withValues(alpha: .08),
-                  border: Border.all(color: preset == p ? NohutBrand.gold : Colors.white.withValues(alpha: .3))),
-                child: Text(p, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13,
-                  color: preset == p ? NohutBrand.green : Colors.white)))),
-          OutlinedButton.icon(key: const ValueKey('ledger-custom'), onPressed: _pickCustom,
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.white,
-              side: BorderSide(color: Colors.white.withValues(alpha: .4))),
-            icon: const Icon(Icons.date_range_outlined), label: const Text('Özel tarih')),
-          FilledButton.icon(key: const ValueKey('ledger-pdf'), onPressed: busy ? null : _pdf,
-            style: FilledButton.styleFrom(backgroundColor: NohutBrand.gold, foregroundColor: NohutBrand.green),
-            icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.picture_as_pdf_outlined),
-            label: const Text('PDF indir')),
+            NohutChip(key: ValueKey('ledger-preset-$p'), label: p, selected: preset == p,
+              onTap: () => setState(() { preset = p; period = ReportPeriod.preset(p, now: _today); })),
+          NohutChip(key: const ValueKey('ledger-custom'), label: 'Takvimden Seç', icon: Icons.date_range_outlined,
+            selected: preset == 'Özel Tarih', onTap: _pickCustom),
         ]),
-      ),
-      const SizedBox(height: 12),
-      Row(children: [
-        metric('Sipariş', '${sum.orders}', '${sum.cancelled} iptal (sayılmaz)', key: const ValueKey('ledger-count')),
-        const SizedBox(width: 10),
-        metric('Brüt', formatTry(sum.grossCents), 'Sipariş tutarları', key: const ValueKey('ledger-gross')),
-        const SizedBox(width: 10),
-        metric('Kesinti', sum.feeKnown ? formatTry(sum.feeCents) : 'Eksik oran', 'Platform komisyonu (tahmini)',
-          color: const Color(0xffB54737)),
-        const SizedBox(width: 10),
-        metric('Net', formatTry(sum.netCents), 'Brüt − kesinti', key: const ValueKey('ledger-net')),
-      ]),
-      const SizedBox(height: 12),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        _FilterChip(label: 'Tümü', count: LedgerSummary(all).orders, color: NohutBrand.green,
-          selected: channel == 'Tümü', onTap: () => setState(() => channel = 'Tümü')),
-        for (final c in ledgerChannels)
-          _FilterChip(label: c, count: per[c]!.orders, color: ledgerChannelColors[c]!,
-            amount: per[c]!.grossCents, selected: channel == c,
-            onTap: () => setState(() => channel = c)),
-      ]),
-      const SizedBox(height: 10),
-      Row(children: [
-        Expanded(child: TextField(key: const ValueKey('ledger-search'),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), isDense: true,
-            hintText: 'Sipariş no, ürün, masa, personel, durum…', border: OutlineInputBorder()),
-          onChanged: (v) => setState(() => query = v))),
-        const SizedBox(width: 10),
-        FilterChip(key: const ValueKey('ledger-only-counted'), label: const Text('İptalleri gizle'),
-          selected: onlyCounted, onSelected: (v) => setState(() => onlyCounted = v)),
+        ('Kaynak', [
+          NohutChip(key: const ValueKey('ledger-channel-Tümü'), label: 'Tüm kaynaklar',
+            count: '${LedgerSummary(all).orders}', selected: channel == 'Tümü',
+            onTap: () => setState(() => channel = 'Tümü')),
+          for (final c in ledgerChannels)
+            NohutChip(key: ValueKey('ledger-channel-$c'), label: c, dot: ledgerChannelColors[c],
+              count: '${per[c]!.orders} · ${formatTry(per[c]!.grossCents)}', selected: channel == c,
+              onTap: () => setState(() => channel = c)),
+        ]),
+        ('Ara', [
+          SizedBox(width: 380, child: TextField(key: const ValueKey('ledger-search'),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), isDense: true,
+              hintText: 'Sipariş no, ürün, masa, personel, durum…'),
+            onChanged: (v) => setState(() => query = v))),
+          NohutChip(key: const ValueKey('ledger-only-counted'), label: 'İptalleri gizle',
+            selected: onlyCounted, onTap: () => setState(() => onlyCounted = !onlyCounted)),
+        ]),
       ]),
       const SizedBox(height: 10),
       Container(
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xffE1E7E3))),
+          border: Border.all(color: NohutBrand.line)),
         child: Column(children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: const BoxDecoration(color: Color(0xffEAF2EC),
+            decoration: const BoxDecoration(color: NohutBrand.fill,
               borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
             child: const Row(children: [
-              SizedBox(width: 92, child: Text('Tarih', style: _head)),
-              SizedBox(width: 130, child: Text('Kanal', style: _head)),
-              SizedBox(width: 90, child: Text('No', style: _head)),
-              Expanded(child: Text('Detay', style: _head)),
-              SizedBox(width: 110, child: Text('Durum', style: _head)),
-              SizedBox(width: 96, child: Text('Brüt', style: _head, textAlign: TextAlign.right)),
-              SizedBox(width: 64, child: Text('Kesinti', style: _head, textAlign: TextAlign.right)),
-              SizedBox(width: 100, child: Text('Net', style: _head, textAlign: TextAlign.right)),
+              SizedBox(width: 92, child: Text('TARİH', style: Ledger.caps)),
+              SizedBox(width: 130, child: Text('KANAL', style: Ledger.caps)),
+              SizedBox(width: 90, child: Text('NO', style: Ledger.caps)),
+              Expanded(child: Text('DETAY', style: Ledger.caps)),
+              SizedBox(width: 110, child: Text('DURUM', style: Ledger.caps)),
+              SizedBox(width: 96, child: Text('BRÜT', style: Ledger.caps, textAlign: TextAlign.right)),
+              SizedBox(width: 64, child: Text('KESİNTİ', style: Ledger.caps, textAlign: TextAlign.right)),
+              SizedBox(width: 100, child: Text('NET', style: Ledger.caps, textAlign: TextAlign.right)),
             ]),
           ),
           if (rows.isEmpty)
-            const Padding(padding: EdgeInsets.all(24),
-              child: Text('Bu dönemde sipariş yok.', style: TextStyle(color: NohutBrand.muted)))
+            const NohutEmpty('Bu dönemde sipariş yok.', card: false,
+              text: 'Başka bir dönem veya kaynak seçin.')
           else
             for (final (i, r) in rows.indexed) InkWell(
               key: ValueKey('ledger-row-$i'),
@@ -241,7 +215,7 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
-                  color: i.isOdd ? const Color(0xffFAFBF8) : Colors.white,
+                  color: i.isOdd ? NohutBrand.fill : Colors.white,
                   border: Border(left: BorderSide(color: ledgerChannelColors[r.channel]!, width: 4))),
                 child: Row(children: [
                   SizedBox(width: 92, child: Text('${r.day.substring(8)}.${r.day.substring(5, 7)} ${r.time}',
@@ -280,7 +254,6 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
   }
 }
 
-const _head = TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: NohutBrand.green);
 
 class _ChannelBadge extends StatelessWidget {
   const _ChannelBadge(this.channel);
@@ -305,9 +278,9 @@ class _StatusPill extends StatelessWidget {
   final LedgerOrder r;
   @override
   Widget build(BuildContext context) {
-    final c = !r.counted ? const Color(0xffB54737)
-        : r.status == 'Ödenmedi' || r.status == 'Kısmen ödendi' ? const Color(0xffB7791F)
-        : const Color(0xff1F7A52);
+    final c = !r.counted ? NohutBrand.danger
+        : r.status == 'Ödenmedi' || r.status == 'Kısmen ödendi' ? NohutBrand.warning
+        : NohutBrand.success;
     return Align(alignment: Alignment.centerLeft, child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(color: c.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)),
@@ -316,40 +289,3 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, required this.count, required this.color,
-    required this.selected, required this.onTap, this.amount});
-  final String label;
-  final int count;
-  final int? amount;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => InkWell(
-    key: ValueKey('ledger-channel-$label'),
-    borderRadius: BorderRadius.circular(12),
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12),
-        color: selected ? color : Colors.white,
-        border: Border.all(color: color.withValues(alpha: selected ? 1 : .35))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: selected ? Colors.white : color)),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10),
-            color: selected ? Colors.white.withValues(alpha: .25) : color.withValues(alpha: .12)),
-          child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-            color: selected ? Colors.white : color))),
-        if (amount != null) ...[
-          const SizedBox(width: 6),
-          Text(formatTry(amount!), style: TextStyle(fontSize: 11,
-            color: selected ? Colors.white : NohutBrand.muted)),
-        ],
-      ]),
-    ),
-  );
-}

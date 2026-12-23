@@ -6,6 +6,7 @@ import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/order_payments.dart';
 import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/waiting_orders.dart';
 
 import 'visual/render_harness.dart';
 
@@ -69,6 +70,19 @@ void main() {
     await t.tap(find.byKey(ValueKey(key)));
     await t.pumpAndSettle();
   }
+
+  testWidgets('A waiting payment and a refused one are shown on the order', (t) async {
+    Json sent(String id, int cents, String state) => {'requestId': id, 'orderId': 18, 'action': 'pay', 'amountCents': cents,
+      'method': 'Kart', 'by': 'Mohammed Test', 'state': state};
+    await open(t, overlayWaiting([_order()], [sent('no', 5000, 'refused'), sent('a', 14500, 'waiting')]).single);
+    expect(find.text('Ödeme Al · 175,00 ₺'), findsOneWidget);
+    expect(find.text('145,00 ₺ Kart · Mohammed Test · Kasa açılınca işlenir'), findsOneWidget);
+    expect(find.byKey(const ValueKey('refused-payment')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.ensureVisible(find.byKey(const ValueKey('refused-payment')));
+    await t.pumpAndSettle();
+    await shot(t, 'odeme-0-bekleyen');
+  });
 
   testWidgets('Cash and card together', (t) async {
     final (api, _) = await open(t, _order());
