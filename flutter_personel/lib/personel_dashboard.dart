@@ -11,6 +11,7 @@ import 'dart:async';
 import 'tr.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
+import 'recipes_page.dart' show RecipesCard;
 import 'money_page.dart';
 import 'my_work_stats.dart';
 import 'performance_page.dart';
@@ -215,6 +216,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         // Owner 2026-12-23: Personel see each other.
         TeamScope(link: widget.api.cloud!, builder: (context, weeks) => TeamDayCard(weeks: weeks,
             onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: widget.api.cloud!)))),
+        const SizedBox(height: 12),
+        RecipesCard(link: widget.api.cloud!),
         const SizedBox(height: 12),
         MoneyCard(link: widget.api.cloud!),
         const SizedBox(height: 12),

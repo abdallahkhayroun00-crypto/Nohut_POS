@@ -965,6 +965,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           const SizedBox(height:12)],
         // Owner 2026-12-23: who works now, comes today, tomorrow, this week.
         if(teamCloud)...[teamToday(),const SizedBox(height:12)],
+        if(api.cloud case final link?)...[RecipesCard(link:link,onAll:()=>go('recipes')),const SizedBox(height:12)],
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
         Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
           child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),

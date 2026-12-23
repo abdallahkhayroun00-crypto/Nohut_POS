@@ -11,6 +11,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'tr.dart';
 import 'cloud_link.dart';
 import 'pos_api.dart' show requestId, rows;
+import 'recipe_amount.dart';
+import 'recipe_words.dart';
+import 'week_look.dart' show weekGold, weekSoft;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
@@ -20,6 +23,8 @@ const _offline = 'Bağlantı kurulamadı. Tekrar deneyin.';
 String _s(Object? v) => '${v ?? ''}'.trim();
 /// What people typed stays as it is in every language.
 String _own(Object? v) => '${_s(v).replaceAll('¦', '|')}¦';
+/// The usual kitchen words in the person's language (owner 2026-12-24).
+String _word(Object? v) => _own(recipeWord(_s(v)));
 
 String _when(Object? iso) {
   final t = DateTime.tryParse('$iso')?.toLocal();
@@ -62,6 +67,63 @@ class RecipesPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Tarifler')),
     body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [RecipeList(link: link)]));
+}
+
+/// On the home page of both apps (owner 2026-12-24): one tap to a recipe.
+class RecipesCard extends StatefulWidget {
+  const RecipesCard({super.key, required this.link, this.onAll});
+  final CloudLink link;
+  /// Opens the whole list; null pushes [RecipesPage].
+  final VoidCallback? onAll;
+  @override
+  State<RecipesCard> createState() => _RecipesCardState();
+}
+
+class _RecipesCardState extends State<RecipesCard> {
+  List<Json> recipes = const [];
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final r = await widget.link.read('nohut_recipes_view', const {});
+      if (mounted && r['status'] == 'ok') setState(() => recipes = rows(r['recipes']));
+    } catch (_) {/* the card still opens the list */}
+  }
+
+  Future<void> _open(Widget page) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    return Card(key: const ValueKey('home-recipes'), clipBehavior: Clip.antiAlias, color: nc.brandPanel, child: InkWell(
+      onTap: widget.onAll ?? () => _open(RecipesPage(link: widget.link)),
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsetsDirectional.only(start: 16, end: 12), child: Row(children: [
+          const Icon(Icons.soup_kitchen_outlined, color: weekGold),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Tarifler', style: TextStyle(color: weekGold, fontWeight: FontWeight.w800, fontSize: 15.5))),
+          if (recipes.isNotEmpty) Text('${recipes.length} tarif', style: const TextStyle(color: weekSoft, fontSize: 13, fontWeight: FontWeight.w600)),
+          const Icon(Icons.chevron_right, color: weekSoft),
+        ])),
+        if (recipes.isEmpty) const Padding(padding: EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0), child: Text('Harç ve soslar nasıl yapılır · işaretleyerek hazırla',
+            style: TextStyle(color: weekSoft, fontSize: 13)))
+        else Padding(padding: const EdgeInsets.only(top: 11), child: SizedBox(height: 46, child: ListView.separated(
+          scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), itemCount: recipes.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, i) => Material(color: Colors.white.withValues(alpha: .1),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0x66e2c47e))),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(key: ValueKey('home-recipe-${recipes[i]['id']}'), onTap: () => _open(RecipePage(link: widget.link, recipe: recipes[i])),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Center(widthFactor: 1,
+                child: Text(_word(recipes[i]['name']), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)))))),
+        ))),
+      ]))));
+  }
 }
 
 /// The list itself, also a section of Yönetici.
@@ -120,7 +182,7 @@ class _RecipeListState extends State<RecipeList> {
         key: ValueKey('recipe-${r['id']}'),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         leading: CircleAvatar(backgroundColor: nc.brandPanel, foregroundColor: Colors.white, child: const Icon(Icons.soup_kitchen_outlined)),
-        title: Text(_own(r['name']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
+        title: Text(_word(r['name']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
         subtitle: Text(['${rows(r['items']).length} malzeme',
           if (r['madeAt'] != null) 'son: ${_when(r['madeAt'])}'].join(' · ')),
         trailing: const Icon(Icons.chevron_right),
@@ -176,6 +238,48 @@ class _RecipePageState extends State<RecipePage> {
     }
   }
 
+  /// A tap on the amount changes just that; the ticks stay.
+  Future<void> _amount(int i) async {
+    final was = _s(items[i]['amount']);
+    final a = await pickRecipeAmount(context, ingredient: _s(items[i]['text']), amount: was);
+    if (a == null || a == was || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final all = [for (final (j, x) in items.indexed) j != i ? x : <String, dynamic>{for (final e in x.entries) if (e.key != 'amount') e.key: e.value, if (a.isNotEmpty) 'amount': a}];
+      final re = await widget.link.read('nohut_recipe_save', {'p_id': id, 'p_version': version, 'p_name': _s(r['name']),
+        'p_items': all, 'p_note': _s(r['note']), 'p_deleted': false});
+      if (!mounted) return;
+      final now = re['recipe'];
+      if (now is Map && now['deleted'] == true) { _say(context, 'Bu tarif silinmiş.'); return; }
+      if (re['status'] == 'ok') {
+        final keep = ticks;
+        setState(() => r = Json.from(now as Map));
+        _set(keep);
+        _say(context, 'Miktar kaydedildi ✓');
+      } else if (re['status'] == 'changed') {
+        setState(() { r = Json.from(now as Map); ticks = {}; });
+        await _ticks();
+        if (mounted) _say(context, 'Tarif az önce değişti. Yeni hali açıldı, miktarı tekrar seçin.');
+      } else { _say(context, 'Kaydedilemedi. Bilgileri kontrol edin.'); }
+    } catch (_) {
+      if (mounted) _say(context, _offline);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget _amountButton(int i) {
+    final nc = context.nohut, a = _s(items[i]['amount']);
+    return ConstrainedBox(constraints: const BoxConstraints(minWidth: 58, maxWidth: 138), child: Material(
+      color: a.isEmpty ? Colors.transparent : nc.brandPanel.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 1 : .08),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: a.isEmpty ? nc.outline : NohutStyle.gold)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey('recipe-item-amount-$i'), onTap: busy ? null : () => _amount(i), child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), child: a.isEmpty
+          ? Text('+ Miktar', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.muted))
+          : RecipeAmountText(a)))));
+  }
+
   Future<void> _edit() async {
     final now = await Navigator.of(context).push(MaterialPageRoute<Json>(builder: (_) => RecipeEditPage(link: widget.link, recipe: r)));
     if (now == null || !mounted) return;
@@ -190,7 +294,7 @@ class _RecipePageState extends State<RecipePage> {
     final nc = context.nohut, all = items, done = all.isNotEmpty && ticks.length == all.length;
     String part(int i) => i < 0 ? '' : _s(all[i]['part']);
     return Scaffold(
-      appBar: AppBar(title: Text(_own(r['name'])), actions: [
+      appBar: AppBar(title: Text(_word(r['name'])), actions: [
         TextButton.icon(key: const ValueKey('recipe-edit'), onPressed: busy ? null : _edit,
             icon: const Icon(Icons.edit_outlined), label: const Text('Düzenle')),
         const SizedBox(width: 6),
@@ -207,7 +311,7 @@ class _RecipePageState extends State<RecipePage> {
         for (var i = 0; i < all.length; i++) ...[
           if (part(i) != part(i - 1)) Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 4), child: part(i).isEmpty
               ? Divider(color: nc.outline)
-              : Text(_own(part(i)), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: nc.heading))),
+              : Text(_word(part(i)), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: nc.heading))),
           Card(
             color: ticks.contains(i) ? nc.successSoft : null,
             clipBehavior: Clip.antiAlias,
@@ -218,16 +322,14 @@ class _RecipePageState extends State<RecipePage> {
               onChanged: (v) => _set(v == true ? {...ticks, i} : ({...ticks}..remove(i))),
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              title: Text(_own(all[i]['text']), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
+              title: Text(_word(all[i]['text']), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
                   decoration: ticks.contains(i) ? TextDecoration.lineThrough : null, color: ticks.contains(i) ? nc.muted : nc.ink)),
-              secondary: _s(all[i]['amount']).isEmpty ? null : ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150),
-                  child: Text(_own(all[i]['amount']), textAlign: TextAlign.end,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: nc.heading))),
+              secondary: _amountButton(i),
             )),
         ],
         if (_s(r['note']).isNotEmpty) ...[
           const NohutSection('Yapılışı'),
-          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(_own(r['note']), style: const TextStyle(fontSize: 15.5, height: 1.45)))),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(_word(r['note']), style: const TextStyle(fontSize: 15.5, height: 1.45)))),
         ],
         const SizedBox(height: 12),
         if (r['madeAt'] != null) Text('Son hazırlayan: ${r['madeBy'] ?? '—'} · ${_when(r['madeAt'])}', style: TextStyle(color: nc.muted, fontSize: 13)),
@@ -246,12 +348,13 @@ class _RecipePageState extends State<RecipePage> {
 }
 
 class _Line {
-  _Line({String text = '', String amount = '', this.heading = false}) : text = TextEditingController(text: text), amount = TextEditingController(text: amount);
-  final TextEditingController text, amount;
+  _Line({String text = '', this.amount = '', this.heading = false}) : text = TextEditingController(text: text);
+  final TextEditingController text;
+  String amount;
   final focus = FocusNode();
   /// A title such as "Üst": the rows under it belong to it.
   final bool heading;
-  void dispose() { text.dispose(); amount.dispose(); focus.dispose(); }
+  void dispose() { text.dispose(); focus.dispose(); }
 }
 
 /// New or existing recipe; pops with the saved one.
@@ -297,7 +400,7 @@ class _RecipeEditPageState extends State<RecipeEditPage> {
     var part = '';
     final out = <Json>[];
     for (final l in lines) {
-      final t = l.text.text.trim(), a = l.amount.text.trim();
+      final t = l.text.text.trim(), a = l.amount.trim();
       if (l.heading) { part = t; continue; }
       if (t.isEmpty && a.isEmpty) continue;
       out.add({'text': t, if (a.isNotEmpty) 'amount': a, if (part.isNotEmpty) 'part': part});
@@ -361,11 +464,14 @@ class _RecipeEditPageState extends State<RecipeEditPage> {
         decoration: InputDecoration(labelText: l.heading ? 'Başlık' : 'Malzeme¦satır', counterText: ''))),
       if (!l.heading) ...[
         const SizedBox(width: 8),
-        Expanded(flex: 2, child: TextField(key: ValueKey('recipe-amount-$i'), controller: l.amount, maxLength: 60,
-          textDirection: rtl && isLatin(l.amount.text) ? TextDirection.ltr : null, textAlign: rtl ? TextAlign.right : TextAlign.start,
-          textInputAction: i == lines.length - 1 ? TextInputAction.done : TextInputAction.next,
-          onSubmitted: i == lines.length - 1 ? (_) => _add() : null,
-          decoration: const InputDecoration(labelText: 'Miktar', counterText: ''))),
+        Expanded(flex: 2, child: InkWell(key: ValueKey('recipe-amount-$i'), borderRadius: BorderRadius.circular(12),
+          onTap: () async {
+            FocusScope.of(context).unfocus();
+            final a = await pickRecipeAmount(context, ingredient: l.text.text.trim(), amount: l.amount);
+            if (a != null && mounted) setState(() => l.amount = a);
+          },
+          child: InputDecorator(isEmpty: l.amount.isEmpty, decoration: const InputDecoration(labelText: 'Miktar'),
+            child: l.amount.isEmpty ? null : Align(alignment: AlignmentDirectional.centerStart, heightFactor: 1, child: RecipeAmountText(l.amount, size: 17))))),
       ],
       IconButton(key: ValueKey('recipe-remove-$i'), tooltip: 'Satırı sil', onPressed: () => setState(() => _gone.add(lines.removeAt(i))),
           icon: Icon(Icons.close, color: nc.muted)),
