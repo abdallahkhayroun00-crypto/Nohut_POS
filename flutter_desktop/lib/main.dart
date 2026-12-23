@@ -3023,6 +3023,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
+  Widget _qtyButton(String key, IconData icon, String tip, VoidCallback onTap) =>
+      IconButton.outlined(
+        key: ValueKey(key), tooltip: tip, onPressed: onTap, iconSize: 21,
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44),
+          minimumSize: const Size(44, 44), padding: EdgeInsets.zero,
+          foregroundColor: NohutBrand.green,
+          side: const BorderSide(color: NohutBrand.line)),
+        icon: Icon(icon));
+
+  /// − / + on a product of the open bill. It counts from the saved amount, so
+  /// quick taps add up; note, price and removed items stay as they are.
+  Future<void> _stepLine(int id, String key, int by) async {
+    CheckLine? current(Json? order) => order == null ? null
+        : checkLines(order).where((l) => l.key == key).firstOrNull;
+    final shown = current(mutableOrder(store.read().data, id));
+    if (shown == null) return;
+    if ((shown.line['qty'] as int) + by <= 0) {
+      if (!await askNotice(context, 'Ürün silinsin mi?',
+          '${shown.line['name']} bu hesaptan çıkarılır.',
+          confirm: 'Sil', tone: NoticeTone.danger, kicker: 'ÜRÜNÜ SİL',
+          confirmKey: const ValueKey('line-delete-confirm')) || !mounted) return;
+    }
+    _edit((s) {
+      final order = mutableOrder(s, id), line = current(order)?.line;
+      if (order == null || line == null) {
+        throw const FormatException('Ürün artık bu hesapta yok.');
+      }
+      final next = (line['qty'] as int) + by;
+      // Someone may have changed it while the question was open.
+      if (next <= 0 && line['qty'] != shown.line['qty']) {
+        throw const FormatException('Ürün başka bir cihazda değişti. Yeniden deneyin.');
+      }
+      editLocalLine(order, key, next, '${line['note'] ?? ''}',
+        (line['removed'] as List? ?? const []).cast<String>(), 'Kasa (PC)');
+    });
+  }
+
   Widget _orderDetail(Json o) {
     final id = o['id'] as int;
     final closed = o['closed'] == true;
@@ -3051,6 +3088,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
     Widget wide(Widget button) => SizedBox(width: double.infinity, child: button);
 
+    final editable = local && !closed;
     final items = Container(
       padding: const EdgeInsets.all(16),
       decoration: panel(),
@@ -3065,13 +3103,27 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               color: NohutBrand.muted, fontSize: 12.5)),
           ]),
           const SizedBox(height: 8),
-          for (final line in activeLines(o))
+          for (final CheckLine(:key, :line) in checkLines(o))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: editable
+                    ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
-                  Container(
+                  // Owner 2026-12-23: the amount changes here, one tap each.
+                  if (editable) ...[
+                    _qtyButton('line-minus-$key',
+                      line['qty'] == 1 ? Icons.delete_outline : Icons.remove,
+                      line['qty'] == 1 ? 'Ürünü sil' : 'Azalt',
+                      () => _stepLine(id, key, -1)),
+                    SizedBox(width: 40, child: Text('${line['qty']}',
+                      key: ValueKey('line-qty-$key'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 18,
+                        fontWeight: FontWeight.w900, color: NohutBrand.green))),
+                    _qtyButton('line-plus-$key', Icons.add, 'Artır',
+                      () => _stepLine(id, key, 1)),
+                  ] else Container(
                     width: 34,
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     decoration: BoxDecoration(

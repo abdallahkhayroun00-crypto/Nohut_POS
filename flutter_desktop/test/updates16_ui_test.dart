@@ -112,4 +112,44 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('the open bill has − and + on every product', (t) async {
+    final s = helpers.seed();
+    newLocalOrder(state: s, source: 'Masa', table: 1, productLines: [
+      {'productId': 0, 'name': 'Falafel', 'price': 140, 'qty': 1, 'note': 'acısız', 'removed': <String>['Soğan']},
+      {'productId': 1, 'name': 'Ayran', 'price': 30, 'qty': 1, 'note': '', 'removed': <String>[]},
+    ]);
+    final file = await helpers.mountManager(t, s);
+    Json order() {
+      final db = PosStore(databaseFile: file);
+      final o = mutableOrder(db.read().data, 1200)!;
+      db.dispose();
+      return o;
+    }
+    await helpers.click(t, 'Masalar & Siparişler');
+    await helpers.click(t, 'Ödeme Bekleyen');
+    await helpers.click(t, 'Kalan 170,00 ₺');
+    final key = '${(order()['batches'] as List).first['id']}';
+    Future<void> tap(String k) async {
+      await t.tap(find.byKey(ValueKey(k)));
+      await t.pumpAndSettle();
+    }
+    await tap('line-plus-$key:0');
+    await tap('line-plus-$key:0');
+    expect(orderTotalCents(order()), 45000);
+    await tap('line-minus-$key:0');
+    final line = activeLines(order()).first;
+    expect(line['qty'], 2);
+    expect(line['note'], 'acısız', reason: 'only the amount changes');
+    expect(line['removed'], ['Soğan']);
+    // The last one is never removed without a question.
+    await tap('line-minus-$key:1');
+    await helpers.click(t, 'Vazgeç');
+    expect(activeLines(order()), hasLength(2));
+    await tap('line-minus-$key:1');
+    await tap('line-delete-confirm');
+    expect(activeLines(order()).single['name'], 'Falafel');
+    expect(orderTotalCents(order()), 28000);
+    expect(t.takeException(), isNull);
+  });
 }

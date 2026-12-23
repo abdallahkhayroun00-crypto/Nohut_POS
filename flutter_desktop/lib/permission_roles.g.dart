@@ -26,7 +26,7 @@ const Map<String, List<String>> permissionRoleDefaults = {
   'permissions.update': [],
   'tables.view': ['Personel', 'Müdür', 'Yönetici'],
   'orders.create': ['Personel', 'Müdür', 'Yönetici'],
-  'orders.edit': ['Müdür', 'Yönetici'],
+  'orders.edit': ['Personel', 'Müdür', 'Yönetici'],
   'orders.move': ['Personel', 'Müdür', 'Yönetici'],
   'orders.release': ['Personel', 'Müdür', 'Yönetici'],
   'pickup.contact.view': ['Personel', 'Müdür', 'Yönetici'],

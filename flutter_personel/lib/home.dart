@@ -16,6 +16,7 @@ import 'customer_pages.dart';
 import 'dish_options_view.dart';
 import 'event_alert.dart';
 import 'floor_plan_view.dart';
+import 'live_orders.dart';
 import 'models.dart';
 import 'open_accounts.dart';
 import 'app_update.dart';
@@ -38,7 +39,10 @@ class StaffHome extends StatefulWidget {
     required this.onUnpair,
     this.ownerMode = false,
     this.ownerName,
+    this.start,
   });
+  /// Opened from "Şu Anki Siparişler" of the Yönetici: go straight to it.
+  final (Json, LiveAct)? start;
   final PersonelController controller;
   final VoidCallback onUnpair;
   final bool ownerMode;
@@ -77,6 +81,25 @@ class _StaffHomeState extends State<StaffHome> {
     // §24.3: Personel opens on Ana Sayfa. Owner mode keeps Masalar.
     if (!widget.ownerMode) tab = _home;
     c.addListener(_checkPopups);
+    if (widget.start case (final order, final act)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_live(order, act)); });
+    }
+  }
+
+  /// The buttons of "Şu Anki Siparişler".
+  Future<void> _live(Json order, LiveAct act) async {
+    // The row may be a few seconds old: use the bill as it is now.
+    final now = c.orders.where((o) => o['id'] == order['id']).firstOrNull;
+    if (now == null) return _message('Bu sipariş artık açık değil.');
+    switch (act) {
+      case LiveAct.open: await _showOrder(now);
+      case LiveAct.add: _target(now['table'] as int, now);
+      case LiveAct.pay: await _pay(now);
+      case LiveAct.close:
+        final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision,
+          'staffId': _actingStaff, 'orderId': now['id'], 'action': 'close'});
+        _message(error ?? (c.waited ? 'Kaydedildi ✓ Kasa açılınca işlenir.' : 'Hesap kapatıldı, masa boşaldı ✓'));
+    }
   }
 
   bool _popupOpen = false;
@@ -397,7 +420,10 @@ class _StaffHomeState extends State<StaffHome> {
       api: c.api,
       name: c.api.signedIn ? _signedInLabel() : null,
       busyTables: busy,
-      openPickups: c.orders.where((o) => o['source'] == 'Gel-Al').length,
+      liveOrders: LiveOrdersCard(
+        orders: liveOrders(orders: c.orders, platforms: rows(c.state['trendyolGoOrders']), accounts: c.accounts, now: DateTime.now()),
+        now: DateTime.now(), enabled: c.online, onAct: _live, onPlatform: _showPlatformOrder,
+        onAll: () => setState(() => tab = 3)),
       openOrders: c.orders.length,
       onTables: () => setState(() => tab = 0),
       onNewOrder: () => setState(() => tab = 1),
@@ -688,10 +714,30 @@ class _StaffHomeState extends State<StaffHome> {
         'orderId': order['id'], ...payload});
       _message(error ?? (c.waited ? 'Kaydedildi ✓ Kasa açılınca işlenir.' : ok));
     }
+    // − / + (owner 2026-12-23). The taps are collected and sent once with
+    // "Değişikliği Kaydet", because every change waits for Nohut POS.
+    final counts = <String, int>{};
+    var saving = false;
+    Future<void> saveCounts(BuildContext ctx) async {
+      saving = true;
+      Navigator.pop(ctx);
+      final done = <String, int>{};
+      for (final line in lines) {
+        final qty = counts[line.key];
+        if (qty == null) continue;
+        final error = await c.orderAction({
+          'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff, 'orderId': order['id'],
+          'action': 'editLine', 'key': line.key, 'qty': qty, 'note': line.note, 'removed': line.removed,
+          if (c.api.cloudMode) 'expectedOrder': billSeen(order, done.isEmpty ? total : totalAfter(order, done))});
+        if (error != null) return _message('${line.name}: ${tr(error)}');
+        done[line.key] = qty;
+      }
+      _message('Sipariş güncellendi ✓');
+    }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
         final nc = ctx.nohut;
         Widget sumRow(String label, int cents, {Color? color, bool big = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -728,17 +774,20 @@ class _StaffHomeState extends State<StaffHome> {
                   for (final line in lines)
                     InkWell(
                       key: ValueKey('bill-line-${line.key}'),
-                      onTap: local && canEdit && line.editable ? () async {
+                      onTap: local && canEdit && line.editable && counts.isEmpty ? () async {
                         final edit = await editBillLine(ctx, line, allowPrice: paid == 0 && _can('payments.take'));
                         if (edit != null && ctx.mounted) await act(ctx, edit, edit['qty'] == 0 ? '${line.name} iptal edildi ✓' : '${line.name} güncellendi ✓');
                       } : null,
                       child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (!(local && canEdit && line.editable)) ...[
                       Container(width: 30, alignment: Alignment.center, padding: const EdgeInsets.symmetric(vertical: 2),
                         decoration: BoxDecoration(color: NohutStyle.goldSoft, borderRadius: BorderRadius.circular(8)),
                         child: Text('${line.qty}×', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xff3d300b)))),
                       const SizedBox(width: 10),
+                      ],
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(line.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        Text(line.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15,
+                          decoration: counts[line.key] == 0 ? TextDecoration.lineThrough : null)),
                         for (final p in line.parts)
                           Text('› ${menuPartText(p)}', style: TextStyle(color: nc.muted, fontSize: 12.5)),
                         if (line.parts.isEmpty && _dishOf(line.name).isNotEmpty)
@@ -748,9 +797,21 @@ class _StaffHomeState extends State<StaffHome> {
                         if (line.note.trim().isNotEmpty)
                           Text(line.note, style: TextStyle(color: nc.muted, fontSize: 12.5)),
                       ])),
-                      Text(money(line.total), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      if (local && canEdit && line.editable)
-                        Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.muted)),
+                      const SizedBox(width: 8),
+                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(money(line.unit * (counts[line.key] ?? line.qty)), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          if (local && canEdit && line.editable)
+                            Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.edit_outlined, size: 17, color: nc.muted)),
+                        ]),
+                        if (local && canEdit && line.editable) ...[
+                          const SizedBox(height: 6),
+                          QtyStepper(id: line.key, qty: counts[line.key] ?? line.qty, onStep: (by) => setSheet(() {
+                            final n = ((counts[line.key] ?? line.qty) + by).clamp(0, 1000);
+                            n == line.qty ? counts.remove(line.key) : counts[line.key] = n;
+                          })),
+                        ],
+                      ]),
                     ]))),
                 ]),
               ),
@@ -760,7 +821,16 @@ class _StaffHomeState extends State<StaffHome> {
                   'İndirim %${(order['discount'] as Map)['percent']} · −${money((order['grossCents'] as int) - total)}'
                   '${'${(order['discount'] as Map)['reason'] ?? ''}'.isEmpty ? '' : ' · ${(order['discount'] as Map)['reason']}'}',
                   tone: NohutTone.warning)),
-              sumRow('Toplam', total, big: true),
+              sumRow('Toplam', counts.isEmpty ? total : totalAfter(order, counts), big: true),
+              // Nothing else runs on the old amounts while a change is open.
+              if (counts.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                SizedBox(height: 58, child: FilledButton.icon(key: const ValueKey('save-counts'),
+                  style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () => saveCounts(ctx), icon: const Icon(Icons.check),
+                  label: const Text('Değişikliği Kaydet', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))),
+                TextButton(key: const ValueKey('undo-counts'), onPressed: () => setSheet(counts.clear), child: const Text('Vazgeç')),
+              ] else ...[
               if (local) ...[
                 sumRow('Ödenen', paid, color: nc.success),
                 sumRow('Kalan', due, color: due > 0 ? nc.danger : nc.success),
@@ -839,12 +909,14 @@ class _StaffHomeState extends State<StaffHome> {
                       () => act(ctx, {'action': 'printOrder'}, 'Fiş yazıcıya gönderildi ✓')),
                 ],
               ),
+              ],
             ],
           )),
         ),
       ));
-      },
+      }),
     );
+    if (counts.isNotEmpty && !saving) _message('Değişiklik kaydedilmedi.');
   }
 
   /// Ödeme Al (owner 2026-12-21): Personel with payments.take records a cash

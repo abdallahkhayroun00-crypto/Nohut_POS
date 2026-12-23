@@ -7,6 +7,7 @@ import 'requests_page.dart' show RequestsPage;
 import 'cloud_notifications.dart';
 import 'cloud_overview.dart';
 import 'dart:async';
+import 'live_orders.dart';
 import 'live_sync.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -621,8 +622,8 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(id=='market-prices')unawaited(loadMarket());
     if(id=='staff'&&payroll==null)unawaited(loadPayroll());
   }
-  void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    settings:fullWindow,builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
+  void openPos([(Json,LiveAct)? start])=>Navigator.of(context).push(MaterialPageRoute<void>(
+    settings:fullWindow,builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName,start:start)));
   Future<void> showAccount(OpenAccount a)=>showOpenAccount(context,a,onOrder:(_)=>openPos(),onPrint:()async{
     final error=await widget.controller.orderAction({'requestId':requestId(),'expectedRevision':widget.controller.revision,
       'staffId':widget.controller.api.sessionEmployeeId,'action':'printAccount','orderId':a.anyOrderId,'expectedDueCents':a.posDueCents});
@@ -937,6 +938,15 @@ class _OwnerHomeState extends State<OwnerHome> {
         final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
+        // Owner 2026-12-23: the orders of this moment first, with their buttons.
+        if(isToday)...[ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
+          orders:liveOrders(orders:widget.controller.orders,platforms:rows(widget.controller.state['trendyolGoOrders']),
+            accounts:widget.controller.accounts,now:DateTime.now()),
+          now:DateTime.now(),enabled:widget.controller.online,
+          onAct:(o,act){if(widget.controller.online)openPos((o,act));},
+          onPlatform:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode),
+          onAll:()=>go('tables'))),
+          const SizedBox(height:12)],
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
         Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
           child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
