@@ -9,6 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart' show QrCode, QrErrorCorrectLevel, Qr
 
 import 'brand.dart';
 import 'receipt_language.dart';
+import 'staff_slip_art.dart';
 
 /// One offline artwork is used by preview, Windows and ESC/POS.
 class ReceiptArtwork {
@@ -151,6 +152,12 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
   final w = cfg.dots - 2 * side, gap = cfg.margin * 8;
   drawing.translate(side, 0);
   var y = gap;
+  if (const {staffSlipTitle, staffTeamSlipTitle}.contains(receiptTitle(text))) {
+    y = drawStaffSlip(drawing, logo, text, w, y) + gap;
+    logo.dispose();
+    codec.dispose();
+    return _receiptImage(recorder, y, cfg);
+  }
   TextPainter painter(
     String value,
     double width, {
@@ -312,7 +319,6 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
             plainItem != null ||
             detail ||
             raw == '---' ||
-            raw.contains('\t') ||
             raw.startsWith('Not:'))) {
       header = false;
       rule();
@@ -320,10 +326,6 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
     if (header) {
       if (raw.startsWith('!! ')) {
         banner(raw.substring(3));
-      } else if (raw.startsWith('@')) {
-        // Staff slip: whose hours these are.
-        y += put(rich([(raw.substring(1), false)], w, size: 34, heading: true,
-            align: TextAlign.center), 0) + 6;
       } else if (first && raw.startsWith('#')) {
         final split = raw.indexOf(' · ');
         final number = split < 0 ? raw : raw.substring(0, split);
@@ -363,22 +365,6 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
       banner(raw.substring(3));
     } else if (raw == '---') {
       dashed();
-    } else if (raw.contains('\t')) {
-      // Staff slip rows: label / value or day / hours / duration. "*" is
-      // bold, "=" the large total.
-      final big = raw.startsWith('='), strong = big || raw.startsWith('*');
-      final cells = (strong ? raw.substring(1) : raw).split('\t');
-      if (big) rule();
-      final size = big ? 32.0 : strong ? 24.0 : 21.0;
-      final shares = cells.length == 3 ? const [.27, .37, .36] : big ? const [.42, .58] : const [.55, .45];
-      var x = 0.0, h = 0.0;
-      for (var i = 0; i < cells.length && i < shares.length; i++) {
-        final cell = rich([(cells[i], strong)], w * shares[i], size: size,
-            align: i == 0 || i < cells.length - 1 ? TextAlign.left : TextAlign.right);
-        h = math.max(h, put(cell, x));
-        x += w * shares[i];
-      }
-      y += h + (big ? 8 : 5);
     } else if (priced != null) {
       y += 6;
       final qty = rich([('${priced[1]}×', true)], 44, size: 25),
@@ -452,8 +438,7 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
       throw const FormatException('Fiş çok uzun; daha kısa hesap dökümü seçin');
   }
   rule();
-  final title = receiptTitle(text);
-  line(title == staffSlipTitle || title == staffTeamSlipTitle ? 'Emeğinize sağlık!' : 'Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
+  line('Afiyet olsun!', size: 30, heading: true, align: TextAlign.center);
   line('Nohut Falafel', size: 22, align: TextAlign.center);
   line('MALİ FİŞ DEĞİLDİR', size: 17, align: TextAlign.center);
   if (receiptReviewLink(settings, marked) case final link?) {
@@ -500,6 +485,13 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
     y += 4;
   }
   y += gap;
+  logo.dispose();
+  codec.dispose();
+  return _receiptImage(recorder, y, cfg);
+}
+
+/// The finished drawing on white paper of exactly its height.
+Future<ReceiptArtwork> _receiptImage(ui.PictureRecorder recorder, double y, ReceiptDimensions cfg) async {
   final picture = recorder.endRecording();
   final finalRecorder = ui.PictureRecorder(),
       finalCanvas = Canvas(finalRecorder);
@@ -521,8 +513,6 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
     y.ceil(),
   );
   image.dispose();
-  logo.dispose();
-  codec.dispose();
   picture.dispose();
   finalPicture.dispose();
   return result;

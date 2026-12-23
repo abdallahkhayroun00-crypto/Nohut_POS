@@ -1,3 +1,9 @@
+24 Aralık 2026, 00:30 · Yeni Mesai ve Maaş Fişi
+Fiş baştan tasarlandı: üstte logo, isim ve alacağı tutar; altında çalışma, maaş, alınan ve dükkan için kutuları.
+Her hafta yedi çubukla gösterilir: hangi gün, kaçtan kaça. Yanında Ödendi, Kısmen veya Ödenmedi ve kalan tutar yazar.
+Avanslar, ödemeler ve dükkan için aldıkları tarihleriyle altta. Ekip özeti de aynı görünümde.
+Genel Bakış: gece yarısından önce alınan Gel-Al siparişi artık 00:00'dan sonra listeden kaybolmaz.
+
 23 Aralık 2026, 22:15 · Yemeksepeti ve Migros: bugünün raporu
 Bugünün CSV raporu artık gün bitmeden aktarılır. Tamamlanan siparişler eklenir, devam edenler sayılmaz.
 Gün içinde veya ertesi gün yeniden aktarın: yeni siparişler eklenir, hiçbiri çift sayılmaz.
