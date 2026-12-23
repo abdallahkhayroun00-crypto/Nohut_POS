@@ -294,7 +294,8 @@ void main() {
     await open(t, 'yonetici', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link, team: true)]))));
     expect(find.text('Test Personel · Domates ve limon'), findsOneWidget);
     expect(find.textContaining('Pazar'), findsOneWidget);
-    expect(find.textContaining('Test Personel · Avans'), findsOneWidget);
+    expect(find.text('Test Personel · Avans'), findsOneWidget, reason: 'asked for');
+    expect(find.textContaining('Test Personel · Avans · '), findsOneWidget, reason: 'given this week');
     await capture(t, 'dec22-yonetici-avans-karti');
   });
 

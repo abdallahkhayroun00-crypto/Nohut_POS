@@ -120,7 +120,9 @@ void main() {
     await renderScreen(t, 'desk-small-y', NohutOwnerApp(key: const ValueKey('sy'), cloud: link), size: small, ratio: 1, before: settle);
     await renderScreen(t, 'desk-sheet-y', NohutOwnerApp(key: const ValueKey('op'), cloud: link), size: small, ratio: 1, before: (t) async {
       await settle(t);
-      await t.scrollUntilVisible(find.byKey(const ValueKey('dash-menu-qr')), 200, scrollable: find.ancestor(of: find.byKey(const ValueKey('live-orders')), matching: find.byType(Scrollable)).first);
+      // Kept as the element: the orders card itself leaves the lazy list on the way down.
+      final page = t.element(find.ancestor(of: find.byKey(const ValueKey('live-orders')), matching: find.byType(Scrollable)).first);
+      await t.scrollUntilVisible(find.byKey(const ValueKey('dash-menu-qr')), 200, scrollable: find.byElementPredicate((e) => identical(e, page)));
       await Scrollable.ensureVisible(t.element(find.byKey(const ValueKey('dash-menu-qr'))), alignment: .5);
       await settle(t);
       await t.tap(find.byKey(const ValueKey('dash-menu-qr')));
