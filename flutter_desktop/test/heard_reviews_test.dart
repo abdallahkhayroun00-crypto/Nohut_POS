@@ -18,7 +18,10 @@ void main() {
   test('kept once, alerted once, shown to phones, never waiting for a reply', () async {
     final dir = Directory.systemTemp.createTempSync('heard');
     final store = PosStore(databaseFile: '${dir.path}/pos.db');
-    addTearDown(() { dir.deleteSync(recursive: true); });
+    addTearDown(() {
+      store.dispose(); // Windows cannot delete an open SQLite file.
+      dir.deleteSync(recursive: true);
+    });
     final popups = <Json>[];
     final sync = ReviewSyncService(store, apiFactory: () => null, clock: () => now, onNewReviews: popups.addAll);
     addTearDown(sync.dispose);
