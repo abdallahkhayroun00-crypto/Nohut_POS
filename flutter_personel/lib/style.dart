@@ -212,8 +212,9 @@ extension NohutTheme on BuildContext {
 enum NohutTone { neutral, success, warning, danger, brand }
 
 class NohutPill extends StatelessWidget {
-  const NohutPill(this.text, {super.key, this.tone = NohutTone.neutral, this.icon});
+  const NohutPill(this.text, {super.key, this.tone = NohutTone.neutral, this.icon, this.maxLines = 1});
   final String text;
+  final int maxLines;
   final NohutTone tone;
   final IconData? icon;
 
@@ -240,7 +241,7 @@ class NohutPill extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 5)],
-        Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+        Flexible(child: Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis,
             style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13))),
       ]),
     );

@@ -1,3 +1,6 @@
+23 Aralık 2026, 12:30 · Kasa kapalıyken telefon ödemesi
+Nohut POS kapalıyken telefondan alınan ödeme ve "Hesabı Kapat" artık kaybolmaz: 7 güne kadar bekler, kasa açılınca kendiliğinden işlenir.
+
 23 Aralık 2026, 12:20 · Yemeksepeti ve Migros ayarları
 Ayarlar › Entegrasyonlar: her platform artık kendi bilgilerini ister (Chain Code, Platform Vendor ID, Zincir ID, Restoran ID).
 Bağlantı testi dört adımı ayrı gösterir: kimlik, restoran, izin ve canlı sipariş. Kanıtlanmayan adım "Doğrulanmadı" yazar.
