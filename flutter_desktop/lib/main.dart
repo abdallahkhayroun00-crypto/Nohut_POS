@@ -2994,6 +2994,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onAdd: (o) => unawaited(_composer(table: o['table'] as int?, addToOrder: o['id'] as int)),
         onPay: (o) => unawaited(_pay(o)),
         onCash: (o) => unawaited(_payCash(o)),
+        onDeliver: (o) {
+          if (_edit((s) => markPickupDelivered(mutableOrder(s, o['id'] as int)!))) {
+            _notify('${o['source'] == 'Masa' ? 'Masa ${o['table']}' : 'Gel-Al'}: Teslim Edildi');
+          }
+        },
         onClose: _closeTable,
         onOnline: () => _switch('online'),
         onAll: () => _switch('tables'),

@@ -98,6 +98,11 @@ class _StaffHomeState extends State<StaffHome> {
       case LiveAct.add: _addTo(now);
       case LiveAct.pay: await _pay(now);
       case LiveAct.cash: await _payCash(now);
+      case LiveAct.deliver:
+        if (now['deliveredAt'] != null) return;
+        final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision,
+          'staffId': _actingStaff, 'orderId': now['id'], 'action': 'status', 'status': 'Teslim Edildi'});
+        _message(error ?? 'Teslim Edildi olarak işaretlendi ✓');
       case LiveAct.close:
         final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision,
           'staffId': _actingStaff, 'orderId': now['id'], 'action': 'close'});

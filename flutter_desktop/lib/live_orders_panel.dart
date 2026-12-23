@@ -45,10 +45,10 @@ bool orderLate(Json o, DateTime now) {
 /// on the phones: open a bill, add a product or take the payment from here.
 class LiveOrdersPanel extends StatefulWidget {
   const LiveOrdersPanel({super.key, required this.orders, required this.now, required this.onOpen,
-    required this.onAdd, required this.onPay, required this.onCash, required this.onClose, required this.onOnline, required this.onAll});
+    required this.onAdd, required this.onPay, required this.onCash, required this.onDeliver, required this.onClose, required this.onOnline, required this.onAll});
   final List<Json> orders;
   final DateTime now;
-  final ValueChanged<Json> onOpen, onAdd, onPay, onCash, onClose;
+  final ValueChanged<Json> onOpen, onAdd, onPay, onCash, onDeliver, onClose;
   final VoidCallback onOnline, onAll;
 
   @override
@@ -139,6 +139,13 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
             Text(items.isEmpty ? 'Ürün yok' : items.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: NohutBrand.ink)),
             const SizedBox(height: 8),
+            if (!online && o['deliveredAt'] == null) ...[
+              OutlinedButton.icon(key: ValueKey('live-deliver-$id'), onPressed: () => widget.onDeliver(o),
+                icon: const Icon(Icons.done, size: 18), label: const Text('Teslim Edildi'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), backgroundColor: Colors.white,
+                  foregroundColor: NohutBrand.success, side: const BorderSide(color: NohutBrand.success, width: 1.4))),
+              const SizedBox(height: 8),
+            ],
             // Online orders are accepted and prepared on their own page.
             Row(children: online ? [
               Expanded(child: _button('live-online-$id', Icons.open_in_new, 'Siparişe Git', widget.onOnline)),
