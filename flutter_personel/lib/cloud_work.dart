@@ -183,7 +183,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       try {
         final team = await loadTeamWeek(cloud, '${week['weekStart']}');
         return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': [
-          for (final p in team.people) for (final x in p.plans) {...x, 'employeeName': p.name, 'mine': p.me}]});
+          for (final (i, p) in team.people.indexed) for (final x in p.plans) {...x, 'employeeName': p.name, 'mine': p.me, 'colour': i}]});
       } catch (_) {
         return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': week['plans']});
       }

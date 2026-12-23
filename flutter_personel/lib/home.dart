@@ -396,7 +396,7 @@ class _StaffHomeState extends State<StaffHome> {
     }
   }
 
-  void _openWork([int initialTab = 0]) => DeskMenu.open(context, 'work-$initialTab', WorkPage(key: UniqueKey(), api: c.api, initialTab: initialTab));
+  void _openWork([int initialTab = 0, String? add]) => DeskMenu.open(context, 'work-$initialTab', WorkPage(key: UniqueKey(), api: c.api, initialTab: initialTab, add: add));
 
   /// The menu as the shell last drew it, lent to the pages opened over it.
   Widget Function(String? open)? _menu;
@@ -1602,12 +1602,10 @@ class _StaffHomeState extends State<StaffHome> {
         const NohutSection('Çalışmam'),
         Card(child: Column(children: [
           if (canWork) ...[
-            ListTile(leading: const Icon(Icons.timer_outlined), title: const Text('Mesailerim'),
+            ListTile(leading: const Icon(Icons.timer_outlined), title: const Text('Mesai & Vardiya'),
               trailing: const Icon(Icons.chevron_right), onTap: () => _openWork(0)),
-            ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Vardiyalarım'),
-              trailing: const Icon(Icons.chevron_right), onTap: () => _openWork(1)),
             ListTile(leading: const Icon(Icons.payments_outlined), title: const Text('Maaş & Avans'),
-              trailing: const Icon(Icons.chevron_right), onTap: () => _openWork(2)),
+              trailing: const Icon(Icons.chevron_right), onTap: () => _openWork(1)),
             ListTile(key: const ValueKey('open-performance'),
               leading: const Icon(Icons.insights_outlined), title: const Text('Performansım'),
               trailing: const Icon(Icons.chevron_right),
@@ -1799,9 +1797,8 @@ class _StaffHomeState extends State<StaffHome> {
           if (_cloud) (id: 'reviews', icon: Icons.star_outline, label: 'Geri Bildirimler', badge: 0, onTap: () => DeskMenu.open(context, 'reviews', ReviewsPage(api: c.api))),
         ]),
         if (canWork) ('Çalışmam', [
-          (id: 'work-0', icon: Icons.timer_outlined, label: 'Mesailerim', badge: 0, onTap: () => _openWork(0)),
-          (id: 'work-1', icon: Icons.calendar_month_outlined, label: 'Vardiyalarım', badge: 0, onTap: () => _openWork(1)),
-          (id: 'work-2', icon: Icons.payments_outlined, label: 'Maaş & Avans', badge: 0, onTap: () => _openWork(2)),
+          (id: 'work-0', icon: Icons.timer_outlined, label: 'Mesai & Vardiya', badge: 0, onTap: () => _openWork(0)),
+          (id: 'work-1', icon: Icons.payments_outlined, label: 'Maaş & Avans', badge: 0, onTap: () => _openWork(1)),
           if (_cloud) (id: 'team', icon: Icons.groups_2_outlined, label: 'Ekip', badge: 0, onTap: () => DeskMenu.open(context, 'team', TeamPage(link: c.api.cloud!))),
           (id: 'performance', icon: Icons.insights_outlined, label: 'Performansım', badge: 0, onTap: () => DeskMenu.open(context, 'performance', PerformancePage(api: c.api))),
         ]),

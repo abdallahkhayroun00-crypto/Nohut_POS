@@ -11,14 +11,13 @@ import 'pos_api.dart' show Json, money, rows;
 import 'profile_pages.dart' show StaffPhoto;
 import 'style.dart';
 import 'tr.dart';
+import 'week_look.dart';
 import 'work_overlay.dart' show overlayWork, planSpan;
 import 'work_page.dart' show WorkFormat;
 
 DateTime _wall(Object? iso) => (DateTime.tryParse('$iso') ?? DateTime.utc(1970)).toUtc().add(const Duration(hours: 3));
 /// A person's name stays as it is in every language.
 String _own(String s) => '${s.replaceAll('¦', '|')}¦';
-/// Clock times read from left to right in Arabic too.
-String _ltr(String s) => rtl ? '\u2066$s\u2069' : s;
 
 class TeamShift {
   TeamShift(this.start, this.end, this.pause);
@@ -64,7 +63,7 @@ class TeamPerson {
   }
 }
 
-String planText(Json p) => _ltr('${p['start']}–${p['end']}${p['endsNextDay'] == true ? ' (+1)' : ''}');
+String planText(Json p) => ltrText('${p['start']}–${p['end']}${p['endsNextDay'] == true ? ' (+1)' : ''}');
 
 class TeamWeek {
   TeamWeek(this.start, this.today, this.people);
@@ -184,16 +183,7 @@ class _Loading extends StatelessWidget {
     : const LinearProgressIndicator());
 }
 
-const _onSoft = Color(0xffa9c6b8), _gold = Color(0xffe2c47e), _live = Color(0xff7ed6a5), _deep = Color(0xff0c2e22);
-/// "21 – 27 Ara", or "28 Ara – 3 Oca".
-String _range(String monday) {
-  final a = WorkFormat.day(monday).split(' '), b = WorkFormat.day(WorkFormat.addDays(monday, 6)).split(' ');
-  return a[2] == b[2] ? '${a[1]} – ${b[1]} ${b[2]}' : '${a[1]} ${a[2]} – ${b[1]} ${b[2]}';
-}
-
-/// One colour per person, on the green panel and on a card.
-const _bright = [Color(0xff2E9466), Color(0xffc79a3f), Color(0xff4b93bd), Color(0xffb06a9f), Color(0xffd07a4f), Color(0xff7f8f3a)];
-const _solid = [Color(0xff1F7A52), Color(0xffa5722a), Color(0xff2E6F95), Color(0xff8A4F7D), Color(0xffB5643A), Color(0xff66742c)];
+const _onSoft = weekSoft, _gold = weekGold, _live = weekLive, _deep = weekDeep, _bright = weekBright, _solid = weekSolid;
 
 /// The same person keeps the colour, whoever else is in the list.
 Color _color(TeamWeeks weeks, TeamPerson p, List<Color> from) {
@@ -204,8 +194,6 @@ Color _color(TeamWeeks weeks, TeamPerson p, List<Color> from) {
 
 /// Clock lines and hours are always drawn from left to right.
 Widget _clock(Widget child) => Directionality(textDirection: TextDirection.ltr, child: child);
-
-Widget _fit(String text, TextStyle style) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
 
 /// The green panel: who works now, the chosen day on a clock line, and the
 /// seven days below. A swipe goes to the next day.
@@ -284,9 +272,9 @@ class _TeamDayCardState extends State<TeamDayCard> {
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_own(p.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-            Text('Giriş ${_ltr(s.from)}', style: const TextStyle(fontSize: 13, color: _onSoft)),
+            Text('Giriş ${ltrText(s.from)}', style: const TextStyle(fontSize: 13, color: _onSoft)),
           ])),
-          if (wide) time,
+          if (wide) ...[const SizedBox(width: 10), time],
         ]),
         if (!wide) ...[const SizedBox(height: 8), FittedBox(fit: BoxFit.scaleDown, child: time)],
         if (planned > 0) Padding(padding: const EdgeInsets.only(top: 8), child: ClipRRect(borderRadius: BorderRadius.circular(4),
@@ -357,7 +345,7 @@ class _TeamDayCardState extends State<TeamDayCard> {
         const Text('İzinli', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _gold)),
       ])),
       if (none.isNotEmpty && list.length + off.length > 0) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Text('Planı yok: ${_ltr(none.join(', '))}', key: const ValueKey('team-day-none'), style: const TextStyle(fontSize: 12.5, color: _onSoft))),
+        child: Text('Planı yok: ${ltrText(none.join(', '))}', key: const ValueKey('team-day-none'), style: const TextStyle(fontSize: 12.5, color: _onSoft))),
       const SizedBox(height: 6),
     ];
   }
@@ -370,7 +358,7 @@ class _TeamDayCardState extends State<TeamDayCard> {
         color: worked ? color : color.withValues(alpha: .22), border: worked ? null : Border.all(color: color, width: 1.5))));
     // The hours of the plan on the bars, else those worked.
     Widget label((double, double, String) s) => Positioned(left: x(s.$1), width: (x(s.$2) - x(s.$1)).clamp(44, 2000).toDouble(), top: 0, bottom: 0,
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Center(child: _fit(s.$3, const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Center(child: fitText(s.$3, const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white,
           shadows: [Shadow(color: Color(0x99000000), blurRadius: 3)])))));
     return Padding(key: ValueKey('team-day-person-${p.id}'), padding: const EdgeInsets.only(bottom: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
       SizedBox(width: face, child: Align(alignment: Alignment.centerLeft, child: _face(p, 17, color))),
@@ -400,7 +388,7 @@ class _TeamDayCardState extends State<TeamDayCard> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(13), color: on ? NohutStyle.cream : null,
               border: Border.all(color: d == today && !on ? _gold : Colors.transparent, width: 1.4)),
             child: Column(children: [
-              _fit(parts[0], TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: on ? const Color(0xff8a6d25) : _onSoft)),
+              fitText(parts[0], TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: on ? const Color(0xff8a6d25) : _onSoft)),
               Text(parts[1], style: TextStyle(fontSize: 19, height: 1.2, fontWeight: FontWeight.w800, color: on ? NohutStyle.green : Colors.white)),
               const SizedBox(height: 3),
               // One dot for each person who comes.
@@ -418,9 +406,8 @@ Widget _face(TeamPerson p, double radius, Color color) => (p.photo ?? '').trim()
   : Container(width: radius * 2, height: radius * 2, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       child: Text('${p.name.trim().isEmpty ? '?' : upperTr(p.name.trim().characters.first)}¦', style: TextStyle(fontSize: radius * .85, fontWeight: FontWeight.w800, color: Colors.white)));
 
-/// "Haftalık Plan": the days down the side, the people on top. A strong
-/// colour was worked, a soft one is planned. A tap on a person opens the
-/// seven days in words.
+/// "Haftalık Plan": one strip for each person with the seven days as bars,
+/// full = worked, dashed = planned. A tap opens the days in words.
 class TeamPlanCard extends StatefulWidget {
   const TeamPlanCard({super.key, required this.weeks, this.onOpenPayroll});
   final TeamWeeks weeks;
@@ -432,7 +419,7 @@ class TeamPlanCard extends StatefulWidget {
 class _TeamPlanCardState extends State<TeamPlanCard> {
   /// Null is this week.
   String? start;
-  /// Null shows everybody.
+  /// Whose days are open in words.
   String? only;
 
   void _move(int by) {
@@ -448,14 +435,12 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
     final nc = context.nohut, weeks = widget.weeks, now = DateTime.now().toUtc();
     final monday = start ?? weeks.current, week = weeks.week(start);
     final people = week?.people ?? const <TeamPerson>[];
-    final pick = people.where((p) => p.id == only).firstOrNull;
-    final label = monday == null || weeks.current == null ? '' : switch (WorkFormat.parse(monday).difference(WorkFormat.parse(weeks.current!)).inDays) {
-      0 => 'Bu hafta', 7 => 'Gelecek hafta', -7 => 'Geçen hafta', _ => ''};
+    final label = monday == null || weeks.current == null ? '' : weekName(monday, weeks.current!);
     return _Swipe(key: const ValueKey('team-plan-swipe'), onMove: _move, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsetsDirectional.only(start: 4, bottom: 4), child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(upperTr('Haftalık Plan'), style: TextStyle(fontSize: 12, letterSpacing: 1.3, fontWeight: FontWeight.w800, color: nc.muted)),
-          if (monday != null) Text([if (label.isNotEmpty) label, _range(monday)].join(' · '),
+          if (monday != null) Text([if (label.isNotEmpty) label, weekRange(monday)].join(' · '),
               key: const ValueKey('team-plan-label'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: nc.heading)),
         ])),
         IconButton(key: const ValueKey('team-plan-prev'), tooltip: 'Önceki hafta', onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left)),
@@ -464,71 +449,37 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
       Card(key: const ValueKey('team-plan'), margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (week == null) _Loading(weeks: weeks, start: start)
         else if (people.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text('Personel kaydı yok.', style: TextStyle(color: nc.muted)))
-        else LayoutBuilder(builder: (context, c) {
-          const side = 48.0, gap = 6.0;
-          final cell = ((c.maxWidth - 24 - side) / people.length - gap).clamp(66, 2000).toDouble();
-          final table = _table(context, week, now, side, gap, cell, pick);
-          final width = side + people.length * (cell + gap) + 24;
-          // More people than fit: the table itself scrolls.
-          return width <= c.maxWidth + 1 ? table : SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: width, child: table));
-        }),
+        else for (final (i, p) in people.indexed) _person(context, week, p, now, first: i == 0),
         if (widget.onOpenPayroll != null) TextButton.icon(key: const ValueKey('team-week-payroll'), onPressed: widget.onOpenPayroll,
             icon: const Icon(Icons.payments_outlined, size: 18), label: const Text('Haftalık Maaş Ödemeleri')),
       ])),
     ]));
   }
 
-  Widget _table(BuildContext context, TeamWeek week, DateTime now, double side, double gap, double cell, TeamPerson? pick) {
-    Widget line(Widget first, List<Widget> rest, {EdgeInsets padding = const EdgeInsets.fromLTRB(12, 0, 12, 6)}) => Padding(padding: padding,
-      child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: side, child: first), for (final x in rest) Padding(padding: EdgeInsetsDirectional.only(start: gap), child: SizedBox(width: cell, child: x))])));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      line(const SizedBox(), padding: const EdgeInsets.fromLTRB(12, 12, 12, 10), [
-        for (final p in week.people) InkWell(key: ValueKey('team-pick-${p.id}'), borderRadius: BorderRadius.circular(12),
-          onTap: () => setState(() => only = pick?.id == p.id ? null : p.id),
-          child: Opacity(opacity: pick == null || pick.id == p.id ? 1 : .4, child: Column(children: [
-            Container(padding: const EdgeInsets.all(2.5), decoration: BoxDecoration(shape: BoxShape.circle,
-                color: pick?.id == p.id ? NohutStyle.gold : Colors.transparent), child: _face(p, 21, _color(widget.weeks, p, _solid))),
-            const SizedBox(height: 2),
-            _fit(_own(p.name.trim().split(RegExp(r'\s+')).first), TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: context.nohut.ink)),
-          ]))),
-      ]),
-      if (pick != null) _words(context, week, pick, now)
-      else for (final d in week.days) line(_date(context, d, d == week.today), [for (final p in week.people) _cell(context, p, d, now)]),
-      Container(margin: const EdgeInsets.only(top: 6), color: context.nohut.brandPanel, child: line(padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-        Center(child: _fit('Saat', const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _onSoft))), [
-          for (final p in week.people) Column(key: ValueKey('team-hours-${p.id}'), children: [
-            _fit(WorkFormat.hours(week.worked(p, now)), const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
-            _fit('Plan ${WorkFormat.hours(week.planned(p))}', const TextStyle(fontSize: 12.5, color: _onSoft)),
-            if (p.rateCents != null) KeyedSubtree(key: ValueKey('team-money-${p.id}'),
-              child: _fit('≈ ${money((week.worked(p, now) * p.rateCents! / 60).round())}', const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _gold))),
-          ])])),
-    ]);
-  }
-
-  Widget _date(BuildContext context, String d, bool today) {
-    final nc = context.nohut, parts = WorkFormat.day(d).split(' ');
-    return Container(padding: const EdgeInsets.symmetric(vertical: 3), decoration: BoxDecoration(color: today ? nc.brandPanel : null, borderRadius: BorderRadius.circular(11)),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text(parts[1], style: TextStyle(fontSize: 17, height: 1.1, fontWeight: FontWeight.w800, color: today ? Colors.white : nc.ink)),
-        _fit(parts[0], TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: today ? _gold : nc.muted)),
+  Widget _person(BuildContext context, TeamWeek week, TeamPerson p, DateTime now, {required bool first}) {
+    final nc = context.nohut, color = _color(widget.weeks, p, _solid), open = only == p.id;
+    void toggle() => setState(() => only = open ? null : p.id);
+    return Container(key: ValueKey('team-person-${p.id}'),
+      decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: color, width: 6), top: first ? BorderSide.none : BorderSide(color: nc.outline))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(key: ValueKey('team-pick-${p.id}'), onTap: toggle, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 4), child: Row(children: [
+          _face(p, 21, color), const SizedBox(width: 12),
+          Expanded(child: Text(_own(p.name), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, height: 1.15, fontWeight: FontWeight.w800, color: nc.ink))),
+          const SizedBox(width: 10),
+          Column(key: ValueKey('team-hours-${p.id}'), crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(WorkFormat.hours(week.worked(p, now)), style: TextStyle(fontSize: 19, height: 1.2, fontWeight: FontWeight.w800, color: nc.heading)),
+            Text('Plan ${WorkFormat.hours(week.planned(p))}', style: TextStyle(fontSize: 13, color: nc.muted)),
+            if (p.rateCents != null) Text('≈ ${money((week.worked(p, now) * p.rateCents! / 60).round())}', key: ValueKey('team-money-${p.id}'),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: nc.warning)),
+          ]),
+          Icon(open ? Icons.expand_less : Icons.expand_more, color: nc.muted),
+        ]))),
+        Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 10), child: WeekBars(today: week.today, color: color,
+          onTap: (_) => toggle(), keyFor: (d) => ValueKey('team-cell-${p.id}-$d'),
+          days: [for (final d in week.days) WeekDay(d, worked: p.workedOn(d, now), planned: p.plannedOn(d), off: p.shiftsOn(d).isEmpty && p.offOn(d),
+              from: p.shiftsOn(d).firstOrNull?.from ?? p.plansOn(d).map((x) => '${x['start']}').firstOrNull)])),
+        if (open) _words(context, week, p, now),
       ]));
-  }
-
-  Widget _cell(BuildContext context, TeamPerson p, String d, DateTime now) {
-    final nc = context.nohut, plans = p.plansOn(d), shifts = p.shiftsOn(d), minutes = p.workedOn(d, now), color = _color(widget.weeks, p, _solid);
-    final worked = shifts.isNotEmpty, dark = Theme.of(context).brightness == Brightness.dark;
-    final soft = dark ? Color.lerp(color, Colors.white, .45)! : color;
-    final off = plans.isEmpty && !worked && p.offOn(d);
-    final hours = plans.isNotEmpty ? [for (final x in plans) _ltr('${x['start']}–${x['end']}')] : [for (final s in shifts) _ltr(s.open ? '${s.from}–…' : '${s.from}–${s.to}')];
-    return InkWell(onTap: () => setState(() => only = p.id), borderRadius: BorderRadius.circular(11),
-      child: Container(key: ValueKey('team-cell-${p.id}-$d'), constraints: const BoxConstraints(minHeight: 46), padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), color: worked ? color : plans.isNotEmpty ? color.withValues(alpha: dark ? .28 : .15) : nc.outline.withValues(alpha: .28)),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          if (off) _fit('İzinli', TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.muted)),
-          for (final x in hours) _fit(x, TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w800, color: worked ? Colors.white : soft)),
-          if (worked) _fit(WorkFormat.hours(minutes), const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xe6ffffff))),
-        ])));
   }
 
   /// One person's days in words.
@@ -539,17 +490,15 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
       for (final d in week.days) Container(key: ValueKey('team-row-$d'), padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
         decoration: BoxDecoration(border: Border(top: BorderSide(color: nc.outline))),
         child: Row(children: [
-          SizedBox(width: 48, child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: _date(context, d, d == week.today))), const SizedBox(width: 12),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: DateSquare(d, today: d == week.today)), const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.plansOn(d).isNotEmpty ? 'Plan ${p.plansOn(d).map(planText).join(' · ')}' : p.offOn(d) ? 'İzinli' : 'Plan yok',
                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.plansOn(d).isEmpty ? nc.muted : nc.ink)),
-            for (final s in p.shiftsOn(d)) Text(s.open ? 'Giriş ${_ltr(s.from)} · çalışıyor' : 'Çalıştı ${_ltr('${s.from}–${s.to}')}',
+            for (final s in p.shiftsOn(d)) Text(s.open ? 'Giriş ${ltrText(s.from)} · çalışıyor' : 'Çalıştı ${ltrText('${s.from}–${s.to}')}',
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: soft)),
           ])),
           if (p.shiftsOn(d).isNotEmpty) Text(WorkFormat.hours(p.workedOn(d, now)), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: soft)),
         ])),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextButton.icon(key: const ValueKey('team-pick-all'), onPressed: () => setState(() => only = null),
-          icon: const Icon(Icons.groups_2_outlined, size: 19), label: const Text('Herkesi göster'))),
     ]);
   }
 }

@@ -79,7 +79,7 @@ void main() {
     await t.fling(k('team-plan-label'), const Offset(-200, 0), 800);
     await settle(t);
     expect(find.textContaining('Gelecek hafta'), findsOneWidget);
-    expect(says('team-cell-3-${WorkFormat.addDays(next, 5)}', '12:00–20:00'), findsOneWidget);
+    expect(says('team-cell-3-${WorkFormat.addDays(next, 5)}', '12:00'), findsOneWidget);
     expect(says('team-hours-3', 'Plan 48 sa'), findsOneWidget);
 
     // Last week, one person: 5 x 8.5 hours against 40 planned.
@@ -95,7 +95,7 @@ void main() {
     expect(says('team-hours-3', 'Plan 40 sa'), findsOneWidget);
     expect(find.text('Çalıştı 10:00–18:30'), findsNWidgets(5));
     await shot(t, 'team-one-person');
-    await t.tap(k('team-pick-all'));
+    await t.tap(k('team-pick-3'));
     await settle(t);
     expect(k('team-plan-person-3'), findsNothing);
   });
