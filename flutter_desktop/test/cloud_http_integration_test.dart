@@ -13,17 +13,22 @@ import 'package:nohut_falafel_desktop/cloud_platform_serializer.dart';
 import 'package:nohut_falafel_desktop/cloud_payment_ledger_serializer.dart';
 import 'package:nohut_falafel_desktop/card_terminal.dart';
 import 'package:nohut_falafel_desktop/group_payments.dart';
+import 'package:nohut_falafel_desktop/incremental_sync_runtime.dart';
 import 'package:nohut_falafel_desktop/receipt_printer.dart';
 import 'package:nohut_falafel_desktop/operations.dart';
 import 'package:nohut_falafel_desktop/order_actions.dart';
 import 'package:nohut_falafel_desktop/pos_logic.dart';
 import 'package:nohut_falafel_desktop/finance_logic.dart';
 import 'package:nohut_falafel_desktop/payroll.dart';
-import 'package:nohut_falafel_desktop/workforce.dart';
+import 'package:nohut_falafel_desktop/workforce.dart' hide weekStartOf;
+import 'package:nohut_falafel_desktop/workforce.dart' as work show weekStartOf;
+import 'package:nohut_falafel_desktop/order_reporting.dart' show istanbulDay;
 import 'package:nohut_falafel_desktop/pos_store.dart';
 import 'package:nohut_falafel_desktop/remote_commands.dart';
 import 'package:nohut_falafel_desktop/supabase_agent_transport.dart';
+import 'package:nohut_falafel_desktop/shifts.dart' show correctShift;
 import 'package:nohut_falafel_desktop/sync_outbox.dart';
+import 'package:nohut_falafel_desktop/sync_recovery.dart';
 import 'package:nohut_falafel_desktop/sync_worker.dart';
 import 'package:nohut_falafel_desktop/windows_agent_setup.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -31,6 +36,16 @@ import 'package:sqlite3/sqlite3.dart';
 import 'support/synthetic_agent_secrets.dart';
 import 'support/synthetic_platform_order.dart';
 import 'support/synthetic_inpos_gateway.dart';
+
+/// The production transport without the Windows vault.
+class _RecoveringTransport implements SyncTransport, RecoverySource {
+  _RecoveringTransport(this.agent);
+  final SupabaseAgentTransport agent;
+  @override
+  Future<IngestResult> ingest(SyncTransaction tx) => agent.ingest(tx);
+  @override
+  Future<Map<String, dynamic>> recovery(String expectedEpoch, int afterSeq, int afterRevision) => agent.recovery(afterSeq, afterRevision);
+}
 
 void main() {
   final base = Platform.environment['NOHUT_TEST_RPC_URL'];
@@ -706,6 +721,110 @@ void main() {
         expect(payrollFacts['payroll_count'], 3);
         expect(payrollFacts['payroll_total'], '176000');
         expect(payrollFacts['payroll_reviews'], 1);
+        // 23 Dec 2026: this computer lost its last seconds after it had
+        // confirmed phone records. An older copy of the database goes on with
+        // numbers the cloud already used; the repair brings everything back.
+        final past = DateTime.now().toUtc();
+        setSyncState(db, 'initial_sync_state', 'active');
+        final clockShift = (store.read().data['shifts'] as List).firstWhere((x) => x['source'] == 'remote');
+        correctShift(store, {'requestId': 'synthetic-old-shift', 'staffId': 1, 'shiftId': clockShift['id'], 'reason': 'Synthetic',
+          'start': past.subtract(const Duration(hours: 30)).toIso8601String(), 'end': past.subtract(const Duration(hours: 29)).toIso8601String()});
+        expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
+        final phoneDay = istanbulDay(past), earlier = istanbulDay(past.subtract(const Duration(days: 4)));
+        final monday = work.weekStartOf(phoneDay);
+        var nth = 0;
+        Future<String> phone(String action, Map<String, Object?> payload) async {
+          final id = '91000000-0000-4000-8000-${(++nth).toString().padLeft(12, '0')}';
+          expect((await call('/rest/v1/rpc/nohut_enqueue_command',
+            {...context, 'p_request_id': id, 'p_action': action, 'p_payload': payload}, true))['status'], 'accepted');
+          return id;
+        }
+        Map shiftIn(PosStore s, String id) => (s.read().data['shifts'] as List).firstWhere((x) => x['id'] == id) as Map;
+        IncrementalSyncRuntime runtimeOf(PosStore s, Database d) => IncrementalSyncRuntime(d, _RecoveringTransport(transport),
+          ownsDatabase: false, replay: (e) => replayConfirmedCommand(s, e).outcome == CommandOutcome.confirmed,
+          replayable: isReplayableCommand, localRevision: () => s.read().revision);
+
+        // 1: an open Mesai whose Çıkış was lost. 2: the same record was also
+        // corrected on this computer before the repair.
+        var source = store;
+        for (final edited in [false, true]) {
+          final sdb = sqlite3.open(source.filePath);
+          final before = runtimeOf(source, sdb);
+          final online = RemoteCommandWorker(source, transport);
+          final day = edited ? earlier : phoneDay;
+          final openId = 'mw_${await phone('work_save', {'action': 'work_save', 'date': day, 'start': '00:00', 'end': edited ? '09:00' : ''})}';
+          expect(await online.runOnce(), 1, reason: '${online.lastError}');
+          await before.tick();
+          expect((before.status.pending, before.status.lastError), (0, null));
+          final file = '${folder.path}/lost-$edited.sqlite3';
+          sdb.execute("VACUUM INTO '$file'");
+          final end = past.add(const Duration(hours: 3)).toIso8601String().substring(11, 16);
+          await phone('work_save', {'action': 'work_save', 'id': openId, 'expectedUpdatedAt': shiftIn(source, openId)['updatedAt'],
+            'date': day, 'start': '00:00', 'end': edited ? '10:00' : end});
+          await phone('pay_received', {'kind': 'Ödeme', 'method': 'Havale/EFT', 'paidOn': phoneDay, 'weekStart': monday, 'amountCents': edited ? 98500 : 201500});
+          expect(await online.runOnce(), 2, reason: '${online.lastError}');
+          await before.tick();
+          expect((before.status.pending, before.status.lastError), (0, null));
+          final ahead = await call('/test/inspect');
+          final phoneShift = Map.of(shiftIn(source, openId));
+          before.dispose();
+          sdb.dispose();
+
+          final lost = PosStore(databaseFile: file);
+          final ldb = sqlite3.open(file);
+          final runtime = runtimeOf(lost, ldb);
+          try {
+            for (var i = 0; i < 6; i++) {
+              lost.command('synthetic-$edited-$i', {}, (s) {
+                saveOtherExpense(s, day: phoneDay, category: 'Diğer', name: 'Synthetic $i', amountCents: 100, paymentMethod: 'Nakit');
+                return {'ok': true};
+              });
+            }
+            if (edited) {
+              correctShift(lost, {'requestId': 'synthetic-late', 'staffId': 1, 'shiftId': openId, 'reason': 'Synthetic late',
+                'end': DateTime.parse('${day}T11:00:00+03:00').toUtc().toIso8601String()});
+            }
+            // The first upload meets the cloud's numbers and stops …
+            await runtime.tick();
+            expect(runtime.status.lastError, startsWith('conflict'));
+            final waiting = runtime.status.pending;
+            // … and the next look repairs and sends what waited.
+            await runtime.repairNow();
+            expect(runtime.runtimeError, null);
+            expect((runtime.status.stopped, runtime.status.pending, runtime.status.lastError), (false, 0, null));
+            expect(ldb.select('SELECT count(*) n FROM sync_outbox_replaced').first['n'], greaterThanOrEqualTo(waiting));
+            if (!edited) {
+              expect(shiftIn(lost, openId), phoneShift);
+            } else {
+              final x = shiftIn(lost, openId);
+              expect(x['end'], DateTime.parse('${day}T11:00:00+03:00').toUtc().toIso8601String());
+              expect((x['corrections'] as List).first, (phoneShift['corrections'] as List).single);
+              expect((x['corrections'] as List), hasLength(2));
+            }
+            final healed = await call('/test/inspect');
+            expect(healed['payroll_count'], ahead['payroll_count']);
+            expect(healed['payroll_total'], ahead['payroll_total']);
+            expect(healed['manual_corrections'], (ahead['manual_corrections'] as int) + (edited ? 1 : 0));
+            expect(healed['manual_minutes'], '${int.parse('${ahead['manual_minutes']}') + (edited ? 60 : 0)}');
+            expect(healed['expenses'], (ahead['expenses'] as int) + 6);
+            // The command worker has nothing left to run or report twice.
+            final again = RemoteCommandWorker(lost, transport);
+            expect(await again.runOnce(), 0, reason: '${again.lastError}');
+            // A later change goes out as usual.
+            lost.command('synthetic-after-$edited', {}, (s) {
+              saveOtherExpense(s, day: phoneDay, category: 'Diğer', name: 'Synthetic after', amountCents: 100, paymentMethod: 'Nakit');
+              return {'ok': true};
+            });
+            await runtime.tick();
+            expect((runtime.status.pending, runtime.status.lastError), (0, null));
+          } finally {
+            await runtime.tick();
+            runtime.dispose();
+            ldb.dispose();
+          }
+          addTearDown(lost.dispose);
+          source = lost;
+        }
         final rotated = await agentSetup.enrollOrRotate(permissionVersion: 1);
         final wageFacts = await call('/test/inspect');
         expect(wageFacts['wage_rates'], [10000, 12000]);

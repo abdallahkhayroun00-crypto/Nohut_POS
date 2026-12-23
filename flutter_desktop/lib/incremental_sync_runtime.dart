@@ -12,6 +12,7 @@ import 'cloud_platform_serializer.dart' show serializeTgoAudit;
 import 'initial_sync_snapshot.dart' show encodeTyped;
 import 'initial_sync.dart' show sha256Hex;
 import 'sync_outbox.dart';
+import 'sync_recovery.dart';
 import 'sync_worker.dart';
 import 'supabase_agent_transport.dart';
 import 'windows_vault.dart';
@@ -61,7 +62,7 @@ abstract class ReconciliationCheckpoint {
   Future<Map<String, dynamic>> checkpointForEpoch(String expectedEpoch);
 }
 
-class VaultIncrementalTransport implements SyncTransport, ReconciliationCheckpoint {
+class VaultIncrementalTransport implements SyncTransport, ReconciliationCheckpoint, RecoverySource {
   VaultIncrementalTransport(this.vault);
   final WindowsVault vault;
 
@@ -74,6 +75,18 @@ class VaultIncrementalTransport implements SyncTransport, ReconciliationCheckpoi
     }
     final transport = SupabaseAgentTransport(credentials);
     try { return await transport.checkpoint(); }
+    finally { transport.close(); }
+  }
+
+  @override
+  Future<Map<String, dynamic>> recovery(String expectedEpoch, int afterSeq, int afterRevision) async {
+    final credentials = await AgentCredentials.load(vault);
+    if (credentials == null ||
+        credentials.authorityEpoch.replaceAll('-', '').toLowerCase() != expectedEpoch) {
+      throw const AgentTransportException('authority_mismatch');
+    }
+    final transport = SupabaseAgentTransport(credentials);
+    try { return await transport.recovery(afterSeq, afterRevision); }
     finally { transport.close(); }
   }
 
@@ -97,13 +110,27 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     this.debounce = const Duration(seconds: 2),
     DateTime Function()? clock,
     this.ownsDatabase = true,
-  }) : worker = SyncWorker(db, IncrementalTypedTransport(db, transport), clock: clock);
+    this.replay,
+    this.replayable,
+    this.localRevision,
+  }) : _clock = clock ?? (() => DateTime.now().toUtc()), worker = SyncWorker(db, IncrementalTypedTransport(db, transport), clock: clock);
 
-  static IncrementalSyncRuntime open(String databasePath, File vaultFile) {
+  final DateTime Function() _clock;
+  /// Applies a confirmed phone command again; true when it is in the local
+  /// database afterwards. Null = no automatic repair.
+  final bool Function(Map<String, dynamic> envelope)? replay;
+  final bool Function(Map<String, dynamic> envelope)? replayable;
+  final int Function()? localRevision;
+  DateTime? _nextRepair;
+
+  static IncrementalSyncRuntime open(String databasePath, File vaultFile, {
+    bool Function(Map<String, dynamic>)? replay, bool Function(Map<String, dynamic>)? replayable,
+    int Function()? localRevision}) {
     final db = sqlite3.open(databasePath, mode: OpenMode.readWrite);
     try {
       db.execute('PRAGMA busy_timeout=15000');
-      return IncrementalSyncRuntime(db, VaultIncrementalTransport(WindowsVault(vaultFile)));
+      return IncrementalSyncRuntime(db, VaultIncrementalTransport(WindowsVault(vaultFile)),
+        replay: replay, replayable: replayable, localRevision: localRevision);
     } catch (_) { db.dispose(); rethrow; }
   }
 
@@ -198,6 +225,48 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     return next;
   }
 
+  /// The cloud already used our next numbers: see sync_recovery.dart.
+  bool get canRepair => !_closed && active && status.stopped &&
+      (status.lastError ?? '').startsWith('conflict') &&
+      replay != null && replayable != null && localRevision != null && transport is RecoverySource &&
+      syncStateValue(db, 'remote_execution_blocked') == null;
+
+  /// The operator's "Şimdi Onar"; it also runs by itself every few minutes.
+  Future<void> repairNow() {
+    _nextRepair = null;
+    return tick();
+  }
+
+  Future<void> _repair() async {
+    _nextRepair = _clock().add(const Duration(minutes: 2));
+    final epoch = syncStateValue(db, 'authority_epoch')?.replaceAll('-', '').toLowerCase();
+    final ack = int.tryParse(syncStateValue(db, 'last_acked_seq') ?? '');
+    final revision = int.tryParse(syncStateValue(db, 'last_acked_revision') ?? '');
+    if (epoch == null || ack == null || revision == null) {
+      runtimeError = 'Yerel onay bilgisi eksik; kayıtlar korunuyor.';
+      return;
+    }
+    try {
+      final answer = await (transport as RecoverySource).recovery(epoch, ack, revision);
+      if (_closed || !canRepair || syncStateValue(db, 'last_acked_seq') != '$ack') return;
+      final plan = planRecovery(answer, ack: ack, localRevision: localRevision!(), replayable: replayable!);
+      for (final envelope in plan.commands) {
+        if (!replay!(envelope)) {
+          throw const RecoveryRefused('Telefondan gelen bir kayıt, bu bilgisayarda sonradan değişmiş; elle kontrol gerekli.');
+        }
+      }
+      renumberPending(db, ack: ack, cloudSeq: plan.lastSeq, cloudRevision: plan.lastRevision,
+        at: _clock().toUtc().toIso8601String());
+      runtimeError = null;
+    } on RecoveryRefused catch (e) {
+      runtimeError = e.message;
+    } on SyncNetworkException {
+      runtimeError = 'Onarım için internet bekleniyor.';
+    } on SyncRejectedException {
+      runtimeError = 'Onarım bilgisi buluttan alınamadı; yeniden denenecek.';
+    }
+  }
+
   void start() {
     if (_closed || _periodic != null) return;
     _periodic = Timer.periodic(interval, (_) { unawaited(tick()); });
@@ -217,6 +286,7 @@ class IncrementalSyncRuntime extends ChangeNotifier {
     // Defer the body so _running is assigned before any listeners run.
     final next = Future<void>.microtask(() async {
       try {
+        if (canRepair && !(_nextRepair?.isAfter(_clock()) ?? false)) await _repair();
         if (!_closed && active) await worker.flush();
         if (!_closed && !status.stopped) runtimeError = null;
       } catch (_) {

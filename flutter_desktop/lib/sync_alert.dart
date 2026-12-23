@@ -56,9 +56,10 @@ class SyncAlert extends StatelessWidget {
           lastError: s.lastError, lastSuccessAt: s.lastSuccessAt);
         if (p == null) return const SizedBox.shrink();
         // A stopped queue may only continue through the checked reconcile.
-        final retry = r.busy ? null : s.stopped ? (r.canReconcile ? r.reconcileAndRetry : null) : r.tick;
+        final retry = r.busy ? null : s.stopped
+            ? (r.canReconcile ? r.reconcileAndRetry : r.canRepair ? r.repairNow : null) : r.tick;
         return _box(r.runtimeError == null ? p : (title: p.title, text: '${p.text} ${r.runtimeError}'),
-          retry: retry, retryLabel: s.stopped ? 'Doğrula ve Yeniden Dene' : 'Şimdi Dene');
+          retry: retry, retryLabel: r.canRepair ? 'Şimdi Onar' : s.stopped ? 'Doğrula ve Yeniden Dene' : 'Şimdi Dene');
       } catch (_) {
         return const SizedBox.shrink();
       }

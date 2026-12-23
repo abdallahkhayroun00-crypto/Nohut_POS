@@ -157,6 +157,20 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return Map<String, dynamic>.from(result);
   }
 
+  /// What the cloud holds beyond the local position (sync_recovery.dart).
+  Future<Map<String, dynamic>> recovery(int afterSeq, int afterRevision) async {
+    final result = await _rpc('nohut_agent_recovery', {'p_after_seq': afterSeq, 'p_after_revision': afterRevision});
+    if (result is! Map) throw const AgentTransportException('invalid_response');
+    return Map<String, dynamic>.from(result);
+  }
+
+  /// Open purchases the staff paid for the shop, for the Mesai Fişi.
+  Future<List<Object?>> staffClaims() async {
+    final r = await _rpc('nohut_agent_staff_claims', {});
+    if (r is! Map || r['status'] != 'ok' || r['claims'] is! List) throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['claims'] as List;
+  }
+
   @override
   Future<List<CommandClaim>> claim({required int max}) async {
     if (max < 1 || max > 20) throw ArgumentError.value(max, 'max');

@@ -143,7 +143,10 @@ Json printAccountStatement(PosStore store, Json payload) {
   });
 }
 
-Json submitStaffAction(PosStore store, Json payload) {
+/// [writtenAt]: when a phone wrote it. A payment taken while this computer was
+/// off (owner 2026-12-23) keeps that moment, and prints no slip hours later.
+Json submitStaffAction(PosStore store, Json payload, {DateTime? writtenAt}) {
+  final late = writtenAt != null && DateTime.now().toUtc().difference(writtenAt.toUtc()) > const Duration(minutes: 15);
   if (payload['action'] == 'printAccount') return printAccountStatement(store, payload);
   final requestId = payload['requestId'];
   if (requestId is! String)
@@ -213,6 +216,7 @@ Json submitStaffAction(PosStore store, Json payload) {
       return {'ok': true, 'orderId': orderId, 'action': 'printOrder'};
     }
     requireOpen(order);
+    final paidBefore = (order['payments'] as List? ?? const []).length;
     if (payload['guestId'] != null && payload['guestId'] is! int)
       throw const FormatException('Kişi geçersiz');
     final by = '${staff['name']}', action = payload['action'];
@@ -316,7 +320,7 @@ Json submitStaffAction(PosStore store, Json payload) {
           p['by'] = by;
           p['staffId'] = staff['id'];
         }
-        if (payload['printReceipt'] == true)
+        if (payload['printReceipt'] == true && !late)
           queuePaymentReceipt(s, order, requestId: requestId);
       case 'discount':
         if (payload['percent'] is! int || payload['reason'] != null && payload['reason'] is! String) {
@@ -344,7 +348,7 @@ Json submitStaffAction(PosStore store, Json payload) {
         ((order['payments'] as List).last as Map)
           ..['by'] = by
           ..['staffId'] = staff['id'];
-        if (payload['printReceipt'] == true)
+        if (payload['printReceipt'] == true && !late)
           queuePaymentReceipt(s, order, requestId: requestId);
       case 'close':
         if (order['source'] != 'Masa')
@@ -353,6 +357,7 @@ Json submitStaffAction(PosStore store, Json payload) {
       default:
         throw const FormatException('İşlem desteklenmiyor');
     }
+    if (late) stampPayments(order, paidBefore, writtenAt);
     finishPickupIfSettled(order);
     recordStaffNotice(
       s,

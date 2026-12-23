@@ -360,6 +360,42 @@ Json changeWork(Json s, Json payload, {required int? actorId,
     }
 }
 
+/// Only for sync_recovery.dart: a phone edit the cloud already holds, whose
+/// local write was lost, on a record that was changed on this computer after
+/// that. The phone edit goes back to its place in the correction list and the
+/// newer local values stay the current ones. False = cannot be told apart.
+bool insertLostWorkEdit(Json s, Json payload, {required int actorId, required String actorName, required DateTime writtenAt}) {
+  final r = shiftsOf(s).where((x) => x['id'] == payload['id']).firstOrNull;
+  final seen = DateTime.tryParse('${payload['expectedUpdatedAt']}');
+  final date = '${payload['date']}', start = '${payload['start']}', end = '${payload['end'] ?? ''}';
+  if (r == null || r['employeeId'] != actorId || r['voided'] == true || r['source'] != 'manual' || seen == null ||
+      !isCalendarDay(date) || !_hm.hasMatch(start) || !_hm.hasMatch(end)) {
+    return false;
+  }
+  final list = (r['corrections'] ??= <dynamic>[]) as List;
+  final at = list.indexWhere((c) => DateTime.tryParse('${(c as Map)['at']}')?.isAfter(seen) ?? false);
+  Map<String, dynamic> facts(Map m) => {for (final k in ['start', 'end', 'breakMinutes']) k: m[k]};
+  // Closed with the plain "Çıkış" button: that leaves no correction, and the
+  // record was open before it.
+  final before = at < 0 ? {...facts(r), 'end': null} : facts((list[at] as Map)['before'] as Map);
+  final a = instantOf(date, start), b = instantOf(end.compareTo(start) <= 0 ? addDays(date, 1) : date, end);
+  final minutes = b.difference(a).inMinutes;
+  final after = {'start': _stamp(a), 'end': _stamp(b), 'breakMinutes': _break(before['breakMinutes'], minutes)};
+  final lost = {'at': _stamp(writtenAt), 'byId': actorId, 'by': actorName,
+    'before': before, 'after': after, 'reason': 'Personel düzenlemesi'};
+  if (at >= 0) {
+    (list[at] as Map)['before'] = Map.of(after);
+    list.insert(at, lost);
+  } else {
+    final now = facts(r);
+    list.add(lost);
+    if (['start', 'end', 'breakMinutes'].any((k) => now[k] != after[k])) {
+      list.add({'at': r['updatedAt'], 'byId': actorId, 'by': actorName, 'before': Map.of(after), 'after': now, 'reason': 'Kasada girilen saat'});
+    }
+  }
+  return true;
+}
+
 // ------------------------------------------------------- Weekly submission
 
 List<Json> timesheetWeeksOf(Json state) => asMaps(state['timesheetWeeks']);

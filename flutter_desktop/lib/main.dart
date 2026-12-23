@@ -100,7 +100,7 @@ import 'secondary_integration_ui.dart';
 import 'first_sync_ui.dart';
 import 'incremental_sync_runtime.dart';
 import 'cloud_device_approval.dart';
-import 'remote_commands.dart' show RemoteCommandWorker;
+import 'remote_commands.dart' show CommandOutcome, RemoteCommandWorker, isReplayableCommand, replayConfirmedCommand;
 import 'supabase_agent_transport.dart';
 import 'ui_zoom.dart';
 import 'windows_autostart.dart';
@@ -546,7 +546,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         _staffSlipTimer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_autoStaffSlips()));
         try {
           final runtime = IncrementalSyncRuntime.open(store.filePath,
-            FirstSyncController.agentVaultFile(store.filePath));
+            FirstSyncController.agentVaultFile(store.filePath),
+            replay: (e) => replayConfirmedCommand(store, e).outcome == CommandOutcome.confirmed,
+            replayable: isReplayableCommand,
+            localRevision: () => store.read().revision);
           _incrementalSync = runtime;
           store.addListener(runtime.notifyCommitted);
           runtime.start();
@@ -655,6 +658,10 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     });
   }
 
+  Future<void> _loadStaffClaims(SupabaseAgentTransport transport) async {
+    try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
+  }
+
   Future<void> _cloudPhoneTick(File vault) async {
     if (_cloudPhoneBusy || !mounted) return;
     _cloudPhoneBusy = true;
@@ -689,6 +696,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if (asked == null || clock.difference(asked) >= const Duration(minutes: 5)) {
           _profilesAt = clock;
           try { setStaffProfiles(await transport.staffProfiles()); } catch (e) { debugPrint('Staff profiles: $e'); }
+          await _loadStaffClaims(transport);
         }
         if (!_linkDialogOpen) {
           final pending = [
@@ -2106,10 +2114,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       _notify('Bu hesapta kalan ödeme bulunmuyor.', tone: NoticeTone.info);
       return;
     }
+    final paidDay = ValueNotifier<String?>(null);
     final result = await showDialog<(int, String, int?, int?)>(
       context: context,
       builder: (ctx) => PaymentEntryDialog(
         dueCents: due,
+        paidDay: paidDay, firstDay: earliestPaymentDay(order),
         fixedAmount: productShares != null,
         orderNumber: displayOrderNumber(order),
         guestName: guestName ?? '',
@@ -2126,6 +2136,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         if ((guestName ?? '').isNotEmpty) 'Kişi: $guestName',
         'Tutar: ${formatTry(amountCents)}',
         'Yöntem: $methodName',
+        if (paidDay.value != null) 'Ödeme günü: ${_dayTr(paidDay.value!)}',
         if (methodName == 'Karışık') ...[
           'Nakit: ${formatTry(receivedCents!)}',
           'Kart: ${formatTry(amountCents - receivedCents)}',
@@ -2155,6 +2166,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (jsonEncode(target) != paymentSnapshot) {
         throw const FormatException('Hesap değişti. Ödemeyi tekrar açın.');
       }
+      final before = (target['payments'] as List).length;
       if (productShares != null) {
         receipt = recordProductPayment(
           target,
@@ -2182,6 +2194,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           receivedCents: receivedCents,
           guestId: guestId,
         );
+      if (paidDay.value != null) backdatePayments(target, before, paidDay.value!);
       finishPickupIfSettled(target);
       if (guestId != null) {
         final payments = target['payments'] as List;
@@ -2201,6 +2214,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       await _offerReceipt(order['id'] as int, receipt: receipt);
     }
   }
+
+  static String _dayTr(String day) => '${day.substring(8)}.${day.substring(5, 7)}.${day.substring(0, 4)}';
 
   Future<void> _payOpenAccount(List<Json> selectedOrders) async {
     final ids = selectedOrders.map((o) => o['id'] as int).toList();
@@ -2229,10 +2244,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       originals[id] = jsonEncode(order);
       total += orderDueCents(order);
     }
+    final paidDay = ValueNotifier<String?>(null);
+    // The newest order decides: no order may be paid before it existed.
+    final firstDay = selectedOrders.map(earliestPaymentDay).reduce((a, b) => a.compareTo(b) > 0 ? a : b);
     final result = await showDialog<(int, String, int?, int?)>(
       context: context,
       builder: (ctx) => PaymentEntryDialog(
         dueCents: total,
+        paidDay: paidDay, firstDay: firstDay,
         fixedAmount: true,
         orderNumber: 'TOPLU GEL-AL',
         guestName: ids.length.toString() + ' sipariş',
@@ -2255,6 +2274,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       'Toplu Ödemeyi Onayla',
       ids.length.toString() + ' Gel-Al siparişi\nToplam: ' +
       formatTry(amount) + '\nYöntem: ' + method +
+      (paidDay.value == null ? '' : '\nÖdeme günü: ' + _dayTr(paidDay.value!)) +
       (method == 'Karışık'
         ? '\nNakit: ' + formatTry(cash!) +
           '\nKart: ' + formatTry(amount - cash)
@@ -2287,6 +2307,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         cashCents: cash,
         receivedCents: received,
         transactionId: operationId,
+        paidDay: paidDay.value,
       );
     });
     if (!ok || !mounted) return;
@@ -2816,6 +2837,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onPayOrder: (order) => unawaited(_pay(order)),
           onPayAccount: (orders) => unawaited(_payOpenAccount(orders)),
           onPrintAccount: (account) => unawaited(_printAccountStatement(account)),
+          onRename: !_authoritative ? null : (key, name, phone) {
+            if (_edit((state) => renamePickupAccount(state, key, name: name, phone: phone))) {
+              _notify('Müşteri adı güncellendi · $name');
+            }
+          },
           onCorrectDate: !_authoritative ? null : (id, before, date, reason) {
             if (_edit((state) => correctPickupAccountDate(state,
                 orderId: id, expectedDate: before, date: date, reason: reason))) {

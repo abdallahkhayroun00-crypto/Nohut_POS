@@ -15,7 +15,8 @@ const dbname='nohut_test_http_'+Date.now();
 const role='nohut_test_owner';
 const ids={restaurantId:randomUUID(),authorityEpoch:randomUUID(),userId:randomUUID(),deviceId:randomUUID(),sessionId:randomUUID(),windowsDeviceId:randomUUID(),windowsSessionId:randomUUID()};
 const methods={
-  nohut_agent_ingest:['p_token','p_tx'],nohut_agent_checkpoint:['p_token'],nohut_agent_claim:['p_token','p_max'],
+  nohut_agent_ingest:['p_token','p_tx'],nohut_agent_checkpoint:['p_token'],
+  nohut_agent_recovery:['p_token','p_after_seq','p_after_revision'],nohut_agent_staff_claims:['p_token'],nohut_agent_claim:['p_token','p_max'],
   nohut_agent_validate_claim:['p_token','p_request','p_generation','p_envelope_sha256'],
   nohut_agent_complete:['p_token','p_request','p_generation','p_envelope_sha256','p_result'],
   nohut_agent_report_receipt:['p_token','p_request','p_envelope_sha256','p_result'],
