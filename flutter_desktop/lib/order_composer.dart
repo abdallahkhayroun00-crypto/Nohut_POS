@@ -893,10 +893,11 @@ class _OrderComposerState extends State<_OrderComposer> {
                             : (v) => setState(() => table = v),
                       ),
                     ),
-                  if (source == 'Gel-Al')
+                  if (source == 'Gel-Al' && !widget.adding)
                     SizedBox(
                       width: 180,
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: pickup,
                         decoration: const InputDecoration(
                           labelText: 'Teslim alma',
@@ -914,6 +915,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                       width: 150,
                       child: DropdownButtonFormField<String>(
                         key: const ValueKey('service-mode'),
+                        isExpanded: true,
                         initialValue: serviceMode,
                         decoration: const InputDecoration(labelText: 'Servis'),
                         items: ['Paket', 'Yerinde']
