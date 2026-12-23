@@ -1,3 +1,6 @@
+23 Aralık 2026, 12:30 · Kasa kapalıyken telefon ödemesi
+Nohut POS kapalıyken telefondan alınan ödeme ve "Hesabı Kapat" artık kaybolmaz: 7 güne kadar bekler, kasa açılınca kendiliğinden işlenir.
+
 23 Aralık 2026, 12:10 · Personel, Açık Hesap ve eşitleme
 Eşitleme durursa: Nohut POS eksik kalan telefon kayıtlarını buluttan geri alır ve kendiliğinden devam eder. "Şimdi Onar" düğmesi de var.
 Mesai Fişi: her hafta için Ödendi, Kısmen Ödendi veya Ödenmedi; ödenen ve kalan tutar; en altta Bakiye.

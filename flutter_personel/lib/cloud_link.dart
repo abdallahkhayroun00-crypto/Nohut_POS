@@ -18,6 +18,7 @@ import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
 import 'quick_lock.dart';
 import 'trendyol_live.dart';
+import 'waiting_orders.dart';
 import 'sign_in_people.dart';
 export 'trendyol_live.dart' show Json;
 
@@ -357,6 +358,10 @@ class CloudLink {
     for (final k in ['employees', 'localMenu', 'orders', 'staffNotices', 'onlineOrders']) {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
+    List<Json> maps(Object? v) => [if (v is List) for (final x in v) if (x is Map) Map<String, dynamic>.from(x)];
+    // Before _orderSeen: the next payment of the same bill counts on the ones
+    // that wait, and Nohut POS runs them in this order.
+    s['orders'] = overlayWaiting(maps(s['orders']), maps(s['waitingOrders']));
     s['trendyolGoOrders'] = results[1];
     s['openAccounts'] = results[3];
     s['openAccountsReported'] = _posReported.contains('open_accounts');

@@ -463,6 +463,10 @@ void main() {
     final pay = envelope('record_payment', {'action': 'pay', 'orderId': 1, 'method': 'Nakit', 'amountCents': 100, 'confirmed': true, 'printReceipt': false, 'expectedRevision': 1},
         ttl: const Duration(days: 9));
     expect(run(pay, now: t0.add(const Duration(days: 7))).outcome, CommandOutcome.expired);
+    // Closing the paid table waits with it.
+    final close = envelope('close_order', {'action': 'close', 'orderId': 1, 'expectedRevision': 1}, ttl: const Duration(days: 9));
+    expect(run(close, now: t0.add(const Duration(days: 3))).outcome, isNot(CommandOutcome.expired));
+    expect(run(close, now: t0.add(const Duration(days: 7))).outcome, CommandOutcome.expired);
     expect(asMaps(store.read().data['orders']), isEmpty);
   });
 

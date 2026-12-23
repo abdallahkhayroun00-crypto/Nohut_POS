@@ -686,7 +686,7 @@ class _StaffHomeState extends State<StaffHome> {
       final error = await c.orderAction({
         'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
         'orderId': order['id'], ...payload});
-      _message(error ?? ok);
+      _message(error ?? (c.waited ? 'Kaydedildi ✓ Kasa açılınca işlenir.' : ok));
     }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true,
@@ -764,6 +764,14 @@ class _StaffHomeState extends State<StaffHome> {
               if (local) ...[
                 sumRow('Ödenen', paid, color: nc.success),
                 sumRow('Kalan', due, color: due > 0 ? nc.danger : nc.success),
+                for (final w in rows(order['waitingPayments']))
+                  Padding(padding: const EdgeInsets.only(top: 4), child: NohutPill(
+                    '${money((w['amountCents'] as num).toInt())} ${w['method'] ?? ''} · ${w['by'] ?? ''} · Kasa açılınca işlenir',
+                    key: ValueKey('waiting-${w['requestId']}'), tone: NohutTone.warning, maxLines: 3)),
+                if (order['refusedPayment'] case final Map w)
+                  Padding(padding: const EdgeInsets.only(top: 4), child: NohutPill(
+                    '${money((w['amountCents'] as num).toInt())} ${w['method'] ?? ''} · ${w['by'] ?? ''} · Kasa kaydetmedi, tekrar kontrol edin',
+                    key: const ValueKey('refused-payment'), tone: NohutTone.danger, maxLines: 3)),
               ],
               const SizedBox(height: 14),
               // Owner 2026-12-22: easy to find; starts the delivery time card.
@@ -923,12 +931,12 @@ class _StaffHomeState extends State<StaffHome> {
       if (r != null) 'receivedCents': r,
     });
     String? printError;
-    if (error == null && shares != null && print) {
+    if (error == null && shares != null && print && !c.waited) {
       // The slip of only these products; the payment itself is already saved.
       printError = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
         'action': 'printProductPayment', 'orderId': order['id'], 'paymentId': id});
     }
-    _message(error ?? '${money(a)} $method ödeme alındı ✓${printError != null ? ' · Fiş yazdırılamadı: $printError'
+    _message(error ?? (c.waited ? '${money(a)} $method kaydedildi ✓ Kasa açılınca işlenir.' : null) ?? '${money(a)} $method ödeme alındı ✓${printError != null ? ' · Fiş yazdırılamadı: $printError'
         : a == boardDue(order) && order['source'] == 'Masa' ? ' · Hesabı kapatabilirsiniz' : ''}');
     return error == null;
   }
