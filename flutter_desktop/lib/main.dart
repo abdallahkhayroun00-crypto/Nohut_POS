@@ -667,6 +667,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     });
   }
 
+  DateTime? _heardAt;
+  /// Yemeksepeti / Migros reviews heard by the restaurant phone, every 20 s.
+  Future<void> _loadHeardReviews(SupabaseAgentTransport transport) async {
+    final now = DateTime.now();
+    if (_heardAt != null && now.difference(_heardAt!) < const Duration(seconds: 20)) return;
+    _heardAt = now;
+    try { reviewSync.addHeard(await transport.heardReviews()); } catch (e) { debugPrint('Heard reviews: $e'); }
+  }
+
   Future<void> _loadStaffClaims(SupabaseAgentTransport transport) async {
     try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
   }
@@ -707,6 +716,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           try { setStaffProfiles(await transport.staffProfiles()); } catch (e) { debugPrint('Staff profiles: $e'); }
           await _loadStaffClaims(transport);
         }
+        await _loadHeardReviews(transport);
         if (!_linkDialogOpen) {
           final pending = [
             for (final raw in await transport.linkRequests())

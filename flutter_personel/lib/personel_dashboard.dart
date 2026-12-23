@@ -11,6 +11,7 @@ import 'dart:async';
 import 'tr.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
+import 'heard_reviews.dart';
 import 'kitchen_card.dart';
 import 'recipes_page.dart' show RecipesPage;
 import 'money_page.dart';
@@ -212,6 +213,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       const SizedBox(height: 12),
       DeskSplit(left: [
       if (_canWork && widget.api.cloudMode) ...[
+        const HearReviewsCard(),
         DutyCard(api: widget.api, onChanged: _load),
         const SizedBox(height: 12),
         widget.liveOrders,

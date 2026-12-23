@@ -470,7 +470,7 @@ class _Delta extends StatelessWidget {
         : v > 0
         ? (onDark ? const Color(0xff9FE0B5) : const Color(0xff1E7A46))
         : (onDark ? const Color(0xffFFB4A8) : const Color(0xffB3261E));
-    return Row(
+    return FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('$label ', style: TextStyle(fontSize: 12, color: muted)),
@@ -488,7 +488,7 @@ class _Delta extends StatelessWidget {
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
         ),
       ],
-    );
+    ));
   }
 }
 

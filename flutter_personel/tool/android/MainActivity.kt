@@ -1,5 +1,6 @@
 package __PACKAGE__
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -61,6 +62,36 @@ class MainActivity : FlutterActivity() {
                     result.error("files", e.javaClass.simpleName, null)
                 }
             }
+        val heard = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/heard")
+        NohutListener.onHeard = { heard.invokeMethod("heard", null) }
+        heard.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "status" -> result.success(
+                        mapOf("allowed" to NohutListener.allowed(app), "partner" to NohutListener.partnerHere(app))
+                    )
+                    "waiting" -> result.success(NohutListener.waiting(app))
+                    "done" -> {
+                        NohutListener.done(app, (call.arguments as List<*>).map { "$it" }.toSet())
+                        result.success(null)
+                    }
+                    "open" -> {
+                        val opened = NohutListener.settingsPages(this).any {
+                            try {
+                                startActivity(it)
+                                true
+                            } catch (e: ActivityNotFoundException) {
+                                false
+                            }
+                        }
+                        result.success(opened)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("heard", e.javaClass.simpleName, null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/update")
             .setMethodCallHandler { call, result ->
                 try {

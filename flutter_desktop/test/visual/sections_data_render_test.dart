@@ -140,6 +140,11 @@ void seedSections(PosStore store, DateTime now) {
       'read': true},
     {...review('r6', 5, 3, 'Ortalama.', products: ['Humus']), 'read': true},
     {...review('r7', 8, 5, 'Bölgedeki en iyi falafel.', products: ['Falafel Dürüm']), 'read': true},
+    // Heard from the partner app's notification on the restaurant phone.
+    heardReview({'platform': 'yemeksepeti', 'reviewId': 'h1', 'average': 50, 'createdAt': '${back(0)}T14:10:00Z',
+      'comment': 'Dürüm sıcacık geldi, elinize sağlık.'})!,
+    heardReview({'platform': 'migros_yemek', 'reviewId': 'h2', 'average': null, 'createdAt': '${back(1)}T12:05:00Z',
+      'comment': 'Humus çok güzeldi.'})!,
     {...review('r8', 11, 1, 'Yanlış ürün geldi.',
         products: ['Falafel Tabağı'],
         answer: {'text': 'Özür dileriz, iletişime geçtik.', 'status': 'REJECTED',

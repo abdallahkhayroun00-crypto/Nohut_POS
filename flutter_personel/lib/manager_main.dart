@@ -19,6 +19,7 @@ import 'package:nohut_core/report_period.dart';
 
 import 'menu_qr_page.dart';
 import 'models.dart' show menuCategoryLabel;
+import 'heard_reviews.dart';
 import 'kitchen_card.dart';
 import 'money_page.dart';
 import 'orders_ledger_page.dart';
@@ -39,6 +40,7 @@ import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
+import 'trendyol_live.dart' show reviewPlatformName;
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
@@ -319,6 +321,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   String day=ReportPeriod.day(ReportPeriod.today());
   Json? data,google,payroll,dataYesterday,dataLastWeek,market,platformReviews;
   bool reviewsBusy=false;
+  String? reviewPlatform;
   String? reviewsError;
   int reviewStarFilter=0;
   bool marketBusy=false;
@@ -842,10 +845,11 @@ class _OwnerHomeState extends State<OwnerHome> {
     // same whole-star bucket as its distribution.
     int starsOf(Json r){final a=score(r['average']);return a==null?0:((a.toInt()+5)~/10).clamp(1,5);}
     String star(Object? v)=>((v as num)/10).toStringAsFixed(1);
-    final shown=reviewStarFilter==0?all:all.where((r)=>starsOf(r)==reviewStarFilter).toList();
+    final shown=[for(final r in all)if((reviewStarFilter==0||starsOf(r)==reviewStarFilter)
+      &&(reviewPlatform==null||r['platform']==reviewPlatform))r];
     final avg=score(pr?['average10']);
     String replyLabel(Object? s)=>switch('$s'){
-      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi',_=>'Yanıt bekliyor'};
+      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi','external'=>'Panelden yanıtlanır',_=>'Yanıt bekliyor'};
     Color replyColor(Object? s)=>switch('$s'){
       'answered'=>nc.success,'rejected'=>nc.danger,'pendingApproval'=>nc.warning,_=>nc.muted};
     Widget starRow(int n)=>Row(mainAxisSize:MainAxisSize.min,children:[
@@ -861,7 +865,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           child:Text(avg==null?'—':star(avg),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
+          Text(all.any((r)=>r['platform']!=null&&r['platform']!='trendyol_go')?'Tüm platformlar · 5 üzerinden':'Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
           const SizedBox(height:4),
           Text('${pr?['total']??all.length} yorum · ${pr?['waiting']??0} yanıt bekliyor · ${pr?['unread']??0} okunmamış',
             style:TextStyle(color:nc.muted)),
@@ -874,12 +878,17 @@ class _OwnerHomeState extends State<OwnerHome> {
           label:Text(s==0?'Tümü':'$s · ${(pr?['distribution'] as Map?)?['$s']??0}'),
           selected:reviewStarFilter==s,onSelected:(_)=>setState(()=>reviewStarFilter=s))),
       ])),
+      if(all.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final p in [null,'trendyol_go','yemeksepeti','migros_yemek'])Padding(padding:const EdgeInsetsDirectional.only(end:6),child:ChoiceChip(
+          key:ValueKey('review-platform-${p??'all'}'),
+          label:Text(p==null?'Tüm platformlar':'${reviewPlatformName(p)} · ${all.where((r)=>r['platform']==p).length}'),
+          selected:reviewPlatform==p,onSelected:(_)=>setState(()=>reviewPlatform=p))),
+      ])),
       for(final r in shown.take(60))Card(key:ValueKey('tgo-review-${r['reviewId']}'),child:Padding(
         padding:const EdgeInsets.fromLTRB(16,12,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
-            starRow(starsOf(r)),const SizedBox(width:8),
-            Text(shortTime(r['createdAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
-            const Spacer(),
+            if(r['average']!=null)...[starRow(starsOf(r)),const SizedBox(width:8)],
+            Expanded(child:Text('${reviewPlatformName(r['platform'])} · ${shortTime(r['createdAt'])}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:nc.muted,fontSize:12.5))),
             Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
           ]),
           if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
@@ -955,6 +964,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
         // Owner 2026-12-23: the orders of this moment first, with their buttons.
+        const HearReviewsCard(),
         if(isToday)...[ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
           orders:liveOrders(orders:widget.controller.orders,platforms:rows(widget.controller.state['trendyolGoOrders']),
             accounts:widget.controller.accounts,now:DateTime.now()),
@@ -1051,7 +1061,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       ];
       case 'reviews':return [
         DeskSplit(left:[title('Google yorumları'),...googleContent()],
-          right:[title('Trendyol Go yorumları'),...platformReviewsContent()]),
+          right:[title('Platform yorumları'),...platformReviewsContent()]),
       ];
       case 'google':return googleContent();
       case 'qr-menu':return [

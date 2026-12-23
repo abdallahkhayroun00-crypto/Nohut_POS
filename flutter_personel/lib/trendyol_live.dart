@@ -92,9 +92,22 @@ Json mergeLiveReviews(Json? pos, List<Json> live, String? updatedAt) {
   };
 }
 
+String reviewPlatformName(Object? id) =>
+    const {'trendyol_go': 'Trendyol Go', 'yemeksepeti': 'Yemeksepeti', 'migros_yemek': 'Migros Yemek'}[id] ?? '${id ?? ''}';
+
 /// Geri Bildirimler from the cloud for Yönetici and Personel: the POS review
 /// page with Trendyol's own last 30 days on top.
+///
+/// Yemeksepeti and Migros reviews heard by the restaurant phone are added, so
+/// they are here while the POS is off too.
 Future<Json> cloudPlatformReviews(CloudLink c) async {
+  final heard = c.heardReviews();
+  final base = await _posAndTrendyol(c);
+  final rows = [for (final r in await heard) {...r, 'replyStatus': 'external'}];
+  return rows.isEmpty ? base : mergeLiveReviews(base, rows, base['updatedAt'] as String?);
+}
+
+Future<Json> _posAndTrendyol(CloudLink c) async {
   final live = c.liveTrendyolReviews();
   final r = await c.read('nohut_owner_projection_view', {'p_kind': 'platform_reviews'});
   if (r['status'] == 'forbidden') throw const FormatException('Bu bölüm için yetkiniz yok.');

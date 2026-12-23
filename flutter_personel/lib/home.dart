@@ -1656,7 +1656,7 @@ class _StaffHomeState extends State<StaffHome> {
           key: const ValueKey('more-reviews'),
           leading: const Icon(Icons.star_outline),
           title: const Text('Geri Bildirimler'),
-          subtitle: const Text('Trendyol Go yorumları ve puanı'),
+          subtitle: const Text('Trendyol Go, Yemeksepeti ve Migros yorumları'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewsPage(api: c.api))),
         )),

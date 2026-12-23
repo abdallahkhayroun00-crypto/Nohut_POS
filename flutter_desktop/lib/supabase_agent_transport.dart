@@ -171,6 +171,13 @@ class SupabaseAgentTransport implements SyncTransport, CommandTransport {
     return r['claims'] as List;
   }
 
+  /// Yemeksepeti / Migros reviews heard by the restaurant phone.
+  Future<List<Object?>> heardReviews() async {
+    final r = await _rpc('nohut_agent_heard_reviews', {});
+    if (r is! Map || r['status'] != 'ok' || r['reviews'] is! List) throw AgentTransportException('${r is Map ? r['status'] : r}');
+    return r['reviews'] as List;
+  }
+
   @override
   Future<List<CommandClaim>> claim({required int max}) async {
     if (max < 1 || max > 20) throw ArgumentError.value(max, 'max');

@@ -516,6 +516,24 @@ class CloudLink {
     }
   }
 
+  /// Yemeksepeti / Migros reviews the restaurant phone heard; optional, so an
+  /// older server still works.
+  Future<List<Json>> heardReviews() async {
+    try {
+      final r = await read('nohut_heard_reviews_view', {});
+      return [if (r['status'] == 'ok' && r['reviews'] is List)
+        for (final v in r['reviews'] as List) if (v is Map) Map<String, dynamic>.from(v)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Hands one over. True: the server has it, or never wants it.
+  Future<bool> reviewHeard(Json args) async {
+    final r = await read('nohut_review_heard', args);
+    return const {'ok', 'invalid'}.contains(r['status']);
+  }
+
   Future<Json?> ownerOverview(String? day) async {
     final results = await Future.wait([
       _rpc('nohut_owner_overview', {'p_day': day}),

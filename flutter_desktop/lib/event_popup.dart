@@ -139,10 +139,13 @@ PosEvent returnEvent(Json r, Json? order, DateTime now) => PosEvent(
 
 /// New reviews (already stored as durable notifications by ReviewSyncService).
 PosEvent reviewEvent(List<Json> events) {
+  // "Yeni Yorum · Yemeksepeti": the platform is in the notification's title.
+  final from = {for (final e in events) '${e['title'] ?? ''}'.split(' · ').last};
+  final where = trUpper(from.length == 1 && from.single.isNotEmpty && !from.single.startsWith('Yeni') ? from.single : 'Online');
   final high = events.any((e) => e['severity'] == 'high');
   return PosEvent(
     kind: 'review',
-    kicker: high ? 'DÜŞÜK PUANLI YORUM · TRENDYOL GO' : 'YENİ YORUM · TRENDYOL GO',
+    kicker: high ? 'DÜŞÜK PUANLI YORUM · $where' : 'YENİ YORUM · $where',
     title: events.length == 1 ? 'Yeni değerlendirme' : '${events.length} yeni değerlendirme',
     lines: [for (final e in events.take(4)) '${e['body'] ?? ''}'.trim()].where((l) => l.isNotEmpty).toList(),
     note: events.length > 4 ? '+${events.length - 4} yorum daha' : '',
