@@ -40,40 +40,47 @@ void main() {
   testWidgets('Personel: now, the days by tap and swipe, a week and one person', (t) async {
     final (cloud, _) = await open(t, 'personel', (l) => TeamPage(link: l));
     final today = cloud.day(), monday = WorkFormat.mondayOf(today), next = WorkFormat.addDays(monday, 7);
+    Finder says(String key, String text) => find.descendant(of: k(key), matching: find.text(text), matchRoot: true);
     expect(k('team-now-2'), findsOneWidget);
     expect(k('team-now-3'), findsNothing);
-    expect(find.descendant(of: k('team-day-label'), matching: find.text('Bugün'), matchRoot: true), findsOneWidget);
+    expect(says('team-day-label', 'Bugün'), findsOneWidget);
     // No money anywhere for a colleague.
     expect(find.textContaining('₺'), findsNothing);
     expect(k('team-money-2'), findsNothing);
     await shot(t, 'team-personel');
 
-    await t.fling(k('team-day-swipe'), const Offset(-200, 0), 800);
+    await t.fling(k('team-day-label'), const Offset(-200, 0), 800);
     await settle(t);
-    expect(find.text('Yarın'), findsOneWidget);
-    await t.fling(k('team-day-swipe'), const Offset(200, 0), 800);
+    expect(says('team-day-label', 'Yarın'), findsOneWidget);
+    // The line of this moment belongs to today only.
+    expect(k('team-now-line'), findsNothing);
+    await t.fling(k('team-day-label'), const Offset(200, 0), 800);
     await settle(t);
-    await t.fling(k('team-day-swipe'), const Offset(200, 0), 800);
+    await t.tap(k('team-day-prev'));
     await settle(t);
-    expect(find.text('Dün'), findsOneWidget);
+    expect(says('team-day-label', 'Dün'), findsOneWidget);
 
     // Next Wednesday the second person is off.
-    if (k('team-day-$today').evaluate().isEmpty) { await t.tap(k('team-day-next')); await settle(t); }
-    await t.tap(k('team-day-next'));
+    var shown = WorkFormat.addDays(today, -1);
+    while (shown.compareTo(next) < 0) {
+      await t.tap(k('team-day-next'));
+      await settle(t, 2);
+      shown = WorkFormat.addDays(shown, 1);
+    }
     await settle(t);
     await t.tap(k('team-day-${WorkFormat.addDays(next, 2)}'));
     await settle(t);
     expect(k('team-off-2'), findsOneWidget);
+    expect(k('team-day-person-3'), findsOneWidget);
     expect(find.text('Planı yok: Üçüncü Personel'), findsOneWidget);
-    // Nobody is counted as working on a coming day.
-    expect(find.descendant(of: k('team-day-person-3'), matching: find.text('Çalışıyor'), matchRoot: true), findsNothing);
+    expect(says('team-day-person-3', 'Çalışıyor'), findsNothing);
 
     // Next week: also the plan that still waits for Nohut POS.
-    await t.fling(k('team-plan-swipe'), const Offset(-200, 0), 800);
+    await t.fling(k('team-plan-label'), const Offset(-200, 0), 800);
     await settle(t);
-    expect(find.text('Gelecek hafta'), findsOneWidget);
-    expect(find.descendant(of: k('team-cell-3-${WorkFormat.addDays(next, 5)}'), matching: find.text('12:00'), matchRoot: true), findsOneWidget);
-    expect(find.descendant(of: k('team-hours-3'), matching: find.text('Çalışılan 0 sa · Plan 48 sa'), matchRoot: true), findsOneWidget);
+    expect(find.textContaining('Gelecek hafta'), findsOneWidget);
+    expect(says('team-cell-3-${WorkFormat.addDays(next, 5)}', '12:00–20:00'), findsOneWidget);
+    expect(says('team-hours-3', 'Plan 48 sa'), findsOneWidget);
 
     // Last week, one person: 5 x 8.5 hours against 40 planned.
     await t.tap(k('team-plan-prev'));
@@ -82,17 +89,21 @@ void main() {
     await settle(t);
     await t.tap(k('team-pick-3'));
     await settle(t);
-    expect(find.text('Geçen hafta'), findsOneWidget);
-    expect(k('team-plan-person-2'), findsNothing);
-    expect(find.descendant(of: k('team-hours-3'), matching: find.text('Çalışılan 42 sa 30 dk · Plan 40 sa'), matchRoot: true), findsOneWidget);
+    expect(find.textContaining('Geçen hafta'), findsOneWidget);
+    expect(k('team-plan-person-3'), findsOneWidget);
+    expect(says('team-hours-3', '42 sa 30 dk'), findsOneWidget);
+    expect(says('team-hours-3', 'Plan 40 sa'), findsOneWidget);
     expect(find.text('Çalıştı 10:00–18:30'), findsNWidgets(5));
     await shot(t, 'team-one-person');
+    await t.tap(k('team-pick-all'));
+    await settle(t);
+    expect(k('team-plan-person-3'), findsNothing);
   });
 
   testWidgets('Yönetici: the estimate, dark and small phone', (t) async {
-    for (final (dark, width) in [(false, 390.0), (true, 340.0)]) {
+    for (final (dark, width) in [(false, 390.0), (true, 320.0)]) {
       await open(t, 'yonetici', (l) => Scaffold(body: TeamScope(link: l, builder: (_, w) => ListView(padding: const EdgeInsets.all(12), children: [
-        TeamDayCard(weeks: w), const SizedBox(height: 12), TeamPlanCard(weeks: w, onOpenPayroll: () {})]))), width: width, dark: dark);
+        TeamDayCard(weeks: w, onOpen: () {}), const SizedBox(height: 18), TeamPlanCard(weeks: w, onOpenPayroll: () {})]))), width: width, dark: dark);
       expect(k('team-money-2'), findsOneWidget);
       expect(k('team-week-payroll'), findsOneWidget);
       await shot(t, 'team-yonetici-${dark ? 'dark' : 'light'}');
