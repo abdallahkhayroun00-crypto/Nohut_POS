@@ -1,6 +1,6 @@
 // §24.3 Personel Ana Sayfa: the signed-in employee's own week (actual hours,
 // plan, pay) from the server session, today's floor at a glance and the
-// quick actions. Nothing here selects or shows another employee.
+// quick actions. Colleagues appear with plan and hours only (team_week.dart).
 //
 // Layout chosen by the owner (2026-11-27, option A "Özet kartı"): sans-serif,
 // one-line greeting, the week card with the next shift first, then compact
@@ -17,6 +17,7 @@ import 'performance_page.dart';
 import 'pos_api.dart';
 import 'desk.dart';
 import 'style.dart';
+import 'team_week.dart';
 import 'work_page.dart' show WorkFormat;
 
 class PersonelDashboard extends StatefulWidget {
@@ -41,8 +42,8 @@ class PersonelDashboard extends StatefulWidget {
   /// "Şu Anki Siparişler" (live_orders.dart).
   final Widget liveOrders;
   final VoidCallback onTables, onNewOrder, onOrders, onLogin;
-  /// Opens Mesai ve Maaşım on a tab: 0 Mesai, 1 Vardiya, 2 Maaş.
-  final ValueChanged<int> onWork;
+  /// Opens Mesai ve Maaşım: 0 Mesai & Vardiya, 1 Maaş; [add] opens a form.
+  final void Function([int tab, String? add]) onWork;
 
   @override
   State<PersonelDashboard> createState() => _PersonelDashboardState();
@@ -174,9 +175,9 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     (Icons.qr_code_2, 'QR Menü', () => openMenuQr(context), null),
   ];
   List<(IconData, String, VoidCallback, String?)> get _work => [
-    (Icons.more_time, 'Mesai Ekle', () => widget.onWork(0), null),
-    (Icons.edit_calendar_outlined, 'Vardiya Ekle', () => widget.onWork(1), null),
-    (Icons.payments_outlined, 'Maaş & Avans', () => widget.onWork(2), null),
+    (Icons.more_time, 'Mesai Ekle', () => widget.onWork(0, 'work'), null),
+    (Icons.edit_calendar_outlined, 'Vardiya Ekle', () => widget.onWork(0, 'plan'), null),
+    (Icons.payments_outlined, 'Maaş & Avans', () => widget.onWork(1), null),
   ];
 
   @override
@@ -211,6 +212,10 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         const SizedBox(height: 12),
         widget.liveOrders,
         const SizedBox(height: 12),
+        // Owner 2026-12-23: Personel see each other.
+        TeamScope(link: widget.api.cloud!, builder: (context, weeks) => TeamDayCard(weeks: weeks,
+            onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: widget.api.cloud!)))),
+        const SizedBox(height: 12),
         MoneyCard(link: widget.api.cloud!),
         const SizedBox(height: 12),
       ] else ...[widget.liveOrders, const SizedBox(height: 12)],
@@ -222,7 +227,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       _tiles(context, width, [..._service, if (_canWork) ..._work]),
       if (_canWork && week != null && today != null && today!.isNotEmpty) ...[
         const SizedBox(height: 12),
-        MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(2)),
+        MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(1)),
       ],
       if (_canWork) ...[const SizedBox(height: 12), _performanceCard(context)],
       ]),
@@ -271,7 +276,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         ])),
         InkWell(
           key: const ValueKey('home-next-shift'),
-          onTap: () => widget.onWork(1),
+          onTap: () => widget.onWork(),
           child: Container(
             color: Colors.black.withValues(alpha: .18),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),

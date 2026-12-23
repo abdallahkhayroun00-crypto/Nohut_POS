@@ -121,6 +121,27 @@ class SyntheticCloud {
             'remainingCents': 127500, 'financialStatus': 'Ödenmedi', 'overdue': false, 'lastPaidOn': null},
         },
       };
+  /// Three synthetic people; a Yönetici's answer also has the rate.
+  Map<String, dynamic> teamWeek(String start, bool boss) {
+    String at(String d, String hm) => DateTime.parse('${d}T$hm:00+03:00').toUtc().toIso8601String();
+    Map<String, dynamic> plan(String id, int i, String a, String b, {bool off = false}) => {'id': id, 'updatedAt': ago(9000), 'date': _plus(start, i),
+      'start': off ? '00:00' : a, 'end': off ? '00:00' : b, 'endsNextDay': !off && b.compareTo(a) <= 0, 'dayOff': off, 'breakMinutes': 0};
+    final here = start == day(-_wd), past = start.compareTo(day(-_wd)) < 0;
+    bool done(int i) => past || here && i < _wd;
+    Map<String, dynamic> person(int id, String name, List<Map<String, dynamic>> plans, List<Map<String, dynamic>> work, {List<Object> writes = const []}) => {
+      'id': id, 'name': name, 'photoUrl': null, 'me': !boss && id == 3, 'plans': plans, 'work': work, 'writes': writes,
+      if (boss) ...{'payType': 'Saatlik', 'rateCents': 12000}};
+    return {'status': 'ok', 'today': day(), 'weekStart': start, 'people': [
+      person(2, 'İkinci Personel', [for (final i in [0, 1, 3, 4, 5, 6]) plan('b$i', i, '18:00', '01:00'), plan('b2', 2, '', '', off: true)],
+        [for (final i in [0, 1, 3]) if (done(i)) {'start': at(_plus(start, i), '18:05'), 'end': at(_plus(start, i + 1), '00:50'), 'breakMinutes': 0},
+          if (here) {'start': ago(125), 'end': null, 'breakMinutes': 0}]),
+      person(3, 'Test Personel', [for (final i in [0, 1, 2, 3, 4]) plan('a$i', i, '10:00', '18:00')],
+        [for (var i = 0; i < 5; i++) if (done(i)) {'start': at(_plus(start, i), '10:00'), 'end': at(_plus(start, i), '18:30'), 'breakMinutes': 0}],
+        // Written while Nohut POS is off, for Saturday of next week.
+        writes: [{'requestId': 'r9', 'issuedAt': ago(9), 'state': 'pending', 'payload': {'action': 'plan_save', 'date': day(12 - _wd), 'start': '12:00', 'end': '20:00', 'dayOff': false}}]),
+      person(4, 'Üçüncü Personel', const [], const []),
+    ]};
+  }
   static String _plus(String d, int n) => DateTime.parse('${d}T00:00:00Z').add(Duration(days: n)).toIso8601String().substring(0, 10);
 
   Object? _answer(String name, Map<String, dynamic> b, String role) {
@@ -200,6 +221,7 @@ class SyntheticCloud {
             'month': {'deliveryMinutes': 14, 'deliveryOrders': 120, 'stayMinutes': 71, 'stayOrders': 69, 'tables': [{'table': 'Masa 5', 'orders': 24, 'cents': 1450000}]}},
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
+      case 'nohut_team_week_view': return teamWeek('${b['p_week_start'] ?? day(-_wd)}', boss);
       case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
       case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':

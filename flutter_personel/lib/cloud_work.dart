@@ -9,6 +9,7 @@
 library;
 
 import 'cloud_link.dart';
+import 'team_week.dart' show loadTeamWeek;
 import 'trendyol_live.dart' show cloudPlatformReviews;
 import 'work_overlay.dart' show clashIn, overlapIn, overlayPay, overlayWork;
 
@@ -178,8 +179,14 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       final lan = cloudWeekToLan(r, employeeName: cloud.info?.username, money: both.length > 1 ? both[1] : null);
       if (path == 'week') return (200, lan);
       final week = lan['week'] as Json;
-      // The team schedule is not in the cloud yet: one's own plans.
-      return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': week['plans']});
+      // Everybody's plans (owner 2026-12-23); without them one's own.
+      try {
+        final team = await loadTeamWeek(cloud, '${week['weekStart']}');
+        return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': [
+          for (final (i, p) in team.people.indexed) for (final x in p.plans) {...x, 'employeeName': p.name, 'mine': p.me, 'colour': i}]});
+      } catch (_) {
+        return (200, {'weekStart': week['weekStart'], 'today': lan['today'], 'plans': week['plans']});
+      }
     // Owner 2026-12-22: Personel reads the Trendyol Go feedback too.
     case ('GET', 'reviews'):
       return (200, await cloudPlatformReviews(cloud));

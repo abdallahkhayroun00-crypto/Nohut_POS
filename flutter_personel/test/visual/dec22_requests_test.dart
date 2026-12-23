@@ -130,6 +130,8 @@ void main() {
     await open(t, 'personel', (_, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 2000);
     expect(find.byKey(const ValueKey('home-money')), findsOneWidget);
     await capture(t, 'dec22-personel-home');
+    await t.ensureVisible(find.text('QR Menü'));
+    await settle(t);
     await t.tap(find.text('QR Menü'));
     await settle(t);
     expect(find.byKey(const ValueKey('menu-qr')), findsOneWidget);

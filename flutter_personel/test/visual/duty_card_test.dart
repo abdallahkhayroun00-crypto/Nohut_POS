@@ -107,7 +107,7 @@ class FakePos {
 
 Widget page(NohutApi api) => LangApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,
     home: Scaffold(appBar: AppBar(title: const Text('Ana Sayfa')), body: PersonelDashboard(api: api, name: 'Deniz', busyTables: 2,
-        liveOrders: const SizedBox.shrink(), openOrders: 3, onTables: () {}, onNewOrder: () {}, onOrders: () {}, onWork: (_) {}, onLogin: () {})));
+        liveOrders: const SizedBox.shrink(), openOrders: 3, onTables: () {}, onNewOrder: () {}, onOrders: () {}, onWork: ([_ = 0, a]) {}, onLogin: () {})));
 
 Finder k(String s) => find.byKey(ValueKey(s));
 String note(WidgetTester t) => t.widget<Text>(k('duty-note')).data!;

@@ -63,7 +63,7 @@ void main() {
     testWidgets('a page opens beside the menu · $name', (t) async {
       final link = SyntheticCloud().link('personel')..pollEvery = Duration.zero;
       await t.runAsync(() => link.login('test-personel', '48263'));
-      for (final s in const ['reservations', 'reviews', 'work-0', 'work-1', 'work-2', 'performance']) {
+      for (final s in const ['reservations', 'reviews', 'work-0', 'work-1', 'performance']) {
         await renderScreen(t, 'desk-$name-$s', NohutPersonelApp(key: ValueKey(s), cloud: link), size: size, ratio: 1, before: (t) async {
           await settle(t);
           await t.ensureVisible(find.byKey(ValueKey('side-$s')));

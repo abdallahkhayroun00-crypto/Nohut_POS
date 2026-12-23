@@ -31,6 +31,7 @@ import 'owner_api.dart';
 import 'menu_admin_page.dart';
 import 'owner_payroll.dart';
 import 'team_performance_page.dart';
+import 'team_week.dart';
 import 'demand_page.dart';
 import 'desk.dart';
 import 'sales_page.dart';
@@ -355,7 +356,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   LiveSync? live;
   @override
-  void dispose(){DeskMenu.takeBack(this);widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();super.dispose();}
+  void dispose(){DeskMenu.takeBack(this);widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();_teamWeeks?.dispose();super.dispose();}
   bool _popupOpen=false;
   /// New booking / online order / review: the same centred card as on Windows.
   void _checkPopups(){
@@ -501,6 +502,16 @@ class _OwnerHomeState extends State<OwnerHome> {
         ]),
       ]))));
   }
+  bool get teamCloud=>api.cloudMode&&api.cloud!=null;
+  /// One reading for both cards; it only refreshes while one is shown.
+  TeamWeeks? _teamWeeks;
+  TeamWeeks get teamWeeks=>_teamWeeks??=TeamWeeks(api.cloud!);
+  Widget teamToday()=>ListenableBuilder(listenable:teamWeeks,builder:(_,_)=>TeamDayCard(weeks:teamWeeks));
+  /// Everybody's week: plan, hours and the pay estimate.
+  Widget teamPlan()=>teamCloud
+    ?ListenableBuilder(listenable:teamWeeks,builder:(_,_)=>TeamPlanCard(weeks:teamWeeks,onOpenPayroll:openPayroll))
+    :TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
+      loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}});
   Widget teamPanel(){
     final nc=context.nohut;
     final team=data?['team'] is Map?data!['team'] as Map:const {};
@@ -952,6 +963,8 @@ class _OwnerHomeState extends State<OwnerHome> {
           onPlatform:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode),
           onAll:()=>go('tables'))),
           const SizedBox(height:12)],
+        // Owner 2026-12-23: who works now, comes today, tomorrow, this week.
+        if(teamCloud)...[teamToday(),const SizedBox(height:12)],
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
         Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
           child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
@@ -968,14 +981,12 @@ class _OwnerHomeState extends State<OwnerHome> {
         ),
         const SizedBox(height:12),
         DeskSplit(left:[
-          TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
-            loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
+          teamPlan(),
           title('Haftalık Maaş Ödemeleri'),
           payrollPanel(),
         ],right:[
           if(api.cloudMode&&api.cloud!=null)...[SizedBox(height:isDesk(context)?0:12),MoneyCard(link:api.cloud!,team:true)],
-          title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
-          teamPanel(),
+          if(!teamCloud)...[title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()],
         ]),
       ];
       case 'tables':
@@ -1010,11 +1021,10 @@ class _OwnerHomeState extends State<OwnerHome> {
         title('Maaş durumu'),
         payrollPanel(),
         ],right:[
-        title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
-        teamPanel(),
+        if(teamCloud)teamToday()
+        else ...[title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()],
         const SizedBox(height:12),
-        TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
-          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
+        teamPlan(),
         title('Personel Listesi'),
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),

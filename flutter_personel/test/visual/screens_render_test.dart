@@ -99,7 +99,7 @@ void main() {
 
   for (final mode in [Brightness.light, Brightness.dark]) {
     final m = mode == Brightness.light ? 'light' : 'dark';
-    for (var tab = 0; tab < 3; tab++) {
+    for (var tab = 0; tab < 2; tab++) {
       testWidgets('work tab $tab $m', (t) async {
         await renderScreen(t, 'work-$tab-$m', LangApp(debugShowCheckedModeBanner: false,
             theme: NohutStyle.theme, darkTheme: NohutStyle.darkTheme,

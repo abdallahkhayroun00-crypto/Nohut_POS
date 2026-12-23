@@ -85,7 +85,10 @@ void main() {
     await pump(t, a);
     expect(find.text('Taslak'), findsOneWidget);
     expect(find.text('16 sa'), findsWidgets);
-    expect(find.textContaining('Sal 24 Kas · 10:00–18:00'), findsOneWidget);
+    Finder inRow(String key, String text) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(text));
+    for (final text in ['24', 'Sal', '10:00–18:00', '8 sa']) { expect(inRow('work-row-mw_1', text), findsOneWidget, reason: text); }
+    expect(inRow('mesai-panel', '16 sa'), findsOneWidget);
+    expect(inRow('mesai-panel', 'Plan 16 sa'), findsOneWidget);
     await t.tap(find.text('Haftalık Mesailerimi Gönder'));
     await t.pumpAndSettle();
     await t.tap(find.text('Gönder'));
@@ -132,14 +135,45 @@ void main() {
     expect(writes, 0);
   });
 
-  testWidgets('Vardiya: my plans and the team schedule', (t) async {
-    await pump(t, api(), tab: 1);
-    expect(find.textContaining('Cmt 28 Kas · 10:00–18:00'), findsOneWidget);
-    expect(find.textContaining('Test Personel B 12:00–20:00'), findsOneWidget);
+  testWidgets('Mesai: an empty past day opens the form for that day', (t) async {
+    await pump(t, api());
+    await t.tap(find.byKey(const ValueKey('work-day-2026-11-23')));
+    await t.pumpAndSettle();
+    expect(find.text('Başlangıç'), findsOneWidget);
+    expect(find.text('Pzt 23 Kas'), findsOneWidget);
+  });
+
+  testWidgets('one list: worked days, plans ahead, and the team schedule', (t) async {
+    await pump(t, api());
+    Finder inRow(String key, String text) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(text));
+    expect(inRow('plan-row-vp_1', '28'), findsOneWidget);
+    expect(inRow('plan-row-vp_1', 'Plan 10:00–18:00'), findsOneWidget);
+    // A day with a plan has no "Plan yok", a day that is over has no plan row.
+    expect(find.byKey(const ValueKey('plan-day-2026-11-28')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-day-2026-11-23')), findsNothing);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('plan-day-2026-11-29')), 200, scrollable: find.byType(Scrollable).last);
+    await t.ensureVisible(find.byKey(const ValueKey('plan-day-2026-11-29')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('plan-day-2026-11-29')));
+    await t.pumpAndSettle();
+    expect(find.text('Tekrarla'), findsOneWidget);
+    expect(find.text('Paz 29 Kas'), findsOneWidget);
+    await t.tapAt(const Offset(20, 20));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const ValueKey('plan-team-2026-11-28')), 200, scrollable: find.byType(Scrollable).last);
+    expect(inRow('plan-team-2026-11-28', '12:00–20:00'), findsOneWidget);
+  });
+
+  testWidgets('the home buttons open the form at once', (t) async {
+    for (final (add, title) in [('work', 'Mesai Ekle'), ('plan', 'Vardiya Ekle')]) {
+      await t.pumpWidget(MaterialApp(theme: NohutStyle.theme, home: WorkPage(key: ValueKey(add), api: api(), add: add)));
+      await t.pumpAndSettle();
+      expect(find.descendant(of: find.byType(BottomSheet), matching: find.text(title)), findsOneWidget);
+    }
   });
 
   testWidgets('Maaş: acceptance numbers (1760 earned, 800 paid, 960 left, Kısmen Ödendi)', (t) async {
-    await pump(t, api(), tab: 2);
+    await pump(t, api(), tab: 1);
     expect(find.text('Kısmen Ödendi'), findsOneWidget);
     expect(find.text(money(176000)), findsOneWidget);
     expect(find.text(money(80000)), findsWidgets);
@@ -148,7 +182,7 @@ void main() {
   });
 
   testWidgets('Maaş: not on payroll (e.g. the owner) shows no money', (t) async {
-    await pump(t, api(eligible: false), tab: 2);
+    await pump(t, api(eligible: false), tab: 1);
     expect(find.textContaining('bordrosuna dahil değilsiniz'), findsOneWidget);
     expect(find.text(money(176000)), findsNothing);
   });
@@ -157,7 +191,7 @@ void main() {
     t.view.physicalSize = const Size(320 * 2, 640 * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
-    for (var tab = 0; tab < 3; tab++) {
+    for (var tab = 0; tab < 2; tab++) {
       await t.pumpWidget(MaterialApp(theme: NohutStyle.theme,
         builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(1.3)), child: child!),
         home: WorkPage(key: ValueKey(tab), api: api(), initialTab: tab)));
