@@ -50,19 +50,20 @@ void main() {
 
   test('a week: every day from-to, a late night on its own day, payroll numbers', () {
     final s = seed(), text = staffSlipText(s, 2, week, sunday, now: monday), pay = payrollStatus(s, 2, week, today: '2026-12-21');
-    expect(text, contains('Pzt 14.12\t11:00–21:45\t10 sa 45 dk'));
+    expect(text, contains('||Pzt\t645\t11:00–21:45'));
     expect(text, isNot(contains('Mola')), reason: 'owner 2026-12-22: there are no breaks');
-    expect(text, contains('Cum 18.12\t10:00–12:00\t2 sa\n\t18:00–01:00\t7 sa'));
-    expect(text, contains('Paz 20.12\t12:00–?\taçık'));
-    expect(text, isNot(contains('17.12')), reason: 'a cancelled Mesai is not printed');
-    expect(text, isNot(contains('21.12\t')), reason: 'the new week stays out');
-    expect(text, contains('*Toplam süre\t19 sa 45 dk'));
+    expect(text, contains('||Cum\t540\t10:00–12:00\t18:00–01:00'));
+    expect(text, contains('||Paz\t0\t12:00–?'));
+    expect(text, contains('Bitişi yazılmayan mesai'));
+    expect(text, contains('||Per\t0\n'), reason: 'a cancelled Mesai is not printed');
+    expect(text, isNot(contains('09:30')), reason: 'the new week stays out');
+    expect(text, contains('[]Çalışma\t19 sa 45 dk\t3 gün'));
     expect(pay['earnedCents'], 197500);
-    expect(text, contains('=MAAŞ\t${formatTry(197500)}'));
-    expect(text, contains('Avans 18.12 · Nakit\t-${formatTry(10000)}'));
+    expect(text, contains('[]Maaş\t1.975 ₺\tsaati 100 ₺'));
+    expect(text, contains('18.12 Avans · Nakit\t${formatTry(10000)}'));
     expect(text, isNot(contains(formatTry(99900))), reason: 'a corrected payment and its correction cancel out');
-    expect(text, contains('*Hafta 14.12–20.12\tKısmen Ödendi\nÖdenen\t${formatTry(10000)}\nKalan\t${formatTry(187500)}'));
-    expect(text, contains('=BAKİYE\t${formatTry(pay['remainingCents'] as int)}'));
+    expect(text, allOf(contains('##14 – 20 Aralık\tKısmen · 19 sa 45 dk'), contains('Maaş ${formatTry(197500)}\t*Kalan ${formatTry(187500)}')));
+    expect(text, contains('=ALACAĞI\t${formatTry(pay['remainingCents'] as int)}'));
     final plain = staffSlipText(s, 2, week, sunday, now: monday, days: false, pay: false);
     expect(plain, isNot(anyOf(contains('₺'), contains('11:00'))));
   });
@@ -78,11 +79,11 @@ void main() {
     final claims = [claim(2, '2026-12-21', 16550, 'Turşu', 'A101'), claim(2, sunday, 53419, 'Malzeme\tplastik', 'Şakarlar'),
       claim(3, sunday, 999, 'Başkası', null)];
     final text = staffSlipText(s, 2, '2026-12-07', sunday, now: monday, claims: claims);
-    expect(text, contains('*Hafta 07.12–13.12\tÖdendi\nMaaş\t${formatTry(100000)}\nÖdenen\t${formatTry(100000)}\nKalan\t${formatTry(0)}'));
-    expect(text, contains('*Hafta 14.12–20.12\tKısmen Ödendi'));
+    expect(text, allOf(contains('##07 – 13 Aralık\tÖdendi · 10 sa'), contains('Maaş ${formatTry(100000)}\t*Kalan ${formatTry(0)}')));
+    expect(text, contains('##14 – 20 Aralık\tKısmen'));
     expect(text, contains('20.12 Malzeme plastik · Şakarlar\t${formatTry(53419)}'));
     expect(text, isNot(anyOf(contains('A101'), contains('Başkası'))));
-    expect(text, contains('=BAKİYE\t${formatTry(187500 + 53419)}'));
+    expect(text, contains('=ALACAĞI\t${formatTry(187500 + 53419)}'));
     expect(staffTeamSlipText(s, [2, 3], week, sunday, now: monday, claims: claims),
       contains('=KALAN\t${formatTry(187500 + 500000 + 53419 + 999)}'));
     expect(staffSlipText(s, 2, week, sunday, now: monday, pay: false, claims: claims), isNot(contains('Şakarlar')));
@@ -94,7 +95,7 @@ void main() {
     expect(part, contains('=MAAŞ\t${formatTry(107500)}'));
     expect(part, isNot(contains('Kalan')));
     expect(staffSlipText(s, 3, '2026-12-15', sunday, now: monday), contains('Haftalık sabit ücret yalnız tam haftada'));
-    expect(staffSlipText(s, 3, week, sunday, now: monday), contains('=MAAŞ\t${formatTry(500000)}'));
+    expect(staffSlipText(s, 3, week, sunday, now: monday), contains('=ALACAĞI\t${formatTry(500000)}'));
   });
 
   test('Monday: people who worked and one summary, once; the owner is not staff', () async {

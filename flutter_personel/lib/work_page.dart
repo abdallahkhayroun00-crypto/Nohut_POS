@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'tr.dart';
 import 'desk.dart';
 import 'money_page.dart' show MoneyPage;
+import 'pay_slip_page.dart';
 import 'pos_api.dart';
 import 'style.dart';
 import 'week_look.dart';
@@ -934,6 +935,9 @@ class _MaasTab extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(child: FilledButton(key: const ValueKey('pay-all'), onPressed: () => state._received(false), child: const Text('Maaşımı aldım'))),
           ])),
+        if (state.widget.api.cloudMode) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(key: const ValueKey('open-slip'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PaySlipPage(link: state.widget.api.cloud!, week: state.weekStart))),
+            icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Maaş Fişi · PDF indir'))),
         const NohutSection('Ödeme geçmişim'),
         if (payments.isEmpty) Padding(padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Bu hafta için ödeme kaydı yok.', style: TextStyle(color: context.nohut.muted))),

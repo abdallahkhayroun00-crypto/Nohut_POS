@@ -463,7 +463,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     }
   }
   void openPayroll()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))).then((_)=>loadPayroll());
+    builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf,link:api.cloud))).then((_)=>loadPayroll());
   /// The person's own IBAN, for the payment form (cloud only).
   Future<String?> ibanOf(Object? employeeId) async {
     final c=api.cloud;
@@ -1157,7 +1157,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'finance':return [
         DeskActions([
         FilledButton.icon(key:const ValueKey('owner-payroll'),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
-          builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))),
+          builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf,link:api.cloud))),
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Finans')),body:ManagerFinancePage(store:finance)))),

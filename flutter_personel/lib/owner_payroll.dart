@@ -7,6 +7,8 @@
 import 'package:flutter/services.dart';
 
 import 'tr.dart';
+import 'cloud_link.dart' hide Json;
+import 'pay_slip_page.dart';
 import 'pos_api.dart';
 import 'profile_pages.dart' show copyText, ibanText;
 import 'style.dart';
@@ -25,7 +27,9 @@ int? parseTl(String raw) {
 }
 
 class OwnerPayrollPage extends StatefulWidget {
-  const OwnerPayrollPage({super.key, required this.request, this.ibanOf});
+  const OwnerPayrollPage({super.key, required this.request, this.ibanOf, this.link});
+  /// For the salary slips; only the cloud app has it.
+  final CloudLink? link;
   final Future<String?> Function(Object? employeeId)? ibanOf;
   final OwnerRequest request;
 
@@ -86,6 +90,9 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
   }
 
   String m(Object? v) => v is int ? money(v) : '—';
+
+  void _slip([Object? employeeId]) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PaySlipPage(
+      link: widget.link!, team: true, week: weekStart, person: employeeId == null ? null : '$employeeId')));
 
   Future<void> pay(Json row) async {
     final input = await PaymentSheet.open(context, row: row, today: today, iban: widget.ibanOf?.call(row['employeeId']));
@@ -172,10 +179,13 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
               Padding(padding: const EdgeInsets.only(top: 8), child: Text(
                   'Ücreti tanımlı olmayan personel var; toplamlar bu yüzden gösterilmiyor.',
                   style: TextStyle(color: nc.muted, fontSize: 13))),
+            if (widget.link != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(key: const ValueKey('open-slip'), onPressed: _slip,
+                icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Maaş Fişi · PDF indir'))),
             const NohutSection('Personel', subtitle: 'Ödemeler POS dışında yapılır; burada yalnızca kaydedilir. Gönderilen mesai onay değildir.'),
             if (people.isEmpty) const Card(child: NohutEmpty(icon: Icons.groups_outlined,
                 message: 'Bu hafta bordroya dahil personel yok.')),
-            for (final r in people) _PersonCard(row: r, onPay: busy ? null : () => pay(r)),
+            for (final r in people) _PersonCard(row: r, onPay: busy ? null : () => pay(r),
+                onSlip: widget.link == null ? null : () => _slip(r['employeeId'])),
             const NohutSection('Bu haftanın ödemeleri'),
             if (payments.isEmpty) const Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: 'Kayıtlı ödeme yok.')),
             for (final p in payments) Card(child: ListTile(
@@ -201,7 +211,8 @@ class _OwnerPayrollPageState extends State<OwnerPayrollPage> {
 }
 
 class _PersonCard extends StatelessWidget {
-  const _PersonCard({required this.row, required this.onPay});
+  const _PersonCard({required this.row, required this.onPay, this.onSlip});
+  final VoidCallback? onSlip;
   final Json row;
   final VoidCallback? onPay;
 
@@ -231,11 +242,12 @@ class _PersonCard extends StatelessWidget {
         const SizedBox(height: 10),
         Row(children: [cell('Hak ediş', m(row['earnedCents'])), cell('Ödenen', m(row['paidCents'])),
           cell('Kalan', m(row['remainingCents']))]),
-        if (canPay) ...[
-          const SizedBox(height: 10),
-          Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.icon(onPressed: onPay,
-              icon: const Icon(Icons.add_card), label: const Text('Ödeme Kaydet'))),
-        ],
+        if (canPay || onSlip != null) Padding(padding: const EdgeInsets.only(top: 10), child: Align(alignment: AlignmentDirectional.centerEnd,
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            if (onSlip != null) OutlinedButton.icon(key: ValueKey('slip-${row['employeeId']}'), onPressed: onSlip,
+                icon: const Icon(Icons.receipt_long_outlined), label: const Text('Fiş')),
+            if (canPay) FilledButton.icon(onPressed: onPay, icon: const Icon(Icons.add_card), label: const Text('Ödeme Kaydet')),
+          ]))),
       ])));
   }
 }

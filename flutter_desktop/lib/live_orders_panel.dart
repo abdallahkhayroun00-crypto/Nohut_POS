@@ -9,10 +9,12 @@ import 'trendyol_go_readonly.dart' show tgoOrders;
 /// Every order the restaurant is working on now, oldest first: open Masa and
 /// Gel-Al bills and online orders that are not on the way yet. A Gel-Al of an
 /// earlier day is an Açık Hesap and has its own section.
-List<Json> currentOrders(Json state, String businessDay) {
+List<Json> currentOrders(Json state, String businessDay, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
   bool today(Json o) {
     final at = DateTime.tryParse('${o['createdAt']}');
-    return at != null && istanbulDay(at) == businessDay;
+    // Taken before midnight is still current after it, as on the phones.
+    return at != null && (istanbulDay(at) == businessDay || clock.difference(at).inHours < 6);
   }
   return [
     for (final o in asMaps(state['orders']))

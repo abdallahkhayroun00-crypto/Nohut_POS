@@ -40,6 +40,27 @@ class MainActivity : FlutterActivity() {
                     result.error("lock", e.javaClass.simpleName, null)
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/files")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "save" -> result.success(
+                            NohutFiles.save(
+                                app,
+                                call.argument<String>("name")!!,
+                                call.argument<String>("mime")!!,
+                                call.argument<ByteArray>("bytes")!!,
+                            )
+                        )
+                        "open" -> result.success(
+                            NohutFiles.open(app, call.argument<String>("uri")!!, call.argument<String>("mime")!!)
+                        )
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("files", e.javaClass.simpleName, null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nohut/update")
             .setMethodCallHandler { call, result ->
                 try {
