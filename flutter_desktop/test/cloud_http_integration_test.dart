@@ -38,9 +38,11 @@ import 'support/synthetic_platform_order.dart';
 import 'support/synthetic_inpos_gateway.dart';
 
 /// The production transport without the Windows vault.
-class _RecoveringTransport implements SyncTransport, RecoverySource {
+class _RecoveringTransport implements SyncTransport, RecoverySource, ReconciliationCheckpoint {
   _RecoveringTransport(this.agent);
   final SupabaseAgentTransport agent;
+  @override
+  Future<Map<String, dynamic>> checkpointForEpoch(String expectedEpoch) => agent.checkpoint();
   @override
   Future<IngestResult> ingest(SyncTransaction tx) => agent.ingest(tx);
   @override
@@ -730,6 +732,13 @@ void main() {
         correctShift(store, {'requestId': 'synthetic-old-shift', 'staffId': 1, 'shiftId': clockShift['id'], 'reason': 'Synthetic',
           'start': past.subtract(const Duration(hours: 30)).toIso8601String(), 'end': past.subtract(const Duration(hours: 29)).toIso8601String()});
         expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
+        expect((await call('/test/inspect'))['payroll_eligible'], false);
+        // From here the phone's person has a salary, so pay_received is written.
+        store.command('synthetic-salaried', {}, (s) {
+          (s['employees'] as List).first['payrollEligible'] = true;
+          return {'ok': true};
+        });
+        expect(await sync.flush(), greaterThan(0), reason: sync.status().lastError);
         final phoneDay = istanbulDay(past), earlier = istanbulDay(past.subtract(const Duration(days: 4)));
         final monday = work.weekStartOf(phoneDay);
         var nth = 0;
@@ -757,6 +766,7 @@ void main() {
           await before.tick();
           expect((before.status.pending, before.status.lastError), (0, null));
           final file = '${folder.path}/lost-$edited.sqlite3';
+          final paidBefore = (await call('/test/inspect'))['payroll_count'] as int;
           sdb.execute("VACUUM INTO '$file'");
           final end = past.add(const Duration(hours: 3)).toIso8601String().substring(11, 16);
           await phone('work_save', {'action': 'work_save', 'id': openId, 'expectedUpdatedAt': shiftIn(source, openId)['updatedAt'],
@@ -766,6 +776,8 @@ void main() {
           await before.tick();
           expect((before.status.pending, before.status.lastError), (0, null));
           final ahead = await call('/test/inspect');
+          // The lost payment gets a new random id below; the cloud keeps one row.
+          expect(ahead['payroll_count'], paidBefore + 1);
           final phoneShift = Map.of(shiftIn(source, openId));
           before.dispose();
           sdb.dispose();
@@ -815,8 +827,14 @@ void main() {
               saveOtherExpense(s, day: phoneDay, category: 'Diğer', name: 'Synthetic after', amountCents: 100, paymentMethod: 'Nakit');
               return {'ok': true};
             });
+            // An upload the server refused before goes out with the button on
+            // the sync page, not by itself.
+            setSyncState(ldb, 'sync_stopped', '1');
+            setSyncState(ldb, 'last_sync_error', 'transport: rpc_refused');
             await runtime.tick();
-            expect((runtime.status.pending, runtime.status.lastError), (0, null));
+            expect((runtime.status.stopped, runtime.status.pending > 0, runtime.canReconcile), (true, true, true));
+            await runtime.reconcileAndRetry();
+            expect((runtime.runtimeError, runtime.status.stopped, runtime.status.pending, runtime.status.lastError), (null, false, 0, null));
           } finally {
             await runtime.tick();
             runtime.dispose();
@@ -828,7 +846,7 @@ void main() {
         final rotated = await agentSetup.enrollOrRotate(permissionVersion: 1);
         final wageFacts = await call('/test/inspect');
         expect(wageFacts['wage_rates'], [10000, 12000]);
-        expect(wageFacts['payroll_eligible'], false);
+        expect(wageFacts['payroll_eligible'], true);
         expect(rotated.token, isNot(credentials.token));
         await expectLater(
           transport.checkpoint(),
