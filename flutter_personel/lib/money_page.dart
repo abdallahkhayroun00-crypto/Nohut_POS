@@ -38,10 +38,10 @@ List<Json> receivedNow(Object? payments, Object? received) {
   ]..sort((a, b) => '${b['paidOn']}'.compareTo('${a['paidOn']}'));
 }
 
-/// "Aldım" of [week] that Nohut POS has not saved yet: not in its balance.
-/// A saved row (a correction, or confirmed) is already counted by the POS.
+/// "Aldım" of [week] that the cloud copy of Nohut POS does not hold yet, so
+/// its balance does not count it. A correction is already counted there.
 int waitingFor(Json? data, String week) => rows(data?['received']).fold(0, (n, p) =>
-    p['weekStart'] == week && p['void'] != true && p['replaces'] == null && const {'pending', 'processing'}.contains(p['state'])
+    p['weekStart'] == week && p['void'] != true && p['replaces'] == null && const {'pending', 'processing', 'confirmed'}.contains(p['state'])
         ? n + _i(p['amountCents']) : n);
 
 /// Advances received in the month of [today]: total and the last day.

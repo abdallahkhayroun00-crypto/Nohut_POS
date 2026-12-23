@@ -8,7 +8,7 @@ declare
   p regprocedure;
   caught boolean := false;
 begin
-  foreach fn in array array['checkpoint', 'claim', 'complete', 'decide_link', 'ingest', 'link_requests',
+  foreach fn in array array['checkpoint', 'claim', 'complete', 'decide_link', 'ingest', 'link_requests', 'recovery', 'staff_claims',
     'report_notifications', 'report_owner_projection', 'report_platform_state', 'report_receipt', 'reservation_guest_event',
     'reservation_inbox', 'staff_profile_save', 'staff_profiles', 'staff_reservations', 'validate_claim'] loop
     select x.oid::regprocedure into strict p from pg_proc x

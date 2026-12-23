@@ -201,6 +201,31 @@ String pickupAccountKey(Json order, Json state) {
   return 'order:' + order['id'].toString();
 }
 
+/// Corrects the name (and phone) of an open account (owner 2026-12-23): the
+/// saved customer and every open order of the account show the new one.
+/// Amounts, products and payments stay as they are.
+void renamePickupAccount(Json state, String key, {required String name, required String phone}) {
+  final clean = name.trim(), number = phone.trim();
+  if (clean.isEmpty || clean.length > 120 || number.length > 40) throw const FormatException('Geçerli müşteri adı gerekli.');
+  final account = pickupOpenAccounts(state).where((a) => a.key == key).firstOrNull;
+  if (account == null) throw const FormatException('Açık hesap değişti. Listeyi yenileyin.');
+  final id = key.startsWith('id:') ? int.tryParse(key.substring(3)) : null;
+  if (savedCustomers(state).any((c) => c['id'] != id && samePhone(number, '${c['phone'] ?? ''}'))) {
+    throw const FormatException('Bu telefon başka bir kayıtlı müşteride var.');
+  }
+  final stamp = DateTime.now().toUtc().toIso8601String();
+  for (final c in (state['customers'] as List? ?? const []).whereType<Map>()) {
+    if (id == null || c['id'] != id) continue;
+    c..['name'] = clean..['phone'] = number..['updatedAt'] = stamp;
+  }
+  for (final o in account.orders) {
+    final order = mutableOrder(state, o['id'] as int)!;
+    final person = order['customer'];
+    order['customer'] = <String, dynamic>{if (person is Map) ...person.cast<String, dynamic>(), 'name': clean, 'phone': number};
+    (order.putIfAbsent('events', () => <dynamic>[]) as List).add('Müşteri adı düzeltildi · Kasa (PC) · $stamp');
+  }
+}
+
 class PickupAccount {
   const PickupAccount({
     required this.key,

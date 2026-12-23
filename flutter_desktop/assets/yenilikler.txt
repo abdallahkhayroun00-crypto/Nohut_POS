@@ -1,3 +1,10 @@
+23 Aralık 2026, 12:10 · Personel, Açık Hesap ve eşitleme
+Eşitleme durursa: Nohut POS eksik kalan telefon kayıtlarını buluttan geri alır ve kendiliğinden devam eder. "Şimdi Onar" düğmesi de var.
+Mesai Fişi: her hafta için Ödendi, Kısmen Ödendi veya Ödenmedi; ödenen ve kalan tutar; en altta Bakiye.
+Mesai Fişi: personelin dükkan için aldıkları (tarih, ürün, yer, tutar) da yazar.
+Açık Hesaplar: "Adı Düzenle" ile kayıtlı ismi ve telefonu düzeltebilirsiniz.
+Ödeme alırken "Ödeme ne zaman alındı?": Bugün, Dün veya geçmiş bir gün seçilir.
+
 23 Aralık 2026, 01:10 · Yazıcı & Fiş
 Ayarlar › Yazıcı & Fiş yenilendi: her ölçünün yanında − ve + düğmesi var.
 Oklarla fişi yukarı, aşağı, sağa ve sola kaydırın; ortadaki düğme ortalar.

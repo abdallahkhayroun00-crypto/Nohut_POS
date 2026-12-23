@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'brand.dart';
 import 'operations_ui.dart';
+import 'order_reporting.dart' show istanbulDay;
 import 'pos_logic.dart';
 
 class PaymentEntryDialog extends StatefulWidget {
@@ -11,7 +12,13 @@ class PaymentEntryDialog extends StatefulWidget {
     this.guestName = '',
     this.inposReady = false,
     this.fixedAmount = false,
+    this.paidDay,
+    this.firstDay,
   });
+  /// The day the money was taken; null value = today. Offered only when the
+  /// order is older than today ([firstDay], `yyyy-MM-dd`).
+  final ValueNotifier<String?>? paidDay;
+  final String? firstDay;
   final bool inposReady, fixedAmount;
   final int dueCents;
   final String orderNumber, guestName;
@@ -106,6 +113,36 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
         ),
       ),
     );
+  }
+
+  Widget _dayRow() {
+    final day = widget.paidDay!, today = istanbulDay(DateTime.now()), first = widget.firstDay!;
+    final yesterday = istanbulDay(DateTime.now().subtract(const Duration(days: 1)));
+    String tr(String d) => '${d.substring(8)}.${d.substring(5, 7)}.${d.substring(0, 4)}';
+    final chosen = day.value;
+    void pick(String? d) => setState(() { day.value = d == today ? null : d; error = null; });
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      const Text('Ödeme ne zaman alındı?', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        ChoiceChip(key: const ValueKey('payment-today'), label: const Text('Bugün'), selected: chosen == null,
+          onSelected: (_) => pick(null)),
+        if (yesterday.compareTo(first) >= 0) ChoiceChip(key: const ValueKey('payment-yesterday'), label: const Text('Dün'),
+          selected: chosen == yesterday, onSelected: (_) => pick(yesterday)),
+        ChoiceChip(key: const ValueKey('payment-past'),
+          label: Text(chosen == null || chosen == yesterday ? 'Başka gün' : tr(chosen)),
+          selected: chosen != null && chosen != yesterday,
+          onSelected: (_) async {
+            final d = await showDatePicker(context: context, helpText: 'Ödemenin alındığı gün',
+              initialDate: DateTime.parse(chosen ?? first), firstDate: DateTime.parse(first), lastDate: DateTime.parse(today));
+            if (d != null && mounted) pick(d.toIso8601String().substring(0, 10));
+          }),
+      ]),
+      if (chosen != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+        '${tr(chosen)} gününün raporuna yazılır, bugünün kasasına eklenmez.',
+        key: const ValueKey('payment-day-note'), style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted))),
+    ]);
   }
 
   Widget quick(String label, VoidCallback onTap) => OutlinedButton(
@@ -323,6 +360,9 @@ class _PaymentEntryDialogState extends State<PaymentEntryDialog> {
                   ),
                 ),
               ],
+              if (widget.paidDay != null && widget.firstDay != null &&
+                  widget.firstDay!.compareTo(istanbulDay(DateTime.now())) < 0)
+                _dayRow(),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

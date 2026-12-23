@@ -19,6 +19,19 @@ void setStaffProfiles(Object? rows) {
   };
 }
 
+/// What each person paid for the shop and has not been given back yet
+/// ("Dükkan için aldım" on the phone). For the Mesai Fişi; memory only.
+final staffClaims = ValueNotifier<List<Json>>(const []);
+
+void setStaffClaims(Object? rows) {
+  if (rows is! List) return;
+  staffClaims.value = [
+    for (final r in rows)
+      if (r is Map && r['employeeId'] is int && r['date'] is String && r['amountCents'] is int)
+        Map<String, dynamic>.from(r),
+  ];
+}
+
 /// Only https links are opened.
 String? staffPhotoUrl(Object? employeeId) {
   final url = '${staffProfiles.value[employeeId]?['photoUrl'] ?? ''}';
