@@ -1,8 +1,9 @@
 /// How many falafel one dish holds (owner 2026-12-22 and 2026-12-24).
 library;
 
-/// By product id, where the menu text has no number.
-const falafelPerDish = {0: 4, 51: 4, 2: 4, 3: 3, 4: 3, 55: 5};
+/// By product id, where the menu text has no number. The six of Falafel
+/// Salatası (29) are round ones and count like the others.
+const falafelPerDish = {0: 4, 51: 4, 2: 4, 3: 3, 4: 3, 55: 5, 29: 6};
 final _written = RegExp(r'(\d+)\s*(?:adet\s+)?(?:çıtır\s+)?falafel', caseSensitive: false);
 
 /// The number in the menu text ("6 adet falafel, humus, …") or in the name

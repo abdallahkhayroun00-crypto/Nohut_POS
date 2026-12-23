@@ -19,6 +19,7 @@ Json kitchenState() => {
     {'id': 1, 'name': 'Patates Dürüm', 'category': 'wrap', 'price': 140, 'description': {'tr': 'Patates, humus'}},
     {'id': 5, 'name': 'Falafel Porsiyon', 'category': 'plate', 'price': 200, 'description': {'tr': '6 adet falafel, humus'}},
     {'id': 29, 'name': 'Falafel Salatası', 'category': 'salad', 'price': 200, 'description': {'tr': 'Falafelli salata'}},
+    {'id': 98, 'name': 'Falafel Kasesi', 'category': 'salad', 'price': 200, 'description': {'tr': 'Falafelli kase'}},
     {'id': 53, 'name': '1 Adet Falafel', 'category': 'side', 'price': 15, 'description': {'tr': '1 adet çıtır falafel'}},
   ],
   'internalMenu': <Json>[],
@@ -44,7 +45,8 @@ void main() {
     expect(falafelIn(id: 5, name: 'Falafel Porsiyon', text: '6 adet falafel, humus'), 6);
     expect(falafelIn(id: 53, name: '1 Adet Falafel', text: '1 adet çıtır falafel'), 1);
     expect(falafelIn(id: 3, name: 'Patatesli Patlıcanlı Falafel Dürüm', text: 'Patates, falafel'), 3);
-    expect(falafelIn(id: 29, name: 'Falafel Salatası', text: 'Falafelli salata'), isNull);
+    expect(falafelIn(id: 29, name: 'Falafel Salatası', text: 'Falafelli salata'), 6);
+    expect(falafelIn(id: 98, name: 'Falafel Kasesi', text: 'Falafelli kase'), isNull);
     expect(falafelIn(id: 1, name: 'Patates Dürüm', text: 'Patates'), 0);
   });
 
@@ -62,8 +64,8 @@ void main() {
     saveProductLink(s, 'Trendyol Go', 'İkili Dürüm Menü', const ProductLink({0: 2}));
     k = kitchenDay(s, '2026-12-22');
     expect((k.onlineFalafel, k.onlineWraps, k.unlinked), (12, 3, 0));
-    asMaps(s['orders']).first['batches'][0]['lines'].add(_line(29, 'Falafel Salatası', 1));
-    expect(kitchenDay(s, '2026-12-22').unknown, ['Falafel Salatası']);
+    asMaps(s['orders']).first['batches'][0]['lines'].add(_line(98, 'Falafel Kasesi', 1));
+    expect(kitchenDay(s, '2026-12-22').unknown, ['Falafel Kasesi']);
     expect(KitchenDay.parse(k.toJson())!.toJson(), k.toJson());
   });
 }
