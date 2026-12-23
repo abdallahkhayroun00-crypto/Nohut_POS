@@ -24,6 +24,7 @@ import 'app_update.dart';
 import 'phone_alerts.dart';
 import 'pos_api.dart';
 import 'profile_pages.dart' show MyPhoto;
+import 'recipes_page.dart';
 import 'reservations_page.dart';
 import 'desk.dart';
 import 'style.dart';
@@ -1629,6 +1630,13 @@ class _StaffHomeState extends State<StaffHome> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
+        if (_cloud && !widget.ownerMode) Card(child: ListTile(
+          key: const ValueKey('open-recipes'),
+          leading: const Icon(Icons.soup_kitchen_outlined),
+          title: const Text('Tarifler'),
+          subtitle: const Text('Harç ve soslar nasıl yapılır · işaretleyerek hazırla'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RecipesPage(link: c.api.cloud!))))),
       ],
       // Owner 2026-12-22: Personel reads the Trendyol Go feedback too.
       if (!widget.ownerMode && _cloud) ...[
@@ -1773,6 +1781,8 @@ class _StaffHomeState extends State<StaffHome> {
           tabItem(2, Icons.shopping_cart_outlined, badge: count), tabItem(3, Icons.receipt_long_outlined),
           if (canWork) (id: 'reservations', icon: Icons.event_seat_outlined, label: 'Rezervasyonlar', badge: 0,
             onTap: () => DeskMenu.open(context, 'reservations', ReservationsPage(c: c, staffId: () => _actingStaff))),
+          if (canWork && _cloud) (id: 'recipes', icon: Icons.soup_kitchen_outlined, label: 'Tarifler', badge: 0,
+            onTap: () => DeskMenu.open(context, 'recipes', RecipesPage(link: c.api.cloud!))),
           if (_cloud) (id: 'reviews', icon: Icons.star_outline, label: 'Geri Bildirimler', badge: 0, onTap: () => DeskMenu.open(context, 'reviews', ReviewsPage(api: c.api))),
         ]),
         if (canWork) ('Çalışmam', [
