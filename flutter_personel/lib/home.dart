@@ -28,6 +28,7 @@ import 'recipes_page.dart';
 import 'reservations_page.dart';
 import 'desk.dart';
 import 'style.dart';
+import 'team_week.dart' show TeamPage;
 import 'tables_board.dart';
 import 'online_board.dart';
 import 'order_payments.dart';
@@ -1635,6 +1636,13 @@ class _StaffHomeState extends State<StaffHome> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReservationsPage(c: c, staffId: () => _actingStaff))))),
+        if (_cloud && canWork && !widget.ownerMode) Card(child: ListTile(
+          key: const ValueKey('open-team'),
+          leading: const Icon(Icons.groups_2_outlined),
+          title: const Text('Ekip'),
+          subtitle: const Text('Kim çalışıyor · herkesin planı ve saatleri'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TeamPage(link: c.api.cloud!))))),
         if (_cloud && !widget.ownerMode) Card(child: ListTile(
           key: const ValueKey('open-recipes'),
           leading: const Icon(Icons.soup_kitchen_outlined),
@@ -1794,6 +1802,7 @@ class _StaffHomeState extends State<StaffHome> {
           (id: 'work-0', icon: Icons.timer_outlined, label: 'Mesailerim', badge: 0, onTap: () => _openWork(0)),
           (id: 'work-1', icon: Icons.calendar_month_outlined, label: 'Vardiyalarım', badge: 0, onTap: () => _openWork(1)),
           (id: 'work-2', icon: Icons.payments_outlined, label: 'Maaş & Avans', badge: 0, onTap: () => _openWork(2)),
+          if (_cloud) (id: 'team', icon: Icons.groups_2_outlined, label: 'Ekip', badge: 0, onTap: () => DeskMenu.open(context, 'team', TeamPage(link: c.api.cloud!))),
           (id: 'performance', icon: Icons.insights_outlined, label: 'Performansım', badge: 0, onTap: () => DeskMenu.open(context, 'performance', PerformancePage(api: c.api))),
         ]),
         ('Hesabım', [tabItem(4, Icons.settings_outlined)]),

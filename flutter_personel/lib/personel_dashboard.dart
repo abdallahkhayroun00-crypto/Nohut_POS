@@ -1,6 +1,6 @@
 // §24.3 Personel Ana Sayfa: the signed-in employee's own week (actual hours,
 // plan, pay) from the server session, today's floor at a glance and the
-// quick actions. Nothing here selects or shows another employee.
+// quick actions. Colleagues appear with plan and hours only (team_week.dart).
 //
 // Layout chosen by the owner (2026-11-27, option A "Özet kartı"): sans-serif,
 // one-line greeting, the week card with the next shift first, then compact
@@ -17,6 +17,7 @@ import 'performance_page.dart';
 import 'pos_api.dart';
 import 'desk.dart';
 import 'style.dart';
+import 'team_week.dart';
 import 'work_page.dart' show WorkFormat;
 
 class PersonelDashboard extends StatefulWidget {
@@ -210,6 +211,10 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         DutyCard(api: widget.api, onChanged: _load),
         const SizedBox(height: 12),
         widget.liveOrders,
+        const SizedBox(height: 12),
+        // Owner 2026-12-23: Personel see each other.
+        TeamScope(link: widget.api.cloud!, builder: (context, weeks) => TeamDayCard(weeks: weeks,
+            onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: widget.api.cloud!)))),
         const SizedBox(height: 12),
         MoneyCard(link: widget.api.cloud!),
         const SizedBox(height: 12),
