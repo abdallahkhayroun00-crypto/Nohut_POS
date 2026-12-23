@@ -175,6 +175,11 @@ void main() {
       await t.tap(find.byKey(ValueKey(k)));
       await t.pumpAndSettle();
     }
+    // Teslim Edildi on the card: no longer late, still to be paid.
+    await tap('live-deliver-1200');
+    expect(find.byKey(const ValueKey('live-deliver-1200')), findsNothing);
+    expect(find.textContaining('sipariş gecikti'), findsNothing);
+    expect(find.byKey(const ValueKey('live-pay-1200')), findsOneWidget);
     // A table paid in full is closed with one tap.
     await tap('live-close-1203');
     final db = PosStore(databaseFile: file);
@@ -196,7 +201,10 @@ void main() {
     paidDb.dispose();
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
-    await tap('live-order-1201');
+    await t.ensureVisible(find.text('Gel-Al · Ayşe'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gel-Al · Ayşe'));
+    await t.pumpAndSettle();
     expect(find.text('Hesap ve Sipariş'), findsOneWidget);
     await t.tap(find.byTooltip('Kapat').last);
     await t.pumpAndSettle();

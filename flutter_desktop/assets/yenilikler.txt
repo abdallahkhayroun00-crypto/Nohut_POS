@@ -1,4 +1,7 @@
-23 Aralık 2026, 17:00 · Geciken siparişler, Nakit düğmesi ve bekleyen siparişler
+23 Aralık 2026, 17:00 · Genel Bakış: Teslim Edildi düğmesi
+Şu Anki Siparişler: her Masa ve Gel-Al kartında "Teslim Edildi" düğmesi var. Gecikme uyarısını kapatır, hesap ödenene kadar açık kalır.
+
+23 Aralık 2026, 16:00 · Geciken siparişler, Nakit düğmesi ve bekleyen siparişler
 20 dakikayı geçen, teslim edilmemiş ve ödenmemiş hesap Genel Bakış'ta kırmızı olur. "Teslim Edildi" veya ödeme uyarıyı kapatır.
 Şu Anki Siparişler: "Nakit" düğmesi kalan tutarın tamamını tek onayla nakit alır.
 Nohut POS kapalıyken telefondan yazılan sipariş kaybolmaz: 7 güne kadar bekler, kasa açılınca yazıldığı saatle kaydedilir.
