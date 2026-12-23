@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'demand_view.dart' show demandView;
+import 'kitchen_day.dart';
 import 'finance_sync_server.dart' show FinanceSyncServer;
 import 'package:nohut_core/platform_status.dart';
 
@@ -139,6 +140,8 @@ class PhoneListsReporter {
       'ordering_menu': {'payEdit': true, 'products': orderingExtras(state, now: now.toUtc()), 'popular': bestSellerIds(state, now: now),
         // Sold out for today only: phones hide these ids.
         'soldOut': soldOutToday(state, now: now).toList()..sort(),
+        // Bugün kaç falafel, kaç dürüm (owner 2026-12-24).
+        'kitchen': kitchenDay(state, istanbulDay(now)).toJson(),
         'descriptions': menuDescriptions(state)},
       'open_accounts': {'accounts': openAccountRows(state)},
     };

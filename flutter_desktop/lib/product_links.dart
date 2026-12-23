@@ -81,8 +81,9 @@ DateTime? _importedAt(Object? day, Object? time) {
 }
 
 /// Every sold product line of every channel. Cancelled and test orders never
-/// count, a Trendyol order counts once it is delivered.
-Iterable<SoldLine> soldLines(Json state) sync* {
+/// count, a Trendyol order counts once it is delivered, or with [made] as soon
+/// as the kitchen has it.
+Iterable<SoldLine> soldLines(Json state, {bool made = false}) sync* {
   for (final o in asMaps(state['orders'])) {
     if (o['cancelled'] == true || o['demoRemoteStatus'] != null ||
         !const {'Masa', 'Gel-Al'}.contains(o['source'])) continue;
@@ -109,7 +110,7 @@ Iterable<SoldLine> soldLines(Json state) sync* {
     }
   }
   for (final o in tgoOrders(state)) {
-    if (!tgoCountsAsSale(o)) continue;
+    if (made ? o['testPackage'] == true || !const {'Picking', 'Invoiced', 'Shipped', 'Delivered'}.contains(o['status']) : !tgoCountsAsSale(o)) continue;
     final at = DateTime.tryParse('${o['createdAt']}')?.toUtc();
     if (at == null) continue;
     for (final l in asMaps(o['lines'])) {
@@ -274,9 +275,10 @@ class ProductTotal {
 }
 
 /// One counted POS product with its time, for best sellers and stock.
-Iterable<({SoldLine line, int? productId, int qty, int cents, bool linked})> countedProducts(Json state, {ProductLinks? links}) sync* {
+Iterable<({SoldLine line, int? productId, int qty, int cents, bool linked})> countedProducts(Json state,
+    {ProductLinks? links, bool made = false, Set<String>? days}) sync* {
   final l = links ?? ProductLinks(state);
-  final lines = soldLines(state).toList();
+  final lines = [for (final s in soldLines(state, made: made)) if (days == null || days.contains(istanbulDay(s.at))) s];
   // CSV orders: the order total is shared by the POS prices of what was in it.
   final orders = <String, List<SoldLine>>{};
   for (final s in lines) {

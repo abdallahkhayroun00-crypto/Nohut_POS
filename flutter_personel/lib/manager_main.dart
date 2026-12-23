@@ -19,6 +19,7 @@ import 'package:nohut_core/report_period.dart';
 
 import 'menu_qr_page.dart';
 import 'models.dart' show menuCategoryLabel;
+import 'kitchen_card.dart';
 import 'money_page.dart';
 import 'orders_ledger_page.dart';
 import 'platform_page.dart';
@@ -977,6 +978,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           ]))),
         const SizedBox(height:12),
         CloudOverview(
+          kitchen:isToday&&api.cloud!=null?KitchenCard(link:api.cloud!):null,
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
           onNavigate:(id){if(id=='demand'){if(!offline)openDemand();}else{go(id);}},
           platformPanel:PlatformQuickCard(source:platforms,offline:offline,onOpen:()=>go('platform')),

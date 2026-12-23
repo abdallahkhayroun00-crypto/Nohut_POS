@@ -273,7 +273,8 @@ class SyntheticCloud {
             {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Örnek Market', 'unit': '1 kg', 'priceCents': 8950, 'previousPriceCents': 7990, 'lastCheckedAt': ago(30)}]}},
           'google_profile' => {'status': 'ok', 'canReply': true, 'updatedAt': ago(8), 'payload': {'profile': {'title': 'Örnek'}, 'averageRating': 4.7,
             'totalReviewCount': 128, 'reviews': [{'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Paket geç geldi.', 'createTime': ago(600)}]}},
-          'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'popular': [3, 1, 2], 'products': [
+          'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'kitchen': {'day': day(), 'falafel': 146, 'wraps': 31, 'onlineFalafel': 42, 'onlineWraps': 9, 'unlinked': 1,
+              'before': [[0, 120, 26]], 'lastWeek': [[0, 160, 36]]}, 'popular': [3, 1, 2], 'products': [
             {'id': -100007, 'name': 'Öğrenci Menüsü', 'category': 'campaign', 'price': 180.0, 'active': true, 'description': {'tr': 'Falafel Dürüm + Ayran'},
               'components': [{'slot': 0, 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 1, 'price': 140.0, 'description': {'tr': 'Falafel, humus, marul, domates, nane'}},
                 {'slot': 1, 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40.0}]}],

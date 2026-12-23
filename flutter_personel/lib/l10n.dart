@@ -4,6 +4,12 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'Falafel¦kart': ('Falafel', 'Falafels', 'فلافل'),
+  'Dürüm¦kart': ('Wraps', 'Dürüms', 'درم'),
+  'Bugün hazırlanan · online dahil': ('Made today · online included', 'Préparés aujourd’hui · en ligne compris', 'المحضّر اليوم · مع الأونلاين'),
+  'Online: {0} falafel, {1} dürüm': ('Online: {0} falafel, {1} wraps', 'En ligne : {0} falafels, {1} dürüms', 'أونلاين: {0} فلافل، {1} درم'),
+  '{0} online ürün eşleşmedi': ('{0} online products not matched', '{0} produits en ligne non associés', '{0} منتج أونلاين غير مربوط'),
+  'Nohut POS açılınca güncellenir.': ('Updated when Nohut POS opens.', 'Mis à jour à l’ouverture de Nohut POS.', 'يتحدّث عند فتح نهوت بوس.'),
   'Fişin dili': ('Language of the slip', 'Langue de la fiche', 'لغة الفيش'),
   'Maaş Fişi': ('Pay Slip', 'Fiche de paie', 'قسيمة الراتب'),
   'Mesai ve Maaş Fişi': ('Hours and Pay Slip', 'Fiche d’heures et de paie', 'قسيمة الدوام والراتب'),

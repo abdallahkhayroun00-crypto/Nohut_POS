@@ -5,6 +5,7 @@ import 'nohut_ui.dart';
 import 'ledger_ui.dart';
 import 'customer_accounts.dart';
 import 'dashboard_sales.dart';
+import 'kitchen_day.dart';
 import 'overview_metrics.dart';
 import 'platform_net.dart';
 import 'service_stats.dart';
@@ -68,6 +69,9 @@ class OverviewPanel extends StatelessWidget {
     double? netChange(int? current, int? previous) =>
         current == null || previous == null ? null : percentChange(current, previous);
     final collected = dayCollections(state, businessDay);
+    final before = dayCollections(state, shiftDay(businessDay, -1), untilMinute: minute);
+    final kitchen = kitchenDay(state, businessDay), kitchenBefore = kitchen.yesterday(minute), kitchenWeek = kitchen.weekAgo(minute);
+    final weekBefore = dayCollections(state, shiftDay(businessDay, -7), untilMinute: minute);
     final live = liveOperations(state, businessDay);
     final top = topProducts(state, businessDay);
     final peak = peakHour(state, businessDay);
@@ -86,8 +90,24 @@ class OverviewPanel extends StatelessWidget {
         const SizedBox(height: 12),
         _Grid(minTileWidth: 210, equalHeight: true, children: [
           // Owner 2026-12-22: how today's money came in, one card in two halves.
-          _CashCard(cardCents: collected.cardCents, cashCents: collected.cashCents,
-            onTap: () => onNavigate('payments')),
+          _HalvesCard(keyName: 'cash', onTap: () => onNavigate('payments'),
+            note: 'Bugün alınan · Masa ve Gel-Al · iade düşülmüş',
+            left: _Half('Kart', Icons.credit_card, formatTry(collected.cardCents), NohutBrand.paid,
+              change: percentChange(collected.cardCents, before.cardCents), week: percentChange(collected.cardCents, weekBefore.cardCents)),
+            right: _Half('Nakit', Icons.payments_outlined, formatTry(collected.cashCents), _up,
+              change: percentChange(collected.cashCents, before.cashCents), week: percentChange(collected.cashCents, weekBefore.cashCents))),
+          // Owner 2026-12-24: what the kitchen made today, online included.
+          _HalvesCard(keyName: 'kitchen', onTap: () => onNavigate('products'),
+            note: [
+              kitchen.onlineFalafel + kitchen.onlineWraps == 0 ? 'Bugün hazırlanan · online dahil'
+                : 'Online: ${kitchen.onlineFalafel} falafel, ${kitchen.onlineWraps} dürüm',
+              if (kitchen.unlinked > 0) '${kitchen.unlinked} online ürün eşleşmedi',
+              if (kitchen.unknown.isNotEmpty) 'sayısı bilinmiyor: ${kitchen.unknown.join(', ')}',
+            ].join(' · '),
+            left: _Half('Falafel', Icons.bubble_chart_outlined, '${kitchen.falafel}', NohutBrand.green, unit: 'adet',
+              change: percentChange(kitchen.falafel, kitchenBefore.falafel), week: percentChange(kitchen.falafel, kitchenWeek.falafel)),
+            right: _Half('Dürüm', Icons.kebab_dining_outlined, '${kitchen.wraps}', const Color(0xff9B6F24), unit: 'adet',
+              change: percentChange(kitchen.wraps, kitchenBefore.wraps), week: percentChange(kitchen.wraps, kitchenWeek.wraps))),
           _Kpi(
             icon: Icons.receipt_long_outlined,
             label: 'Sipariş',
@@ -318,6 +338,17 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NohutNote(text, title: 'Online satış verileri eksik olabilir');
+}
+
+/// Yesterday, and the same weekday of last week, both until this hour.
+class _Deltas extends StatelessWidget {
+  const _Deltas(this.day, this.week);
+  final double? day, week;
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 2, children: [
+    Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', day)),
+    Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar', child: _Delta('Geçen hafta', week)),
+  ]);
 }
 
 class _Delta extends StatelessWidget {
@@ -960,6 +991,7 @@ class _ChannelTotals extends StatelessWidget {
           share: total == 0 ? 0 : masa / total,
           detail: '$masaOrders adisyon${reserved > 0 ? ' · $reserved rezervasyonlu' : ''}',
           change: vs(masa, y?.channelCents['Masa']),
+          week: vs(masa, lastWeek?.channelCents['Masa']),
         ),
         _ChannelTile(
           keyName: 'Gel-Al',
@@ -971,6 +1003,7 @@ class _ChannelTotals extends StatelessWidget {
           share: total == 0 ? 0 : gelAl / total,
           detail: '$gelAlOrders sipariş',
           change: vs(gelAl, y?.channelCents['Gel-Al']),
+          week: vs(gelAl, lastWeek?.channelCents['Gel-Al']),
         ),
         _ChannelTile(
           keyName: 'Online',
@@ -982,67 +1015,100 @@ class _ChannelTotals extends StatelessWidget {
           share: total == 0 ? 0 : online / total,
           detail: perPlatform.isEmpty ? '${today.orderCountComplete ? onlineOrders : '—'} sipariş' : perPlatform.join(' · '),
           change: vs(online, y?.onlineGrossCents),
+          week: vs(online, lastWeek?.onlineGrossCents),
         ),
       ];
       if (wide) {
         return IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(flex: 13, child: totalTile),
-            for (final t in tiles) ...[const SizedBox(width: 12), Expanded(flex: 10, child: t)],
+            const SizedBox(width: 12),
+            Expanded(flex: 31, child: _ChannelsCard(tiles: tiles)),
           ]),
         );
       }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         totalTile,
         const SizedBox(height: 12),
-        _Grid(minTileWidth: 220, equalHeight: true, children: tiles),
+        _ChannelsCard(tiles: tiles, column: box.maxWidth < 600),
       ]);
     });
   }
 }
 
-/// Kart | Nakit collected today for Masa and Gel-Al, refunds taken off.
-class _CashCard extends StatelessWidget {
-  const _CashCard({required this.cardCents, required this.cashCents, required this.onTap});
-  final int cardCents, cashCents;
+/// Masa | Gel-Al | Online in one card (owner 2026-12-24).
+class _ChannelsCard extends StatelessWidget {
+  const _ChannelsCard({required this.tiles, this.column = false});
+  final List<Widget> tiles;
+  final bool column;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+    padding: EdgeInsets.symmetric(horizontal: column ? 0 : 4, vertical: column ? 0 : 14),
+    child: column
+      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final (i, t) in tiles.indexed) ...[
+          if (i > 0) const Divider(height: 1, color: _border), Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: t)]])
+      : IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final (i, t) in tiles.indexed) ...[
+          if (i > 0) Container(width: 1, color: _border), Expanded(child: t)]])),
+  );
+}
+
+class _Half {
+  const _Half(this.name, this.icon, this.value, this.color, {this.unit, this.change, this.week});
+  final String name, value;
+  final IconData icon;
+  final Color color;
+  final String? unit;
+  final double? change, week;
+}
+
+/// Two numbers of today in one card: Kart | Nakit, Falafel | Dürüm.
+class _HalvesCard extends StatelessWidget {
+  const _HalvesCard({required this.keyName, required this.left, required this.right, required this.note, required this.onTap});
+  final String keyName, note;
+  final _Half left, right;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    Widget half(String name, IconData icon, int cents, Color color) => Expanded(
+    Widget half(_Half h) => Expanded(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
         Row(children: [
-          Icon(icon, size: 18, color: color),
+          Icon(h.icon, size: 18, color: h.color),
           const SizedBox(width: 7),
-          Expanded(child: Text(trUpper(name), maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: Ledger.caps)),
+          Expanded(child: Text(trUpper(h.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: Ledger.caps)),
         ]),
         const SizedBox(height: 8),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(formatTry(cents),
-          key: ValueKey('overview-collected-$name'),
-          style: Ledger.figure(24, color: color))),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Text(h.value, key: ValueKey(keyName == 'cash' ? 'overview-collected-${h.name}' : 'overview-$keyName-${h.name}'),
+              style: Ledger.figure(24, color: h.color)),
+            if (h.unit != null) Text(' ${h.unit}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: NohutBrand.muted)),
+          ])),
+        const SizedBox(height: 3),
+        _Deltas(h.change, h.week),
       ]),
     );
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        key: const ValueKey('overview-cash-card'),
+        key: ValueKey('overview-$keyName-card'),
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              half('Kart', Icons.credit_card, cardCents, NohutBrand.paid),
+              half(left),
               Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
-              half('Nakit', Icons.payments_outlined, cashCents, _up),
+              half(right),
             ])),
             const SizedBox(height: 8),
-            const Text('Bugün alınan · Masa ve Gel-Al · iade düşülmüş', maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
+            Tooltip(message: note, child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted))),
           ]),
         ),
       ),
@@ -1171,54 +1237,40 @@ class _ChannelTile extends StatelessWidget {
     required this.share,
     required this.detail,
     this.change,
+    this.week,
   });
   final String keyName, title, caption, detail;
   final Color color;
   final IconData icon;
   final int cents;
   final double share;
-  final double? change;
+  final double? change, week;
 
   @override
-  Widget build(BuildContext context) => Container(
-        key: ValueKey('overview-channel-$keyName'),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
-        clipBehavior: Clip.antiAlias,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(width: 5, color: color),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(icon, size: 18, color: color == NohutBrand.gold ? const Color(0xff9B6F24) : color),
-                  const SizedBox(width: 7),
-                  Expanded(
-                      child: Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: NohutBrand.ink))),
-                  Text('%${(share * 100).round()}',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: NohutBrand.muted)),
-                ]),
-                Text(caption, style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
-                const SizedBox(height: 10),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(formatTry(cents), style: Ledger.figure(26)),
-                ),
-                const SizedBox(height: 4),
-                Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
-                const SizedBox(height: 6),
-                if (change != null) _Delta('Dün', change),
-              ]),
-            ),
-          ),
+  Widget build(BuildContext context) {
+    final ink = color == NohutBrand.gold ? const Color(0xff9B6F24) : color;
+    return Padding(
+      key: ValueKey('overview-channel-$keyName'),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Row(children: [
+          Icon(icon, size: 18, color: ink),
+          const SizedBox(width: 7),
+          Expanded(child: Text(trUpper(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: Ledger.caps)),
+          Tooltip(message: 'Bugünkü brüt içindeki payı', child: Text('%${(share * 100).round()}',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: NohutBrand.muted))),
         ]),
-      );
+        Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted)),
+        const SizedBox(height: 10),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(formatTry(cents), style: Ledger.figure(26, color: ink))),
+        const SizedBox(height: 4),
+        Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+        const SizedBox(height: 6),
+        _Deltas(change, week),
+      ]),
+    );
+  }
 }
-
 
 /// Mon–Sun of the business day's week: each employee's Vardiya plan and the
 /// Mesai actually recorded (exact minutes; Maaş uses Mesai, never the plan).
