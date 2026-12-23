@@ -2,7 +2,7 @@
 import 'tr.dart';
 import 'models.dart';
 import 'open_accounts.dart';
-import 'pos_api.dart' show Json, money;
+import 'pos_api.dart' show Json, money, rows;
 import 'style.dart';
 
 /// Masalar & Siparişler laid out like the Windows POS (owner 2026-12-19):
@@ -42,6 +42,7 @@ int boardItemCount(Json o) => orderLines(o).fold<int>(0, (n, l) => n + ((l['qty'
 (String, Color, Color) boardStatus(Json o) {
   if (o['cancelled'] == true) return ('İptal', const Color(0xff8d3930), const Color(0xfff6e6e3));
   if (o['closed'] == true) return ('Kapalı', const Color(0xff60705f), const Color(0xffeeeeea));
+  if (rows(o['waitingPayments']).isNotEmpty) return ('Ödeme bekliyor', const Color(0xff765720), const Color(0xfff7ecd4));
   if (boardDue(o) == 0 && orderTotal(o) > 0) return ('Ödendi', const Color(0xff2C6E86), const Color(0xffE3F1F5));
   if (boardPaid(o) > 0) return ('Kısmi ödendi', const Color(0xff765720), const Color(0xfff7ecd4));
   return ('Açık', const Color(0xff765720), const Color(0xfffff1d6));

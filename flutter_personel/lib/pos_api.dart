@@ -721,8 +721,12 @@ class PersonelController extends ChangeNotifier {
   /// Trendyol Go Kabul Et / Hazır. Returns an error text or null.
   Future<String?> platformAction(Json payload) => _write(() => api.submitPlatform(payload));
 
+  /// The last action is kept by the server until Nohut POS opens.
+  bool waited = false;
+
   Future<String?> _write(Future<Json> Function() send) async {
     if (_disposed || !online || busy) return 'Laptop bağlantısı gerekli.';
+    waited = false;
     busy = true;
     ++_refreshGeneration;
     notifyListeners();
@@ -736,6 +740,11 @@ class PersonelController extends ChangeNotifier {
         } on CloudCommandException catch (_) {}
       }
       await refreshAfterWrite();
+      if (result['pending'] == true && rows(state['waitingOrders']).any((w) =>
+          w['requestId'] == result['requestId'] && w['state'] == 'waiting')) {
+        waited = true;
+        return null;
+      }
       if (result['pending'] == true) return 'İşlem kasaya iletildi; henüz onaylanmadı. Tekrar göndermeden kontrol edin.';
       return null;
     } on FormatException catch (e) {

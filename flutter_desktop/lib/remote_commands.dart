@@ -90,7 +90,7 @@ const _routes = <String, _Route>{
   'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: _untilOpen),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
-  'close_order': _Route('orders.release', 'action', actions: {'close'}),
+  'close_order': _Route('orders.release', 'action', actions: {'close'}, ttl: _untilOpen),
   'mark_delivered': _Route('orders.release', 'action', actions: {'status'}),
   'edit_order_line': _Route('orders.edit', 'action', actions: {'editLine'}),
   'delete_order': _Route('orders.edit', 'action', actions: {'delete'}),
