@@ -37,6 +37,10 @@ Not readable without a real browser: the [middleware](https://integration-middle
 - Records saved by the earlier form are never tested or reused, because their provider was not checked.
 - Values are kept with Windows DPAPI and never shown again. They are not sent to the cloud.
 
+## Prepared on our server, not switched on
+
+`20261223140000_nohut_platform_inbox.sql` (not applied to production) stores live orders of both platforms for the phones, so they can arrive while Nohut POS is off. `nohut_platform_inbox_store` takes orders in our own format, with the server key only; `nohut_platform_inbox_view` shows them to people who may see online orders. A provider adapter still has to check the provider's signature and translate its format. The current integrator stays connected (owner, 2026-12-23), so no store is linked.
+
 ## Not built
 
-Accept, reject, ready, cancellation, store and product availability, live orders on phones and notifications for these two platforms. Reports still come from the providers' files. These parts need the missing references above, and server credentials and deployment need the owner's approval.
+Accept, reject, ready, cancellation, store and product availability, the receiving endpoint or polling for each provider, and printing these orders at Nohut POS. Reports still come from the providers' files. These parts need the missing references above, and server credentials and deployment need the owner's approval.
