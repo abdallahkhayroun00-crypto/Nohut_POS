@@ -20,6 +20,9 @@ create table nohut_private.heard_reviews (
 create index heard_reviews_recent_idx on nohut_private.heard_reviews (restaurant_id, heard_at desc);
 alter table nohut_private.heard_reviews enable row level security;
 alter table nohut_private.heard_reviews force row level security;
+do $$ begin
+  execute format('create policy heard_reviews_owner on nohut_private.heard_reviews for all to %I using (true) with check (true)', current_user);
+end $$;
 revoke all on nohut_private.heard_reviews from public, anon, authenticated, service_role;
 
 create function nohut_private.heard_reviews_json(p_restaurant uuid) returns jsonb
