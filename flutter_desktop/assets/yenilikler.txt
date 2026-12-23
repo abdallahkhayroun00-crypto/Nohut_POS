@@ -1,3 +1,6 @@
+23 Aralık 2026, 15:00 · Genel Bakış: Şu Anki Siparişler
+Açık masa, Gel-Al ve online siparişler en üstte. Her siparişte Ürün Ekle, Ödeme Al ve Masayı Kapat düğmeleri var; karta dokununca hesap açılır.
+
 23 Aralık 2026, 14:30 · Hesapta − ve + düğmeleri
 Hesap ve Sipariş: her ürünün yanında − ve + var. Adet bir dokunuşla değişir, toplam hemen yenilenir. Son adette − yerine çöp kutusu çıkar ve silmeden önce sorar.
 

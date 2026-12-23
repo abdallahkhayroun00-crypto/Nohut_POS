@@ -58,6 +58,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'brand.dart';
+import 'live_orders_panel.dart';
 import 'ledger_ui.dart';
 import 'nohut_ui.dart';
 import 'payment_dialog.dart';
@@ -2965,6 +2966,17 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           icon: Icons.qr_code_2, color: NohutBrand.green,
           title: 'Personel QR', subtitle: 'Restoran sitesi · PIN',
           onPressed: _staffQr)),
+      const SizedBox(height: 12),
+      // Owner 2026-12-23: the orders that are open now, above the figures.
+      LiveOrdersPanel(
+        orders: currentOrders(db, businessDay), now: DateTime.now(),
+        onOpen: (o) => _showOrder(o['id'] as int),
+        onAdd: (o) => unawaited(_composer(table: o['table'] as int?, addToOrder: o['id'] as int)),
+        onPay: (o) => unawaited(_pay(o)),
+        onClose: _closeTable,
+        onOnline: () => _switch('online'),
+        onAll: () => _switch('tables'),
+      ),
       const SizedBox(height: 12),
       OverviewPanel(
         read: () => store.read().data,

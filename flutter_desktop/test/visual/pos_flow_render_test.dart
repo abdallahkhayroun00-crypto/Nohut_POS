@@ -104,6 +104,7 @@ void main() {
   ]) {
     testWidgets('Masalar → hesap → sipariş → ödeme at $name', (t) async {
       await mount(t, size);
+      await shot(t, 'flow-$name-0-genel');
       await click(t, find.text('Masalar & Siparişler').last);
       expect(t.takeException(), isNull);
       await shot(t, 'flow-$name-1-masalar');

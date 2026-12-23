@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+
+import 'brand.dart';
+import 'order_reporting.dart' show istanbulDay;
+import 'pos_logic.dart';
+import 'service_stats.dart' show minutesText;
+import 'trendyol_go_readonly.dart' show tgoOrders;
+
+/// Every order the restaurant is working on now, oldest first: open Masa and
+/// Gel-Al bills and online orders that are not on the way yet. A Gel-Al of an
+/// earlier day is an Açık Hesap and has its own section.
+List<Json> currentOrders(Json state, String businessDay) {
+  bool today(Json o) {
+    final at = DateTime.tryParse('${o['createdAt']}');
+    return at != null && istanbulDay(at) == businessDay;
+  }
+  return [
+    for (final o in asMaps(state['orders']))
+      if (o['cancelled'] != true && o['closed'] != true &&
+          (o['source'] == 'Masa' || o['source'] == 'Gel-Al' && today(o))) o,
+    for (final o in tgoOrders(state))
+      if (o['testPackage'] != true && const {'Created', 'Picking', 'Invoiced'}.contains(o['status']))
+        {...o, 'source': 'Trendyol Go'},
+  ]..sort((a, b) => '${a['createdAt']}'.compareTo('${b['createdAt']}'));
+}
+
+/// "Şu Anki Siparişler" on Genel Bakış (owner 2026-12-23), the same section as
+/// on the phones: open a bill, add a product or take the payment from here.
+class LiveOrdersPanel extends StatefulWidget {
+  const LiveOrdersPanel({super.key, required this.orders, required this.now, required this.onOpen,
+    required this.onAdd, required this.onPay, required this.onClose, required this.onOnline, required this.onAll});
+  final List<Json> orders;
+  final DateTime now;
+  final ValueChanged<Json> onOpen, onAdd, onPay, onClose;
+  final VoidCallback onOnline, onAll;
+
+  @override
+  State<LiveOrdersPanel> createState() => _LiveOrdersPanelState();
+}
+
+class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
+  static const _limit = 6;
+  var _more = false;
+
+  static bool _online(Json o) => o['source'] == 'Trendyol Go';
+
+  @override
+  Widget build(BuildContext context) {
+    final all = widget.orders, shown = _more ? all : all.take(_limit).toList();
+    final due = all.where((o) => !_online(o)).fold<int>(0, (n, o) => n + orderDueCents(o));
+    int count(String s) => all.where((o) => o['source'] == s).length;
+    final parts = [
+      for (final (source, label) in const [('Masa', 'Masa'), ('Gel-Al', 'Gel-Al'), ('Trendyol Go', 'Online')])
+        if (count(source) > 0) '$label ${count(source)}',
+      if (due > 0) 'Tahsil edilecek ${formatTry(due)}',
+    ];
+    return Container(
+      key: const ValueKey('live-orders'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NohutBrand.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Şu Anki Siparişler', style: TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 19, color: NohutBrand.ink)),
+            Text(all.isEmpty ? 'Şu an açık sipariş yok.' : parts.join(' · '),
+              style: const TextStyle(fontSize: 13, color: NohutBrand.muted)),
+          ])),
+          if (all.length > _limit) TextButton(key: const ValueKey('live-more'), onPressed: () => setState(() => _more = !_more),
+            child: Text(_more ? 'Daha az göster' : '${all.length - _limit} sipariş daha')),
+          TextButton(key: const ValueKey('live-all'), onPressed: widget.onAll, child: const Text('Tümü')),
+        ]),
+        if (shown.isNotEmpty) const SizedBox(height: 8),
+        if (shown.isNotEmpty) LayoutBuilder(builder: (context, box) {
+          final columns = box.maxWidth >= 1150 ? 3 : box.maxWidth >= 820 ? 2 : 1;
+          final width = (box.maxWidth - 10 * (columns - 1)) / columns;
+          return Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final o in shown) SizedBox(width: width, child: _card(o)),
+          ]);
+        }),
+      ]),
+    );
+  }
+
+  Widget _card(Json o) {
+    final online = _online(o), masa = o['source'] == 'Masa';
+    final id = online ? '${o['orderNumber'] ?? o['packageId']}' : '${o['id']}';
+    final person = o['customer'] is Map ? '${(o['customer'] as Map)['name'] ?? ''}'.trim() : '';
+    final title = online ? 'Trendyol Go #$id' : masa ? 'Masa ${o['table']}' : 'Gel-Al${person.isEmpty ? '' : ' · $person'}';
+    final at = DateTime.tryParse('${o['createdAt']}');
+    final minutes = at == null ? null : widget.now.difference(at).inMinutes.clamp(0, 1 << 30);
+    final total = online ? (o['totalCents'] as num? ?? 0).toInt() : orderTotalCents(o);
+    final due = online ? 0 : orderDueCents(o), paid = online ? 0 : orderPaidCents(o);
+    final status = online
+        ? switch (o['status']) { 'Created' => 'Yeni', 'Picking' => 'Hazırlanıyor', _ => 'Hazır' }
+        : due == 0 && total > 0 ? 'Ödendi' : paid > 0 ? 'Kısmi ödendi' : o['deliveredAt'] != null ? 'Teslim edildi' : 'Açık';
+    final items = [for (final l in online ? asMaps(o['lines']) : activeLines(o)) '${l['qty'] ?? 1}× ${l['name'] ?? 'Ürün'}'];
+    return Material(
+      color: NohutBrand.fill,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: ValueKey('live-order-$id'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: online ? widget.onOnline : () => widget.onOpen(o),
+        child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Icon(online ? Icons.delivery_dining_outlined : masa ? Icons.table_restaurant_outlined : Icons.shopping_bag_outlined,
+                size: 20, color: online ? const Color(0xffF27A1A) : NohutBrand.green),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5))),
+              const SizedBox(width: 8),
+              Text(formatTry(due > 0 ? due : total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            ]),
+            const SizedBox(height: 3),
+            Text([if (minutes != null) minutesText(minutes), status].join(' · '),
+              style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+            Text(items.isEmpty ? 'Ürün yok' : items.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: NohutBrand.ink)),
+            const SizedBox(height: 8),
+            // Online orders are accepted and prepared on their own page.
+            Row(children: online ? [
+              Expanded(child: _button('live-online-$id', Icons.open_in_new, 'Siparişe Git', widget.onOnline)),
+            ] : [
+              Expanded(child: _button('live-add-$id', Icons.add, 'Ürün Ekle', () => widget.onAdd(o))),
+              if (due > 0 || masa) const SizedBox(width: 8),
+              if (due > 0) Expanded(child: _button('live-pay-$id', Icons.payments_outlined, 'Ödeme Al', () => widget.onPay(o), main: true))
+              else if (masa) Expanded(child: _button('live-close-$id', Icons.done_all, 'Masayı Kapat', () => widget.onClose(o), main: true)),
+            ]),
+          ])),
+      ),
+    );
+  }
+
+  Widget _button(String key, IconData icon, String label, VoidCallback onTap, {bool main = false}) {
+    const size = Size(0, 44), pad = EdgeInsets.symmetric(horizontal: 10);
+    final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    return main
+        ? FilledButton.icon(key: ValueKey(key), onPressed: onTap, icon: Icon(icon, size: 18), label: text,
+            style: FilledButton.styleFrom(minimumSize: size, padding: pad))
+        : OutlinedButton.icon(key: ValueKey(key), onPressed: onTap, icon: Icon(icon, size: 18), label: text,
+            style: OutlinedButton.styleFrom(minimumSize: size, padding: pad, backgroundColor: Colors.white));
+  }
+}
