@@ -58,7 +58,8 @@ void main() {
     await tap('live-pay-1');
     await tap('live-pay-3');
     await tap('live-close-2');
-    await tap('live-order-1');
+    await t.tap(find.text('Masa 3')); // the card itself, above its buttons
+    await t.pump();
     await tap('live-order-900');
     expect(acts, [(1, LiveAct.add), (1, LiveAct.pay), (3, LiveAct.pay), (2, LiveAct.close), (1, LiveAct.open)]);
     expect(seen, ['900']);
@@ -68,7 +69,8 @@ void main() {
     acts.clear();
     await tap('live-add-3');
     await tap('live-cash-3');
-    expect(acts, [(3, LiveAct.add), (3, LiveAct.cash)]);
+    await tap('live-deliver-3');
+    expect(acts, [(3, LiveAct.add), (3, LiveAct.cash), (3, LiveAct.deliver)]);
     expect(find.byKey(const ValueKey('live-cash-2')), findsNothing);
     expect(find.byKey(const ValueKey('live-pay-2')), findsNothing);
     await tap('live-only-Online');
@@ -92,6 +94,14 @@ void main() {
     expect(boardLate({...o, 'deliveredAt': now.toIso8601String()}, now), false);
     expect(boardLate({...o, 'paidCents': o['totalCents'], 'dueCents': 0}, now), false);
     expect(boardLate({...o, 'serviceStartedAt': now.subtract(const Duration(minutes: 3)).toIso8601String()}, now), false);
+  });
+
+  testWidgets('delivered: no button any more, payment stays', (t) async {
+    await renderScreen(t, 'live-orders-delivered', app([{...masa, 'deliveredAt': ago(2)}, gelAl]), size: const Size(390, 520));
+    expect(find.byKey(const ValueKey('live-deliver-1')), findsNothing);
+    expect(find.byKey(const ValueKey('live-deliver-3')), findsOneWidget);
+    expect(find.textContaining('Teslim edildi'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-pay-1')), findsOneWidget);
   });
 
   testWidgets('an order that waits for the POS, and one it refused', (t) async {
@@ -158,6 +168,11 @@ void main() {
       await settle();
       await settle();
       expect(cash.commands.single['p_payload'], allOf(containsPair('amountCents', 32000), containsPair('method', 'Nakit'), containsPair('orderId', 41)));
+      final handed = await open();
+      await t.tap(find.byKey(const ValueKey('live-deliver-41')));
+      await settle();
+      await settle();
+      expect(handed.commands.single['p_payload'], allOf(containsPair('status', 'Teslim Edildi'), containsPair('orderId', 41)));
       await open();
       await t.tap(find.byKey(const ValueKey('live-add-43')));
       await settle();
@@ -166,7 +181,7 @@ void main() {
       // − / + in the order: collected, then one command per changed line, each
       // with the amounts Nohut POS has at that moment.
       final edits = await open();
-      await t.tap(find.byKey(const ValueKey('live-order-41')));
+      await t.tapAt(t.getTopLeft(find.byKey(const ValueKey('live-order-41'))) + const Offset(120, 24));
       await settle();
       await t.tap(find.byKey(const ValueKey('qty-more-l1')));
       await t.tap(find.byKey(const ValueKey('qty-more-l1')));

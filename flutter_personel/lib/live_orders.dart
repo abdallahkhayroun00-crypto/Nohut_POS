@@ -11,7 +11,8 @@ import 'tables_board.dart';
 /// Gel-Al and online in one list on the home page of Personel and Yönetici,
 /// with "Ürün Ekle" and "Ödeme Al" on the row itself.
 /// "Nakit" takes the whole rest in cash without the payment page.
-enum LiveAct { open, add, pay, cash, close }
+/// "Teslim Edildi" stops the late alert; the bill stays open until paid.
+enum LiveAct { open, add, pay, cash, close, deliver }
 
 bool isOnline(Json o) => !const {'Masa', 'Gel-Al'}.contains(o['source']);
 
@@ -130,7 +131,8 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     final items = boardItems(online ? {'batches': [{'lines': o['lines']}]} : o);
     final local = !online && o['id'] is int, settled = local && total > 0 && due == 0;
     final waiting = rows(o['waitingPayments']).isNotEmpty;
-    final state = online ? onlineStatusLabel(o) : boardStatus(o).$1;
+    final delivered = !online && o['deliveredAt'] != null;
+    final state = online ? onlineStatusLabel(o) : delivered && due > 0 && !waiting ? 'Teslim edildi' : boardStatus(o).$1;
     return InkWell(
       key: ValueKey('live-order-${online ? number : o['id']}'),
       onTap: () => online ? widget.onPlatform(o) : widget.onAct(o, LiveAct.open),
@@ -156,6 +158,12 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
           Text(money(due > 0 ? due : total), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),
           Icon(Icons.chevron_right, size: 20, color: nc.muted),
         ]),
+        if (local && !delivered) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(
+          key: ValueKey('live-deliver-${o['id']}'),
+          style: OutlinedButton.styleFrom(minimumSize: _small, padding: _tight, foregroundColor: nc.success,
+              side: BorderSide(color: nc.success, width: 1.4)),
+          onPressed: widget.enabled ? () => widget.onAct(o, LiveAct.deliver) : null,
+          icon: const Icon(Icons.room_service_outlined, size: 19), label: const Text('Teslim Edildi'))),
         if (local) Padding(padding: const EdgeInsets.only(top: 8), child: LayoutBuilder(builder: (context, box) {
           // Three buttons on a narrow phone: words only.
           final icons = due == 0 || box.maxWidth >= 400;
