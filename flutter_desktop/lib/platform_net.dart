@@ -1,6 +1,7 @@
 import 'pos_logic.dart';
 import 'order_reporting.dart' show istanbulDay;
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
 
 /// Estimates only. A platform's fee invoice and its eventual bank settlement
 /// must be reconciled separately (different dates, refunds, promotions, tax).
@@ -146,11 +147,12 @@ List<DeliveryNetEstimate> deliveryNetEstimates(
     if (amount < 0) continue;
     record(s, amount, o);
   }
+  final returned = tgoReturnedCents(state);
   for (final o in tgoOrders(state)) {
     if (!tgoCountsAsSale(o) ||
         !inPeriod((o['createdAt'] ?? '').toString())) continue;
-    final amount = o['totalCents'];
-    if (amount is! int || amount < 0) continue;
+    final amount = tgoSaleCents(o, returned);
+    if (amount == null || amount < 0) continue;
     record('Trendyol Go', amount, o);
   }
   for (final entry in declared.entries) {

@@ -10,6 +10,7 @@ import 'pos_logic.dart';
 import 'overview_metrics.dart' show localReceiptEntries;
 import 'platform_net.dart' show manualDailySources, validManualSalesDay;
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
 
 /// Order counts by creation; Masa amounts by creation; Gel-Al gross
 /// collections by payment time. Refunds are separate in the reconciliation.
@@ -196,12 +197,13 @@ class _DashboardSalesState extends State<DashboardSales> {
         found.add(_ChannelSale(entry.source == 'Masa' ? 0 : 1, entry.amount, local, count: 0));
       }
     }
+    final returned = tgoReturnedCents(widget.state);
     for (final order in tgoOrders(widget.state)) {
       if (!tgoCountsAsSale(order)) continue;
       final local = _turkeyLocal(order['createdAt']);
       if (local == null || overrides.contains(('Trendyol Go', wallDay(local)))) continue;
-      final amount = order['totalCents'];
-      if (amount is! int || amount < 0) continue;
+      final amount = tgoSaleCents(order, returned);
+      if (amount == null || amount < 0) continue;
       found.add(_ChannelSale(2, amount, local));
     }
     return found;
