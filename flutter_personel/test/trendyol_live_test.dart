@@ -40,6 +40,15 @@ void main() {
         .single['cancelled'], true);
   });
 
+  test('Yemeksepeti from the inbox: joined with the POS row of the same source only', () {
+    Json ys(String id, String status, int cents, String at) => {...live(id, status, cents, at), 'source': 'Yemeksepeti'};
+    final out = mergeLiveOrders(mirror, [ys('y1', 'Delivered', 24500, '2026-12-21T10:00:00.000Z'),
+      ys('y2', 'Picking', 7000, '2026-12-21T11:00:00.000Z'), ys('y3', 'Cancelled', 7000, '2026-12-21T11:30:00.000Z')], day);
+    expect(out, hasLength(3));
+    expect(out.firstWhere((o) => o['packageId'] == 'y1')['dailyNumber'], 8);
+    expect(out.firstWhere((o) => o['source'] == 'Trendyol Go'), mirror[0]);
+  });
+
   test('reviews: a new one is counted, an answered one moves from waiting', () {
     final pos = {'total': 10, 'average10': 40, 'waiting': 3, 'answered': 7, 'unread': 1,
       'distribution': {'1': 0, '2': 0, '3': 0, '4': 10, '5': 0},
@@ -57,6 +66,7 @@ void main() {
 
   test('Personel state gets the live orders; without them the screen still loads', () async {
     Json Function() view = () => {'status': 'ok', 'fresh': true, 'rev': 4, 'orders': [live('1', 'Created', 100, '2026-12-21T10:00:00Z')]};
+    Json? inbox;
     CloudLink link({int code = 200}) => CloudLink(
       config: CloudConfig(base: Uri.parse('https://nohut-personel.pages.dev'),
         supabase: Uri.parse('https://abc.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
@@ -65,6 +75,7 @@ void main() {
         'login' => http.Response(jsonEncode({'accessToken': 'jwt', 'session': {'status': 'ok', 'username': 'syn', 'role': 'Personel',
           'is_owner': false, 'has_pin': true, 'grants': [], 'permission_version': 1}}), 200),
         'nohut_staff_state' => http.Response(jsonEncode({'status': 'ok', 'state': {'orders': []}}), 200),
+        'nohut_platform_inbox_view' => inbox == null ? http.Response('{}', 404) : http.Response(jsonEncode(inbox), 200),
         'nohut_trendyol_live_view' => http.Response(jsonEncode(view()), code),
         _ => http.Response('{}', 404),
       }));
@@ -78,5 +89,13 @@ void main() {
     final c = link();
     await c.login('syn', '12345');
     expect(((await c.staffBootstrap())['state'] as Map)['trendyolGoOrders'], isEmpty, reason: 'an old copy is not shown as live');
+    inbox = {'status': 'ok', 'rev': '20261221:1', 'orders': [{...live('y1', 'Created', 100, '2026-12-21T10:00:00Z'), 'source': 'Yemeksepeti'}]};
+    final d = link();
+    await d.login('syn', '12345');
+    expect((((await d.staffBootstrap())['state'] as Map)['trendyolGoOrders'] as List).single, containsPair('source', 'Yemeksepeti'));
+    inbox = {'status': 'empty'};
+    final e = link();
+    await e.login('syn', '12345');
+    expect(((await e.staffBootstrap())['state'] as Map)['trendyolGoOrders'], isEmpty);
   });
 }

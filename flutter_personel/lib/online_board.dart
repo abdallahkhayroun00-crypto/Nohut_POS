@@ -228,7 +228,8 @@ class OnlineOrderRow extends StatelessWidget {
 Future<void> showPlatformOrder(BuildContext context, Json order,
     {bool canWrite = false, bool cloud = false, void Function(String action)? onAct}) {
   final status = '${order['status'] ?? ''}'.trim().toLowerCase();
-  final act = canWrite && onAct != null && '${order['packageId'] ?? ''}'.isNotEmpty;
+  final trendyol = '${order['source'] ?? 'Trendyol Go'}'.startsWith('Trendyol');
+  final act = trendyol && canWrite && onAct != null && '${order['packageId'] ?? ''}'.isNotEmpty;
   final lines = [if (order['lines'] is List) for (final l in order['lines'] as List) if (l is Map) l];
   String join(Object? v) => v is List ? v.join(', ') : '';
   String choices(Map l) => [
@@ -263,7 +264,8 @@ Future<void> showPlatformOrder(BuildContext context, Json order,
             if (!act && const {'created', 'picking'}.contains(status))
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: Text(cloud ? 'Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.'
+                child: Text(!trendyol ? 'Kabul Et / Hazır platformun kendi ekranından yapılır.'
+                    : cloud ? 'Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.'
                     : 'Kabul Et / Hazır şu an laptopta kapalı.')),
             if (act && status == 'created')
               Padding(padding: const EdgeInsets.only(top: 18), child: FilledButton.icon(
