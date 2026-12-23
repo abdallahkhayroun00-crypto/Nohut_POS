@@ -120,7 +120,7 @@ BoxDecoration _box(BuildContext context, {bool on = false}) => BoxDecoration(col
 
 /// Ürün Seçerek Öde: every + takes one piece that nobody has paid yet.
 Future<Map<String, int>?> pickProductsToPay(BuildContext context, Json order) {
-  final lines = billLines(order).where((l) => l.left > 0 && l.unit > 0).toList(), shares = <String, int>{};
+  final lines = billLines(order).where((l) => l.left > 0 && l.unit > 0 && !l.key.startsWith('w_')).toList(), shares = <String, int>{};
   final due = boardDue(order);
   return showModalBottomSheet<Map<String, int>>(context: context, isScrollControlled: true, showDragHandle: true,
     builder: (ctx) => StatefulBuilder(builder: (ctx, set) {

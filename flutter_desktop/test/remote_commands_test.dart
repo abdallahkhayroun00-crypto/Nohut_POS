@@ -124,8 +124,8 @@ void main() {
       expect(asMaps(store.read().data['shiftPlans']).single['id'], 'vp_cmd_plan_late_0');
       expect(run(late(cmd('work_save', work(), id: 'cmd_manual_0009')), now: issued.add(const Duration(days: 8))).outcome,
           CommandOutcome.expired);
-      // Orders never wait like this.
-      expect(run(late(envelope('create_order', {}, id: 'cmd_order_late')), now: issued.add(const Duration(hours: 1))).outcome,
+      // A table move never waits like this.
+      expect(run(late(envelope('move_order', {'action': 'move'}, id: 'cmd_order_late')), now: issued.add(const Duration(hours: 1))).outcome,
           CommandOutcome.expired);
     });
 
@@ -453,13 +453,34 @@ void main() {
     expect(asMaps(store.read().data['orders']), isEmpty);
   });
 
+  test('an order taken while this computer was off keeps its moment; products are added to a Gel-Al', () {
+    final issued = DateTime.now().toUtc().subtract(const Duration(hours: 30));
+    final cart = [{'productId': 0, 'qty': 1, 'removed': <String>[], 'note': '', 'expectedPriceCents': 14000}];
+    final created = run(envelope('create_order', {'expectedRevision': 0, 'source': 'Gel-Al', 'table': null, 'pickupChannel': 'Tezgahtan', 'serviceMode': 'Paket', 'lines': cart},
+        id: 'cmd_wait_new', issued: issued, ttl: const Duration(days: 7)), now: DateTime.now());
+    expect((created.outcome, created.result['message']), (CommandOutcome.confirmed, null));
+    expect(created.result['revision'], isA<int>(), reason: 'the cloud waits for the upload of this revision');
+    Json order() => asMaps(store.read().data['orders']).single;
+    expect(DateTime.parse('${order()['createdAt']}'), issued);
+    expect(order()['numberDay'], issued.add(const Duration(hours: 3)).toIso8601String().substring(0, 10));
+    expect((order()['batches'] as List).single['createdAt'], order()['createdAt']);
+    final later = issued.add(const Duration(minutes: 12));
+    final added = run(envelope('add_order_items', {'expectedRevision': 0, 'source': 'Gel-Al', 'table': null, 'orderId': order()['id'], 'lines': cart},
+        id: 'cmd_wait_add', issued: later, ttl: const Duration(days: 7)), now: DateTime.now());
+    expect((added.outcome, added.result['message']), (CommandOutcome.confirmed, null));
+    expect((order()['batches'] as List), hasLength(2));
+    expect(DateTime.parse('${order()['serviceStartedAt']}'), later);
+    expect(orderTotalCents(order()), 28000);
+  });
+
   test('expired commands never run (server expiry and local TTL)', () {
     final late = run(envelope('create_order', newOrder()), now: t0.add(const Duration(minutes: 11)));
     expect(late.outcome, CommandOutcome.expired);
-    // Server gave a long expiry but the order TTL is 15 minutes: the kitchen
-    // never gets yesterday's order. A payment waits 7 days (owner 2026-12-23).
-    expect(run(envelope('create_order', newOrder(), ttl: const Duration(hours: 3)), now: t0.add(const Duration(minutes: 20))).outcome,
+    // Orders and payments wait 7 days (owner 2026-12-23), a table move 15 minutes.
+    expect(run(envelope('create_order', newOrder(), ttl: const Duration(days: 9)), now: t0.add(const Duration(days: 7))).outcome,
         CommandOutcome.expired);
+    expect(run(envelope('move_order', {'action': 'move', 'orderId': 1, 'table': 2, 'expectedRevision': 1}, ttl: const Duration(hours: 3)),
+        now: t0.add(const Duration(minutes: 20))).outcome, CommandOutcome.expired);
     final pay = envelope('record_payment', {'action': 'pay', 'orderId': 1, 'method': 'Nakit', 'amountCents': 100, 'confirmed': true, 'printReceipt': false, 'expectedRevision': 1},
         ttl: const Duration(days: 9));
     expect(run(pay, now: t0.add(const Duration(days: 7))).outcome, CommandOutcome.expired);

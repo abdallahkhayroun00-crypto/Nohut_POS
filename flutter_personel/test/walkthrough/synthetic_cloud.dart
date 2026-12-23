@@ -28,7 +28,7 @@ class SyntheticCloud {
   final now = DateTime.now().toUtc();
   bool varim = true;
   String? appLanguage;
-  final claims = <Map<String, dynamic>>[];
+  final claims = <Map<String, dynamic>>[], parts = <Map<String, dynamic>>[];
   final profile = <String, dynamic>{'name': 'Test Personel'};
   Map<String, dynamic> _claim(String id, String kind, int cents, String what, {String? place, String name = 'Test Personel', String state = 'open', String? method}) => {
         'id': id, 'employeeId': 3, 'name': name, 'kind': kind, 'date': day(-1), 'amountCents': cents, 'what': what, 'place': place,
@@ -76,7 +76,12 @@ class SyntheticCloud {
           {'id': 3, 'name': 'Humus Tabağı', 'category': 'Tabaklar', 'price': 165.0, 'active': true, 'soldOut': true}],
         'orders': [_order(41, 'Masa', 32000, 25, table: 3), _order(42, 'Gel-Al', 18000, 8), _order(43, 'Masa', 50000, 70, table: 5, paid: 20000)],
         'onlineOrders': [],
+        'waitingOrders': [if (posOff) for (final c in commands) if (const {'create_order', 'add_order_items'}.contains(c['p_action'])) {
+          ...(c['p_payload'] as Map), 'requestId': c['p_request_id'], 'action': c['p_action'] == 'create_order' ? 'create' : 'add',
+          'by': 'Test Personel', 'issuedAt': ago(0), 'state': 'waiting'}],
       };
+  /// Nohut POS is off: commands stay pending.
+  bool posOff = false;
 
   Map<String, dynamic> overview(String d) {
     final today = d == day();
@@ -148,6 +153,12 @@ class SyntheticCloud {
       case 'nohut_staff_claim_edit':
         edits['${b['p_id']}'] = {'date': b['p_day'], 'amountCents': b['p_amount'], 'what': b['p_what'], 'place': b['p_place'],
           if (b['p_state'] != null) 'state': b['p_state']};
+        return {'status': 'ok'};
+      case 'nohut_staff_claim_part':
+        parts.add(b);
+        final rest = (b['p_expected'] as int) - (b['p_amount'] as int);
+        edits['${b['p_id']}'] = {...?edits['${b['p_id']}'], 'amountCents': rest};
+        claims.add({..._claim('${b['p_part_id']}', 'masraf', b['p_amount'] as int, 'Domates ve limon', place: 'Pazar', state: 'paid', method: '${b['p_method']}'), 'partOf': b['p_id']});
         return {'status': 'ok'};
       case 'nohut_staff_received_cancel': cancelled.add('${b['p_request_id']}'); return {'status': 'ok'};
       case 'nohut_staff_claim_decide':
@@ -240,6 +251,7 @@ class SyntheticCloud {
         return {'status': 'accepted', 'request_id': b['p_request_id']};
       case 'nohut_command_status':
         if (!commands.any((c) => c['p_request_id'] == b['p_request_id'])) return {'state': 'not_found'};
+        if (posOff) return {'request_id': b['p_request_id'], 'state': 'pending'};
         return {'request_id': b['p_request_id'], 'state': 'confirmed', 'result': {'ok': true, 'orderNumber': 44, 'orderId': 44}};
       case 'nohut_app_push_key': return {'status': 'ok', 'key': 'synthetic'};
     }

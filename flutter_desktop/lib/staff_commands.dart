@@ -13,7 +13,11 @@ class StaffConflict implements Exception {
 
 /// Server owns prices, active-worker checks, table merging and kitchen jobs.
 /// Phones submit validated actions, never arbitrary state replacements.
-Json submitStaffOrder(PosStore store, Json payload) {
+///
+/// [writtenAt]: when a phone wrote it. An order taken while this computer was
+/// off (owner 2026-12-23) keeps that moment.
+Json submitStaffOrder(PosStore store, Json payload, {DateTime? writtenAt}) {
+  final at = writtenAt != null && DateTime.now().toUtc().difference(writtenAt.toUtc()) > const Duration(minutes: 2) ? writtenAt : null;
   final id = payload['requestId'];
   if (id is! String) throw const FormatException('İstek kimliği gerekli');
   return store.command(id, payload, (s) {
@@ -67,6 +71,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
         lines,
         cashier: '${staff['name']}',
         staffId: staff['id'] as int,
+        at: at,
       );
       order = mutableOrder(s, existing['id'] as int)!;
       final batch = (order['batches'] as List).last as Map;
@@ -104,6 +109,7 @@ Json submitStaffOrder(PosStore store, Json payload) {
         pickupChannel: '${payload['pickupChannel'] ?? 'Tezgahtan'}',
         serviceMode: '${payload['serviceMode'] ?? 'Paket'}',
         customer: pickup,
+        at: at,
       );
       linkSeatedReservation(s, order);
     }

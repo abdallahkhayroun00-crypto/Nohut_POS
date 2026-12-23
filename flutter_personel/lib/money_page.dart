@@ -38,6 +38,10 @@ List<Json> receivedNow(Object? payments, Object? received) {
   ]..sort((a, b) => '${b['paidOn']}'.compareTo('${a['paidOn']}'));
 }
 
+/// Already written: the same kind, day and amount.
+Json? sameReceived(List<Json> got, Json v) => got.where((p) => p['kind'] == v['kind'] && p['paidOn'] == v['paidOn'] &&
+    _i(p['amountCents']) == _i(v['amountCents'])).firstOrNull;
+
 /// "Aldım" of [week] that the cloud copy of Nohut POS does not hold yet, so
 /// its balance does not count it. A correction is already counted there.
 int waitingFor(Json? data, String week) => rows(data?['received']).fold(0, (n, p) =>
@@ -320,6 +324,29 @@ class _MoneyPageState extends State<MoneyPage> {
     });
   }
 
+  /// "Kısmi aldım" / "Kısmi ödendi" (owner 2026-12-23): a part of one
+  /// purchase; the rest stays open.
+  Future<void> _part(Json c, {required bool boss}) async {
+    final whole = _i(c['amountCents']);
+    final v = await _sheet(_PartSheet(boss: boss, cents: whole, title: '${c['what']}'));
+    if (v == null || !mounted) return;
+    final id = widget.link.requestIdFor('part:${c['id']}:${DateTime.now().microsecondsSinceEpoch}');
+    await _run(() async {
+      final r = await widget.link.read('nohut_staff_claim_part', {'p_id': c['id'], 'p_part_id': id, 'p_method': v['method'],
+        'p_amount': v['cents'], 'p_expected': whole});
+      return switch (r['status']) {
+        'ok' => '${money(_i(v['cents']))} kaydedildi ✓ Kalan ${money(whole - _i(v['cents']))}',
+        'already_decided' => 'Bu kayıt zaten sonuçlanmış.',
+        'changed' => 'Tutar az önce değişti. Yeni tutarı kontrol edip tekrar dokunun.',
+        _ => 'Kayıt bulunamadı.',
+      };
+    });
+  }
+
+  /// What was already received of an open purchase.
+  int _partsOf(Json c) => [for (final x in rows(data?['claims']).followedBy(rows(data?['team']))) if (x['partOf'] == c['id'] && x['state'] == 'paid') x]
+      .fold<Map<Object?, int>>({}, (m, x) => m..[x['id']] = _i(x['amountCents'])).values.fold(0, (a, b) => a + b);
+
   /// "Ödendi" by the Yönetici.
   Future<void> _pay(Json c) async {
     final method = await _askMethod('${c['name']} · nasıl ödediniz?', money(_i(c['amountCents'])));
@@ -347,6 +374,18 @@ class _MoneyPageState extends State<MoneyPage> {
         waiting: (w) => waitingFor(data, w)));
     if (v == null || !mounted) return;
     final delete = v.remove('delete') == true;
+    // Owner 2026-12-23: the same advance was written twice after an old
+    // refusal was still on the page.
+    if (old == null && sameReceived(receivedNow(data?['payments'], data?['received']), v) != null) {
+      final twice = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Bu kayıt zaten var'),
+        content: Text('${kindText(v['kind'])} · ${WorkFormat.day('${v['paidOn']}')} · ${money(_i(v['amountCents']))}\nAynı parayı bir kez daha mı aldınız?'),
+        actions: [
+          TextButton(key: const ValueKey('received-twice-yes'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Evet, bir daha aldım')),
+          FilledButton(key: const ValueKey('received-twice-no'), onPressed: () => Navigator.pop(ctx, false), child: const Text('Hayır, vazgeç')),
+        ]));
+      if (twice != true || !mounted) return;
+    }
     if (delete) {
       final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('Kayıt silinsin mi?'),
@@ -400,9 +439,12 @@ class _MoneyPageState extends State<MoneyPage> {
     final nc = context.nohut;
     final open = c['state'] == 'open', id = '${c['id']}', edit = _editable(c, boss) && !busy;
     final advance = c['kind'] == 'avans', place = '${c['place'] ?? ''}';
+    final parts = open ? _partsOf(c) : 0;
+    Widget fit(String text) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
+    const tight = ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)));
     final (label, tone) = switch (c['state']) {
       'open' => ('Bekliyor', NohutTone.warning),
-      'paid' => ('Ödendi · ${methodText(c['method'])}', NohutTone.success),
+      'paid' => ('${c['partOf'] == null ? 'Ödendi' : 'Kısmi ödendi'} · ${methodText(c['method'])}', NohutTone.success),
       'rejected' => ('Reddedildi', NohutTone.danger),
       _ => ('Geri alındı', NohutTone.neutral),
     };
@@ -417,9 +459,13 @@ class _MoneyPageState extends State<MoneyPage> {
             const SizedBox(height: 2),
             Text([if (boss) advance ? 'Avans istiyor' : '${c['what']}', if (place.isNotEmpty) place].join(' · '),
                 style: TextStyle(color: boss ? nc.ink : nc.muted, fontSize: 13.5)),
+            if (parts > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
+              'Toplam ${money(parts + _i(c['amountCents']))} · Alınan ${money(parts)}', key: ValueKey('claim-parts-$id'),
+              style: TextStyle(color: nc.heading, fontSize: 13, fontWeight: FontWeight.w700))),
           ])),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (parts > 0) Text('Kalan', style: TextStyle(color: nc.muted, fontSize: 12.5)),
             Text(money(_i(c['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             if (edit) Padding(padding: const EdgeInsets.only(top: 4), child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.edit_outlined, size: 15, color: nc.heading), const SizedBox(width: 4),
@@ -435,14 +481,24 @@ class _MoneyPageState extends State<MoneyPage> {
         ])
         else Row(children: [
           Expanded(child: OutlinedButton(
+            style: tight,
             key: ValueKey(boss ? 'claim-reject-$id' : 'claim-cancel-$id'),
             onPressed: busy ? null : () => _run(() => _decide(c, boss ? 'rejected' : 'cancelled', null)),
-            child: Text(boss ? 'Reddet' : 'Geri Al'))),
-          const SizedBox(width: 10),
+            child: fit(boss ? 'Reddet' : 'Geri Al'))),
+          const SizedBox(width: 8),
+          if (!advance && _i(c['amountCents']) > 1) ...[
+            Expanded(child: OutlinedButton(
+              style: tight,
+              key: ValueKey('claim-part-$id'),
+              onPressed: busy ? null : () => _part(c, boss: boss),
+              child: fit(boss ? 'Kısmi ödendi' : 'Kısmi aldım'))),
+            const SizedBox(width: 8),
+          ],
           Expanded(child: FilledButton(
+            style: tight,
             key: ValueKey(boss ? 'claim-pay-$id' : 'claim-got-$id'),
             onPressed: busy ? null : () => boss ? _pay(c) : _received(c),
-            child: Text(boss ? 'Ödendi' : 'Aldım'))),
+            child: fit(boss ? 'Ödendi' : 'Aldım'))),
         ]),
       ]))));
   }
@@ -523,7 +579,9 @@ class _MoneyPageState extends State<MoneyPage> {
     final claims = rows(d?['claims']), all = rows(d?['team']);
     final gone = [for (final c in claims) if (c['state'] == 'cancelled') c], mine = [for (final c in claims) if (c['state'] != 'cancelled') c];
     final got = receivedNow(d?['payments'], d?['received']), advances = [for (final p in got) if (p['kind'] == 'Avans') p];
-    final failed = [for (final p in rows(d?['received'])) if (!_waits(p) || p['void'] == true) p];
+    final failed = [for (final p in rows(d?['received'])) if ((!_waits(p) || p['void'] == true) &&
+        // Refused once, written again since: nothing left to tell.
+        !(p['void'] != true && sameReceived(got, p) != null)) p];
     final teamGot = receivedNow(d?['teamPayments'], d?['teamReceived']);
     final linked = d?['linked'] == true;
     Widget empty(String text) => Card(child: NohutEmpty(icon: Icons.swap_horiz_rounded, message: text));
@@ -675,6 +733,59 @@ class _DayPicker extends StatelessWidget {
           }),
       ]),
     ]);
+  }
+}
+
+/// A part of a purchase the restaurant owes: how much, and cash or IBAN.
+class _PartSheet extends StatefulWidget {
+  const _PartSheet({required this.boss, required this.cents, required this.title});
+  final bool boss;
+  final int cents;
+  final String title;
+  @override
+  State<_PartSheet> createState() => _PartSheetState();
+}
+
+class _PartSheetState extends State<_PartSheet> {
+  final amount = TextEditingController();
+  String? method, error;
+  @override
+  void dispose() { amount.dispose(); super.dispose(); }
+
+  void _save() {
+    final cents = parseTl(amount.text);
+    if (cents == null || cents <= 0) return setState(() => error = 'Tutarı girin (ör. 1.250,00).');
+    if (cents >= widget.cents) return setState(() => error = 'Kısmi tutar kalandan (${money(widget.cents)}) az olmalı.');
+    if (method == null) return setState(() => error = 'Nakit mi, IBAN mı seçin.');
+    Navigator.pop(context, <String, dynamic>{'cents': cents, 'method': method});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut, typed = parseTl(amount.text) ?? 0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(widget.boss ? 'Kısmi ödendi' : 'Kısmi aldım', style: Theme.of(context).textTheme.titleLarge),
+        Text('${widget.title} · ${money(widget.cents)}', style: TextStyle(color: nc.muted)),
+        const SizedBox(height: 12),
+        TextField(key: const ValueKey('part-amount'), controller: amount, autofocus: true,
+            onChanged: (_) => setState(() => error = null),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: widget.boss ? 'Ödenen tutar' : 'Aldığım tutar', suffixText: '₺')),
+        if (typed > 0 && typed < widget.cents) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Text('Bundan sonra kalan ${money(widget.cents - typed)}', key: const ValueKey('part-after'),
+                style: TextStyle(color: nc.heading, fontWeight: FontWeight.w700))),
+        const SizedBox(height: 10),
+        SegmentedButton<String>(key: const ValueKey('part-method'), emptySelectionAllowed: true, showSelectedIcon: false, segments: const [
+          ButtonSegment(value: 'Nakit', icon: Icon(Icons.payments_outlined), label: Text('Nakit')),
+          ButtonSegment(value: 'Havale/EFT', icon: Icon(Icons.account_balance_outlined), label: Text('IBAN / Havale')),
+        ], selected: {?method}, onSelectionChanged: (s) => setState(() { method = s.firstOrNull; error = null; })),
+        const SizedBox(height: 14),
+        if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Text(error!, style: TextStyle(color: nc.danger, fontWeight: FontWeight.w600))),
+        FilledButton(key: const ValueKey('part-save'), onPressed: _save, child: const Text('Kaydet')),
+      ])));
   }
 }
 

@@ -10,7 +10,8 @@ import 'tables_board.dart';
 /// "Şu Anki Siparişler" (owner 2026-12-23): what is open right now, Masa,
 /// Gel-Al and online in one list on the home page of Personel and Yönetici,
 /// with "Ürün Ekle" and "Ödeme Al" on the row itself.
-enum LiveAct { open, add, pay, close }
+/// "Nakit" takes the whole rest in cash without the payment page.
+enum LiveAct { open, add, pay, cash, close }
 
 bool isOnline(Json o) => !const {'Masa', 'Gel-Al'}.contains(o['source']);
 
@@ -34,7 +35,7 @@ List<Json> liveOrders({required List<Json> orders, required List<Json> platforms
 
 class LiveOrdersCard extends StatefulWidget {
   const LiveOrdersCard({super.key, required this.orders, required this.now, required this.onAct,
-    required this.onPlatform, required this.onAll, this.enabled = true, this.limit = 4});
+    required this.onPlatform, required this.onAll, this.enabled = true, this.limit = 4, this.refused = const []});
   final List<Json> orders;
   final DateTime now;
   final void Function(Json order, LiveAct act) onAct;
@@ -43,6 +44,8 @@ class LiveOrdersCard extends StatefulWidget {
   /// False while offline: the buttons wait, reading still works.
   final bool enabled;
   final int limit;
+  /// Orders sent while Nohut POS was off that it did not take.
+  final List<Json> refused;
 
   @override
   State<LiveOrdersCard> createState() => _LiveOrdersCardState();
@@ -77,6 +80,20 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
           ])),
           TextButton(key: const ValueKey('live-all'), onPressed: widget.onAll, child: const Text('Tümü')),
         ])),
+        for (final w in widget.refused) Container(
+          key: ValueKey('live-refused-${w['requestId']}'),
+          margin: const EdgeInsets.fromLTRB(16, 2, 16, 8), padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: nc.danger.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.error_outline, size: 19, color: nc.danger),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${w['source'] == 'Masa' ? 'Masa ${w['table']}' : 'Gel-Al'} siparişi kasada kaydedilmedi',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: nc.danger)),
+              Text(['${w['by'] ?? ''}', '${w['message'] ?? 'Siparişi yeniden girin.'}'].where((t) => t.isNotEmpty).join(' · '),
+                style: TextStyle(fontSize: 12.5, color: nc.ink)),
+            ])),
+          ])),
         if (all.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: Text('Şu an açık sipariş yok.', style: TextStyle(color: nc.muted))) else ...[
           if (counts.values.where((n) => n > 0).length > 1) Padding(
@@ -101,7 +118,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
   Widget _row(BuildContext context, Json o) {
     final nc = context.nohut, online = isOnline(o), masa = o['source'] == 'Masa';
     final mins = boardMinutes(o, widget.now), lane = online ? onlineLane(o) : 0;
-    final late = online ? (lane == 0 && mins >= 5 || lane == 1 && mins >= 30) : masa ? mins >= 90 : mins >= 30;
+    final late = online ? (lane == 0 && mins >= 5 || lane == 1 && mins >= lateAfterMinutes) : boardLate(o, widget.now);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final base = online ? platformColor('${o['source']}') : nc.heading;
     final tone = online && dark ? Color.lerp(base, Colors.white, .45)! : base;
@@ -109,7 +126,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     final who = '${o['customerName'] ?? o['guestName'] ?? ''}'.trim();
     final number = '${o['dailyNumber'] ?? o['orderNumber'] ?? o['id'] ?? ''}';
     final title = masa ? 'Masa ${o['table'] ?? '—'}' : online ? '${o['source']} #$number'
-        : 'Gel-Al #$number${who.isEmpty ? '' : ' · $who'}';
+        : 'Gel-Al${o['waitingOrder'] == true ? '' : ' #$number'}${who.isEmpty ? '' : ' · $who'}';
     final items = boardItems(online ? {'batches': [{'lines': o['lines']}]} : o);
     final local = !online && o['id'] is int, settled = local && total > 0 && due == 0;
     final waiting = rows(o['waitingPayments']).isNotEmpty;
@@ -117,7 +134,10 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     return InkWell(
       key: ValueKey('live-order-${online ? number : o['id']}'),
       onTap: () => online ? widget.onPlatform(o) : widget.onAct(o, LiveAct.open),
-      child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 12, 10), child: Column(
+      child: Container(
+        decoration: late ? BoxDecoration(color: nc.danger.withValues(alpha: .06),
+          border: BorderDirectional(start: BorderSide(color: nc.danger, width: 4))) : null,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 12, 10), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(width: 38, height: 38, decoration: BoxDecoration(color: tone.withValues(alpha: .12), borderRadius: BorderRadius.circular(11)),
@@ -127,7 +147,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),
-            Text('${boardDuration(mins)} · $state', maxLines: 1, overflow: TextOverflow.ellipsis,
+            Text('${boardDuration(mins)} · ${late ? 'Gecikti' : state}${o['waitingItems'] is int ? ' · +${o['waitingItems']} kasayı bekliyor' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: late ? nc.danger : nc.muted, fontWeight: late ? FontWeight.w700 : null)),
             if (items.isNotEmpty) Text(items, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: nc.muted)),
@@ -136,22 +156,35 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
           Text(money(due > 0 ? due : total), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),
           Icon(Icons.chevron_right, size: 20, color: nc.muted),
         ]),
-        if (local && (masa || due > 0)) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
-          if (masa) Expanded(child: OutlinedButton.icon(key: ValueKey('live-add-${o['id']}'),
-            style: OutlinedButton.styleFrom(minimumSize: _small, padding: _tight),
-            onPressed: widget.enabled ? () => widget.onAct(o, LiveAct.add) : null,
-            icon: const Icon(Icons.add, size: 18), label: const Text('Ürün Ekle¦kısa', maxLines: 1, overflow: TextOverflow.ellipsis))),
-          if (masa) const SizedBox(width: 8),
-          Expanded(child: settled
-            ? FilledButton.icon(key: ValueKey('live-close-${o['id']}'),
-                style: FilledButton.styleFrom(minimumSize: _small, padding: _tight, backgroundColor: NohutStyle.gold, foregroundColor: Colors.white),
-                onPressed: widget.enabled && !waiting ? () => widget.onAct(o, LiveAct.close) : null,
-                icon: const Icon(Icons.task_alt, size: 18), label: const Text('Masayı Kapat', maxLines: 1, overflow: TextOverflow.ellipsis))
-            : FilledButton.icon(key: ValueKey('live-pay-${o['id']}'),
-                style: FilledButton.styleFrom(minimumSize: _small, padding: _tight),
-                onPressed: widget.enabled && due > 0 ? () => widget.onAct(o, LiveAct.pay) : null,
-                icon: const Icon(Icons.payments_outlined, size: 18), label: const Text('Ödeme Al', maxLines: 1, overflow: TextOverflow.ellipsis))),
-        ])),
+        if (local) Padding(padding: const EdgeInsets.only(top: 8), child: LayoutBuilder(builder: (context, box) {
+          // Three buttons on a narrow phone: words only.
+          final icons = due == 0 || box.maxWidth >= 400;
+          Widget button(String key, IconData icon, String label, LiveAct act, {ButtonStyle? style, bool on = true}) {
+            final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis), press = widget.enabled && on ? () => widget.onAct(o, act) : null;
+            final id = ValueKey('live-$key-${o['id']}');
+            final plain = OutlinedButton.styleFrom(minimumSize: _small, padding: icons ? _tight : const EdgeInsets.symmetric(horizontal: 4));
+            return Expanded(child: style == null
+              ? icons ? OutlinedButton.icon(key: id, style: plain, onPressed: press, icon: Icon(icon, size: 18), label: text)
+                  : OutlinedButton(key: id, style: plain, onPressed: press, child: text)
+              : icons ? FilledButton.icon(key: id, style: style, onPressed: press, icon: Icon(icon, size: 18), label: text)
+                  : FilledButton(key: id, style: style, onPressed: press, child: text));
+          }
+          final green = FilledButton.styleFrom(minimumSize: _small, padding: icons ? _tight : const EdgeInsets.symmetric(horizontal: 4));
+          return Row(children: [
+            button('add', Icons.add, 'Ürün Ekle¦kısa', LiveAct.add),
+            if (due > 0) ...[
+              const SizedBox(width: 8),
+              button('cash', Icons.payments_outlined, 'Nakit', LiveAct.cash),
+              const SizedBox(width: 8),
+              button('pay', Icons.point_of_sale_outlined, 'Ödeme Al', LiveAct.pay, style: green),
+            ] else if (masa) ...[
+              const SizedBox(width: 8),
+              settled ? button('close', Icons.task_alt, 'Masayı Kapat', LiveAct.close, on: !waiting,
+                  style: FilledButton.styleFrom(minimumSize: _small, padding: _tight, backgroundColor: NohutStyle.gold, foregroundColor: Colors.white))
+                : button('pay', Icons.point_of_sale_outlined, 'Ödeme Al', LiveAct.pay, on: false, style: green),
+            ],
+          ]);
+        })),
       ])),
     );
   }

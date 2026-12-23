@@ -166,6 +166,8 @@ Json? activeTable(Json db, int table) {
   return null;
 }
 
+String _clock(DateTime? at) => at == null ? nowTime() : istanbulStamp(at.toUtc().toIso8601String()).substring(11);
+
 String nowTime() {
   // Restaurant timestamps always use Türkiye local time (UTC+03:00),
   // independent of the Windows user's regional timezone.
@@ -368,6 +370,8 @@ Json newLocalOrder({
   // Gel-Al name / phone / promised time (and saved-customer id). Applied
   // BEFORE the first Sipariş Fişi snapshot so the first ticket shows them.
   Map? customer,
+  // A phone order written while this computer was off keeps its moment.
+  DateTime? at,
 }) {
   if (!['Masa', 'Gel-Al'].contains(source)) {
     throw const FormatException('Use platform integration for delivery');
@@ -389,12 +393,12 @@ Json newLocalOrder({
   }
   final id = state['nextId'] as int;
   state['nextId'] = id + 1;
-  final created = DateTime.now().toUtc().toIso8601String();
+  final created = (at ?? DateTime.now()).toUtc().toIso8601String(), clock = _clock(at);
   final order = <String, dynamic>{
     'id': id,
     'source': source,
     'table': source == 'Masa' ? table : null,
-    'created': nowTime(),
+    'created': clock,
     'createdAt': created,
     'closed': false,
     'serviceStatus': 'Hazırlanıyor',
@@ -416,13 +420,13 @@ Json newLocalOrder({
         'id': 1,
         'staff': cashier,
         'staffId': ?staffId,
-        'time': nowTime(),
+        'time': clock,
         'createdAt': created,
         'lines': productLines,
       },
     ],
     'payments': <dynamic>[],
-    'events': ['${nowTime()} · $cashier — Sipariş oluşturuldu'],
+    'events': ['$clock · $cashier — Sipariş oluşturuldu'],
   };
   (state['orders'] as List).add(order);
   assignDailyNumbers(state);
@@ -436,6 +440,7 @@ void addOrderBatch(
   List<Json> productLines, {
   String cashier = 'Kasa (PC)',
   int? staffId,
+  DateTime? at,
 }) {
   if (productLines.isEmpty) throw const FormatException('Ürün seçin');
   validateProductLines(productLines);
@@ -451,6 +456,7 @@ void addOrderBatch(
   if (['Yemeksepeti', 'Trendyol Go'].contains(order['source'])) {
     throw const FormatException('Platform siparişine yerel ürün eklenemez');
   }
+  final stamp = (at ?? DateTime.now()).toUtc().toIso8601String(), clock = _clock(at);
   final batches = order['batches'] as List;
   final nextBatchId =
       batches.fold<int>(0, (n, item) {
@@ -462,13 +468,13 @@ void addOrderBatch(
     'id': nextBatchId,
     'staff': cashier,
     if (staffId != null) 'staffId': staffId,
-    'time': nowTime(),
-    'createdAt': DateTime.now().toUtc().toIso8601String(),
+    'time': clock,
+    'createdAt': stamp,
     'lines': productLines,
   });
-  (order['events'] as List).add('${nowTime()} · $cashier · Ek sipariş');
+  (order['events'] as List).add('$clock · $cashier · Ek sipariş');
   order['serviceStatus'] = 'Hazırlanıyor';
-  order['serviceStartedAt'] = DateTime.now().toUtc().toIso8601String();
+  order['serviceStartedAt'] = stamp;
   order.remove('readyAt');
   order.remove('deliveredAt');
   queueLocalKitchen(state, order, batches.last as Map);

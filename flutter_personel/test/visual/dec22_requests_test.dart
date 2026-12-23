@@ -187,6 +187,45 @@ void main() {
     expect(cloud.commands.single['p_action'], 'pay_received');
   });
 
+  testWidgets('The same advance twice asks first (owner 2026-12-23)', (t) async {
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
+    await t.tap(find.byKey(const ValueKey('money-got-advance')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('received-amount')), '1000');
+    await t.tap(find.text('Nakit').last);
+    await t.tap(find.text('Dün').last);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('received-save')));
+    await settle(t);
+    expect(find.text('Bu kayıt zaten var'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('received-twice-no')));
+    await settle(t);
+    expect(cloud.commands, isEmpty);
+  });
+
+  testWidgets('A part of one purchase is received; the rest stays open (owner 2026-12-23)', (t) async {
+    const id = '22222222-2222-4222-8222-222222222201';
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
+    expect(find.byKey(const ValueKey('claim-part-22222222-2222-4222-8222-222222222202')), findsNothing, reason: 'an advance goes to Maaş whole');
+    await t.tap(find.byKey(const ValueKey('claim-part-$id')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('part-amount')), '345');
+    await t.tap(find.byKey(const ValueKey('part-save')));
+    await settle(t);
+    expect(find.textContaining('az olmalı'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('part-amount')), '100');
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('part-method')), matching: find.text('Nakit')));
+    await settle(t);
+    expect(find.text('Bundan sonra kalan 245,00 ₺'), findsOneWidget);
+    await capture(t, 'dec23-part');
+    await t.tap(find.byKey(const ValueKey('part-save')));
+    await settle(t);
+    expect(cloud.parts.single, allOf(containsPair('p_amount', 10000), containsPair('p_expected', 34500), containsPair('p_method', 'Nakit')));
+    expect(find.text('Toplam 345,00 ₺ · Alınan 100,00 ₺'), findsOneWidget);
+    await capture(t, 'dec23-part-done');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Salary: what is left per week, and only a part of it received', (t) async {
     final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
     expect(find.byKey(const ValueKey('money-balance-total')), findsOneWidget);

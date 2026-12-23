@@ -39,9 +39,21 @@ String boardItems(Json o, {int limit = 3}) {
 int boardItemCount(Json o) => orderLines(o).fold<int>(0, (n, l) => n + ((l['qty'] as num?)?.toInt() ?? 0));
 
 /// (label, ink, fill) like the POS status pill.
+/// Owner 2026-12-23: an order nobody has delivered or paid is late after 20
+/// minutes, on every screen. New products start the clock again.
+const lateAfterMinutes = 20;
+
+bool boardLate(Json o, DateTime now) {
+  if (o['deliveredAt'] != null || o['closed'] == true || o['cancelled'] == true) return false;
+  if (boardDue(o) == 0 && orderTotal(o) > 0) return false;
+  final from = DateTime.tryParse('${o['serviceStartedAt'] ?? o['createdAt'] ?? ''}');
+  return from != null && now.difference(from).inMinutes >= lateAfterMinutes;
+}
+
 (String, Color, Color) boardStatus(Json o) {
   if (o['cancelled'] == true) return ('İptal', const Color(0xff8d3930), const Color(0xfff6e6e3));
   if (o['closed'] == true) return ('Kapalı', const Color(0xff60705f), const Color(0xffeeeeea));
+  if (o['waitingOrder'] == true) return ('Kasayı bekliyor', const Color(0xff765720), const Color(0xfff7ecd4));
   if (rows(o['waitingPayments']).isNotEmpty) return ('Ödeme bekliyor', const Color(0xff765720), const Color(0xfff7ecd4));
   if (boardDue(o) == 0 && orderTotal(o) > 0) return ('Ödendi', const Color(0xff2C6E86), const Color(0xffE3F1F5));
   if (boardPaid(o) > 0) return ('Kısmi ödendi', const Color(0xff765720), const Color(0xfff7ecd4));
@@ -139,10 +151,10 @@ class OpenOrderRow extends StatelessWidget {
     final nc = context.nohut;
     final o = order;
     final mins = boardMinutes(o, now);
-    final late = o['source'] == 'Masa' ? mins >= 90 : mins >= 30;
+    final late = boardLate(o, now);
     final title = o['source'] == 'Masa'
         ? 'Masa ${o['table'] ?? '—'}'
-        : 'Gel-Al #${o['dailyNumber'] ?? o['id'] ?? ''}${'${o['customerName'] ?? o['guestName'] ?? ''}'.trim().isEmpty ? '' : ' · ${o['customerName'] ?? o['guestName']}'}';
+        : 'Gel-Al${o['waitingOrder'] == true ? '' : ' #${o['dailyNumber'] ?? o['id'] ?? ''}'}${'${o['customerName'] ?? o['guestName'] ?? ''}'.trim().isEmpty ? '' : ' · ${o['customerName'] ?? o['guestName']}'}';
     final items = boardItems(o);
     final staff = '${o['owner'] ?? o['staffName'] ?? ''}'.trim();
     final status = boardStatus(o);

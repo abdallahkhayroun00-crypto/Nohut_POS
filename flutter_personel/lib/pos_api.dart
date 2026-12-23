@@ -697,15 +697,27 @@ class PersonelController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  bool _waits(Object? request) => rows(state['waitingOrders']).any((w) => w['requestId'] == request && w['state'] == 'waiting');
+
+  /// The order number, or '' when the order waits for Nohut POS ([waited]).
   Future<String> sendOrder(Json order) async {
     if (_disposed || !online || busy) throw const FormatException('Laptop bağlantısı gerekli.');
+    waited = false;
     busy = true;
     ++_refreshGeneration;
     notifyListeners();
     try {
       var result = await api.submitOrder(order);
       if (api.cloudMode && result['pending'] == true) {
-        result = await api.cloud!.confirmOrder('${result['requestId']}');
+        try {
+          result = await api.cloud!.confirmOrder('${result['requestId']}');
+        } on CloudCommandException catch (_) {
+          // Nohut POS is off: the server keeps the order until it opens.
+          await refreshAfterWrite();
+          if (!_waits(result['requestId'])) rethrow;
+          waited = true;
+          return '';
+        }
       }
       await refreshAfterWrite();
       return '${result['orderNumber'] ?? result['orderId'] ?? '—'}';
@@ -740,8 +752,7 @@ class PersonelController extends ChangeNotifier {
         } on CloudCommandException catch (_) {}
       }
       await refreshAfterWrite();
-      if (result['pending'] == true && rows(state['waitingOrders']).any((w) =>
-          w['requestId'] == result['requestId'] && w['state'] == 'waiting')) {
+      if (result['pending'] == true && _waits(result['requestId'])) {
         waited = true;
         return null;
       }

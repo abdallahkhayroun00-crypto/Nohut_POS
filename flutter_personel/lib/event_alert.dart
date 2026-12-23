@@ -79,6 +79,8 @@ class AlertBody {
   'order.platform' => (Icons.delivery_dining_outlined, 'ONLINE SİPARİŞ'),
   'order.table' => (Icons.table_restaurant_outlined, 'MASA SİPARİŞİ'),
   'order.pickup' => (Icons.takeout_dining_outlined, 'GEL-AL SİPARİŞİ'),
+  'order.late' => (Icons.timer_outlined, 'GECİKEN SİPARİŞ'),
+  'report.daily' => (Icons.summarize_outlined, 'GÜN SONU'),
   'review' => (Icons.rate_review_outlined, 'YENİ YORUM'),
   'print.error' => (Icons.print_disabled_outlined, 'YAZICI'),
   'payment.error' => (Icons.error_outline, 'ÖDEME'),

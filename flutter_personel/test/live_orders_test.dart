@@ -9,6 +9,7 @@ import 'package:nohut_personel/manager_main.dart' show NohutOwnerApp;
 import 'package:nohut_personel/open_accounts.dart';
 import 'package:nohut_personel/pos_api.dart' show Json;
 import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/tables_board.dart' show boardLate;
 import 'package:nohut_personel/tr.dart' show AppLang, appLang;
 
 import 'visual/render_harness.dart';
@@ -63,8 +64,12 @@ void main() {
     expect(seen, ['900']);
     expect(find.text('2× Falafel Dürüm, 1× Ayran'), findsWidgets);
     expect(find.text('1× Vegan Dürüm'), findsNWidgets(2));
-    // Gel-Al takes money only; a paid table is closed, not paid again.
-    expect(find.byKey(const ValueKey('live-add-3')), findsNothing);
+    // Products can be added to a Gel-Al too; a paid table is closed, not paid again.
+    acts.clear();
+    await tap('live-add-3');
+    await tap('live-cash-3');
+    expect(acts, [(3, LiveAct.add), (3, LiveAct.cash)]);
+    expect(find.byKey(const ValueKey('live-cash-2')), findsNothing);
     expect(find.byKey(const ValueKey('live-pay-2')), findsNothing);
     await tap('live-only-Online');
     expect(find.byKey(const ValueKey('live-order-1')), findsNothing);
@@ -78,6 +83,27 @@ void main() {
     expect(t.widget<ButtonStyleButton>(find.byKey(const ValueKey('live-pay-1'))).onPressed, isNull);
     await renderScreen(t, 'live-orders-empty', app([]), size: const Size(390, 300));
     expect(find.text('Şu an açık sipariş yok.'), findsOneWidget);
+  });
+
+  test('late after 20 minutes, unless delivered or paid; new products start again', () {
+    final o = local(1, 'Masa', 100, 25);
+    expect(boardLate(o, now), true);
+    expect(boardLate(local(1, 'Masa', 100, 19), now), false);
+    expect(boardLate({...o, 'deliveredAt': now.toIso8601String()}, now), false);
+    expect(boardLate({...o, 'paidCents': o['totalCents'], 'dueCents': 0}, now), false);
+    expect(boardLate({...o, 'serviceStartedAt': now.subtract(const Duration(minutes: 3)).toIso8601String()}, now), false);
+  });
+
+  testWidgets('an order that waits for the POS, and one it refused', (t) async {
+    final waiting = {'id': 'w_x', 'waitingOrder': true, 'source': 'Masa', 'table': 4, 'createdAt': now.toIso8601String(), 'totalCents': 14000, 'paidCents': 0,
+      'dueCents': 14000, 'batches': [{'lines': [{'name': 'Falafel Dürüm', 'qty': 1, 'price': 140}]}]};
+    await renderScreen(t, 'live-orders-waiting', MaterialApp(home: Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [
+      LiveOrdersCard(orders: [waiting, masa], now: now, onAct: (_, _) {}, onPlatform: (_) {}, onAll: () {},
+        refused: const [{'requestId': 'r', 'source': 'Masa', 'table': 2, 'by': 'Deniz', 'message': 'Masa hesabı değişti. Sipariş hedefini kontrol edin.'}])]))),
+      size: const Size(390, 640));
+    expect(find.textContaining('Kasayı bekliyor'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-add-w_x')), findsNothing);
+    expect(find.text('Masa 2 siparişi kasada kaydedilmedi'), findsOneWidget);
   });
 
   for (final (name, lang, size, mode) in [
@@ -124,6 +150,14 @@ void main() {
       await settle();
       final sent = cloud.commands.single;
       expect('$sent', allOf(contains('41'), contains('32000')));
+      // "Nakit": one question, the whole rest.
+      final cash = await open();
+      await t.tap(find.byKey(const ValueKey('live-cash-41')));
+      await settle();
+      await t.tap(find.byKey(const ValueKey('cash-confirm')));
+      await settle();
+      await settle();
+      expect(cash.commands.single['p_payload'], allOf(containsPair('amountCents', 32000), containsPair('method', 'Nakit'), containsPair('orderId', 41)));
       await open();
       await t.tap(find.byKey(const ValueKey('live-add-43')));
       await settle();

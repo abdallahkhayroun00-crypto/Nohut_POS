@@ -1,5 +1,6 @@
 import 'app_lang.dart';
 import 'tr.dart';
+import 'waiting_orders.dart' show refusedOrders;
 import 'account_page.dart';
 import 'app_prefs.dart';
 import 'cloud_team_week.dart';
@@ -942,6 +943,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         if(isToday)...[ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
           orders:liveOrders(orders:widget.controller.orders,platforms:rows(widget.controller.state['trendyolGoOrders']),
             accounts:widget.controller.accounts,now:DateTime.now()),
+          refused:refusedOrders(rows(widget.controller.state['waitingOrders'])),
           now:DateTime.now(),enabled:widget.controller.online,
           onAct:(o,act){if(widget.controller.online)openPos((o,act));},
           onPlatform:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode),

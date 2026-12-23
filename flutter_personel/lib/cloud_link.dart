@@ -359,9 +359,6 @@ class CloudLink {
       s[k] = s[k] is List ? s[k] : <dynamic>[];
     }
     List<Json> maps(Object? v) => [if (v is List) for (final x in v) if (x is Map) Map<String, dynamic>.from(x)];
-    // Before _orderSeen: the next payment of the same bill counts on the ones
-    // that wait, and Nohut POS runs them in this order.
-    s['orders'] = overlayWaiting(maps(s['orders']), maps(s['waitingOrders']));
     s['trendyolGoOrders'] = results[1];
     s['openAccounts'] = results[3];
     s['openAccountsReported'] = _posReported.contains('open_accounts');
@@ -376,6 +373,9 @@ class CloudLink {
       final text = _descriptions['${p['id']}'];
       if (p['description'] == null && text is String) p['description'] = text;
     }
+    // Before _orderSeen: the next payment of the same bill counts on the ones
+    // that wait, and Nohut POS runs them in this order.
+    s['orders'] = overlayWaiting(maps(s['orders']), maps(s['waitingOrders']), products: maps(s['localMenu']));
     _orderSeen
       ..clear()
       ..addAll({
