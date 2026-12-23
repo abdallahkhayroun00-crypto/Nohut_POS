@@ -1,3 +1,7 @@
+23 Aralık 2026, 22:15 · Yemeksepeti ve Migros: bugünün raporu
+Bugünün CSV raporu artık gün bitmeden aktarılır. Tamamlanan siparişler eklenir, devam edenler sayılmaz.
+Gün içinde veya ertesi gün yeniden aktarın: yeni siparişler eklenir, hiçbiri çift sayılmaz.
+
 23 Aralık 2026, 22:00 · Trendyol Go iadeleri
 Online Siparişler'de yeni "İadeler" bölümü: ürünler, neden, müşteri notu, fotoğraf ve cevap için kalan süre.
 Yeni iade talebinde pencere açılır ve Windows bildirimi gelir. Cevap verilmezse yeniden hatırlatır.

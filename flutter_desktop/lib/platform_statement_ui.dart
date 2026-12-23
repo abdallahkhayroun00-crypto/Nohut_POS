@@ -7,6 +7,7 @@ import 'brand.dart';
 import 'platform_net.dart';
 import 'platform_statement.dart';
 import 'pos_logic.dart';
+import 'nohut_ui.dart';
 import 'notice.dart';
 
 const _red = NohutBrand.danger;
@@ -122,6 +123,10 @@ class ImportedStatementArchive extends StatelessWidget {
               : 'Son aktarılan sipariş: ${last.day} ${last.row['time']} · '
                 'Canlı sipariş değildir; yazdırma veya platform işlemi yapılmaz.',
             style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+          if (unfinishedImportDays(state, source, businessDay) case final late when late.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 8), child: NohutNote(
+              '${late.take(3).join(', ')} raporu gün bitmeden alınmıştı. Eksik sipariş kalmaması için o günü yeniden aktarın.',
+              title: 'Raporu tamamlayın', textKey: ValueKey('archive-unfinished-$source'))),
           const Divider(),
           if (rows.isEmpty)
             const Padding(padding: EdgeInsets.all(12),
@@ -311,6 +316,13 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
                 ? '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı). Finans\'ta Yemeksepeti kesinti oranı olmadığı için ${p.ownCourierWithoutRate} siparişte rapordaki net kullanıldı; kurye maliyeti düşülmedi.'
                 : '${p.ownCourierOrders} sipariş kendi kuryemizle (Restoran Teslimatlı): rapordaki net yalnız Yemeksepeti kesintisini içerdiği için Finans oranı (%${p.ownCourierRates.map((r) => r.toStringAsFixed(r == r.roundToDouble() ? 0 : 1)).join(', %')}) uygulandı.',
               style: const TextStyle(fontSize: 12, color: NohutBrand.muted)),
+            if (p.today != null) Padding(padding: const EdgeInsets.only(top: 8), child: NohutNote(
+              [
+                if (p.todayOpen > 0) '${p.todayOpen} sipariş henüz tamamlanmadı, şimdilik eklenmeyecek.',
+                if (p.todayTaken > 0) '${p.todayTaken} sipariş panelde "Alındı" (kendi kuryemiz): satış sayılacak.',
+                'Gün bitince aynı raporu yeniden aktarın; siparişler çift sayılmaz.',
+              ].join(' '),
+              title: 'Bugün şu ana kadar', textKey: const ValueKey('statement-today'), tone: NoticeTone.info)),
             if (unchanged > 0) Text(nothingNew
                 ? 'Bu rapor zaten aynen aktarılmış. Değişecek bir şey yok.'
                 : '$unchanged gün zaten aynen aktarılmış; atlanacak.',
@@ -318,7 +330,7 @@ class _ImportDialogState extends State<PlatformStatementImportDialog> {
             if (!nothingNew) CheckboxListTile(
               key: const ValueKey('statement-complete'),
               contentPadding: EdgeInsets.zero, value: complete,
-              title: Text('Dosya bu günlerin tüm ${widget.source} siparişlerini içeriyor. Bu günlerin ${widget.source} cirosu bu rapora göre hesaplanacak.'),
+              title: Text('Dosya bu günlerin ${p.today != null ? 'şu ana kadarki ' : ''}tüm ${widget.source} siparişlerini içeriyor. Bu günlerin ${widget.source} cirosu bu rapora göre hesaplanacak.'),
               onChanged: (v) => setState(() => complete = v ?? false)),
             if (conflicts > 0) CheckboxListTile(
               key: const ValueKey('statement-replace'),
