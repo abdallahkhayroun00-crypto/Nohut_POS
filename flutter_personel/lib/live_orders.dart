@@ -25,7 +25,8 @@ List<Json> liveOrders({required List<Json> orders, required List<Json> platforms
   bool current(Json o) {
     if (!credit.contains(o['id'])) return true;
     final at = DateTime.tryParse('${o['createdAt'] ?? ''}');
-    return at != null && day(at) == today;
+    // Taken before midnight is still current after it.
+    return at != null && (day(at) == today || now.difference(at).inHours < 6);
   }
   return [
     ...openOf(orders, 'Masa'),

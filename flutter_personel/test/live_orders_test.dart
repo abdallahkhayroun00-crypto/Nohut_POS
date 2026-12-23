@@ -87,6 +87,16 @@ void main() {
     expect(find.text('Şu an açık sipariş yok.'), findsOneWidget);
   });
 
+  test('a Gel-Al taken just before midnight stays a current order after it', () {
+    final late = DateTime.utc(2026, 12, 23, 21, 5); // 00:05 in Istanbul
+    Json pickup(int id, int minutes) => {'id': id, 'orderNumber': id, 'source': 'Gel-Al', 'totalCents': 100, 'dueCents': 100, 'closed': false,
+      'createdAt': late.subtract(Duration(minutes: minutes)).toIso8601String()};
+    final orders = [pickup(8, 20), pickup(9, 60 * 20)];
+    final got = liveOrders(now: late, orders: orders, platforms: const [],
+      accounts: [OpenAccount(name: 'Örnek', orders: orders, posDueCents: 200, anyOrderId: 8)]);
+    expect([for (final o in got) o['id']], [8]);
+  });
+
   test('late after 20 minutes, unless delivered or paid; new products start again', () {
     final o = local(1, 'Masa', 100, 25);
     expect(boardLate(o, now), true);
