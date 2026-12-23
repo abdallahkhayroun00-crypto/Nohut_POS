@@ -41,7 +41,9 @@ Json overlayWork(Json week, List<Json> writes, {List<Json> previous = const []})
         'state': state, 'message': w['message'], 'issuedAt': w['issuedAt']});
       continue;
     }
-    final mark = {'updatedAt': w['issuedAt'], if (state != 'confirmed') 'waiting': true};
+    final mark = {'updatedAt': w['issuedAt'], if (state != 'confirmed') 'waiting': true,
+      // Counted here, whatever the last weekly summary says.
+      'live': true};
     // Already in the cloud copy: nothing to add.
     bool newer(Json row) => _time(row['updatedAt'])?.isBefore(issued) ?? true;
 
@@ -104,6 +106,38 @@ Json overlayWork(Json week, List<Json> writes, {List<Json> previous = const []})
   failed.removeWhere((f) => _settled(f, work, here));
   if (plansChanged) status['plannedMinutes'] = plans.fold<int>(0, (n, p) => n + _planMinutes(p));
   return {...week, 'work': work, 'plans': plans, 'status': status, 'failed': failed};
+}
+
+/// The salary of [week] as of now (owner 2026-12-23): what the person wrote
+/// counts at once, also while Nohut POS is off, and every payment is listed.
+/// [money] is `nohut_staff_money_view`; [minutes] = hours the summary of the
+/// POS does not have yet. Returns the pay and the payments of the week.
+(Json?, List<Json>) overlayPay(Json? pay, Json? money, String week, {int minutes = 0}) {
+  List<Json> of(String key) => [for (final x in (money?[key] is List ? money![key] as List : const []))
+    if (x is Map && x['weekStart'] == week) Map<String, dynamic>.from(x)];
+  int cents(Json p) => p['amountCents'] is int ? p['amountCents'] as int : 0;
+  final waiting = [for (final p in of('received')) if (const {'pending', 'processing', 'confirmed'}.contains(p['state'])) p];
+  final replaced = {for (final p in waiting) if (p['replaces'] != null) '${p['replaces']}'};
+  final saved = of('payments');
+  final list = [
+    for (final p in waiting) if (p['void'] != true) {...p, 'waiting': true},
+    for (final p in saved) if (!replaced.contains('${p['requestId']}')) p,
+  ]..sort((a, b) => '${b['paidOn']}'.compareTo('${a['paidOn']}'));
+  if (pay == null) return (null, list);
+  final rate = pay['rateCents'], known = pay['earnedCents'];
+  final earned = known is int && minutes != 0 && pay['payType'] == 'Saatlik' && rate is int && pay['rateComplete'] != false
+      ? known + (minutes * rate / 60).round() : known;
+  final change = list.fold<int>(0, (n, p) => n + cents(p)) - saved.fold<int>(0, (n, p) => n + cents(p));
+  if (change == 0 && earned == known) return (pay, list);
+  final paid = (pay['paidCents'] is int ? pay['paidCents'] as int : 0) + change;
+  return ({...pay, 'earnedCents': earned, 'paidCents': paid,
+    if (change != 0 && list.isNotEmpty) 'lastPaidOn': list.first['paidOn'],
+    if (earned is int) ...{
+      'remainingCents': earned > paid ? earned - paid : 0,
+      'overpaidCents': paid > earned ? paid - earned : 0,
+      'financialStatus': paid <= 0 ? 'Ödenmedi' : paid >= earned ? 'Ödendi' : 'Kısmen Ödendi',
+      if (paid >= earned) 'overdue': false,
+    }}, list);
 }
 
 /// A refused Mesai whose hours are recorded after all is no longer news

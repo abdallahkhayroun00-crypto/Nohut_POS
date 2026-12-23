@@ -111,6 +111,12 @@ class IncrementalSyncStatusCard extends StatelessWidget {
               if (pendingKinds.isNotEmpty) SelectableText('İlk bekleyen işlemdeki türler: $pendingKinds'),
               const SizedBox(height: 8),
               const Text('Kayıtlar silinmedi. İlk senkronizasyonu yeniden başlatmayın.'),
+              if (runtime.canRepair)
+                OutlinedButton.icon(
+                  key: const ValueKey('sync-repair'),
+                  onPressed: runtime.busy ? null : () { runtime.repairNow(); },
+                  icon: const Icon(Icons.build_outlined),
+                  label: const Text('Şimdi Onar')),
               if (runtime.canReconcile)
                 OutlinedButton.icon(
                   onPressed: () { runtime.reconcileAndRetry(); },

@@ -10,7 +10,7 @@ library;
 
 import 'cloud_link.dart';
 import 'trendyol_live.dart' show cloudPlatformReviews;
-import 'work_overlay.dart' show clashIn, overlapIn, overlayWork;
+import 'work_overlay.dart' show clashIn, overlapIn, overlayPay, overlayWork;
 
 typedef Json = Map<String, dynamic>;
 
@@ -28,7 +28,7 @@ String _hm(DateTime t) {
 int _int(Object? v) => v is num ? v.toInt() : 0;
 
 /// The cloud own-week reply in the LAN `/api/work/week` shape.
-Json cloudWeekToLan(Json r, {String? employeeName}) {
+Json cloudWeekToLan(Json r, {String? employeeName, Json? money}) {
   final w = r['week'] is Map ? Map<String, dynamic>.from(r['week'] as Map) : <String, dynamic>{};
   final emp = r['employee'] is Map ? Map<String, dynamic>.from(r['employee'] as Map) : <String, dynamic>{};
   final status = w['status'] is Map ? Map<String, dynamic>.from(w['status'] as Map) : <String, dynamic>{};
@@ -58,6 +58,7 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'editable': x['source'] == 'manual' && !voided,
       if (end == null && !voided) 'open': true,
       if (x['waiting'] == true) 'waiting': true,
+      if (x['live'] == true) 'live': true,
     });
   }
   final submission = '${status['submission'] ?? 'Taslak'}';
@@ -66,6 +67,8 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
   // themselves: the same start → end minus break the POS pays from.
   final closed = work.where((x) => x['voided'] != true && x['open'] != true)
       .fold<int>(0, (a, x) => a + (x['minutes'] as int));
+  final (livePay, payments) = overlayPay(pay, money, '${w['weekStart']}',
+    minutes: work.any((x) => x['waiting'] == true || x['live'] == true) ? closed - _int(status['workedMinutes']) : 0);
   final days = {for (final x in work) if (x['voided'] != true) x['date']}.length;
   return {
     'today': r['today'],
@@ -86,8 +89,8 @@ Json cloudWeekToLan(Json r, {String? employeeName}) {
       'plans': plans,
       'plannedMinutes': _int(status['plannedMinutes']),
       'work': work,
-      if (pay != null) 'pay': {...pay, 'minutes': closed},
-      'payments': const [],
+      if (livePay != null) 'pay': {...livePay, 'minutes': closed},
+      'payments': payments,
       if (w['failed'] is List) 'failed': w['failed'],
     },
   };
@@ -166,10 +169,13 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
     case ('GET', 'week'):
     case ('GET', 'schedule'):
       final ws = query?['weekStart'];
-      final r = await _ownWeek(cloud, (ws == null || ws.isEmpty) ? null : ws);
+      final both = await Future.wait<Json?>([_ownWeek(cloud, (ws == null || ws.isEmpty) ? null : ws),
+        // Optional: without it the salary shows what Nohut POS last sent.
+        if (path == 'week') cloud.read('nohut_staff_money_view', const {}).then<Json?>((v) => v, onError: (_) => null)]);
+      final r = both.first!;
       final bad = note(r);
       if (bad != null) return (403, bad);
-      final lan = cloudWeekToLan(r, employeeName: cloud.info?.username);
+      final lan = cloudWeekToLan(r, employeeName: cloud.info?.username, money: both.length > 1 ? both[1] : null);
       if (path == 'week') return (200, lan);
       final week = lan['week'] as Json;
       // The team schedule is not in the cloud yet: one's own plans.

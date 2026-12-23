@@ -885,7 +885,7 @@ class _MaasTab extends StatelessWidget {
           ListTile(contentPadding: EdgeInsets.zero,
             leading: Icon(p['reverses'] != null ? Icons.undo : Icons.payments_outlined, color: context.nohut.heading),
             title: Text('${p['kind']} · ${p['method']}'),
-            subtitle: Text(WorkFormat.day('${p['paidOn']}')),
+            subtitle: Text([WorkFormat.day('${p['paidOn']}'), if (p['waiting'] == true) 'POS bekleniyor'].join(' · ')),
             trailing: Text(p['amountCents'] is int ? money(p['amountCents'] as int) : '—',
                 style: const TextStyle(fontWeight: FontWeight.w700))),
         const SizedBox(height: 12),

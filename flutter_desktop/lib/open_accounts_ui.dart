@@ -16,7 +16,10 @@ class OpenAccountsPanel extends StatefulWidget {
     required this.onLinkCustomer,
     this.onPrintAccount,
     this.onCorrectDate,
+    this.onRename,
   });
+  /// Adı Düzenle: account key, new name, new phone.
+  final void Function(String key, String name, String phone)? onRename;
   final Json state;
   final ValueChanged<Json> onOpenOrder;
   final ValueChanged<Json> onPayOrder;
@@ -88,6 +91,33 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
     );
     if (!mounted || confirmed == null) return;
     widget.onCorrectDate?.call(order['id'] as int, before, selected, confirmed);
+  }
+
+  Future<void> _rename(PickupAccount account) async {
+    final name = TextEditingController(text: account.name == 'İsimsiz Gel-Al' ? '' : account.name);
+    final phone = TextEditingController(text: account.phone);
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
+      title: const Text('Müşteri Adını Düzenle'),
+      content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Yeni ad bu müşterinin bütün açık siparişlerinde görünür. Tutarlar ve ödemeler değişmez.'),
+        const SizedBox(height: 12),
+        TextField(key: const ValueKey('account-name'), controller: name, autofocus: true, maxLength: 120,
+          onChanged: (_) => update(() {}), decoration: const InputDecoration(labelText: 'Müşteri adı')),
+        TextField(key: const ValueKey('account-phone'), controller: phone, maxLength: 40, keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Telefon (isteğe bağlı)')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('account-name-save'), onPressed: name.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+          child: const Text('Kaydet')),
+      ])));
+    final result = (name.text.trim(), phone.text.trim());
+    // The dialog is still closing and draws its fields once more.
+    WidgetsBinding.instance.addPostFrameCallback((_) => Future<void>.delayed(const Duration(milliseconds: 400), () {
+      name.dispose();
+      phone.dispose();
+    }));
+    if (ok == true && mounted) widget.onRename?.call(account.key, result.$1, result.$2);
   }
 
   Future<void> _linkLegacyOrder(Json order) async {
@@ -330,6 +360,14 @@ class _OpenAccountsPanelState extends State<OpenAccountsPanel> {
                 const Expanded(child: Text('Telefon veya kayıtlı müşteri kimliği yok: aynı isimli farklı müşteriler yanlışlıkla birleştirilmez.',
                     style: TextStyle(fontSize: 12, color: NohutBrand.muted)))
               else const Spacer(),
+              if (widget.onRename != null) ...[
+                OutlinedButton.icon(
+                  key: ValueKey('account-rename-' + account.key),
+                  onPressed: () => _rename(account),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Adı Düzenle')),
+                const SizedBox(width: 8),
+              ],
               if (widget.onPrintAccount != null)
                 OutlinedButton.icon(
                   key: ValueKey('account-print-' + account.key),

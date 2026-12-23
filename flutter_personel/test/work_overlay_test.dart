@@ -66,6 +66,30 @@ void main() {
     expect(of(w, 'failed').single['message'], 'Kayıt değişti');
   });
 
+  test('salary counts at once: waiting hours, "Aldım", a correction; every payment is listed', () {
+    // Owner 2026-12-23: "Payé 1.085" above "Aucun paiement".
+    final pay = {'payType': 'Saatlik', 'rateCents': 10000, 'rateComplete': true, 'earnedCents': 290000, 'paidCents': 108500,
+      'remainingCents': 181500, 'financialStatus': 'Kısmen Ödendi', 'overdue': true, 'lastPaidOn': '2026-12-22'};
+    Json p(int cents, String day, {String week = '2026-12-14', String? id, String? state, String? replaces, bool gone = false}) => {'weekStart': week, 'kind': 'Ödeme',
+      'method': 'Nakit', 'paidOn': day, 'amountCents': cents, 'requestId': id, 'state': ?state, 'replaces': ?replaces, 'void': gone};
+    final saved = [p(98500, '2026-12-22', id: 'a'), p(10000, '2026-12-18'), p(201500, '2026-12-22', week: '2026-12-07')];
+    final (same, two) = overlayPay(pay, {'payments': saved, 'received': []}, '2026-12-14');
+    expect(same, pay);
+    expect([for (final x in two) x['amountCents']], [98500, 10000]);
+    final (now, list) = overlayPay(pay, {'payments': saved, 'received': [p(181500, '2026-12-23', state: 'pending'), p(5, '2026-12-23', state: 'rejected')]},
+        '2026-12-14', minutes: 30);
+    expect((now!['earnedCents'], now['paidCents'], now['remainingCents'], now['financialStatus']), (295000, 290000, 5000, 'Kısmen Ödendi'));
+    expect((list.first['waiting'], list.length, now['lastPaidOn']), (true, 3, '2026-12-23'));
+    final (fixed, one) = overlayPay(pay, {'payments': saved, 'received': [p(90000, '2026-12-22', state: 'confirmed', replaces: 'a')]}, '2026-12-14');
+    expect((fixed!['paidCents'], one.length), (100000, 2));
+    final (deleted, _) = overlayPay(pay, {'payments': saved, 'received': [p(98500, '2026-12-22', state: 'pending', replaces: 'a', gone: true)]}, '2026-12-14');
+    expect(deleted!['paidCents'], 10000);
+    final (full, _) = overlayPay(pay, {'payments': saved, 'received': [p(181500, '2026-12-23', state: 'pending')]}, '2026-12-14');
+    expect((full!['financialStatus'], full['remainingCents'], full['overdue']), ('Ödendi', 0, false));
+    expect(overlayPay(pay, null, '2026-12-14').$1, pay);
+    expect(overlayPay(null, {'payments': saved}, '2026-12-14').$1, null);
+  });
+
   test('overlaps are said before sending; own record and İzinli are not', () {
     final now = DateTime.utc(2026, 12, 21, 19);
     Json c(String a, String d, String s, String e, [String? id]) => {'action': a, 'date': d, 'start': s, 'end': e, 'id': ?id};

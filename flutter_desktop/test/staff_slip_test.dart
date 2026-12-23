@@ -61,9 +61,31 @@ void main() {
     expect(text, contains('=MAAŞ\t${formatTry(197500)}'));
     expect(text, contains('Avans 18.12 · Nakit\t-${formatTry(10000)}'));
     expect(text, isNot(contains(formatTry(99900))), reason: 'a corrected payment and its correction cancel out');
-    expect(text, contains('*Kalan ödeme\t${formatTry(pay['remainingCents'] as int)}'));
+    expect(text, contains('*Hafta 14.12–20.12\tKısmen Ödendi\nÖdenen\t${formatTry(10000)}\nKalan\t${formatTry(187500)}'));
+    expect(text, contains('=BAKİYE\t${formatTry(pay['remainingCents'] as int)}'));
     final plain = staffSlipText(s, 2, week, sunday, now: monday, days: false, pay: false);
     expect(plain, isNot(anyOf(contains('₺'), contains('11:00'))));
+  });
+
+  test('two weeks: each one says paid or partly paid; shop purchases of the period join the balance', () {
+    final s = seed();
+    (s['shifts'] as List).add({'id': 'old', 'employeeId': 2, 'source': 'manual',
+      'start': instantOf('2026-12-07', '10:00').toIso8601String(), 'end': instantOf('2026-12-07', '20:00').toIso8601String()});
+    recordPayrollPayment(s, {'requestId': 'c', 'employeeId': 2, 'weekStart': '2026-12-07', 'method': 'Havale/EFT',
+      'bankCents': 100000, 'paidOn': '2026-12-20'}, by: 'x', now: monday);
+    Json claim(int id, String day, int cents, String what, String? place) =>
+      {'employeeId': id, 'date': day, 'amountCents': cents, 'what': what, 'place': place};
+    final claims = [claim(2, '2026-12-21', 16550, 'Turşu', 'A101'), claim(2, sunday, 53419, 'Malzeme\tplastik', 'Şakarlar'),
+      claim(3, sunday, 999, 'Başkası', null)];
+    final text = staffSlipText(s, 2, '2026-12-07', sunday, now: monday, claims: claims);
+    expect(text, contains('*Hafta 07.12–13.12\tÖdendi\nMaaş\t${formatTry(100000)}\nÖdenen\t${formatTry(100000)}\nKalan\t${formatTry(0)}'));
+    expect(text, contains('*Hafta 14.12–20.12\tKısmen Ödendi'));
+    expect(text, contains('20.12 Malzeme plastik · Şakarlar\t${formatTry(53419)}'));
+    expect(text, isNot(anyOf(contains('A101'), contains('Başkası'))));
+    expect(text, contains('=BAKİYE\t${formatTry(187500 + 53419)}'));
+    expect(staffTeamSlipText(s, [2, 3], week, sunday, now: monday, claims: claims),
+      contains('=KALAN\t${formatTry(187500 + 500000 + 53419 + 999)}'));
+    expect(staffSlipText(s, 2, week, sunday, now: monday, pay: false, claims: claims), isNot(contains('Şakarlar')));
   });
 
   test('part of a week: hours are priced, a fixed weekly wage is not guessed, no Kalan', () {
@@ -145,6 +167,16 @@ void main() {
         for (var i = 0; i < ids.length; i++) {
           File('$out/staff-slip-$i.png').writeAsBytesSync((await renderReceipt(ids[i])).png);
         }
+      });
+    }
+    if (out != null) {
+      await t.runAsync(() async {
+        final two = seed();
+        recordPayrollPayment(two, {'requestId': 'c', 'employeeId': 2, 'weekStart': '2026-12-14', 'method': 'Havale/EFT',
+          'bankCents': 98500, 'paidOn': '2026-12-20'}, by: 'x', now: monday);
+        final text = staffSlipText(two, 2, '2026-12-07', sunday, now: monday, claims: [
+          {'employeeId': 2, 'date': sunday, 'amountCents': 53419, 'what': 'Malzeme plastik', 'place': 'Şakarlar'}]);
+        File('$out/staff-slip-weeks.png').writeAsBytesSync((await renderReceipt(text)).png);
       });
     }
     await tap('slip-person-2');

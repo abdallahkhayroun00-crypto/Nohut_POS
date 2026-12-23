@@ -15,6 +15,7 @@ import 'payroll.dart';
 import 'pos_logic.dart';
 import 'receipt_layout.dart' show staffSlipTitle, staffTeamSlipTitle;
 import 'receipt_preview.dart';
+import 'staff_profiles.dart' show staffClaims;
 import 'workforce.dart';
 
 const _days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -70,7 +71,7 @@ String? dueStaffSlipWeek(Json state, DateTime now) {
 /// One person's work between two days (both included).
 class StaffSlipData {
   StaffSlipData._(this.employee, this.work, this.minutes, this.days, this.open, this.earnedCents,
-      this.payNote, this.rates, this.payments, this.paidCents, this.remainingCents, this.sent);
+      this.payNote, this.rates, this.payments, this.paidCents, this.remainingCents, this.sent, this.weeks);
   final Json employee;
   final List<Json> work;
   final int minutes, days;
@@ -84,6 +85,8 @@ class StaffSlipData {
   final int paidCents;
   /// Only for whole weeks, because payments belong to a week.
   final int? remainingCents;
+  /// payrollStatus of every whole week with work or money, oldest first.
+  final List<Json> weeks;
   /// "Gönderildi" etc. when the period is one week.
   final String? sent;
   bool get empty => work.isEmpty && payments.isEmpty;
@@ -101,7 +104,7 @@ class StaffSlipData {
     var paid = 0;
     String? note;
     final rates = <(String, int)>{};
-    final payments = <Json>[];
+    final payments = <Json>[], weeks = <Json>[];
     for (final w in done) {
       if (payRateOn(e, dayOfWork(w)) case final r?) rates.add(r);
     }
@@ -112,6 +115,7 @@ class StaffSlipData {
         if (cents == null) note = 'Ücret belirlenmedi';
         earned = earned == null || cents == null ? null : earned + cents;
         if (whole) {
+          if (st['financialStatus'] != 'Çalışma kaydı yok') weeks.add(st);
           paid += st['paidCents'] as int? ?? 0;
           final left = st['remainingCents'] as int?;
           remaining = remaining == null || left == null ? null : remaining + left;
@@ -146,9 +150,21 @@ class StaffSlipData {
     return StaffSlipData._(e, work, done.fold(0, (n, w) => n + workMinutes(w)),
       {for (final w in work) dayOfWork(w)}.length, done.length != work.length, earned, note,
       rates.toList(), payments, paid, remaining,
-      whole && addDays(from, 6) == to ? '${weekStatus(state, employeeId, from)['status']}' : null);
+      whole && addDays(from, 6) == to ? '${weekStatus(state, employeeId, from)['status']}' : null, weeks);
   }
 }
+
+/// Purchases for the shop still to be paid back, by the day they were made.
+List<Json> _claimsOf(List<Json>? claims, int employeeId, String from, String to) => [
+  for (final c in claims ?? staffClaims.value)
+    if (c['employeeId'] == employeeId && '${c['date']}'.compareTo(from) >= 0 && '${c['date']}'.compareTo(to) <= 0) c
+]..sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));
+
+int _claimCents(List<Json> claims) => claims.fold(0, (n, c) => n + (c['amountCents'] as int));
+
+/// One printed line: tabs and line breaks from a phone would break the columns.
+String _claimText(Json c) => [c['what'], c['place']].whereType<String>()
+    .map((t) => t.replaceAll(RegExp(r'\s+'), ' ').trim()).where((t) => t.isNotEmpty).join(' · ');
 
 String _period(String from, String to) => from == to ? '${_wd(from)} ${_dmy(from)}'
     : '${_wd(from)} ${_dmy(from)} – ${_wd(to)} ${_dmy(to)}';
@@ -156,7 +172,7 @@ String _period(String from, String to) => from == to ? '${_wd(from)} ${_dmy(from
 /// Tabs separate columns, "*" is a bold row, "=" the large total and "@" the
 /// name (receipt_layout.dart).
 String staffSlipText(Json state, int employeeId, String from, String to,
-    {required DateTime now, bool days = true, bool pay = true, bool sign = false}) {
+    {required DateTime now, bool days = true, bool pay = true, bool sign = false, List<Json>? claims}) {
   final d = StaffSlipData.of(state, employeeId, from, to, today: istanbulDayOfInstant(now));
   final lines = ['NOHUT FALAFEL · $staffSlipTitle', '@${d.employee['name']}', _period(from, to)];
   if (d.work.isEmpty) lines.add('Bu dönemde mesai kaydı yok');
@@ -184,16 +200,36 @@ String staffSlipText(Json state, int employeeId, String from, String to,
       lines.add('${p['kind']} ${_dm('${p['paidOn']}')} · ${p['method'] == 'Havale/EFT' ? 'IBAN' : p['method']}\t'
           '${cents < 0 ? '+' : '-'}${formatTry(cents.abs())}');
     }
-    if (d.remainingCents != null) lines.add('*Kalan ödeme\t${formatTry(d.remainingCents!)}');
+    // Owner 2026-12-23: for every week, was it paid in full, partly or not.
+    for (final w in d.weeks) {
+      final left = w['remainingCents'] as int?, over = w['overpaidCents'] as int? ?? 0;
+      lines
+        ..add('---')
+        ..add('*Hafta ${_dm('${w['weekStart']}')}–${_dm('${w['weekEnd']}')}\t${w['financialStatus']}');
+      if (d.weeks.length > 1 && w['earnedCents'] is int) lines.add('Maaş\t${formatTry(w['earnedCents'] as int)}');
+      lines.add('Ödenen\t${formatTry(w['paidCents'] as int? ?? 0)}');
+      if (left != null) lines.add('Kalan\t${formatTry(left)}');
+      if (over > 0) lines.add('Fazla ödenen\t${formatTry(over)}');
+    }
+    // Owner 2026-12-23: money the person spent for the shop, next to the wage.
+    final bought = _claimsOf(claims, employeeId, from, to);
+    if (bought.isNotEmpty) {
+      lines..add('---')..add('Dükkan için aldıkları');
+      for (final c in bought) {
+        lines.add('${_dm('${c['date']}')} ${_claimText(c)}\t${formatTry(c['amountCents'] as int)}');
+      }
+      lines.add('*Dükkan alacağı\t${formatTry(_claimCents(bought))}');
+    }
+    if (d.remainingCents != null) lines.add('=BAKİYE\t${formatTry(d.remainingCents! + _claimCents(bought))}');
   }
   if (d.sent != null && d.work.isNotEmpty) lines.add('Hafta bildirimi\t${d.sent == 'Taslak' ? 'Gönderilmedi' : d.sent}');
   if (sign) lines..add('---')..add('İmza: ______________________');
   return (lines..add('Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}')).join('\n');
 }
 
-String staffTeamSlipText(Json state, List<int> ids, String from, String to, {required DateTime now, bool pay = true}) {
+String staffTeamSlipText(Json state, List<int> ids, String from, String to, {required DateTime now, bool pay = true, List<Json>? claims}) {
   final lines = ['NOHUT FALAFEL · $staffTeamSlipTitle', _period(from, to), '${ids.length} kişi'];
-  var minutes = 0, earned = 0, left = 0, known = true, whole = true;
+  var minutes = 0, earned = 0, left = 0, bought = 0, known = true, whole = true;
   for (final id in ids) {
     final d = StaffSlipData.of(state, id, from, to, today: istanbulDayOfInstant(now));
     minutes += d.minutes;
@@ -209,13 +245,17 @@ String staffTeamSlipText(Json state, List<int> ids, String from, String to, {req
       if (d.paidCents != 0) lines.add('Ödenen\t${formatTry(d.paidCents)}');
       if (d.remainingCents == null) { whole = false; } else { left += d.remainingCents!; }
       if (d.remainingCents != null && d.paidCents != 0) lines.add('Kalan\t${formatTry(d.remainingCents!)}');
+      final spent = _claimCents(_claimsOf(claims, id, from, to));
+      bought += spent;
+      if (spent > 0) lines.add('Dükkan alacağı\t${formatTry(spent)}');
     }
     lines.add('---');
   }
   lines.add('*Toplam süre\t${_hours(minutes)}');
   if (pay) {
     lines.add('*Toplam maaş${known ? '' : ' (eksik)'}\t${formatTry(earned)}');
-    if (whole) lines.add('=KALAN\t${formatTry(left)}');
+    if (whole && bought > 0) lines.add('Dükkan alacakları\t${formatTry(bought)}');
+    if (whole) lines.add('=KALAN\t${formatTry(left + bought)}');
   }
   return (lines..add('Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}')).join('\n');
 }
@@ -295,7 +335,16 @@ class _StaffSlipDialogState extends State<StaffSlipDialog> {
     days = cfg.days; pay = cfg.pay; sign = cfg.sign; team = cfg.team;
     from = widget.week ?? addDays(monday, -7);
     to = addDays(from, 6);
+    staffClaims.addListener(_claimsChanged);
     period = from == monday ? 'Bu hafta' : from == addDays(monday, -7) ? 'Geçen hafta' : 'Tarih seç';
+  }
+
+  void _claimsChanged() { if (mounted) setState(() {}); }
+
+  @override
+  void dispose() {
+    staffClaims.removeListener(_claimsChanged);
+    super.dispose();
   }
 
   Future<void> _pick(String p) async {
@@ -389,7 +438,7 @@ class _StaffSlipDialogState extends State<StaffSlipDialog> {
       const Text('FİŞTE NE OLSUN', style: Ledger.caps),
       Material(type: MaterialType.transparency, child: Column(children: [
         toggle('days', 'Gün gün saatler', 'Başlangıç, bitiş ve süre', days),
-        toggle('pay', 'Maaş ve ödemeler', 'Ücret, maaş, avanslar, kalan ödeme', pay),
+        toggle('pay', 'Maaş ve ödemeler', 'Ücret, maaş, avanslar, kalan ödeme, dükkan için aldıkları', pay),
         toggle('sign', 'İmza yeri', 'Elden ödemede personel imzalar', sign),
         toggle('team', 'Ekip özeti fişi', 'Birden çok kişide sona bir özet ekler', team),
       ])),
