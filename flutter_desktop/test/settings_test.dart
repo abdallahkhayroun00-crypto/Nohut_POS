@@ -77,6 +77,34 @@ void main() {
     });
   }
 
+  testWidgets('Yemeksepeti and Migros ask for their own ids and claim nothing', (t) async {
+    await mount(t, const Size(1536, 864));
+    await tap(t, key('navigation-settings'));
+    await tap(t, key('settings-nav-Entegrasyonlar'));
+    for (final (id, name, fields) in [
+      ('yemeksepeti', 'Yemeksepeti', ['Chain Code', 'Platform Vendor ID', 'POS Kullanıcı Adı', 'POS Parolası']),
+      ('migros', 'Migros Yemek', ['Zincir ID', 'Restoran ID', 'API Key']),
+    ]) {
+      await tap(t, key('connection-$id'));
+      // The vault is read outside the fake clock.
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await t.pumpAndSettle();
+      Finder inside(String text) => find.descendant(of: key('connection-$id'), matching: find.text(text));
+      expect(inside('Doğrulanmadı'), findsNWidgets(4));
+      expect(inside('Doğrulandı'), findsNothing);
+      await t.ensureVisible(inside('Bağlantıyı Test Et'));
+      await t.pumpAndSettle();
+      await shot(t, 'platform-$id-kart');
+      await tap(t, inside('API Bilgilerini Kaydet'));
+      expect(find.text('$name · API Bilgileri'), findsOneWidget);
+      for (final f in fields) {
+        expect(find.text(f), findsOneWidget, reason: f);
+      }
+      await shot(t, 'platform-$id-form');
+      await tap(t, find.text('Vazgeç'));
+    }
+  });
+
   testWidgets('the bell counts, opens the list and leads to the place', (t) async {
     await mount(t, const Size(1536, 864));
     final before = t.widget<IconButton>(key('notification-bell')).tooltip;
