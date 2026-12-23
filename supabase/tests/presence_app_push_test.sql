@@ -77,11 +77,26 @@ begin
   if jsonb_array_length(public.nohut_agent_app_push_claim(token)->'messages') <> 0 then raise exception 'claimed twice'; end if;
   reset role;
 
+  -- Nobody is alerted about the order they wrote; the others are.
+  select username into got from nohut_private.app_users where user_id = u[2];
+  set local role anon;
+  perform public.nohut_agent_report_notifications(token, jsonb_build_object('sourceRevision', 7, 'items', jsonb_build_array(
+    item || jsonb_build_object('id', 'staff:own', 'body', E'2x Falafel\nToplam 300,00 ₺ · ' || got))));
+  reset role;
+  set local role service_role;
+  select string_agg(right(m->>'endpoint', 1), ',' order by m->>'endpoint') into got
+    from jsonb_array_elements(public.nohut_agent_app_push_claim(token)->'messages') m;
+  if got is distinct from '1,3' then raise exception 'own order reached %, expected 1,3', got; end if;
+  reset role;
+  if nohut_private.alert_is_own('review', (select username from nohut_private.app_users where user_id = u[2]), u[2])
+    or nohut_private.alert_is_own('order.table', '', u[2]) or nohut_private.alert_is_own('order.table', null, null) then
+    raise exception 'only the own table or Gel-Al order is held back'; end if;
+
   -- A review reaches management only; Varım off and a revoked session stop alerts.
   update nohut_private.staff_presence set on_duty = false where user_id = u[2];
   update nohut_private.sessions set revoked_at = now() where session_id = s[3];
   set local role anon;
-  perform public.nohut_agent_report_notifications(token, jsonb_build_object('sourceRevision', 7, 'items', jsonb_build_array(
+  perform public.nohut_agent_report_notifications(token, jsonb_build_object('sourceRevision', 8, 'items', jsonb_build_array(
     item || jsonb_build_object('id', 'staff:2'),
     item || jsonb_build_object('id', 'review:1', 'category', 'review', 'requiredPermission', 'reviews.reply',
       'clients', jsonb_build_array('windows', 'yonetici')))));

@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/cloud_link.dart';
 import 'package:nohut_personel/main.dart';
 import 'package:nohut_personel/manager_main.dart';
+import 'package:nohut_personel/recipe_amount.dart';
+import 'package:nohut_personel/recipe_words.dart';
 import 'package:nohut_personel/recipes_page.dart';
 import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/tr.dart' show AppLang, appLang;
 
 import 'visual/render_harness.dart';
 import 'walkthrough/synthetic_cloud.dart';
@@ -75,12 +78,31 @@ void main() {
     expect(find.text('Tarifin adını yazın.'), findsOneWidget);
     await t.enterText(k('recipe-name'), 'Deneme Harcı');
     await t.enterText(k('recipe-text-0'), 'Un');
-    await t.enterText(k('recipe-amount-0'), '2 bardak');
-    await t.enterText(k('recipe-amount-1'), '1 kaşık');
+    // Chosen by taps: 2 → tea spoons, then a half more.
+    await t.tap(k('recipe-amount-0'));
+    await settle(t);
+    await t.tap(k('amount-n-2'));
+    await t.tap(k('amount-f-½'));
+    await t.tap(k('amount-u-çay kaşığı'));
+    await settle(t);
+    await shot(t, 'recipes-amount');
+    await t.tap(k('amount-ok'));
+    await settle(t);
+    expect(find.text('2½'), findsOneWidget);
+    await t.tap(k('recipe-amount-1'));
+    await settle(t);
+    await t.ensureVisible(k('amount-u-göz kararı'));
+    await settle(t);
+    await t.tap(k('amount-u-göz kararı'));
+    await t.tap(k('amount-ok'));
+    await settle(t);
     await t.tap(k('recipe-save'));
     await settle(t);
     expect(find.textContaining('malzeme adı da yazın'), findsOneWidget);
-    await t.enterText(k('recipe-amount-1'), '');
+    await t.tap(k('recipe-amount-1'));
+    await settle(t);
+    await t.tap(k('amount-none'));
+    await settle(t);
     await t.tap(k('recipe-add-title'));
     await settle(t);
     await t.enterText(k('recipe-text-3'), 'Üst');
@@ -92,7 +114,7 @@ void main() {
     await t.tap(k('recipe-save'));
     await settle(t);
     final made = cloud.recipes.values.last;
-    expect(made['items'], [{'text': 'Un', 'amount': '2 bardak'}, {'text': 'Susam', 'part': 'Üst'}]);
+    expect(made['items'], [{'text': 'Un', 'amount': '2½ çay kaşığı'}, {'text': 'Susam', 'part': 'Üst'}]);
     expect(find.text('Deneme Harcı'), findsOneWidget);
     await t.tap(k('recipe-${made['id']}'));
     await settle(t);
@@ -104,6 +126,74 @@ void main() {
     await settle(t);
     expect(cloud.recipes[made['id']]!['items'], [{'text': 'Susam', 'part': 'Üst'}]);
     expect(find.text('0 / 1'), findsOneWidget);
+  });
+
+  test('an amount is read and written back without loss', () {
+    for (final (typed, number, unit) in const [('0,5', '½', ''), ('1 kaşık', '1', 'kaşık'), ('1,5 kg', '1½', 'kg'), ('1/5 çay kaşığı', '1/5', 'çay kaşığı'),
+      ('1 1/3 su bardağı', '1 1/3', 'su bardağı'), ('yarım çay bardağı', '½', 'çay bardağı'), ('3-4 kepçe', '3-4', 'kepçe'), ('6 tane', '6', 'adet'), ('250gr', '250', 'g'),
+      ('2,3 kg', '2,3', 'kg'), ('Biraz', '', 'biraz'), ('soyulmuş', '', 'soyulmuş'), ('orta / 3 kaşık', '', 'orta / 3 kaşık'), ('', '', ''), ('12/5', '', '12/5')]) {
+      final a = RecipeAmount.of(typed);
+      expect((a.number, a.unit), (number, unit), reason: typed);
+      final again = RecipeAmount.of(a.text);
+      expect((again.number, again.unit), (number, unit), reason: 'again $typed');
+    }
+  });
+
+  test('kitchen words in every language, whoever typed them', () {
+    expect(recipeWord('Zeytinyağı', AppLang.fr), 'Huile d’olive');
+    expect(recipeWord('Zeytinyağı', AppLang.tr), 'Zeytinyağı');
+    expect(recipeWord('İSOT', AppLang.en), 'Urfa chilli');
+    expect(recipeWord('كمون', AppLang.tr), 'كمون', reason: 'not in the list: as typed');
+    expect(recipeWord('ملح', AppLang.tr), 'Tuz');
+    expect(recipeWord('Cumin', AppLang.ar), 'كمّون');
+    expect(recipeWord('Falafel Harcı (A)', AppLang.fr), 'Pâte à falafel (A)');
+    expect(recipeWord('1. baharat', AppLang.ar), '1. بهارات');
+    expect(recipeWord('Su. Tuz.', AppLang.en), 'Water. Salt.');
+    expect(recipeWord('Gizli karışım', AppLang.en), 'Gizli karışım');
+  });
+
+  testWidgets('a tap on the amount in the checklist changes only that and keeps the ticks', (t) async {
+    final (cloud, _) = await open(t, 'personel', (l) => RecipesPage(link: l));
+    await t.tap(k('recipe-$_id'));
+    await settle(t);
+    await t.tap(k('recipe-item-0'));
+    await settle(t);
+    await t.tap(k('recipe-item-amount-1'));
+    await settle(t);
+    await t.tap(k('amount-minus'));
+    await t.tap(k('amount-f-¼'));
+    await t.tap(k('amount-u-tatlı kaşığı'));
+    await t.tap(k('amount-ok'));
+    await settle(t);
+    expect((cloud.recipes[_id]!['items'] as List)[1], {'text': 'Tuz', 'amount': '1¼ tatlı kaşığı'});
+    expect(find.text('1 / 3'), findsOneWidget);
+    // Nobody else's change is lost: the newer recipe opens instead.
+    cloud.recipes[_id] = {...cloud.recipes[_id]!, 'version': 9, 'name': 'Başkası'};
+    await t.tap(k('recipe-item-amount-2'));
+    await settle(t);
+    await t.tap(k('amount-n-3'));
+    await t.tap(k('amount-ok'));
+    await settle(t);
+    expect(find.text('Başkası'), findsOneWidget);
+    expect((cloud.recipes[_id]!['items'] as List)[2], isNot(contains('amount')));
+  });
+
+  testWidgets('checklist and amounts in Arabic and French', (t) async {
+    addTearDown(() => appLang.value = AppLang.tr);
+    for (final l in [AppLang.ar, AppLang.fr]) {
+      await open(t, 'personel', (c) => RecipesPage(link: c));
+      appLang.value = l;
+      await settle(t);
+      await t.tap(k('recipe-$_id'));
+      await settle(t);
+      expect(find.text(l == AppLang.ar ? 'ملح' : 'Sel'), findsOneWidget);
+      await shot(t, 'recipes-ticks-${l.name}');
+      await t.tap(k('recipe-item-amount-1'));
+      await settle(t);
+      await shot(t, 'recipes-amount-${l.name}');
+      await t.pumpWidget(const SizedBox());
+      appLang.value = AppLang.tr;
+    }
   });
 
   testWidgets('someone else changed it: asks before replacing', (t) async {

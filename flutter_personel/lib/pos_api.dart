@@ -617,7 +617,9 @@ class PersonelController extends ChangeNotifier {
       final next = Map<String, dynamic>.from(result['state'] as Map);
       final incoming = rows(next['staffNotices']);
       if (!firstLoad) {
+        final me = rows(next['employees']).where((x) => x['id'] == api.sessionEmployeeId).firstOrNull?['name'];
         for (final n in incoming) {
+          if (me != null && n['staff'] == me) continue;
           final id = '${n['id'] ?? ''}';
           if (id.isNotEmpty && !seen.contains(id) &&
               (n['action'] == 'Yeni sipariş' || n['action'] == 'Ek sipariş')) {
@@ -683,15 +685,17 @@ class PersonelController extends ChangeNotifier {
         final at = DateTime.tryParse('${e['createdAt']}');
         final old = api.cloudMode && at != null && at.isBefore(fresh);
         if (seenFeed.add(id) && notify && (!quiet || e['category'] == 'personal') && !old && e['read'] != true) {
-          unawaited(notifications.feedEvent(e));
-          // Owner request 2026-12-18: also a pop-up in the open app (same
-          // card as the Windows POS). Not for an order this person sent.
+          // Neither alert is for an order this person sent (owner 2026-12-24).
           final me = api.sessionEmployeeId;
           final own = me == null ? null
               : '${rows(state['employees']).where((x) => x['id'] == me).firstOrNull?['name'] ?? ''}';
           final mine = (e['category'] == 'order.table' || e['category'] == 'order.pickup') &&
               own != null && AlertBody.sentBy('${e['body']}', own);
-          if (!mine && popups.length < 20) popups.add(e);
+          if (mine) continue;
+          unawaited(notifications.feedEvent(e));
+          // Owner request 2026-12-18: also a pop-up in the open app (same
+          // card as the Windows POS).
+          if (popups.length < 20) popups.add(e);
         }
       }
     } catch (_) {}

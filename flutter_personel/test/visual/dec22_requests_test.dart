@@ -294,8 +294,36 @@ void main() {
     await open(t, 'yonetici', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link, team: true)]))));
     expect(find.text('Test Personel · Domates ve limon'), findsOneWidget);
     expect(find.textContaining('Pazar'), findsOneWidget);
-    expect(find.byKey(const ValueKey('money-advance-a1')), findsOneWidget);
+    expect(find.textContaining('Test Personel · Avans'), findsOneWidget);
     await capture(t, 'dec22-yonetici-avans-karti');
+  });
+
+  test('an advance is closed once the wage of its week is paid', () {
+    final p = <String, dynamic>{'kind': 'Avans', 'weekStart': '2026-12-14', 'amountCents': 10000};
+    final paid = {'earnedCents': 90000, 'paidCents': 90000, 'remainingCents': 0, 'overpaidCents': 0};
+    expect(advanceClosed(p, paid, '2026-12-24'), isTrue);
+    expect(advanceClosed(p, paid, '2026-12-20'), isFalse, reason: 'the week still runs');
+    expect(advanceClosed(p, {...paid, 'remainingCents': 5000}, '2026-12-24'), isFalse);
+    expect(advanceClosed(p, {...paid, 'remainingCents': 5000}, '2026-12-24', waiting: 5000), isTrue, reason: 'the rest waits for Nohut POS');
+    expect(advanceClosed(p, {...paid, 'overpaidCents': 5000}, '2026-12-24'), isFalse, reason: 'more advance than wage');
+    expect(advanceClosed(p, {'earnedCents': 0, 'remainingCents': 0}, '2026-12-24'), isFalse);
+    expect(advanceClosed(p, null, '2026-12-24'), isFalse, reason: 'not known');
+  });
+
+  testWidgets('Avans card: four periods by tap and swipe', (t) async {
+    await open(t, 'personel', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link)]))));
+    await capture(t, 'dec24-avans-hafta');
+    await t.tap(find.byKey(const ValueKey('money-period-0')));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await capture(t, 'dec24-avans-ay');
+    expect(find.textContaining('Maaş · '), findsWidgets);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Sipariş: Özel Ürün, and Gel-Al asks for an open account', (t) async {
