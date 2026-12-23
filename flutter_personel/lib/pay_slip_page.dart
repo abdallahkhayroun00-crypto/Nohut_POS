@@ -1,13 +1,15 @@
 /// The salary slip for Personel and Yönetici (owner 2026-12-24): choose the
 /// period as on Nohut POS, see the same slip, download it as PDF or share it.
-/// The PDF is made of pictures of the slip, so every language prints the way
-/// it is shown.
+/// The PDF is one page as wide as the paper of the receipt printer (owner
+/// 2026-12-24), made of pictures of the slip, so every language prints the way
+/// it is shown. The slip has a language of its own.
 library;
 
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/material.dart' as m show Text;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
@@ -19,14 +21,13 @@ import 'pos_api.dart' show Json, money;
 import 'save_file.dart';
 import 'style.dart';
 import 'tr.dart';
-import 'week_look.dart' show ltrText;
 import 'work_page.dart' show WorkFormat;
 
 const _ink = Color(0xff123c2e), _soft = Color(0xff52645a);
 String _own(String s) => '${s.replaceAll('¦', '|')}¦';
 String _dm(String day) => '${day.substring(8, 10)}.${day.substring(5, 7)}';
 String _dmy(String day) => '${_dm(day)}.${day.substring(0, 4)}';
-String _range(String a, String b) => ltrText(a == b ? _dmy(a) : a.substring(0, 4) == b.substring(0, 4) ? '${_dm(a)} – ${_dmy(b)}' : '${_dmy(a)} – ${_dmy(b)}');
+String _range(String a, String b) => a == b ? _dmy(a) : a.substring(0, 4) == b.substring(0, 4) ? '${_dm(a)} – ${_dmy(b)}' : '${_dmy(a)} – ${_dmy(b)}';
 int _i(Object? v) => v is num ? v.toInt() : 0;
 String _round(int cents) => money(cents).replaceFirst(',00', '');
 String _hours(int m) => m > 0 && m < 60 ? '$m dk' : WorkFormat.hours(m);
@@ -35,37 +36,69 @@ const _months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz
 const _days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
 /// "07 – 13 Aralık", "30 Kasım – 06 Aralık".
-String slipWeekName(String from, String to) {
-  String month(String day) => tr(_months[int.parse(day.substring(5, 7)) - 1]);
+String slipWeekName(String from, String to, [AppLang? lang]) {
+  String month(String day) => tr(_months[int.parse(day.substring(5, 7)) - 1], lang);
   final a = from.substring(8, 10), b = '${to.substring(8, 10)} ${month(to)}';
   return from == to ? b : from.substring(0, 7) == to.substring(0, 7) ? '$a – $b' : '$a ${month(from)} – $b';
 }
 
-/// The slip, [width] wide, as blocks: a page of the PDF never cuts one.
+/// The language of the slip, which may differ from the one of the app.
+class _SlipLang extends InheritedWidget {
+  const _SlipLang({required this.lang, required super.child});
+  final AppLang lang;
+  static AppLang of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_SlipLang>()?.lang ?? appLang.value;
+  @override
+  bool updateShouldNotify(_SlipLang old) => old.lang != lang;
+}
+
+final _arabicLetter = RegExp('[\u0600-\u06ff]');
+
+/// A text of the slip, in the language of the slip.
+class _Text extends StatelessWidget {
+  const _Text(this.data, {this.style, this.maxLines, this.overflow, this.textAlign});
+  final String data;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final TextAlign? textAlign;
+  @override
+  Widget build(BuildContext context) {
+    final lang = _SlipLang.of(context), text = tr(data, lang), arabic = lang == AppLang.ar;
+    return m.Text(text, style: style, maxLines: maxLines, overflow: overflow,
+        // Dates and names keep their own order on an Arabic slip.
+        textDirection: arabic && text.contains(_arabicLetter) ? TextDirection.rtl : TextDirection.ltr,
+        textAlign: textAlign ?? (arabic ? TextAlign.right : TextAlign.left));
+  }
+}
+
+/// The slip, [width] wide, as blocks: one picture of the PDF each.
 class PaySlipPaper extends StatelessWidget {
-  const PaySlipPaper(this.slip, {super.key, required this.printed, this.blockKeys = const []});
+  const PaySlipPaper(this.slip, {super.key, required this.printed, this.lang, this.blockKeys = const []});
   final PaySlip slip;
   /// "24.12.2026 00:40"
   final String printed;
+  /// The language of the app when null.
+  final AppLang? lang;
   final List<GlobalKey> blockKeys;
   static const width = 420.0;
+  AppLang get _lang => lang ?? appLang.value;
 
   static const _heading = TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], color: _ink, height: 1.25);
   static const _body = TextStyle(fontFamily: 'Barlow', fontFamilyFallback: ['Tajawal'], color: _ink, fontSize: 17, height: 1.3);
   static const _bold = TextStyle(fontWeight: FontWeight.w700);
 
   Widget _fit(String text, TextStyle style, {AlignmentDirectional at = AlignmentDirectional.centerStart}) =>
-      FittedBox(fit: BoxFit.scaleDown, alignment: at, child: Text(text, maxLines: 1, style: style));
+      FittedBox(fit: BoxFit.scaleDown, alignment: at, child: _Text(text, maxLines: 1, style: style));
 
   Widget _title(String text, [String? right]) => Container(margin: const EdgeInsets.only(top: 14, bottom: 9), padding: const EdgeInsets.only(bottom: 3),
     decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _ink, width: 3))),
     child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
       Expanded(child: _fit(text, _heading.copyWith(fontSize: 22))),
-      if (right != null) ...[const SizedBox(width: 10), Text(right, style: _bold.copyWith(fontSize: 16.5))],
+      if (right != null) ...[const SizedBox(width: 10), _Text(right, style: _bold.copyWith(fontSize: 16.5))],
     ]));
 
   Widget _row(String a, int cents) => Padding(padding: const EdgeInsets.only(bottom: 5), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Expanded(child: Text(a)), const SizedBox(width: 12), Text(money(cents)),
+    Expanded(child: _Text(a)), const SizedBox(width: 12), _Text(money(cents)),
   ]));
 
   Widget _tile(String label, String value, String note) => Expanded(child: Container(
@@ -82,7 +115,7 @@ class PaySlipPaper extends StatelessWidget {
     final most = [720, for (final d in w.days) d.minutes].reduce((a, b) => a > b ? a : b);
     final over = _i(pay?['overpaidCents']), earned = pay?['earnedCents'], left = pay?['remainingCents'];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _title(_own(slipWeekName(w.from, w.to)), [if (status != null) tr('$status'), tr(_hours(w.minutes))].join(' · ')),
+      _title(_own(slipWeekName(w.from, w.to, _lang)), [if (status != null) tr('$status', _lang), tr(_hours(w.minutes), _lang)].join(' · ')),
       if (w.worked) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final (i, d) in w.days.indexed) Expanded(child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2.5), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(height: 62, child: Align(alignment: Alignment.bottomCenter, child: Container(height: 62 * d.minutes / most,
@@ -100,7 +133,7 @@ class PaySlipPaper extends StatelessWidget {
       if (pay != null) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
         Expanded(child: _fit('Maaş ${earned is int ? money(earned) : '–'}', const TextStyle())),
         const SizedBox(width: 10),
-        Text(over > 0 ? 'Fazla ödenen ${money(over)}' : 'Kalan ${left is int ? money(left) : '–'}', style: _bold),
+        _Text(over > 0 ? 'Fazla ödenen ${money(over)}' : 'Kalan ${left is int ? money(left) : '–'}', style: _bold),
       ])),
     ]);
   }
@@ -122,17 +155,17 @@ class PaySlipPaper extends StatelessWidget {
           ClipOval(child: Image.asset('assets/nohut-logo.webp', width: 96, height: 96)),
           const SizedBox(width: 16),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_own(s.name), maxLines: 2, overflow: TextOverflow.ellipsis, style: _heading.copyWith(fontSize: 30, height: 1.15)),
-            Text(s.pays ? 'Mesai ve Maaş Fişi' : 'Mesai Fişi', style: const TextStyle(fontSize: 18)),
-            Text(_range(s.from, s.to), style: _bold.copyWith(fontSize: 18)),
+            _Text(_own(s.name), maxLines: 2, overflow: TextOverflow.ellipsis, style: _heading.copyWith(fontSize: 30, height: 1.15)),
+            _Text(s.pays ? 'Mesai ve Maaş Fişi' : 'Mesai Fişi', style: const TextStyle(fontSize: 18)),
+            _Text(_range(s.from, s.to), style: _bold.copyWith(fontSize: 18)),
           ])),
         ]),
         const SizedBox(height: 14),
         Container(key: const ValueKey('slip-hero'), padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(14)),
           child: Column(children: [
-            Text(upperTr(tr(label)), style: _bold.copyWith(fontSize: 17, letterSpacing: rtl ? 0 : 3, color: const Color(0xffe2c47e))),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(value, maxLines: 1, style: _bold.copyWith(fontSize: 46, height: 1.15, color: Colors.white))),
+            _Text(upperTr(tr(label, _lang)), style: _bold.copyWith(fontSize: 17, letterSpacing: _lang == AppLang.ar ? 0 : 3, color: const Color(0xffe2c47e))),
+            FittedBox(fit: BoxFit.scaleDown, child: _Text(value, maxLines: 1, style: _bold.copyWith(fontSize: 46, height: 1.15, color: Colors.white))),
           ])),
         if (s.pays) ...[
           const SizedBox(height: 10),
@@ -147,35 +180,41 @@ class PaySlipPaper extends StatelessWidget {
             _tile('Dükkan için', _round(s.boughtCents), s.bought.isEmpty ? 'alışveriş yok' : '${s.bought.length} alışveriş'),
           ])),
         ],
-        if (s.note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(s.note!, style: const TextStyle(fontSize: 15))),
-        if (s.minutes == 0 && !s.open) const Padding(padding: EdgeInsets.only(top: 10), child: Text('Bu dönemde mesai kaydı yok', style: TextStyle(fontSize: 15))),
+        if (s.note != null) Padding(padding: const EdgeInsets.only(top: 10), child: _Text(s.note!, style: const TextStyle(fontSize: 15))),
+        if (s.minutes == 0 && !s.open) const Padding(padding: EdgeInsets.only(top: 10), child: _Text('Bu dönemde mesai kaydı yok', style: TextStyle(fontSize: 15))),
       ]),
       for (final w in s.weeks) _week(w),
-      if (s.open) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Bitişi yazılmayan mesai toplama dahil değildir.', style: TextStyle(fontSize: 15, color: _soft))),
-      ...list('Aldıkları', s.payments, (p) => _row([_dm('${p['paidOn']}'), tr('${p['kind'] ?? 'Ödeme'}'), p['method'] == 'Havale/EFT' ? 'IBAN' : tr('${p['method'] ?? ''}'),
-        if (p['waiting'] == true) tr('POS bekleniyor')].join(' · '), _i(p['amountCents']))),
+      if (s.open) const Padding(padding: EdgeInsets.only(top: 8), child: _Text('Bitişi yazılmayan mesai toplama dahil değildir.', style: TextStyle(fontSize: 15, color: _soft))),
+      ...list('Aldıkları', s.payments, (p) => _row([_dm('${p['paidOn']}'), tr('${p['kind'] ?? 'Ödeme'}', _lang), p['method'] == 'Havale/EFT' ? 'IBAN' : tr('${p['method'] ?? ''}', _lang),
+        if (p['waiting'] == true) tr('POS bekleniyor', _lang)].join(' · '), _i(p['amountCents']))),
       ...list('Dükkan için aldıkları', s.bought, (c) => _row(_own([_dm('${c['date']}'), '${c['what'] ?? ''}'.trim(), '${c['place'] ?? ''}'.trim()]
         .where((t) => t.isNotEmpty).join(' · ')), _i(c['amountCents']))),
       Padding(padding: const EdgeInsets.only(top: 20), child: Column(children: [
-        Text('Emeğinize sağlık!', style: _heading.copyWith(fontSize: 25)),
-        const Text('Nohut Falafel¦'),
-        Text('Hazırlandı: $printed · Mali fiş değildir', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: _soft)),
+        _Text('Emeğinize sağlık!', style: _heading.copyWith(fontSize: 25)),
+        const _Text('Nohut Falafel¦'),
+        _Text('Hazırlandı: ${_lang == AppLang.ar ? '\u2066$printed\u2069' : printed} · Mali fiş değildir', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: _soft)),
       ])),
     ];
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(width: width, child: MediaQuery.withNoTextScaling(child: DefaultTextStyle(style: _body, child: Column(
+  Widget build(BuildContext context) => _SlipLang(lang: _lang, child: Directionality(
+    textDirection: _lang == AppLang.ar ? TextDirection.rtl : TextDirection.ltr,
+    child: SizedBox(width: width, child: MediaQuery.withNoTextScaling(child: DefaultTextStyle(style: _body, child: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final (i, b) in blocks().indexed) RepaintBoundary(key: i < blockKeys.length ? blockKeys[i] : null,
           child: ColoredBox(color: Colors.white, child: Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 2), child: b))),
-    ]))));
+    ]))))));
 }
 
-/// Pictures of the blocks on A4, a block never cut in two.
+/// The 80 mm roll of the receipt printer.
+const slipPaper = 80 * PdfPageFormat.mm;
+
+/// The slip on ONE page, as wide as the printer's paper and as long as needed.
 Future<Uint8List> slipPdf(List<GlobalKey> blocks, {required String title}) async {
   final pictures = <pw.Widget>[];
-  const wide = 420.0;
+  const margin = 4 * PdfPageFormat.mm, wide = slipPaper - 2 * margin;
+  var length = 0.0;
   for (final key in blocks) {
     final box = key.currentContext?.findRenderObject();
     if (box is! RenderRepaintBoundary) continue;
@@ -191,14 +230,16 @@ Future<Uint8List> slipPdf(List<GlobalKey> blocks, {required String title}) async
       for (var c = i - 3; c < i; c++) { dots[c] = (dots[c] + rest).clamp(0, 255); }
       dots[i] = 255;
     }
+    length += high;
     pictures.add(pw.Image(pw.RawImage(bytes: dots, width: image.width, height: image.height), width: wide, height: high));
     image.dispose();
     // The page stays alive between two pictures.
     await Future<void>.delayed(Duration.zero);
   }
   final doc = pw.Document(title: title, author: 'Nohut Falafel');
-  doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, margin: const pw.EdgeInsets.symmetric(horizontal: 40, vertical: 40),
-      crossAxisAlignment: pw.CrossAxisAlignment.center, maxPages: 60, build: (_) => pictures));
+  // A little longer than the pictures: rounding must not push the last one out.
+  doc.addPage(pw.Page(pageFormat: PdfPageFormat(slipPaper, length + 2 * margin + 1, marginAll: margin),
+      build: (_) => pw.Column(mainAxisSize: pw.MainAxisSize.min, children: pictures)));
   return doc.save();
 }
 
@@ -208,6 +249,9 @@ String slipFileName(PaySlip s) {
   final name = s.name.split('').map((c) => plain[c] ?? c).join().replaceAll(RegExp('[^A-Za-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
   return ['Maas-Fisi', if (name.isNotEmpty) name, s.from, if (s.to != s.from) s.to].join('_') + '.pdf';
 }
+
+/// A longer language shrinks; it never loses its second line.
+Widget _oneLine(String text) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 
 const _periods = ['Geçen hafta', 'Bu hafta', 'Bu ay', 'Geçen ay', 'Tarih seç'];
 
@@ -237,6 +281,8 @@ class _PaySlipPageState extends State<PaySlipPage> {
   String? error;
   bool loading = false, making = false;
   int _turn = 0;
+  /// Of the slip only; the app keeps its own.
+  late AppLang lang = appLang.value;
   final _keys = <GlobalKey>[];
 
   @override
@@ -317,7 +363,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
     final slip = who == null ? null : PaySlip.of(who, from, to);
     final ready = slip != null && !slip.empty && !loading;
     final hm = _clock.toIso8601String().substring(11, 16);
-    final paper = slip == null ? null : PaySlipPaper(slip, printed: ltrText('${_dmy(today)} $hm'), blockKeys: _keys);
+    final paper = slip == null ? null : PaySlipPaper(slip, lang: lang, printed: '${_dmy(today)} $hm', blockKeys: _keys);
     if (paper != null) {
       final n = paper.blocks().length;
       while (_keys.length < n) { _keys.add(GlobalKey()); }
@@ -331,11 +377,11 @@ class _PaySlipPageState extends State<PaySlipPage> {
       bottomNavigationBar: DecoratedBox(decoration: BoxDecoration(color: nc.card, border: Border(top: BorderSide(color: nc.outline))),
         child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: SizedBox(height: 50, child: Row(children: [
           Expanded(child: OutlinedButton.icon(key: const ValueKey('slip-share'), onPressed: !ready || making ? null : () => _pdf(slip, share: true),
-              icon: const Icon(Icons.ios_share), label: const Text('Paylaş'))),
+              icon: const Icon(Icons.ios_share), label: _oneLine('Paylaş'))),
           const SizedBox(width: 10),
           Expanded(child: FilledButton.icon(key: const ValueKey('slip-pdf'), onPressed: !ready || making ? null : () => _pdf(slip, share: false),
               icon: making ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded),
-              label: const Text('PDF indir'))),
+              label: _oneLine('PDF indir'))),
         ]))))),
       body: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -345,6 +391,17 @@ class _PaySlipPageState extends State<PaySlipPage> {
             Icon(Icons.date_range_outlined, size: 18, color: nc.muted), const SizedBox(width: 6),
             Expanded(child: Text('${WorkFormat.day(from)}${from == to ? '' : ' – ${WorkFormat.day(to)}'}', key: const ValueKey('slip-range'),
                 style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600))),
+            const SizedBox(width: 8),
+            PopupMenuButton<AppLang>(key: const ValueKey('slip-lang'), enabled: !making, initialValue: lang, tooltip: tr('Fişin dili'),
+              onSelected: (l) => setState(() => lang = l),
+              itemBuilder: (_) => [for (final l in AppLang.values) PopupMenuItem(key: ValueKey('slip-lang-${l.name}'), value: l, child: Text(_own(l.label)))],
+              child: Container(padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 6, 9),
+                decoration: BoxDecoration(color: nc.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: nc.outline)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.translate, size: 18, color: nc.heading), const SizedBox(width: 7),
+                  Text(_own(lang.label), style: TextStyle(fontWeight: FontWeight.w700, color: nc.ink)),
+                  Icon(Icons.arrow_drop_down, color: nc.muted),
+                ]))),
           ])),
           if (widget.team && all.length > 1) Padding(padding: const EdgeInsets.only(top: 4), child: chips([for (final p in all) ChoiceChip(
               key: ValueKey('slip-person-${p.id}'), showCheckmark: false, label: Text(_own(p.name)), selected: p.id == who?.id,

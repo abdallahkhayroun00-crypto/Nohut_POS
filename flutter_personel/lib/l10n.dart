@@ -4,6 +4,7 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'Fişin dili': ('Language of the slip', 'Langue de la fiche', 'لغة الفيش'),
   'Maaş Fişi': ('Pay Slip', 'Fiche de paie', 'قسيمة الراتب'),
   'Mesai ve Maaş Fişi': ('Hours and Pay Slip', 'Fiche d’heures et de paie', 'قسيمة الدوام والراتب'),
   'Mesai Fişi': ('Hours Slip', 'Fiche d’heures', 'قسيمة الدوام'),

@@ -179,12 +179,11 @@ class _MoneyCardState extends State<MoneyCard> {
               const Icon(Icons.swap_horiz_rounded, color: weekGold),
               const SizedBox(width: 8),
               const Expanded(child: Text('Avans ve alacak', style: TextStyle(color: weekGold, fontWeight: FontWeight.w800, fontSize: 15.5))),
-              if (open.isNotEmpty) NohutPill('${open.length} bekliyor', tone: NohutTone.warning),
               const Icon(Icons.chevron_right, color: weekSoft),
             ]),
             const SizedBox(height: 10),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              cell(team ? 'Personele borç' : 'Dükkandan alacağım', owed, open.isEmpty ? 'bekleyen yok' : '${open.length} kayıt', 'money-owed'),
+              cell(team ? 'Personele borç' : 'Dükkandan alacağım', owed, open.isEmpty ? 'bekleyen yok' : '${open.length} bekliyor', 'money-owed'),
               const SizedBox(width: 12),
               cell('Açık avans', advance, advance == 0 ? 'hepsi kapandı ✓' : 'maaştan düşülecek', 'money-advance'),
             ]),
@@ -192,74 +191,51 @@ class _MoneyCardState extends State<MoneyCard> {
                 child: Text('Şu an alınamadı. Dokunup tekrar deneyin.', style: TextStyle(color: weekSoft, fontSize: 12.5))),
           ])))),
         if (team && open.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final c in open.take(4)) detail('${c['name']} · ${c['what']}',
+          for (final c in open.take(3)) detail('${c['name']} · ${c['what']}',
               [WorkFormat.day('${c['date']}'), if ('${c['place'] ?? ''}'.isNotEmpty) '${c['place']}',
                 c['kind'] == 'avans' ? 'avans istiyor' : 'ödenmedi'].join(' · '),
               _i(c['amountCents']), ValueKey('money-open-${c['id']}')),
-          if (open.length > 4) Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text('+${open.length - 4} kayıt daha', style: TextStyle(color: nc.muted, fontSize: 12.5))),
+          if (open.length > 3) Padding(padding: const EdgeInsets.only(top: 8),
+              child: Text('+${open.length - 3} kayıt daha', style: TextStyle(color: nc.muted, fontSize: 12.5))),
         ])),
         if (periods.isNotEmpty) ...[
           if (team && open.isNotEmpty) Divider(height: 1, color: nc.outline),
-          Padding(padding: const EdgeInsets.fromLTRB(10, 10, 10, 0), child: Row(children: [
-            for (final (i, p) in periods.indexed) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Material(
-              color: i == period ? nc.brandPanel : Colors.transparent,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: i == period ? NohutStyle.gold : nc.outline)),
-              clipBehavior: Clip.antiAlias,
+          // One calm strip and three numbers (owner 2026-12-24: "trop chargé"); the rows are one tap away.
+          Container(margin: const EdgeInsets.fromLTRB(14, 12, 14, 0), padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: nc.outline.withValues(alpha: .45), borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [for (final (i, p) in periods.indexed) Expanded(child: Material(
+              color: i == period ? nc.card : Colors.transparent, borderRadius: BorderRadius.circular(9), clipBehavior: Clip.antiAlias,
               child: InkWell(key: ValueKey('money-period-$i'), onTap: () => _go(i), child: Semantics(selected: i == period, button: true,
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
-                  child: fitText(p.$1, TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: i == period ? Colors.white : nc.ink)))))))),
-          ])),
-          SizedBox(height: 226, child: PageView(key: const ValueKey('money-pages'), controller: pages,
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+                  child: fitText(p.$1, TextStyle(fontSize: 13, fontWeight: i == period ? FontWeight.w800 : FontWeight.w600,
+                      color: i == period ? nc.ink : nc.muted)))))))])),
+          SizedBox(height: 74, child: PageView(key: const ValueKey('money-pages'), controller: pages,
             onPageChanged: (i) => setState(() => period = i),
-            children: [for (final p in periods) _page(p.$2, today, got, claims, closed)])),
+            children: [for (final p in periods) _page(p.$2, today, got, claims)])),
         ],
       ]),
     );
   }
 
   /// What was received and spent from [from] until today.
-  Widget _page(String from, String today, List<Json> got, List<Json> claims, bool Function(Json) closed) {
-    final nc = context.nohut, team = widget.team;
+  Widget _page(String from, String today, List<Json> got, List<Json> claims) {
+    final nc = context.nohut;
     bool inside(Object? day) => '$day'.compareTo(from) >= 0 && '$day'.compareTo(today) <= 0;
     final pay = [for (final p in got) if (inside(p['paidOn'])) p];
-    final spent = [for (final c in claims) if (c['kind'] == 'masraf' && c['state'] != 'cancelled' && c['state'] != 'rejected' && inside(c['date'])) c];
     int sum(Iterable<Json> l) => l.fold(0, (n, p) => n + _i(p['amountCents']));
-    Widget total(String label, int cents, Color color, String key) => Expanded(child: Container(
-      margin: const EdgeInsets.symmetric(horizontal: 3), padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-      decoration: BoxDecoration(color: color.withValues(alpha: .13), borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: .45))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: nc.muted)),
-        FittedBox(fit: BoxFit.scaleDown, child: Text(money(cents), key: ValueKey(key), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: nc.ink))),
-      ])));
-    final list = [
-      for (final p in pay) (day: '${p['paidOn']}', kind: kindText(p['kind']), name: p['name'], cents: _i(p['amountCents']),
-        note: p['waiting'] == true ? 'POS bekleniyor' : p['kind'] != 'Avans' ? methodText(p['method']) : closed(p) ? 'maaşla kapandı ✓' : 'açık',
-        done: p['kind'] == 'Avans' && closed(p), key: 'money-row-${p['requestId'] ?? '${p['employeeId']}-${p['paidOn']}-${p['amountCents']}'}'),
-      for (final c in spent) (day: '${c['date']}', kind: 'Dükkan için', name: c['name'], cents: _i(c['amountCents']),
-        note: c['state'] == 'open' ? 'ödenmedi' : 'ödendi ✓', done: c['state'] != 'open', key: 'money-row-${c['id']}'),
-    ]..sort((a, b) => b.day.compareTo(a.day));
-    return Padding(padding: const EdgeInsets.fromLTRB(13, 10, 13, 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        total('Maaş', sum(pay.where((p) => p['kind'] != 'Avans')), nc.success, 'money-sum-pay-$from'),
-        total('Avans', sum(pay.where((p) => p['kind'] == 'Avans')), NohutStyle.gold, 'money-sum-advance-$from'),
-        total('Dükkan için', sum(spent), const Color(0xff4b93bd), 'money-sum-shop-$from'),
-      ]),
-      const SizedBox(height: 4),
-      if (list.isEmpty) Expanded(child: Center(child: Text('Bu dönemde kayıt yok.', style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600)))),
-      for (final x in list.take(3)) Padding(key: ValueKey('${x.key}-$from'), padding: const EdgeInsets.fromLTRB(4, 8, 4, 0), child: Row(children: [
-        Icon(x.kind == 'Dükkan için' ? Icons.shopping_basket_outlined : x.kind == 'Avans' ? Icons.payments_outlined : Icons.account_balance_wallet_outlined,
-            size: 20, color: x.done ? nc.success : nc.heading),
-        const SizedBox(width: 9),
-        Expanded(child: Text([if (team) '${x.name ?? 'Personel'}', x.kind, WorkFormat.day(x.day), x.note].where((s) => s.isNotEmpty).join(' · '),
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: x.done ? nc.muted : nc.ink))),
-        const SizedBox(width: 8),
-        Text(money(x.cents), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: x.done ? nc.muted : nc.ink)),
-      ])),
-      if (list.length > 3) InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.fromLTRB(4, 9, 4, 4),
-          child: Text('+${list.length - 3} kayıt daha', style: TextStyle(color: nc.heading, fontSize: 13, fontWeight: FontWeight.w700)))),
+    Widget total(String label, int cents, String key) => Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      fitText(label, TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: nc.muted)),
+      const SizedBox(height: 2),
+      FittedBox(fit: BoxFit.scaleDown, child: Text(money(cents), key: ValueKey(key),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: cents == 0 ? nc.muted : nc.ink))),
     ]));
+    final line = Container(width: 1, height: 30, margin: const EdgeInsets.symmetric(horizontal: 8), color: nc.outline);
+    return InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+      total('Maaş', sum(pay.where((p) => p['kind'] != 'Avans')), 'money-sum-pay-$from'), line,
+      total('Avans', sum(pay.where((p) => p['kind'] == 'Avans')), 'money-sum-advance-$from'), line,
+      total('Dükkan için', sum([for (final c in claims) if (c['kind'] == 'masraf' && c['state'] != 'cancelled' && c['state'] != 'rejected' && inside(c['date'])) c]),
+          'money-sum-shop-$from'),
+    ])));
   }
 }
 

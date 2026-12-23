@@ -965,11 +965,16 @@ class _OwnerHomeState extends State<OwnerHome> {
           const SizedBox(height:12)],
         // Owner 2026-12-23: who works now, comes today, tomorrow, this week.
         if(teamCloud)...[teamToday(),const SizedBox(height:12)],
-        if(api.cloud case final link?)...[RecipesCard(link:link,onAll:()=>go('recipes')),const SizedBox(height:12)],
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
-        Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
-          child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
-            icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')))),
+        // Quick actions (owner 2026-12-24): the recipes too, without a card.
+        Align(alignment:AlignmentDirectional.centerEnd,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:isDesk(context)?420:double.infinity),
+          child:Row(children:[
+            Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
+              icon:const Icon(Icons.qr_code_2),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('QR Menü',maxLines:1)))),
+            if(api.cloud!=null)...[const SizedBox(width:10),
+              Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-recipes'),onPressed:()=>go('recipes'),
+                icon:const Icon(Icons.soup_kitchen_outlined),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('Tarifler',maxLines:1))))],
+          ]))),
         const SizedBox(height:12),
         CloudOverview(
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,

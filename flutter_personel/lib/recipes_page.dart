@@ -13,7 +13,6 @@ import 'cloud_link.dart';
 import 'pos_api.dart' show requestId, rows;
 import 'recipe_amount.dart';
 import 'recipe_words.dart';
-import 'week_look.dart' show weekGold, weekSoft;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
@@ -67,63 +66,6 @@ class RecipesPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Tarifler')),
     body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [RecipeList(link: link)]));
-}
-
-/// On the home page of both apps (owner 2026-12-24): one tap to a recipe.
-class RecipesCard extends StatefulWidget {
-  const RecipesCard({super.key, required this.link, this.onAll});
-  final CloudLink link;
-  /// Opens the whole list; null pushes [RecipesPage].
-  final VoidCallback? onAll;
-  @override
-  State<RecipesCard> createState() => _RecipesCardState();
-}
-
-class _RecipesCardState extends State<RecipesCard> {
-  List<Json> recipes = const [];
-
-  @override
-  void initState() { super.initState(); _load(); }
-
-  Future<void> _load() async {
-    try {
-      final r = await widget.link.read('nohut_recipes_view', const {});
-      if (mounted && r['status'] == 'ok') setState(() => recipes = rows(r['recipes']));
-    } catch (_) {/* the card still opens the list */}
-  }
-
-  Future<void> _open(Widget page) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-    if (mounted) await _load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final nc = context.nohut;
-    return Card(key: const ValueKey('home-recipes'), clipBehavior: Clip.antiAlias, color: nc.brandPanel, child: InkWell(
-      onTap: widget.onAll ?? () => _open(RecipesPage(link: widget.link)),
-      child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(padding: const EdgeInsetsDirectional.only(start: 16, end: 12), child: Row(children: [
-          const Icon(Icons.soup_kitchen_outlined, color: weekGold),
-          const SizedBox(width: 10),
-          const Expanded(child: Text('Tarifler', style: TextStyle(color: weekGold, fontWeight: FontWeight.w800, fontSize: 15.5))),
-          if (recipes.isNotEmpty) Text('${recipes.length} tarif', style: const TextStyle(color: weekSoft, fontSize: 13, fontWeight: FontWeight.w600)),
-          const Icon(Icons.chevron_right, color: weekSoft),
-        ])),
-        if (recipes.isEmpty) const Padding(padding: EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0), child: Text('Harç ve soslar nasıl yapılır · işaretleyerek hazırla',
-            style: TextStyle(color: weekSoft, fontSize: 13)))
-        else Padding(padding: const EdgeInsets.only(top: 11), child: SizedBox(height: 46, child: ListView.separated(
-          scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), itemCount: recipes.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => Material(color: Colors.white.withValues(alpha: .1),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0x66e2c47e))),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(key: ValueKey('home-recipe-${recipes[i]['id']}'), onTap: () => _open(RecipePage(link: widget.link, recipe: recipes[i])),
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Center(widthFactor: 1,
-                child: Text(_word(recipes[i]['name']), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)))))),
-        ))),
-      ]))));
-  }
 }
 
 /// The list itself, also a section of Yönetici.

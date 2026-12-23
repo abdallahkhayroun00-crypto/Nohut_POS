@@ -295,7 +295,6 @@ void main() {
     expect(find.text('Test Personel · Domates ve limon'), findsOneWidget);
     expect(find.textContaining('Pazar'), findsOneWidget);
     expect(find.text('Test Personel · Avans'), findsOneWidget, reason: 'asked for');
-    expect(find.textContaining('Test Personel · Avans · '), findsOneWidget, reason: 'given this week');
     await capture(t, 'dec22-yonetici-avans-karti');
   });
 
@@ -323,7 +322,7 @@ void main() {
     await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
     await settle(t);
     await capture(t, 'dec24-avans-ay');
-    expect(find.textContaining('Maaş · '), findsWidgets);
+    expect(find.byKey(const ValueKey('money-pages')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
