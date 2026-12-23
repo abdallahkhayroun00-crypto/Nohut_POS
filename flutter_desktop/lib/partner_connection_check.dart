@@ -13,39 +13,77 @@ enum PartnerApi {
   final String label;
 }
 
+/// What a connection needs, one by one. A green answer to one step says
+/// nothing about the next one.
+enum PartnerStage {
+  auth('Kimlik doğrulama'),
+  restaurant('Restoran eşleşmesi'),
+  permissions('API izinleri'),
+  live('Canlı sipariş akışı');
+
+  const PartnerStage(this.label);
+
+  final String label;
+}
+
+enum PartnerStageState { ok, failed, unknown }
+
 enum PartnerCheckResult {
+  reentryNeeded(
+    'Bu kayıt eski formdan kaldı ve hangi sağlayıcıya ait olduğu doğrulanmadı. Bilgileri yeniden girin.',
+  ),
   credentialsMissing('Önce API Bilgilerini Kaydet adımını tamamlayın.'),
   addressMissing(
     'Bilgileri Düzenle bölümüne sağlayıcının verdiği POS API adresini girin.',
   ),
   addressInvalid('Sağlayıcının verdiği geçerli HTTPS POS API adresini girin.'),
   authRejected(
-    'API kimlik bilgilerini veya verilen API izinlerini kontrol edin.',
+    'Platform kimlik bilgilerini kabul etmedi. Bilgileri kontrol edin.',
+    failed: PartnerStage.auth,
+  ),
+  permissionDenied(
+    'Platform bu bilgilerle erişime izin vermedi. API iznini sağlayıcıya sorun.',
+    failed: PartnerStage.permissions,
   ),
   endpointUnavailable('POS API adresini ve test/canlı ortamını kontrol edin.'),
   rateLimited('Platform istek sınırına ulaşıldı. Biraz sonra tekrar deneyin.'),
   providerUnavailable('Platform geçici olarak yanıt veremiyor.'),
   unreachable('Platforma ulaşılamadı. İnternet bağlantısını kontrol edin.'),
   unexpected('Platform beklenen doğrulama yanıtını vermedi.'),
-  wrongBranch('API anahtarı kayıtlı restoran veya zincir ile eşleşmedi.'),
+  wrongBranch(
+    'API anahtarı geçerli, ama yazılan restoran veya zincire ait değil.',
+    passed: [PartnerStage.auth],
+    failed: PartnerStage.restaurant,
+  ),
   migrosInactive(
-    'Restoran doğrulandı · Entegrasyon Migros tarafında pasif.',
-    verified: true,
+    'Restoran doğrulandı. Entegrasyon Migros tarafında kapalı.',
+    passed: [PartnerStage.auth, PartnerStage.restaurant],
+    failed: PartnerStage.live,
   ),
   migrosActive(
-    'Restoran doğrulandı · Entegrasyon Migros tarafında aktif.',
-    verified: true,
+    'Restoran doğrulandı. Sipariş alma henüz doğrulanmadı.',
+    passed: [PartnerStage.auth, PartnerStage.restaurant],
   ),
   yemeksepetiAuthenticated(
-    'POS API kimliği doğrulandı · Şube ve sipariş akışı ayrıca doğrulanmalı.',
-    verified: true,
+    'Kullanıcı adı ve parola doğru. Restoran ve sipariş alma henüz doğrulanmadı.',
+    passed: [PartnerStage.auth],
   ),
   testBuild('TEST sürümünde platform bağlantı testi kapalı.');
 
-  const PartnerCheckResult(this.message, {this.verified = false});
+  const PartnerCheckResult(this.message, {this.passed = const [], this.failed});
 
   final String message;
-  final bool verified;
+  final List<PartnerStage> passed;
+  final PartnerStage? failed;
+
+  PartnerStageState stage(PartnerStage s) => passed.contains(s)
+      ? PartnerStageState.ok
+      : failed == s
+      ? PartnerStageState.failed
+      : PartnerStageState.unknown;
+
+  /// Only when every step was proven, a real order included.
+  bool get connected => PartnerStage.values.every(passed.contains);
 }
 
 typedef PartnerCheckRequest =
@@ -54,6 +92,49 @@ typedef PartnerCheckRequest =
       required Map<String, String> headers,
       String? form,
     });
+
+/// Records written by this form. Older ones held ids and keys whose provider
+/// nobody checked, so they are never sent anywhere.
+const partnerFormVersion = 2;
+
+bool partnerRecordCurrent(Map<String, dynamic>? record) =>
+    record?['formVersion'] == partnerFormVersion;
+
+/// The provider's test environment, never real orders.
+bool partnerTestAddress(String address) =>
+    (Uri.tryParse(address.trim())?.host ?? '').contains('.stg.');
+
+/// Null when [value] can be the id [partner] gives to a restaurant.
+String? partnerRestaurantIdError(PartnerApi partner, String value) {
+  final id = value.trim();
+  return switch (partner) {
+    PartnerApi.yemeksepeti =>
+      id.isEmpty
+          ? 'Platform Vendor ID gerekli.'
+          : !RegExp(r'^[A-Za-z0-9_-]{2,40}$').hasMatch(id) ||
+                RegExp(r'^\d+$').hasMatch(id)
+          ? 'Platform Vendor ID harf içeren kısa bir koddur. Mağaza numarası değildir.'
+          : null,
+    PartnerApi.migrosYemek =>
+      RegExp(r'^\d{4,20}$').hasMatch(id)
+          ? null
+          : 'Restoran ID yalnız rakamlardan oluşur.',
+  };
+}
+
+String? partnerChainIdError(PartnerApi partner, String value) {
+  final id = value.trim();
+  return switch (partner) {
+    PartnerApi.yemeksepeti =>
+      RegExp(r'^[A-Za-z0-9_-]{2,60}$').hasMatch(id)
+          ? null
+          : 'Chain Code gerekli.',
+    PartnerApi.migrosYemek =>
+      RegExp(r'^\d{1,20}$').hasMatch(id)
+          ? null
+          : 'Zincir ID yalnız rakamlardan oluşur.',
+  };
+}
 
 /// Only accepts provider HTTPS origins and plain API path prefixes.
 Uri? partnerApiBase(PartnerApi partner, String address) {
@@ -70,11 +151,10 @@ Uri? partnerApiBase(PartnerApi partner, String address) {
 
   switch (partner) {
     case PartnerApi.yemeksepeti:
-      const middlewareHosts = {
-        'integration-middleware.eu.restaurant-partners.com',
-        'integration-middleware.stg.restaurant-partners.com',
-      };
-      if (!middlewareHosts.contains(uri.host) ||
+      // The provider names the region's host together with the credentials.
+      if (!RegExp(
+            r'^integration-middleware\.[a-z0-9-]+\.restaurant-partners\.com$',
+          ).hasMatch(uri.host) ||
           (uri.path.isNotEmpty && uri.path != '/')) {
         return null;
       }
@@ -102,8 +182,12 @@ Future<PartnerCheckResult> checkPartnerConnection(
   final secret = (credentials?['apiSecret'] as String?)?.trim() ?? '';
   final restaurantId = '${credentials?['restaurantId'] ?? ''}'.trim();
   final chainId = '${credentials?['chainId'] ?? ''}'.trim();
+  if (credentials != null && !partnerRecordCurrent(credentials)) {
+    return PartnerCheckResult.reentryNeeded;
+  }
   if (key.isEmpty ||
-      restaurantId.isEmpty ||
+      partnerRestaurantIdError(partner, restaurantId) != null ||
+      partnerChainIdError(partner, chainId) != null ||
       (partner == PartnerApi.yemeksepeti && secret.isEmpty)) {
     return PartnerCheckResult.credentialsMissing;
   }
@@ -150,8 +234,10 @@ Future<PartnerCheckResult> checkPartnerConnection(
           ),
           PartnerApi.yemeksepeti => _yemeksepetiResult(decoded),
         };
-      case 401 || 403:
+      case 401:
         return PartnerCheckResult.authRejected;
+      case 403:
+        return PartnerCheckResult.permissionDenied;
       case 404 || 405:
         return PartnerCheckResult.endpointUnavailable;
       case 429:
