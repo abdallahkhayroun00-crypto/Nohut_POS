@@ -48,10 +48,13 @@ void main() {
           await renderScreen(t, 'home-$s-${w.toInt()}-$m', app('Test Personel A'),
               size: Size(w, h), brightness: mode);
           expect(t.takeException(), isNull);
-          // The week is above the fold, nav labels visible, every action reachable.
+          // Current orders first, nav labels visible, every action reachable.
           expect(find.text('Kazanılan'), findsOneWidget);
           final week = t.getRect(find.byKey(const ValueKey('home-week')));
-          expect(week.top, lessThan(h * .5), reason: 'week overview near the top');
+          // Owner 2026-12-23: the orders of this moment come first, then the week.
+          final live = t.getRect(find.byKey(const ValueKey('live-orders')));
+          expect(live.top, lessThan(h * .3), reason: 'current orders at the top');
+          expect(week.top - live.bottom, lessThan(20), reason: 'week overview right below them');
           final nav = find.byType(NavigationBar);
           for (final l in ['Ana Sayfa', 'Masalar', 'Sipariş', 'Siparişler', 'Daha Fazla']) {
             expect(find.descendant(of: nav, matching: find.text(l)), findsOneWidget, reason: 'nav label $l');

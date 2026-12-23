@@ -574,7 +574,8 @@ class CloudLink {
     }
     if (_orderActions.contains(action) && body['orderId'] is int) {
       final seen = _orderSeen[body['orderId']];
-      if (seen != null) body['expectedOrder'] = {...seen};
+      // A screen that changes several lines says itself what it saw.
+      if (seen != null) body['expectedOrder'] ??= {...seen};
     }
     final r = await _commands.enqueue(requestId, action, body);
     if (r.state == CloudCommandState.rejected) {

@@ -260,7 +260,9 @@ void main() {
   testWidgets('Sipariş: Özel Ürün, and Gel-Al asks for an open account', (t) async {
     final cloud = await open(t, 'personel', (c, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 1400);
     expect(find.byType(MyPhoto), findsOneWidget, reason: 'the photo, not a letter, at the top');
-    await t.ensureVisible(find.text('Sipariş Al'));
+    // Clear of the bottom bar, which covers the edge of the page.
+    await Scrollable.ensureVisible(t.element(find.text('Sipariş Al')), alignment: .5);
+    await settle(t);
     await t.tap(find.text('Sipariş Al'));
     await settle(t);
     await t.tap(find.byKey(const ValueKey('custom-product')));

@@ -25,7 +25,7 @@ class PersonelDashboard extends StatefulWidget {
     required this.api,
     required this.name,
     required this.busyTables,
-    required this.openPickups,
+    required this.liveOrders,
     required this.openOrders,
     required this.onTables,
     required this.onNewOrder,
@@ -37,7 +37,9 @@ class PersonelDashboard extends StatefulWidget {
   final NohutApi api;
   final bool online;
   final String? name;
-  final int busyTables, openPickups, openOrders;
+  final int busyTables, openOrders;
+  /// "Şu Anki Siparişler" (live_orders.dart).
+  final Widget liveOrders;
   final VoidCallback onTables, onNewOrder, onOrders, onLogin;
   /// Opens Mesai ve Maaşım on a tab: 0 Mesai, 1 Vardiya, 2 Maaş.
   final ValueChanged<int> onWork;
@@ -207,9 +209,11 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       if (_canWork && widget.api.cloudMode) ...[
         DutyCard(api: widget.api, onChanged: _load),
         const SizedBox(height: 12),
+        widget.liveOrders,
+        const SizedBox(height: 12),
         MoneyCard(link: widget.api.cloud!),
         const SizedBox(height: 12),
-      ],
+      ] else ...[widget.liveOrders, const SizedBox(height: 12)],
       _weekCard(context),
       ], right: [
       if (!isDesk(context)) const SizedBox(height: 16),
@@ -221,16 +225,6 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(2)),
       ],
       if (_canWork) ...[const SizedBox(height: 12), _performanceCard(context)],
-      const SizedBox(height: 16),
-      Text('RESTORAN', style: _label(context)),
-      const SizedBox(height: 8),
-      Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
-        _inline(context, 'Dolu masa', '${widget.busyTables} / 5'),
-        _divider(context),
-        _inline(context, 'Açık sipariş', '${widget.openOrders}'),
-        _divider(context),
-        _inline(context, 'Gel-Al', '${widget.openPickups}'),
-      ]))),
       ]),
     ];
   }
@@ -337,13 +331,4 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       ]);
     });
   }
-
-  Widget _inline(BuildContext context, String label, String value) => Expanded(child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6), child: Column(children: [
-    FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(fontFamily: 'Barlow', fontSize: 19,
-        fontWeight: FontWeight.w700, color: context.nohut.heading))),
-    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: context.nohut.muted)),
-  ])));
-  Widget _divider(BuildContext context) => Container(width: 1, height: 30, color: context.nohut.outline);
 }

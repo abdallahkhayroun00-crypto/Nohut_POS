@@ -47,6 +47,48 @@ List<BillLine> billLines(Json order) {
   return out;
 }
 
+/// Total of the bill once [changes] (line key: new amount) are saved, counted
+/// like Nohut POS: the discount follows the products.
+int totalAfter(Json order, Map<String, int> changes) {
+  final lines = billLines(order);
+  int gross(Map<String, int> by) => lines.fold(0, (n, l) => n + l.unit * (by[l.key] ?? l.qty));
+  final percent = order['discount'] is Map ? ((order['discount'] as Map)['percent'] as num? ?? 0) : 0;
+  final next = gross(changes);
+  if (percent > 0) return next - (next * percent / 100).round();
+  return orderTotal(order) + next - gross(const {});
+}
+
+/// The order as [_cloudActionRevision] on Nohut POS compares it: it runs the
+/// change only when the bill still has these amounts.
+Json billSeen(Json order, int total) {
+  final paid = boardPaid(order);
+  return {'totalCents': total, 'paidCents': paid, 'dueCents': total > paid ? total - paid : 0,
+    if (order['source'] == 'Masa' && order['table'] is int) 'table': order['table']};
+}
+
+/// − 2 + next to a product. At 1 the minus is a bin; + brings it back.
+class QtyStepper extends StatelessWidget {
+  const QtyStepper({super.key, required this.id, required this.qty, required this.onStep});
+  final String id;
+  final int qty;
+  /// +1 or −1: two quick taps before the next frame both count.
+  final ValueChanged<int> onStep;
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    Widget button(String key, IconData icon, String tip, int? by) => SizedBox(width: 44, height: 44, child: IconButton.outlined(
+      key: ValueKey('$key-$id'), tooltip: tip, padding: EdgeInsets.zero, iconSize: 20,
+      style: ButtonStyle(side: WidgetStatePropertyAll(BorderSide(color: nc.outline)), foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? nc.muted : nc.heading)),
+      onPressed: by == null ? null : () => onStep(by), icon: Icon(icon)));
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      button('qty-less', qty <= 1 ? Icons.delete_outline : Icons.remove, 'Azalt', qty > 0 ? -1 : null),
+      SizedBox(width: 32, child: Text('$qty', key: ValueKey('qty-$id'), textAlign: TextAlign.center,
+        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: qty == 0 ? nc.danger : nc.heading))),
+      button('qty-more', Icons.add, 'Artır', qty < 1000 ? 1 : null),
+    ]);
+  }
+}
+
 /// A discounted bill is paid by amount only (the POS rule).
 bool billDiscounted(Json order) => order['discount'] is Map ||
     billLines(order).fold<int>(0, (n, l) => n + l.total) > orderTotal(order);
