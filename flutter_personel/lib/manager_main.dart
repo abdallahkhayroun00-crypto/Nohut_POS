@@ -10,6 +10,7 @@ import 'cloud_overview.dart';
 import 'dart:async';
 import 'live_orders.dart';
 import 'live_sync.dart';
+import 'recipes_page.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -600,7 +601,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   static int stars(Object? v)=>switch('$v'){'ONE'=>1,'TWO'=>2,'THREE'=>3,'FOUR'=>4,'FIVE'=>5,_=>int.tryParse('$v')??0};
   static const _groups=<(String,List<String>)>[
-    ('Operasyon',['dashboard','tables','all-orders','online','platform','open-accounts','payments']),
+    ('Operasyon',['dashboard','tables','all-orders','online','platform','open-accounts','payments','recipes']),
     ('Müşteri',['reviews','google','qr-menu']),
     ('Yönetim',['staff','reports','finance','market-prices','settings']),
   ];
@@ -614,7 +615,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   final scaffoldKey=GlobalKey<ScaffoldState>();
   String sectionLabel(String id)=>switch(id){
-    'dashboard'=>'Ana Sayfa','staff'=>'Personel','all-orders'=>'Tüm Siparişler',
+    'dashboard'=>'Ana Sayfa','staff'=>'Personel','all-orders'=>'Tüm Siparişler','recipes'=>'Tarifler',
     _=>managementSections.where((p)=>p.$1==id).map((p)=>p.$2).firstOrNull??id};
   void go(String id){
     setState(()=>section=id);
@@ -637,6 +638,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     groups:[for(final (label,ids) in _groups)(label,[
       for(final id in ids)
         if(id=='staff')(id:id,icon:Icons.badge_outlined,label:'Personel',badge:0,onTap:()=>pick(id))
+        else if(id=='recipes')...[if(api.cloud!=null)(id:id,icon:Icons.soup_kitchen_outlined,label:sectionLabel(id),badge:0,onTap:()=>pick(id))]
         else if(id=='all-orders')(id:id,icon:Icons.receipt_long_outlined,label:sectionLabel(id),badge:0,onTap:()=>pick(id))
         else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
           (id:id,icon:icons[managementSections.indexWhere((x)=>x.$1==id)],label:sectionLabel(id),badge:0,onTap:()=>pick(id)),
@@ -679,6 +681,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             style:TextStyle(fontSize:11.5,letterSpacing:1.1,fontWeight:FontWeight.w700,color:nc.muted))),
           for(final id in ids)
             if(id=='staff')item('staff','Personel',Icons.badge_outlined)
+            else if(id=='recipes')...[if(api.cloud!=null)item(id,sectionLabel(id),Icons.soup_kitchen_outlined)]
             else if(id=='all-orders')item(id,sectionLabel(id),Icons.receipt_long_outlined)
             else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
               item(id,sectionLabel(id),icons[managementSections.indexWhere((x)=>x.$1==id)]),
@@ -1020,6 +1023,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Personel bölümü).'),
       ];
       case 'all-orders':return [OrdersLedger(link:api.cloud,day:ReportPeriod.day(ReportPeriod.today()))];
+      case 'recipes':return [if(api.cloud case final link?)RecipeList(link:link)];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
       // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
       case 'online':return [

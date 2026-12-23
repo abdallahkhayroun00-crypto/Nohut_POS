@@ -80,6 +80,11 @@ class SyntheticCloud {
           ...(c['p_payload'] as Map), 'requestId': c['p_request_id'], 'action': c['p_action'] == 'create_order' ? 'create' : 'add',
           'by': 'Test Personel', 'issuedAt': ago(0), 'state': 'waiting'}],
       };
+  /// Synthetic Tarifler.
+  late final recipes = <String, Map<String, dynamic>>{'11111111-1111-4111-8111-111111111101': {
+    'id': '11111111-1111-4111-8111-111111111101', 'name': 'Deneme Sosu', 'version': 1, 'deleted': false, 'note': 'Hepsini karıştır.',
+    'updatedAt': ago(500), 'updatedBy': 'İkinci Personel', 'madeAt': null, 'madeBy': null,
+    'items': [{'text': 'Yoğurt', 'amount': '1 kase'}, {'text': 'Tuz', 'amount': '2 kaşık'}, {'text': 'Maydanoz', 'part': 'Üst'}]}};
   /// Nohut POS is off: commands stay pending.
   bool posOff = false;
 
@@ -130,6 +135,15 @@ class SyntheticCloud {
             if (boss || staffEdits) 'orders.edit',
             if (boss) ...['dashboard.view', 'staff.manage', 'sales.view', 'finance.view', 'google.view', 'reviews.reply', 'platform.view']]}};
       case 'logout': return {'ok': true};
+      case 'nohut_recipes_view': return {'status': 'ok', 'recipes': [...recipes.values.where((r) => r['deleted'] != true)]};
+      case 'nohut_recipe_save':
+        final old = recipes[b['p_id']];
+        if (old != null && old['version'] != b['p_version']) return {'status': 'changed', 'recipe': old};
+        final r = {...?old, 'id': b['p_id'], 'name': b['p_name'], 'items': b['p_items'], 'note': b['p_note'], 'deleted': b['p_deleted'] == true,
+          'version': (b['p_version'] as int) + 1, 'updatedAt': ago(0), 'updatedBy': 'Test Personel'};
+        return {'status': 'ok', 'recipe': recipes['${b['p_id']}'] = r};
+      case 'nohut_recipe_made':
+        return {'status': 'ok', 'recipe': recipes['${b['p_id']}'] = {...recipes[b['p_id']]!, 'madeAt': ago(0), 'madeBy': 'Test Personel'}};
       case 'nohut_staff_state': return {'status': 'ok', 'state': staffState};
       case 'nohut_trendyol_live_view':
         return b['p_part'] == 'orders' ? {'status': 'ok', 'fresh': true, 'rev': 1, 'orders': liveOrders}
