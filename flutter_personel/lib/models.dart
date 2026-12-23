@@ -77,7 +77,8 @@ String orderLabel(Json o) {
   final day = '${o['dailyNumber'] ?? o['id'] ?? '—'}';
   final source = '${o['source'] ?? 'Masa'}';
   final place = source == 'Masa' ? 'Masa ${o['table'] ?? '—'}' : source;
-  return '#$day · $place';
+  // It gets its number when Nohut POS takes it.
+  return o['waitingOrder'] == true ? place : '#$day · $place';
 }
 
 /// Windows menu category keys (`localMenu[].category`) and their Turkish

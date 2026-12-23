@@ -85,8 +85,8 @@ class _Route {
 
 const _untilOpen = Duration(days: 7);
 const _routes = <String, _Route>{
-  'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
-  'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
+  'create_order': _Route('orders.create', 'order', ttl: _untilOpen),
+  'add_order_items': _Route('orders.create', 'order', ttl: _untilOpen),
   'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: _untilOpen),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
@@ -386,7 +386,7 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
     final expired = _expiry(envelope, c.route, now);
     if (expired != null) return expired;
     final result = store.withRemoteCommand('${envelope['request_id']}', fingerprint, () => switch (c.route.kind) {
-      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body)),
+      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body), writtenAt: _writtenAt(envelope)),
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,

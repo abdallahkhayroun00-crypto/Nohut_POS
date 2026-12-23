@@ -4,6 +4,7 @@ import 'package:nohut_core/dish_options.dart';
 
 import 'app_lang.dart';
 import 'tr.dart';
+import 'waiting_orders.dart' show refusedOrders;
 import 'account_page.dart';
 import 'app_prefs.dart';
 import 'expense_drafts.dart';
@@ -93,8 +94,9 @@ class _StaffHomeState extends State<StaffHome> {
     if (now == null) return _message('Bu sipariş artık açık değil.');
     switch (act) {
       case LiveAct.open: await _showOrder(now);
-      case LiveAct.add: _target(now['table'] as int, now);
+      case LiveAct.add: _addTo(now);
       case LiveAct.pay: await _pay(now);
+      case LiveAct.cash: await _payCash(now);
       case LiveAct.close:
         final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision,
           'staffId': _actingStaff, 'orderId': now['id'], 'action': 'close'});
@@ -205,7 +207,33 @@ class _StaffHomeState extends State<StaffHome> {
     });
   }
 
+  /// "Ürün Ekle" on an open bill, Masa or Gel-Al.
+  void _addTo(Json order) {
+    if (order['source'] == 'Masa') return _target(order['table'] as int, order);
+    setState(() {
+      source = 'Gel-Al';
+      targetOrderId = order['id'] as int;
+      joinAccount = null;
+      tab = 1;
+      _dirty();
+    });
+  }
+
+  /// "Gel-Al #12 · Ayşe" of the bill the cart is added to.
+  String get _targetName {
+    final o = c.orders.where((o) => o['id'] == targetOrderId).firstOrNull;
+    if (source == 'Masa') return 'Masa $tableNumber';
+    final who = '${o?['customerName'] ?? ''}'.trim();
+    return 'Gel-Al #${o?['dailyNumber'] ?? targetOrderId}${who.isEmpty ? '' : ' · $who'}';
+  }
+
+  /// A new order of this table still waits for Nohut POS: a second one would
+  /// be refused there.
+  Json? _waitingAt(int table) => c.orders.where((o) =>
+      o['waitingOrder'] == true && o['source'] == 'Masa' && o['table'] == table).firstOrNull;
+
   Future<void> _chooseTable(int n) async {
+    if (_waitingAt(n) case final o?) return _showOrder(o);
     final existing = c.orders.where((o) =>
         o['source'] == 'Masa' && o['table'] == n).firstOrNull;
     if (existing == null) {
@@ -422,6 +450,7 @@ class _StaffHomeState extends State<StaffHome> {
       busyTables: busy,
       liveOrders: LiveOrdersCard(
         orders: liveOrders(orders: c.orders, platforms: rows(c.state['trendyolGoOrders']), accounts: c.accounts, now: DateTime.now()),
+        refused: refusedOrders(rows(c.state['waitingOrders'])),
         now: DateTime.now(), enabled: c.online, onAct: _live, onPlatform: _showPlatformOrder,
         onAll: () => setState(() => tab = 3)),
       openOrders: c.orders.length,
@@ -565,7 +594,11 @@ class _StaffHomeState extends State<StaffHome> {
       _message(_cloud ? 'İnternet bağlantısı yok. Sipariş sepeti korundu.' : 'Laptop bağlantısı kesildi. Sipariş sepeti korundu.');
       return;
     }
-    if (_pendingRequest == null && !await _askAccount()) return;
+    if (source == 'Masa' && targetOrderId == null && _pendingRequest == null && _waitingAt(tableNumber) != null) {
+      _message('Bu masanın siparişi kasayı bekliyor. Kasa açılınca ürün ekleyebilirsiniz.');
+      return;
+    }
+    if (targetOrderId == null && _pendingRequest == null && !await _askAccount()) return;
     if (!mounted || sending) return;
     _pendingRequest ??= {
       'requestId': requestId(),
@@ -574,11 +607,10 @@ class _StaffHomeState extends State<StaffHome> {
       'source': source,
       'table': source == 'Masa' ? tableNumber : null,
       if (_cloud && source == 'Masa') 'expectedTableOrderId': targetOrderId,
-      if (targetOrderId != null && source == 'Masa')
-        'orderId': targetOrderId,
-      'pickupChannel': pickupChannel,
-      if (source == 'Gel-Al') 'serviceMode': serviceMode,
-      if (source == 'Gel-Al')
+      if (targetOrderId != null) 'orderId': targetOrderId,
+      if (targetOrderId == null || source == 'Masa') 'pickupChannel': pickupChannel,
+      if (source == 'Gel-Al' && targetOrderId == null) 'serviceMode': serviceMode,
+      if (source == 'Gel-Al' && targetOrderId == null)
         'customer': {
           if (joinAccount case final a?) 'accountOrderId': a.anyOrderId
           else 'name': name.text.trim(),
@@ -602,7 +634,7 @@ class _StaffHomeState extends State<StaffHome> {
         _pendingCloudOrder = false;
         tab = 3;
       });
-      _message('Sipariş #$number kaydedildi ✓');
+      _message(c.waited ? 'Sipariş kaydedildi ✓ Kasa açılınca işlenir.' : 'Sipariş #$number kaydedildi ✓');
     } catch (e) {
       if (!mounted) return;
       if (_cloud && !('$e'.contains('order_pending'))) {
@@ -698,7 +730,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   Future<void> _showOrder(Json order) async {
     final lines = billLines(order);
-    final canEdit = _canEditLines;
+    final canEdit = _canEditLines && order['waitingOrder'] != true;
     final discounted = billDiscounted(order);
     final total = orderTotal(order);
     final paid = boardPaid(order);
@@ -767,6 +799,10 @@ class _StaffHomeState extends State<StaffHome> {
                   style: TextStyle(color: nc.muted, fontWeight: FontWeight.w700)),
               ]),
               const SizedBox(height: 12),
+              if (order['waitingOrder'] == true || order['waitingItems'] is int) Padding(
+                key: const ValueKey('order-waits'), padding: const EdgeInsets.only(bottom: 10),
+                child: NohutPill(order['waitingOrder'] == true ? 'Kasa açılınca kaydedilir' : '+${order['waitingItems']} ürün kasa açılınca eklenir',
+                  tone: NohutTone.warning)),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(color: nc.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: nc.outline)),
@@ -880,10 +916,10 @@ class _StaffHomeState extends State<StaffHome> {
                 crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 3.2,
                 children: [
-                  if (masa)
+                  if (local)
                     secondary(const ValueKey('add-to-table'), Icons.add, 'Ürün Ekle', () {
                       Navigator.pop(ctx);
-                      _target(order['table'] as int, order);
+                      _addTo(order);
                     }),
                   if (local && due > 0 && !discounted)
                     secondary(const ValueKey('pay-products'), Icons.checklist, 'Ürün Seçerek Öde', () async {
@@ -917,6 +953,30 @@ class _StaffHomeState extends State<StaffHome> {
       }),
     );
     if (counts.isNotEmpty && !saving) _message('Değişiklik kaydedilmedi.');
+  }
+
+  /// "Nakit" of Şu Anki Siparişler (owner 2026-12-23): the whole rest in cash,
+  /// one question instead of the payment page.
+  Future<void> _payCash(Json order) async {
+    final due = boardDue(order);
+    if (due <= 0) return _message('Bu hesapta kalan ödeme yok.');
+    var print = true;
+    final ok = await showDialog<bool>(context: context, builder: (d) => StatefulBuilder(builder: (d, set) => AlertDialog(
+      icon: const Icon(Icons.payments_outlined, size: 34, color: NohutStyle.gold),
+      title: Text('${money(due)} nakit alındı mı?', textAlign: TextAlign.center),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(orderLabel(order), textAlign: TextAlign.center),
+        SwitchListTile(contentPadding: EdgeInsets.zero, value: print, onChanged: (v) => set(() => print = v), title: const Text('Fiş yazdır')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
+        FilledButton(key: const ValueKey('cash-confirm'), onPressed: () => Navigator.pop(d, true), child: const Text('Nakit Aldım')),
+      ])));
+    if (ok != true || !mounted) return;
+    final error = await c.orderAction({'requestId': requestId(), 'expectedRevision': c.revision, 'staffId': _actingStaff,
+      'orderId': order['id'], 'action': 'pay', 'method': 'Nakit', 'amountCents': due, 'confirmed': true, 'printReceipt': print});
+    _message(error ?? (c.waited ? '${money(due)} Nakit kaydedildi ✓ Kasa açılınca işlenir.'
+        : '${money(due)} Nakit ödeme alındı ✓${order['source'] == 'Masa' ? ' · Hesabı kapatabilirsiniz' : ''}'));
   }
 
   /// Ödeme Al (owner 2026-12-21): Personel with payments.take records a cash
@@ -1170,7 +1230,8 @@ class _StaffHomeState extends State<StaffHome> {
         child: Column(crossAxisAlignment: isDesk(context) ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
           _heading('Ürünler', source == 'Masa'
               ? 'Masa $tableNumber ${targetOrderId == null ? '· Yeni' : '· Ek sipariş'}'
-              : source == 'Rezervasyon' ? 'Rezervasyon · ön sipariş' : 'Gel-Al · Yeni sipariş'),
+              : source == 'Rezervasyon' ? 'Rezervasyon · ön sipariş'
+              : targetOrderId == null ? 'Gel-Al · Yeni sipariş' : '$_targetName · Ek sipariş'),
           // Staff reach Ürünler and Sepet from one Sipariş tab.
           if (!widget.ownerMode && count > 0 && !isDesk(context)) ...[
             const SizedBox(height: 8),
@@ -1259,6 +1320,7 @@ class _StaffHomeState extends State<StaffHome> {
                       ],
                       IconButton.filled(
                         tooltip: 'Sepete Ekle',
+                        key: ValueKey('product-add-${product['id']}'),
                         onPressed: () => _add(product),
                         icon: const Icon(Icons.add),
                       ),
@@ -1354,7 +1416,7 @@ class _StaffHomeState extends State<StaffHome> {
 
   Widget _cartPage(double width) {
     final nc = context.nohut;
-    final addition = source == 'Masa' && targetOrderId != null;
+    final addition = source != 'Rezervasyon' && targetOrderId != null;
     return Column(children: [
       Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(15, 15, 15, 8), children: [
       Row(children: [
@@ -1392,12 +1454,12 @@ class _StaffHomeState extends State<StaffHome> {
                 o['source'] == 'Masa' && o['table'] == n).firstOrNull;
             setState(() {
               tableNumber = n;
-              targetOrderId = active?['id'] as int?;
+              targetOrderId = active?['id'] is int ? active!['id'] as int : null;
               _dirty();
             });
           },
         ),
-      if (source == 'Gel-Al') ...[
+      if (source == 'Gel-Al' && !addition) ...[
         DropdownButtonFormField<String>(
           value: pickupChannel,
           decoration: const InputDecoration(labelText: 'Teslim alma'),
@@ -1444,7 +1506,7 @@ class _StaffHomeState extends State<StaffHome> {
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
           Icon(Icons.info_outline, size: 18, color: nc.heading),
           const SizedBox(width: 8),
-          Expanded(child: Text('Masa $tableNumber açık: ürünler mevcut siparişe ek sipariş olarak eklenir.',
+          Expanded(child: Text('$_targetName açık: ürünler mevcut siparişe ek sipariş olarak eklenir.',
             key: const ValueKey('cart-addition-hint'),
             style: TextStyle(color: nc.heading, fontSize: 13, fontWeight: FontWeight.w600))),
         ])),
@@ -1466,7 +1528,7 @@ class _StaffHomeState extends State<StaffHome> {
               Expanded(child: Text(
                 source == 'Masa' ? 'Masa $tableNumber${addition ? ' · Ek sipariş' : ''} · $count ürün'
                     : source == 'Rezervasyon' ? 'Rezervasyon · ${count == 0 ? 'ön sipariş yok' : '$count ürün ön sipariş'}'
-                    : 'Gel-Al · $pickupChannel · $count ürün',
+                    : addition ? '$_targetName · Ek sipariş · $count ürün' : 'Gel-Al · $pickupChannel · $count ürün',
                 style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
               Text(money(total), key: const ValueKey('cart-total'), style: TextStyle(
                 fontWeight: FontWeight.w800, fontSize: 22, color: nc.heading)),

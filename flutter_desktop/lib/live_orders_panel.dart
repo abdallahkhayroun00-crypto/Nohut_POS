@@ -24,14 +24,31 @@ List<Json> currentOrders(Json state, String businessDay) {
   ]..sort((a, b) => '${a['createdAt']}'.compareTo('${b['createdAt']}'));
 }
 
+/// Owner 2026-12-23: an order nobody has delivered or paid is late after 20
+/// minutes. New products start the clock again. Same rule as on the phones and
+/// in the cloud alert (nohut_private.late_orders).
+const lateAfterMinutes = 20;
+
+bool orderLate(Json o, DateTime now) {
+  if (o['source'] == 'Trendyol Go') {
+    final at = DateTime.tryParse('${o['createdAt']}');
+    return o['status'] == 'Picking' && at != null && now.difference(at).inMinutes >= lateAfterMinutes ||
+        o['status'] == 'Created' && at != null && now.difference(at).inMinutes >= 5;
+  }
+  if (o['deliveredAt'] != null || o['closed'] == true || o['cancelled'] == true) return false;
+  if (orderTotalCents(o) > 0 && orderDueCents(o) == 0) return false;
+  final from = DateTime.tryParse('${o['serviceStartedAt'] ?? o['createdAt']}');
+  return from != null && now.difference(from).inMinutes >= lateAfterMinutes;
+}
+
 /// "Şu Anki Siparişler" on Genel Bakış (owner 2026-12-23), the same section as
 /// on the phones: open a bill, add a product or take the payment from here.
 class LiveOrdersPanel extends StatefulWidget {
   const LiveOrdersPanel({super.key, required this.orders, required this.now, required this.onOpen,
-    required this.onAdd, required this.onPay, required this.onClose, required this.onOnline, required this.onAll});
+    required this.onAdd, required this.onPay, required this.onCash, required this.onClose, required this.onOnline, required this.onAll});
   final List<Json> orders;
   final DateTime now;
-  final ValueChanged<Json> onOpen, onAdd, onPay, onClose;
+  final ValueChanged<Json> onOpen, onAdd, onPay, onCash, onClose;
   final VoidCallback onOnline, onAll;
 
   @override
@@ -53,6 +70,7 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
       for (final (source, label) in const [('Masa', 'Masa'), ('Gel-Al', 'Gel-Al'), ('Trendyol Go', 'Online')])
         if (count(source) > 0) '$label ${count(source)}',
       if (due > 0) 'Tahsil edilecek ${formatTry(due)}',
+      if (all.where((o) => orderLate(o, widget.now)).length case final n when n > 0) '$n sipariş gecikti',
     ];
     return Container(
       key: const ValueKey('live-orders'),
@@ -95,9 +113,11 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
         ? switch (o['status']) { 'Created' => 'Yeni', 'Picking' => 'Hazırlanıyor', _ => 'Hazır' }
         : due == 0 && total > 0 ? 'Ödendi' : paid > 0 ? 'Kısmi ödendi' : o['deliveredAt'] != null ? 'Teslim edildi' : 'Açık';
     final items = [for (final l in online ? asMaps(o['lines']) : activeLines(o)) '${l['qty'] ?? 1}× ${l['name'] ?? 'Ürün'}'];
+    final late = orderLate(o, widget.now);
     return Material(
-      color: NohutBrand.fill,
-      borderRadius: BorderRadius.circular(12),
+      color: late ? NohutBrand.dangerSoft : NohutBrand.fill,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
+        side: late ? const BorderSide(color: NohutBrand.danger, width: 1.6) : BorderSide.none),
       child: InkWell(
         key: ValueKey('live-order-$id'),
         borderRadius: BorderRadius.circular(12),
@@ -114,8 +134,8 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
               Text(formatTry(due > 0 ? due : total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
             ]),
             const SizedBox(height: 3),
-            Text([if (minutes != null) minutesText(minutes), status].join(' · '),
-              style: const TextStyle(fontSize: 12.5, color: NohutBrand.muted)),
+            Text([if (minutes != null) minutesText(minutes), if (late) 'Gecikti' else status].join(' · '),
+              style: TextStyle(fontSize: 12.5, color: late ? NohutBrand.danger : NohutBrand.muted, fontWeight: late ? FontWeight.w800 : null)),
             Text(items.isEmpty ? 'Ürün yok' : items.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: NohutBrand.ink)),
             const SizedBox(height: 8),
@@ -125,7 +145,11 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
             ] : [
               Expanded(child: _button('live-add-$id', Icons.add, 'Ürün Ekle', () => widget.onAdd(o))),
               if (due > 0 || masa) const SizedBox(width: 8),
-              if (due > 0) Expanded(child: _button('live-pay-$id', Icons.payments_outlined, 'Ödeme Al', () => widget.onPay(o), main: true))
+              if (due > 0) ...[
+                Expanded(child: _button('live-cash-$id', Icons.payments_outlined, 'Nakit', () => widget.onCash(o))),
+                const SizedBox(width: 8),
+              ],
+              if (due > 0) Expanded(child: _button('live-pay-$id', Icons.point_of_sale_outlined, 'Ödeme Al', () => widget.onPay(o), main: true))
               else if (masa) Expanded(child: _button('live-close-$id', Icons.done_all, 'Masayı Kapat', () => widget.onClose(o), main: true)),
             ]),
           ])),

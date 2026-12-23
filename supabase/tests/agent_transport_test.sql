@@ -31,7 +31,9 @@ begin
   if not public.nohut_agent_validate_claim(token,q::text,1,fingerprint) then raise exception 'valid claim refused'; end if;
   if public.nohut_agent_validate_claim(token,q::text,2,fingerprint) then raise exception 'wrong generation accepted'; end if;
   reset role;
+  -- A new order outlives a renewed sign-in (it may wait for the POS), never a blocked phone.
   update nohut_private.sessions set revoked_at=clock_timestamp() where session_id=s;
+  update nohut_private.devices set revoked_at=clock_timestamp() where device_id=d;
   set local role anon;
   if public.nohut_agent_validate_claim(token,q::text,1,fingerprint) then raise exception 'revoked user dispatched'; end if;
   reset role;

@@ -2216,6 +2216,26 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     }
   }
 
+  /// "Nakit" of Şu Anki Siparişler (owner 2026-12-23): the whole rest in
+  /// cash after one question, without the payment window.
+  Future<void> _payCash(Json order) async {
+    final due = orderDueCents(order), id = order['id'] as int, seen = jsonEncode(order);
+    if (due <= 0) return;
+    final where = 'Sipariş #${displayOrderNumber(order)}${order['table'] == null ? '' : ' · Masa ${order['table']}'}';
+    if (!await confirmAction(context, '${formatTry(due)} nakit alındı mı?', '$where\nHesabın tamamı nakit olarak kaydedilir.',
+        items: orderItemLines(order), confirm: 'Nakdi Aldım · Kaydet') || !mounted) return;
+    final ok = _edit((data) {
+      final target = mutableOrder(data, id);
+      if (target == null) throw const FormatException('Sipariş bulunamadı');
+      if (jsonEncode(target) != seen) throw const FormatException('Hesap değişti. Yeniden deneyin.');
+      recordPayment(target, due, 'Nakit', receivedCents: due);
+      finishPickupIfSettled(target);
+    });
+    if (!ok || !mounted) return;
+    _notify('Ödeme kaydedildi · ${formatTry(due)}', details: ['$where · Nakit', 'Hesap tamamen ödendi']);
+    await _offerReceipt(id);
+  }
+
   static String _dayTr(String day) => '${day.substring(8)}.${day.substring(5, 7)}.${day.substring(0, 4)}';
 
   Future<void> _payOpenAccount(List<Json> selectedOrders) async {
@@ -2973,6 +2993,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         onOpen: (o) => _showOrder(o['id'] as int),
         onAdd: (o) => unawaited(_composer(table: o['table'] as int?, addToOrder: o['id'] as int)),
         onPay: (o) => unawaited(_pay(o)),
+        onCash: (o) => unawaited(_payCash(o)),
         onClose: _closeTable,
         onOnline: () => _switch('online'),
         onAll: () => _switch('tables'),

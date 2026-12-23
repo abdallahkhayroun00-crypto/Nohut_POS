@@ -1,3 +1,9 @@
+23 Aralık 2026, 17:00 · Geciken siparişler, Nakit düğmesi ve bekleyen siparişler
+20 dakikayı geçen, teslim edilmemiş ve ödenmemiş hesap Genel Bakış'ta kırmızı olur. "Teslim Edildi" veya ödeme uyarıyı kapatır.
+Şu Anki Siparişler: "Nakit" düğmesi kalan tutarın tamamını tek onayla nakit alır.
+Nohut POS kapalıyken telefondan yazılan sipariş kaybolmaz: 7 güne kadar bekler, kasa açılınca yazıldığı saatle kaydedilir.
+Gün sonunda Yönetici telefonuna özet gelir: satış, Nakit, Kart, Online ve ödenmemiş hesaplar.
+
 23 Aralık 2026, 15:00 · Genel Bakış: Şu Anki Siparişler
 Açık masa, Gel-Al ve online siparişler en üstte. Her siparişte Ürün Ekle, Ödeme Al ve Masayı Kapat düğmeleri var; karta dokununca hesap açılır.
 

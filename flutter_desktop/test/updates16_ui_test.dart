@@ -161,12 +161,14 @@ void main() {
     newLocalOrder(state: s, source: 'Gel-Al', productLines: [{...line}], customer: {'name': 'Ayşe'});
     // An unpaid Gel-Al of an earlier day is an Açık Hesap, not a current order.
     newLocalOrder(state: s, source: 'Gel-Al', productLines: [{...line}], customer: {'name': 'Eski'})['createdAt'] = '2026-01-02T09:00:00Z';
+    // Nobody delivered or paid Masa 1 for 25 minutes: red.
+    ((s['orders'] as List)[0] as Map)['createdAt'] = DateTime.now().toUtc().subtract(const Duration(minutes: 25)).toIso8601String();
     recordPayment(newLocalOrder(state: s, source: 'Masa', table: 2, productLines: [{...line}]), 14000, 'Kart');
     final file = await helpers.mountManager(t, s);
     expect(find.byKey(const ValueKey('live-order-1200')), findsOneWidget);
     expect(find.text('Gel-Al · Ayşe'), findsOneWidget);
     expect(find.text('Gel-Al · Eski'), findsNothing);
-    expect(find.text('Masa 2 · Gel-Al 1 · Tahsil edilecek 280,00 ₺'), findsOneWidget);
+    expect(find.text('Masa 2 · Gel-Al 1 · Tahsil edilecek 280,00 ₺ · 1 sipariş gecikti'), findsOneWidget);
     Future<void> tap(String k) async {
       await t.ensureVisible(find.byKey(ValueKey(k)));
       await t.pumpAndSettle();
@@ -181,6 +183,17 @@ void main() {
     expect(find.byKey(const ValueKey('live-order-1203')), findsNothing);
     await tap('live-pay-1200');
     expect(find.byType(Dialog).evaluate().length + find.byType(AlertDialog).evaluate().length, greaterThan(0));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    // "Nakit": one question, then the whole rest is cash.
+    await tap('live-cash-1200');
+    expect(find.text('140,00 ₺ nakit alındı mı?'), findsOneWidget);
+    await helpers.click(t, 'Nakdi Aldım · Kaydet');
+    final paidDb = PosStore(databaseFile: file);
+    final cash = mutableOrder(paidDb.read().data, 1200)!;
+    expect(orderDueCents(cash), 0);
+    expect((cash['payments'] as List).single['method'], 'Nakit');
+    paidDb.dispose();
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
     await tap('live-order-1201');
