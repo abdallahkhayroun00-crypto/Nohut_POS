@@ -11,6 +11,8 @@ import 'overview_metrics.dart';
 import 'platform_net.dart';
 import 'service_stats.dart';
 import 'pos_logic.dart';
+import 'rating_card.dart';
+import 'review_customers.dart' show ratingTrendOf;
 import 'staff_stats.dart';
 import 'work_import.dart' show WorkRecordsDialog;
 import 'workforce.dart';
@@ -180,6 +182,11 @@ class OverviewPanel extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 12),
+        // Owner 2026-12-24: our stars, up or down and by how much.
+        if (ratingTrendOf(state, now ?? DateTime.now()) case final trend when trend.now.stars != null) ...[
+          RatingCard(trend: trend, onTap: () => onNavigate('reviews')),
+          const SizedBox(height: 12),
+        ],
         if (onlineWarning != null) ...[
           _Notice(text: onlineWarning!),
           const SizedBox(height: 12),

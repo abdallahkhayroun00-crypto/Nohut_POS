@@ -14,6 +14,8 @@ import 'finance_logic.dart' show financeRows, saveQuickMaterialPurchase, materia
 import 'payroll.dart' show payrollStatus, payRateOn, payrollPaymentsFor;
 import 'google_business.dart' show GoogleBusiness;
 import 'review_repository.dart';
+import 'review_customers.dart';
+import 'package:nohut_core/rating_trend.dart' show RatingSums;
 import 'review_sync_service.dart' show reviewRowsStateKey;
 import 'workforce.dart';
 
@@ -69,28 +71,20 @@ class WorkforceApi {
           }
           return GateReply(200, {'today': today, 'self': who == ctx.employeeId, 'week': view});
         case ('GET', 'reviews'):
-          // Geri Bildirimler (read-only): platform review cache, no customer
-          // identity in the rows. Replying stays with `reviews.reply`.
+          // Geri Bildirimler (read-only): platform review cache with the
+          // customer's name, no phone number or address. Replying stays with `reviews.reply`.
           final d = guard('reviews.view', touch: query['poll'] != '1');
           if (!d.allowed) return GateReply(d.status, {'error': d.error});
-          final rows = asMaps(store.read().data[reviewRowsStateKey]);
-          final stats = reviewStats(rows);
+          final state = store.read().data, rows = asMaps(state[reviewRowsStateKey]);
+          final stats = reviewStats(rows), customers = ReviewCustomers(state);
           return GateReply(200, {
             'total': stats.total, 'average10': stats.average10,
             'unread': stats.unread, 'waiting': stats.waiting,
             'distribution': {for (final e in stats.distribution.entries) '${e.key}': e.value},
+            'sums': RatingSums.all(rows.map(flatRating)).toJson(),
             'reviews': [
               for (final r in queryReviews(rows, const ReviewQuery()).take(40))
-                {
-                  'platform': r['platform'], 'reviewId': r['reviewId'], 'createdAt': r['createdAt'],
-                  'average': reviewStars10(r),
-                  'flavor': (r['rating'] as Map?)?['flavor'],
-                  'service': (r['rating'] as Map?)?['service'],
-                  'delivery': (r['rating'] as Map?)?['delivery'],
-                  'comment': r['comment'], 'products': r['products'],
-                  'replyStatus': replyStatusOf(r),
-                  'replyText': (r['reply'] as Map?)?['text'],
-                },
+                reviewPhoneRow(r, customers),
             ],
           });
         case ('GET', 'google'):

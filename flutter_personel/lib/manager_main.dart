@@ -40,7 +40,8 @@ import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
-import 'trendyol_live.dart' show reviewPlatformName;
+import 'rating_card.dart';
+import 'trendyol_live.dart' show ratingTrendOf, reviewPlatformName;
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
@@ -384,6 +385,8 @@ class _OwnerHomeState extends State<OwnerHome> {
     });
   }
   int _overviewGeneration=0;
+  /// The stars on Genel Bakış; Trendyol is read every five minutes.
+  DateTime? _reviewsAt;
   bool _overviewCurrent(int generation, String selected) =>
       mounted && generation==_overviewGeneration && day==selected;
   Future<void> refresh({bool replace=false}) async {
@@ -399,6 +402,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       if(!_overviewCurrent(generation,selected))return;
       setState((){data=fresh;offline=false;});
       unawaited(loadPayroll());
+      if(_reviewsAt==null||DateTime.now().difference(_reviewsAt!).inMinutes>=5){_reviewsAt=DateTime.now();unawaited(loadPlatformReviews());}
       unawaited(loadComparisons(selected,generation));
     } catch(_){
       if(_overviewCurrent(generation,selected))setState((){offline=true;error='Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin; varsa son kopya gösterilir.';});
@@ -849,12 +853,6 @@ class _OwnerHomeState extends State<OwnerHome> {
     final shown=[for(final r in all)if((reviewStarFilter==0||starsOf(r)==reviewStarFilter)
       &&(reviewPlatform==null||r['platform']==reviewPlatform))r];
     final avg=score(pr?['average10']);
-    String replyLabel(Object? s)=>switch('$s'){
-      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi','external'=>'Panelden yanıtlanır',_=>'Yanıt bekliyor'};
-    Color replyColor(Object? s)=>switch('$s'){
-      'answered'=>nc.success,'rejected'=>nc.danger,'pendingApproval'=>nc.warning,_=>nc.muted};
-    Widget starRow(int n)=>Row(mainAxisSize:MainAxisSize.min,children:[
-      for(var i=1;i<=5;i++)Icon(i<=n?Icons.star_rounded:Icons.star_outline_rounded,size:16,color:NohutStyle.gold)]);
     return [
       if(pr?['updatedAt']!=null)Text('Son güncelleme: '+shortTime(pr!['updatedAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
       if(reviewsBusy)const LinearProgressIndicator(),
@@ -885,24 +883,8 @@ class _OwnerHomeState extends State<OwnerHome> {
           label:Text(p==null?'Tüm platformlar':'${reviewPlatformName(p)} · ${all.where((r)=>r['platform']==p).length}'),
           selected:reviewPlatform==p,onSelected:(_)=>setState(()=>reviewPlatform=p))),
       ])),
-      for(final r in shown.take(60))Card(key:ValueKey('tgo-review-${r['reviewId']}'),child:Padding(
-        padding:const EdgeInsets.fromLTRB(16,12,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(children:[
-            if(r['average']!=null)...[starRow(starsOf(r)),const SizedBox(width:8)],
-            Expanded(child:Text('${reviewPlatformName(r['platform'])} · ${shortTime(r['createdAt'])}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:nc.muted,fontSize:12.5))),
-            Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
-          ]),
-          if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
-            child:Text([if(r['flavor']!=null)'Lezzet ${star(r['flavor'])}',if(r['service']!=null)'Servis ${star(r['service'])}',
-              if(r['delivery']!=null)'Teslimat ${star(r['delivery'])}'].join(' · '),style:TextStyle(color:nc.muted,fontSize:12.5))),
-          if('${r['comment']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6),child:Text('${r['comment']}')),
-          if(r['products'] is List&&(r['products'] as List).isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),
-            child:Text((r['products'] as List).join(', '),style:TextStyle(color:nc.muted,fontSize:12.5))),
-          if('${r['replyText']??''}'.isNotEmpty)Container(
-            margin:const EdgeInsets.only(top:8),padding:const EdgeInsets.all(10),
-            decoration:BoxDecoration(color:nc.successSoft,borderRadius:BorderRadius.circular(10)),
-            child:Text('Yanıtınız: ${r['replyText']}',style:const TextStyle(fontSize:13.5))),
-        ]))),
+      for(final r in shown.take(60))Padding(padding:const EdgeInsets.only(bottom:4),child:ReviewTile(
+        key:ValueKey('tgo-review-${r['reviewId']}'),review:r,date:shortTime(r['createdAt']))),
       if(all.isEmpty&&!reviewsBusy&&pr?['empty']!=true)notice('Trendyol yorumu yok.'),
       if(all.isNotEmpty)notice('Trendyol yorumlarına yanıt Nohut POS › Geri Bildirimler’den yayınlanır.'),
     ];
@@ -991,6 +973,8 @@ class _OwnerHomeState extends State<OwnerHome> {
               Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-recipes'),onPressed:()=>go('recipes'),
                 icon:const Icon(Icons.soup_kitchen_outlined),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('Tarifler',maxLines:1))))],
           ]),
+        // Owner 2026-12-24: our stars, up or down and by how much.
+        if(isToday)if(ratingTrendOf(platformReviews,DateTime.now()) case final trend?)RatingCard(trend:trend,onTap:()=>go('reviews')),
         if(two)...[?kitchen,?money],
         ]),
         const SizedBox(height:12),

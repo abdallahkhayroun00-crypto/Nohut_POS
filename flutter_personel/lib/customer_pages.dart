@@ -5,6 +5,7 @@
 
 import 'tr.dart';
 import 'pos_api.dart';
+import 'rating_card.dart' show ReviewTile;
 import 'trendyol_live.dart' show reviewPlatformName;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
@@ -128,31 +129,7 @@ class _ReviewsPageState extends State<ReviewsPage> {
           Card(child: NohutEmpty(icon: Icons.star_outline, message: 'Henüz yorum yok.'))
         else
           for (final r in reviews)
-            Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  if (r['average'] is num) Text(_stars(r['average'] as num?), style: const TextStyle(fontSize: 16, color: Color(0xffC98A00))),
-                  const Spacer(),
-                  Text('${reviewPlatformName(r['platform'])} · ${_day(r['createdAt'])}',
-                    style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                ]),
-                if ('${r['comment'] ?? ''}'.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('${r['comment']}', style: const TextStyle(fontSize: 15, height: 1.3)),
-                ],
-                if (r['products'] is List && (r['products'] as List).isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text((r['products'] as List).join(' · '), style: TextStyle(color: nc.muted, fontSize: 12.5)),
-                ],
-                const SizedBox(height: 8),
-                Text(switch ('${r['replyStatus']}') {
-                  'answered' => 'Yanıtlandı${'${r['replyText'] ?? ''}'.isEmpty ? '' : ': ${r['replyText']}'}',
-                  'pendingApproval' => 'Yanıt onay bekliyor',
-                  'rejected' => 'Yanıt reddedildi',
-                  'external' => 'Yanıt platformun panelinden verilir',
-                  _ => 'Yanıt bekliyor',
-                }, style: TextStyle(color: nc.muted, fontSize: 13, fontWeight: FontWeight.w600)),
-              ]))),
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: ReviewTile(review: r, date: _day(r['createdAt']))),
         const SizedBox(height: 8),
         Text('Yorumları yanıtlamak Windows’tan yapılır.', style: TextStyle(color: nc.muted, fontSize: 12.5)),
       ];
