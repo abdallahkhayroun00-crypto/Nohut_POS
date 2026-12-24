@@ -313,8 +313,8 @@ void main() {
   });
 
   test('the POS closes only once Setup runs; held back by an antivirus it stays open', () async {
-    final setup = File('${dir.path}/$posSetupName')..writeAsStringSync('x');
-    final go = File('${dir.path}/kurulum-izni.txt');
+    final setup = File('${dir.path}${Platform.pathSeparator}$posSetupName')..writeAsStringSync('x');
+    final go = File('${dir.path}${Platform.pathSeparator}kurulum-izni.txt');
     var left = 0;
     Future<void> start({required Future<void> Function(List<String>) run, String? Function()? busy}) => PosUpdater.startSetup(setup,
       busy: busy, patience: const Duration(milliseconds: 120), look: const Duration(milliseconds: 10), run: run, leave: () => left++);
