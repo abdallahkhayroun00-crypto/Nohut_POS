@@ -139,6 +139,24 @@ void main() {
       expect(asMaps(store.read().data['shifts']), isEmpty);
     });
 
+    test('the team plans for one another, never the past (owner 2026-12-24)', () {
+      Map<String, dynamic> staff(String type, Map<String, dynamic> p, String id, {List<String> grants = const ['shifts.self'], String client = 'personel'}) =>
+          envelope(type, p, id: id, grants: grants, client: client, ttl: const Duration(days: 7));
+      final week = {...plan(), 'employeeId': 3, 'repeatWeeks': 4};
+      expect(run(staff('staff_plan_save', {...week, 'date': '2026-11-20'}, 'cmd_staff_0001')).outcome, CommandOutcome.rejected);
+      expect(run(staff('staff_plan_save', week, 'cmd_staff_0002', grants: const ['orders.create'])).code, 'forbidden');
+      expect(run(staff('staff_plan_save', plan(), 'cmd_staff_0003')).code, 'invalid_request');
+      expect(run(staff('staff_plan_save', week, 'cmd_staff_0004')).outcome, CommandOutcome.confirmed);
+      final rows = asMaps(store.read().data['shiftPlans']);
+      expect(rows.length, 5);
+      expect(rows.map((p) => p['employeeId']).toSet(), {3});
+      expect(rows.first['createdBy'], isNot(rows.first['employeeName']), reason: 'says who planned it');
+      // A Yönetici changes what an employee planned.
+      expect(run(staff('staff_plan_cancel', client: 'yonetici', {'action': 'plan_cancel', 'employeeId': 3, 'id': rows.first['id'],
+          'expectedUpdatedAt': rows.first['updatedAt']}, 'cmd_staff_0005')).outcome, CommandOutcome.confirmed);
+      expect(asMaps(store.read().data['shiftPlans']).where((p) => p['cancelled'] != true).length, 4);
+    });
+
     test('cloud void, cancel, copy and week submit (owner 2026-12-20)', () {
       expect(run(cmd('work_save', work())).outcome, CommandOutcome.confirmed);
       final row = asMaps(store.read().data['shifts']).single;

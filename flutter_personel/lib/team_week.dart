@@ -9,6 +9,7 @@ import 'dart:async';
 import 'cloud_link.dart' hide Json;
 import 'pos_api.dart' show Json, money, rows;
 import 'profile_pages.dart' show StaffPhoto;
+import 'staff_plan_form.dart' show canPlanStaff, planStaff;
 import 'style.dart';
 import 'tr.dart';
 import 'week_look.dart';
@@ -486,8 +487,12 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
   Widget _words(BuildContext context, TeamWeek week, TeamPerson p, DateTime now) {
     final nc = context.nohut, color = _color(widget.weeks, p, _solid);
     final soft = Theme.of(context).brightness == Brightness.dark ? Color.lerp(color, Colors.white, .45)! : color;
+    final may = canPlanStaff(widget.weeks.link) && int.tryParse(p.id) != null;
+    bool can(String d) => may && d.compareTo(week.today) >= 0;
     return Column(key: ValueKey('team-plan-person-${p.id}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final d in week.days) Container(key: ValueKey('team-row-$d'), padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
+      if (may && week.days.any(can)) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: FilledButton.icon(key: ValueKey('team-plan-add-${p.id}'),
+          onPressed: () => planStaff(context, widget.weeks, week, p), icon: const Icon(Icons.edit_calendar_outlined, size: 18), label: const Text('Vardiya Planla'))),
+      for (final d in week.days) InkWell(onTap: can(d) ? () => planStaff(context, widget.weeks, week, p, day: d) : null, child: Container(key: ValueKey('team-row-$d'), padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
         decoration: BoxDecoration(border: Border(top: BorderSide(color: nc.outline))),
         child: Row(children: [
           Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: DateSquare(d, today: d == week.today)), const SizedBox(width: 12),
@@ -498,7 +503,8 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: soft)),
           ])),
           if (p.shiftsOn(d).isNotEmpty) Text(WorkFormat.hours(p.workedOn(d, now)), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: soft)),
-        ])),
+          if (can(d)) Padding(padding: const EdgeInsetsDirectional.only(start: 10), child: Icon(Icons.edit_outlined, size: 18, color: nc.muted)),
+        ]))),
     ]);
   }
 }

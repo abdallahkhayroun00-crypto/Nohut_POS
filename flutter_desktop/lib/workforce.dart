@@ -125,22 +125,24 @@ int planMinutes(Json p) {
 /// [manager] = holds `shifts.manage` (may act for another employee and edit
 /// past plans).
 Json applyPlanCommand(PosStore store, Json payload, {required int? actorId,
-    required String actorName, bool manager = false, DateTime? now}) {
+    required String actorName, bool manager = false, bool team = false, DateTime? now}) {
   final requestId = payload['requestId'];
   if (requestId is! String) throw const FormatException('İstek kimliği gerekli');
   return store.command('wf_$requestId', payload, (s) =>
-      changePlan(s, payload, actorId: actorId, actorName: actorName, manager: manager, now: now));
+      changePlan(s, payload, actorId: actorId, actorName: actorName, manager: manager, team: team, now: now));
 }
 
 /// The same change on a state in memory (Personel section on Windows).
+/// [team]: a colleague plans for [payload]'s employee, with no other right of
+/// a manager.
 Json changePlan(Json s, Json payload, {required int? actorId,
-    required String actorName, bool manager = false, DateTime? now}) {
+    required String actorName, bool manager = false, bool team = false, DateTime? now}) {
   final requestId = payload['requestId'];
   final clock = (now ?? DateTime.now()).toUtc();
   final today = dayOf(istanbulNow(clock));
     final targetId = payload['employeeId'] ?? actorId;
     if (targetId == null) throw const FormatException('Hesabınız bir personele bağlı değil');
-    if (targetId != actorId && !manager) throw const FormatException('Yalnızca kendi vardiyanızı düzenleyebilirsiniz');
+    if (targetId != actorId && !manager && !team) throw const FormatException('Yalnızca kendi vardiyanızı düzenleyebilirsiniz');
     final emp = _employee(s, targetId);
     final plans = (s['shiftPlans'] ??= <dynamic>[]) as List;
     List<Json> own() => [for (final p in plans.cast<Map>()) if (p['employeeId'] == emp['id'] && p['cancelled'] != true) Map<String, dynamic>.from(p)];
