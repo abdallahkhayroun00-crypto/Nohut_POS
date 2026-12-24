@@ -145,6 +145,7 @@ class _StaffPlanSheetState extends State<_StaffPlanSheet> {
               onSelected: (v) => setState(() { error = null; v ? picked.add(d) : picked.remove(d); })),
           if (picked.length < open.length) ActionChip(key: const ValueKey('staff-plan-all'), label: const Text('Tüm hafta'), onPressed: () => setState(() { error = null; picked.addAll(open); })),
         ]),
+        ColleaguesOn(weeks: widget.weeks, days: picked.isEmpty ? open : (picked.toList()..sort()), others: (p) => p.id != widget.person.id),
         head('Saatler'),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final x in presets) ChoiceChip(key: ValueKey('staff-plan-time-$x'), label: Text(ltrText(x)), selected: !off && x == '$from–$to', showCheckmark: false,

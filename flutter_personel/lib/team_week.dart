@@ -509,6 +509,50 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
   }
 }
 
+/// While a Vardiya is written: who else is planned on those [days], one row
+/// for each day (owner 2026-12-24: "when I add vardiye I need to see others").
+class ColleaguesOn extends StatelessWidget {
+  const ColleaguesOn({super.key, required this.weeks, required this.days, required this.others});
+  final TeamWeeks weeks;
+  final List<String> days;
+  final bool Function(TeamPerson p) others;
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    return ListenableBuilder(listenable: weeks, builder: (context, _) {
+      Widget person(TeamPerson p, String d) {
+        final plans = p.plansOn(d), color = _color(weeks, p, _solid);
+        return Padding(key: ValueKey('colleague-${p.id}-$d'), padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+          _face(p, 13, color), const SizedBox(width: 8),
+          Expanded(child: Text(_own(p.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: nc.ink))),
+          const SizedBox(width: 8),
+          Text(plans.isNotEmpty ? plans.map(planText).join(' · ') : p.offOn(d) ? 'İzinli' : 'Plan yok',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: plans.isNotEmpty ? nc.heading : p.offOn(d) ? nc.warning : nc.muted)),
+        ]));
+      }
+      Widget day(String d) {
+        final start = WorkFormat.mondayOf(d), week = weeks.week(start);
+        if (week == null) return _Loading(weeks: weeks, start: start);
+        final list = [for (final p in week.people) if (others(p)) p]
+          ..sort((a, b) => a.plansOn(d).isEmpty == b.plansOn(d).isEmpty ? 0 : a.plansOn(d).isEmpty ? 1 : -1);
+        return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 14, 4), child: Row(children: [
+          DateSquare(d, today: d == week.today), const SizedBox(width: 12),
+          Expanded(child: list.isEmpty ? Text('Personel kaydı yok.', style: TextStyle(color: nc.muted))
+              : Column(children: [for (final p in list) person(p, d)])),
+        ]));
+      }
+      return Column(key: const ValueKey('colleagues'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.only(top: 16, bottom: 8), child: Text(upperTr('Ekip bu günlerde'),
+            style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: nc.muted))),
+        Card(margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, d) in days.indexed) ...[if (i > 0) Divider(height: 1, color: nc.outline), day(d)],
+        ])),
+      ]);
+    });
+  }
+}
+
 /// Personel › Ekip.
 class TeamPage extends StatelessWidget {
   const TeamPage({super.key, required this.link});

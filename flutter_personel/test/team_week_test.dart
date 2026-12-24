@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/cloud_link.dart';
+import 'package:nohut_personel/pos_api.dart' show NohutApi;
 import 'package:nohut_personel/staff_plan_form.dart';
 import 'package:nohut_personel/style.dart';
 import 'package:nohut_personel/team_week.dart';
-import 'package:nohut_personel/work_page.dart' show WorkFormat;
+import 'package:nohut_personel/work_page.dart' show WorkFormat, WorkPage;
 
 import 'visual/render_harness.dart';
 import 'walkthrough/synthetic_cloud.dart';
@@ -121,6 +122,9 @@ void main() {
     await settle(t);
     await t.tap(k('team-plan-add-2'));
     await settle(t);
+    // Who else is there, on every open day; not the person this is for.
+    expect(k('colleague-3-$next'), findsOneWidget);
+    expect(k('colleague-2-$next'), findsNothing);
     // Nothing chosen: a word about it, no command.
     await t.tap(k('staff-plan-save'));
     await settle(t);
@@ -138,6 +142,18 @@ void main() {
     expect(sent.every((p) => p['employeeId'] == 2 && p['start'] == '10:30' && p['end'] == '21:30'), isTrue);
     // A day that is planned is changed, not planned twice.
     expect(sent.any((p) => p['id'] != null && p['expectedUpdatedAt'] != null && !p.containsKey('repeatWeeks')), isTrue);
+  });
+
+  testWidgets('My own Vardiya form shows the colleagues of that day (owner 2026-12-24)', (t) async {
+    final (cloud, _) = await open(t, 'personel', (l) => WorkPage(api: NohutApi()..cloud = l, add: 'plan'));
+    await settle(t, 14);
+    expect(k('colleagues'), findsOneWidget);
+    expect(k('colleague-2-${cloud.day()}'), findsOneWidget);
+    expect(find.descendant(of: k('colleagues'), matching: find.textContaining('₺')), findsNothing);
+    await shot(t, 'my-plan');
+    await t.tapAt(const Offset(20, 20));
+    await settle(t);
+    expect(k('colleagues'), findsNothing);
   });
 
   testWidgets('Personel plans for a colleague too', (t) async {

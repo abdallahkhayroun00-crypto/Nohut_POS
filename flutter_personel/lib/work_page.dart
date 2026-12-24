@@ -16,6 +16,7 @@ import 'money_page.dart' show MoneyPage;
 import 'pay_slip_page.dart';
 import 'pos_api.dart';
 import 'style.dart';
+import 'team_week.dart' show ColleaguesOn, TeamWeeks;
 import 'week_look.dart';
 import 'work_overlay.dart' show planSpan;
 
@@ -816,6 +817,9 @@ class PlanForm {
     final note = TextEditingController(text: '${existing?['note'] ?? ''}');
     String? error;
     var busy = false;
+    // The colleagues of that day, from the cloud only.
+    final team = state.widget.api.cloud == null ? null : TeamWeeks(state.widget.api.cloud!);
+    team?.want(WorkFormat.mondayOf(date));
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, showDragHandle: true,
       builder: (sheet) => StatefulBuilder(builder: (sheet, set) {
@@ -834,8 +838,11 @@ class PlanForm {
               onPressed: () async {
                 final d = await showDatePicker(context: sheet, initialDate: WorkFormat.parse(date),
                     firstDate: WorkFormat.parse(today), lastDate: WorkFormat.parse(today).add(const Duration(days: 120)));
-                if (d != null) set(() => date = WorkFormat.iso(d));
+                if (d == null) return;
+                set(() => date = WorkFormat.iso(d));
+                team?.want(WorkFormat.mondayOf(date));
               }),
+            if (team != null) ColleaguesOn(weeks: team, days: [date], others: (p) => !p.me),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('İzinli'), value: dayOff,
                 onChanged: (v) => set(() => dayOff = v)),
             if (!dayOff) Row(children: [
@@ -882,6 +889,7 @@ class PlanForm {
       }),
     );
     note.dispose();
+    team?.dispose();
   }
 }
 
