@@ -266,7 +266,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
           KitchenCard(link: cloud),
         ],
         if (two) _weekCard(context),
-        if (cloud != null) MoneyCard(key: const ValueKey('home-money'), link: cloud),
+        if (cloud != null) MoneyCard(key: const ValueKey('home-money-slot'), link: cloud),
         if (!two) ...[_weekCard(context), quick],
         if (_canWork && week != null && today != null && today!.isNotEmpty)
           MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(1)),
