@@ -14,11 +14,13 @@ const pkg = (id, over = {}) => ({ id, orderNumber: `N${id}`, packageStatus: 'Cre
     modifierProducts: [{ name: 'Büyük' }], removedIngredients: [{ name: 'Soğan' }] }], ...over });
 const reply = (body, status = 200) => ({ status, json: async () => body });
 
-test('an order keeps what the kitchen needs and no customer identity', () => {
+test('an order keeps what the kitchen needs and of the customer the name only', () => {
   const o = projectOrder(pkg('1'));
   assert.equal(o.totalCents, 24550);
   assert.deepEqual(o.lines, [{ name: 'Falafel', qty: 2, unitPriceCents: 12275, options: ['Büyük'], removed: ['Soğan'], extras: [] }]);
-  assert.doesNotMatch(JSON.stringify(o), /Gizli|0555|x@y/);
+  assert.equal(o.customerName, 'Gizli Kişi');
+  assert.doesNotMatch(JSON.stringify(o), /Gizli Sokak|0555|x@y/);
+  assert.equal(projectOrder(pkg('1', { customer: undefined })).customerName, '');
   assert.equal(projectOrder(pkg('1', { testPackage: true })), null);
 });
 

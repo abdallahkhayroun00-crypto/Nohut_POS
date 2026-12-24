@@ -1,6 +1,7 @@
 // Read-only Trendyol GO reader. GET requests only; this file has no code that
-// can accept, change or cancel an order. Customer name, phone, address and
-// e-mail are dropped here and never stored.
+// can accept, change or cancel an order. Phone, address and e-mail are
+// dropped here and never stored; the name is kept as Trendyol sends it (owner
+// 2026-12-24: the phones show who ordered).
 
 const HOST = 'https://api.tgoapis.com';
 const DAY = 86_400_000;
@@ -41,6 +42,7 @@ export function projectOrder(p) {
     totalCents: cents(p.totalPrice),
     paymentType: text(p.payment?.paymentType, 48),
     pickup: p.storePickupSelected === true,
+    customerName: text([p.customer?.firstName, p.customer?.lastName].map((v) => text(v, 80)).filter(Boolean).join(' '), 120),
     customerNote: text(p.customerNote, 300),
     lines: list(p.lines).map((l) => {
       const items = list(l.items);
