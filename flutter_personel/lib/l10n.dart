@@ -20,6 +20,8 @@ const l10n = <String, (String, String, String)>{
   'Alacağı': ('Amount due', 'Reste à payer', 'المبلغ المستحق'),
   'Toplam süre': ('Total time', 'Durée totale', 'إجمالي الوقت'),
   'Çalışma': ('Work', 'Travail', 'العمل'),
+  'Alınan maaş': ('Pay received', 'Salaire reçu', 'الراتب المستلم'),
+  'Ödenen maaş': ('Pay given', 'Salaire versé', 'الراتب المدفوع'),
   'Alınan': ('Received', 'Reçu', 'المستلَم'),
   'Dükkan için': ('For the shop', 'Pour le restaurant', 'للمحل'),
   'Dükkan için aldıkları': ('Bought for the shop', 'Achats pour le restaurant', 'مشتريات للمحل'),

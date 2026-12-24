@@ -231,7 +231,8 @@ class _MoneyCardState extends State<MoneyCard> {
     ]));
     final line = Container(width: 1, height: 30, margin: const EdgeInsets.symmetric(horizontal: 8), color: nc.outline);
     return InkWell(onTap: _open, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
-      total('Maaş', sum(pay.where((p) => p['kind'] != 'Avans')), 'money-sum-pay-$from'), line,
+      // What changed hands, not what was earned (owner 2026-12-24: "why are they different").
+      total(widget.team ? 'Ödenen maaş' : 'Alınan maaş', sum(pay.where((p) => p['kind'] != 'Avans')), 'money-sum-pay-$from'), line,
       total('Avans', sum(pay.where((p) => p['kind'] == 'Avans')), 'money-sum-advance-$from'), line,
       total('Dükkan için', sum([for (final c in claims) if (c['kind'] == 'masraf' && c['state'] != 'cancelled' && c['state'] != 'rejected' && inside(c['date'])) c]),
           'money-sum-shop-$from'),
