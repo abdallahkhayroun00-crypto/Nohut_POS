@@ -576,8 +576,8 @@ class ReceiptSplit {
   /// The first [topLeadMm] of a split slip never reach the paper: on the
   /// owner's photo of 2026-12-22 (XP-237B, Windows driver) the 4 mm margin and
   /// about 10 mm of the logo are missing while short slips are whole. That much
-  /// blank paper goes before every part of a split slip: on 2026-12-24 the
-  /// second part lost its first line the same way (two Trendyol slips).
+  /// blank paper goes before a split slip. On 2026-12-24 the second part lost
+  /// its first line the same way, so it has the mark and a shorter blank start.
   static const double defaultTopLeadMm = 14, maxTopLeadMm = 30;
   final bool enabled;
   final double maxPartMm, topLeadMm;
@@ -607,9 +607,12 @@ List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots, {int 
   return widest.length > lowest.length ? lowest : widest;
 }
 
-/// Blank rows above part [index] of a split slip.
+/// Blank rows above part [index] of a split slip. The parts after the first
+/// start with 9 mm less: on the owner's photo of 2026-12-24 18:01 the mark on
+/// their first row and all 14 mm under it are on the paper, nothing is lost
+/// once that mark is there, and the slip had 2 cm holes between its sections.
 int _partTop(int index, int gapDots, int leadDots) =>
-    index == 0 || leadDots > gapDots ? leadDots : gapDots;
+    index == 0 ? leadDots : math.max(gapDots, leadDots - 72);
 
 List<(int, int)> _cuts(ReceiptArtwork art, int maxDots, int gapDots, int leadDots, {required bool widest}) {
   final cuts = <(int, int)>[];

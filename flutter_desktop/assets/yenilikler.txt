@@ -1,6 +1,7 @@
 24 Aralık 2026, 18:30 · Yorumlarda isim ve üç puan
 Geri Bildirimler: her Trendyol yorumunda müşterinin adı ve Teslimat, Paketleme, Lezzet yıldızları ayrı ayrı.
 Genel Bakış: genel puanımız, 30 günde ne kadar çıktığı ya da indiği ve son altı ay.
+Uzun fişte bölümler arasındaki boşluk küçüldü.
 
 24 Aralık 2026, 16:40 · Şu Anki Siparişler’de isim
 Her kartta siparişi alanın adı, Trendyol’da müşterinin adı yazar.

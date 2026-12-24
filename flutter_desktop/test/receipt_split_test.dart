@@ -101,7 +101,7 @@ void main() {
       expect(cuts.last.$2, height);
       for (var i = 0; i < cuts.length; i++) {
         if (i > 0) expect(cuts[i].$1, cuts[i - 1].$2);
-        final edges = cuts.length == 1 ? 0 : 112 + (i == cuts.length - 1 ? 0 : 32);
+        final edges = cuts.length == 1 ? 0 : (i == 0 ? 112 : 40) + (i == cuts.length - 1 ? 0 : 32);
         expect(cuts[i].$2 - cuts[i].$1 + edges, lessThanOrEqualTo(1600));
       }
     }
@@ -160,10 +160,19 @@ void main() {
     const lead = 14 * 8;
     expect(parts.first.rgba.sublist(lead * art.width * 4, (lead + 400) * art.width * 4),
         art.rgba.sublist(0, 400 * art.width * 4));
-    // Every following part starts with the same blank paper (only the feed mark).
-    for (final p in parts) {
-      final top = p.rgba.sublist(2 * p.width * 4, lead * p.width * 4);
+    // Every following part starts with the feed mark and 5 mm of blank paper,
+    // so the slip has no 2 cm hole between two sections (owner photo, 24 Dec).
+    const next = 5 * 8;
+    for (final (i, p) in parts.indexed) {
+      final blank = i == 0 ? lead : next;
+      final mark = p.rgba.sublist(0, 2 * p.width * 4), top = p.rgba.sublist(2 * p.width * 4, blank * p.width * 4);
+      expect(mark.contains(0), true, reason: 'the mark that makes the driver feed the blank rows');
       expect(top.every((v) => v == 255), true, reason: 'no text where the printer loses rows');
+      if (i > 0) {
+        final row = List.generate(p.height, (y) => y).skip(2).firstWhere((y) =>
+            p.rgba.sublist(y * p.width * 4, (y + 1) * p.width * 4).any((v) => v < 170));
+        expect(row, lessThanOrEqualTo(next + 4 * 8), reason: 'part $i starts right after its blank rows');
+      }
       expect(p.width, art.width);
       expect(p.height, lessThanOrEqualTo(200 * 8));
       expect(p.rgba.length, p.width * p.height * 4);
