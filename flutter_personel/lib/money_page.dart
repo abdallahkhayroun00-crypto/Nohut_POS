@@ -543,10 +543,11 @@ class _MoneyPageState extends State<MoneyPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(boss ? '${c['name']}' : advance ? 'Avans' : '${c['what']}',
+            Text(boss ? '${c['name']}¦' : advance ? 'Avans' : '${c['what']}¦',
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
             const SizedBox(height: 2),
-            Text([if (boss) advance ? 'Avans istiyor' : '${c['what']}', if (place.isNotEmpty) place].join(' · '),
+            // The person's own words are not translated ("Pazar" is also Sunday).
+            Text(boss && advance ? 'Avans istiyor' : '${[if (boss) c['what'], if (place.isNotEmpty) place].join(' · ')}¦',
                 style: TextStyle(color: boss ? nc.ink : nc.muted, fontSize: 13.5)),
             if (split.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
               'Toplam ${money(paid + left)} · Alınan ${money(paid)}', key: ValueKey('claim-parts-$id'),
