@@ -52,6 +52,56 @@ void main() {
   });
 
   for (final (name, lang, size, mode) in [('tr', AppLang.tr, const Size(390, 760), Brightness.light), ('ar', AppLang.ar, const Size(390, 760), Brightness.light),
+    ('fr-320', AppLang.fr, const Size(320, 640), Brightness.light), ('dark', AppLang.tr, const Size(390, 760), Brightness.dark), ('pc', AppLang.tr, const Size(1100, 760), Brightness.light)]) {
+    testWidgets('quick window of a table: $name', (t) async {
+      appLang.value = lang;
+      LiveAct? got;
+      final o = {...table(['Deniz', 'Ada']), 'paidCents': 10000, 'dueCents': 22000};
+      await renderScreen(t, 'quick-table-$name', host(Builder(builder: (c) => Center(child: TextButton(
+        onPressed: () async => got = await showQuickOrder(c, o, now: DateTime.now()), child: const Text('Aç'))))), size: size, brightness: mode,
+        before: (t) async { await t.tap(find.byType(TextButton)); await t.pumpAndSettle(); });
+      expect(t.takeException(), isNull);
+      expect(tester(t, 'order-person'), 'Deniz');
+      expect(tester(t, 'order-total'), contains('220,00'));
+      for (final b in ['deliver', 'add', 'cash', 'pay', 'open']) { expect(find.byKey(ValueKey('quick-$b')).hitTestable(), findsOneWidget, reason: b); }
+      await t.tap(find.byKey(const ValueKey('quick-cash')));
+      await t.pumpAndSettle();
+      expect(got, LiveAct.cash);
+      expect(find.byKey(const ValueKey('quick-order')), findsNothing);
+    });
+  }
+
+  testWidgets('paid table: close; offline: buttons rest; the cross does nothing else', (t) async {
+    var done = false; LiveAct? got;
+    Future<void> open(Json o, {bool enabled = true}) async {
+      await t.pumpWidget(host(Builder(builder: (c) => Center(child: TextButton(onPressed: () async { got = await showQuickOrder(c, o, now: DateTime.now(), enabled: enabled); done = true; },
+        child: const Text('Aç'))))));
+      await t.tap(find.text('Aç'));
+      await t.pumpAndSettle();
+    }
+    await open({...table(['Deniz']), 'paidCents': 32000, 'dueCents': 0});
+    expect(find.byKey(const ValueKey('quick-pay')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('quick-close')));
+    await t.pumpAndSettle();
+    expect(got, LiveAct.close);
+    await open(table(['Deniz']), enabled: false);
+    expect(t.widget<FilledButton>(find.byKey(const ValueKey('quick-pay'))).onPressed, isNull);
+    done = false;
+    await t.tap(find.byKey(const ValueKey('quick-x')));
+    await t.pumpAndSettle();
+    expect((done, got), (true, null));
+  });
+
+  testWidgets('a long order scrolls inside the window, the buttons stay', (t) async {
+    t.view.physicalSize = const Size(320, 568); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
+    await t.pumpWidget(host(Builder(builder: (c) => TextButton(onPressed: () => showQuickOrder(c, table([for (var i = 0; i < 25; i++) 'Deniz']), now: DateTime.now()), child: const Text('Aç')))));
+    await t.tap(find.text('Aç'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const ValueKey('quick-pay')).hitTestable(), findsOneWidget);
+  });
+
+  for (final (name, lang, size, mode) in [('tr', AppLang.tr, const Size(390, 760), Brightness.light), ('ar', AppLang.ar, const Size(390, 760), Brightness.light),
     ('fr-320', AppLang.fr, const Size(320, 760), Brightness.light), ('dark', AppLang.tr, const Size(390, 760), Brightness.dark)]) {
     testWidgets('online order: $name', (t) async {
       appLang.value = lang;

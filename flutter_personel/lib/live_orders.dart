@@ -3,18 +3,18 @@ import 'tr.dart';
 import 'models.dart' show orderTotal;
 import 'online_board.dart' show onlineCancelled, onlineLane, onlineStatusLabel, platformColor;
 import 'open_accounts.dart';
-import 'order_sheet.dart' show orderPerson;
+import 'order_sheet.dart';
 import 'pos_api.dart' show Json, money, rows;
 import 'style.dart';
 import 'tables_board.dart';
+
+export 'order_sheet.dart' show LiveAct;
 
 /// "Şu Anki Siparişler" (owner 2026-12-23): what is open right now, Masa,
 /// Gel-Al and online in one list on the home page of Personel and Yönetici,
 /// with "Ürün Ekle" and "Ödeme Al" on the row itself.
 /// "Nakit" takes the whole rest in cash without the payment page.
 /// "Teslim Edildi" stops the late alert; the bill stays open until paid.
-enum LiveAct { open, add, pay, cash, close, deliver }
-
 bool isOnline(Json o) => !const {'Masa', 'Gel-Al'}.contains(o['source']);
 
 /// Oldest first. An open account (veresiye) of an earlier day is not a current
@@ -59,6 +59,12 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
   String? only;
 
   static const _small = Size(0, 44), _tight = EdgeInsets.symmetric(horizontal: 10);
+
+  /// The quick window first; its buttons are those of the row.
+  Future<void> _quick(Json o) async {
+    final act = await showQuickOrder(context, o, now: widget.now, enabled: widget.enabled);
+    if (act != null && mounted) widget.onAct(o, act);
+  }
 
   static String _kind(Json o) => isOnline(o) ? 'Online' : '${o['source']}';
 
@@ -138,7 +144,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     final state = online ? onlineStatusLabel(o) : delivered && due > 0 && !waiting ? 'Teslim edildi' : boardStatus(o).$1;
     return InkWell(
       key: ValueKey('live-order-${online ? number : o['id']}'),
-      onTap: () => online ? widget.onPlatform(o) : widget.onAct(o, LiveAct.open),
+      onTap: () => online ? widget.onPlatform(o) : _quick(o),
       child: Container(
         decoration: late ? BoxDecoration(color: nc.danger.withValues(alpha: .06),
           border: BorderDirectional(start: BorderSide(color: nc.danger, width: 4))) : null,
