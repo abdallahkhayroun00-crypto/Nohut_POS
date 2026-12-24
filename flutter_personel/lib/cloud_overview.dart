@@ -18,6 +18,7 @@ class CloudOverview extends StatelessWidget {
     this.isToday = true,
     required this.onNavigate,
     this.platformPanel,
+    this.kitchen,
     this.hourly,
     this.recent = const [],
     this.loadDay,
@@ -34,6 +35,8 @@ class CloudOverview extends StatelessWidget {
   final DateTime? now;
   final bool isToday;
   final ValueChanged<String> onNavigate;
+  /// Falafel | Dürüm of today, with its own space below.
+  final Widget? kitchen;
   final Widget? platformPanel, hourly;
   final List<Widget> recent;
 
@@ -85,6 +88,7 @@ class CloudOverview extends StatelessWidget {
         share: t.total == 0 ? 0 : (t.cents['Masa'] ?? 0) / t.total,
         detail: '${t.count['Masa'] ?? 0} adisyon',
         change: vs(t.cents['Masa'], y?.cents['Masa']),
+        week: vs(t.cents['Masa'], w?.cents['Masa']),
       ),
       _ChannelTile(
         keyName: 'Gel-Al',
@@ -96,6 +100,7 @@ class CloudOverview extends StatelessWidget {
         share: t.total == 0 ? 0 : (t.cents['Gel-Al'] ?? 0) / t.total,
         detail: '${t.count['Gel-Al'] ?? 0} sipariş',
         change: vs(t.cents['Gel-Al'], y?.cents['Gel-Al']),
+        week: vs(t.cents['Gel-Al'], w?.cents['Gel-Al']),
       ),
       _ChannelTile(
         keyName: 'Online',
@@ -107,6 +112,7 @@ class CloudOverview extends StatelessWidget {
         share: t.total == 0 ? 0 : t.online / t.total,
         detail: perPlatform.isEmpty ? '${t.onlineOrders} sipariş' : perPlatform.join(' · '),
         change: vs(t.online, y?.online),
+        week: vs(t.online, w?.online),
       ),
     ];
 
@@ -121,7 +127,8 @@ class CloudOverview extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(flex: 13, child: totalTile),
-                    for (final x in tiles) ...[const SizedBox(width: 12), Expanded(flex: 10, child: x)],
+                    const SizedBox(width: 12),
+                    Expanded(flex: 31, child: _ChannelsCard(tiles: tiles)),
                   ],
                 ),
               );
@@ -131,12 +138,13 @@ class CloudOverview extends StatelessWidget {
               children: [
                 totalTile,
                 const SizedBox(height: 12),
-                if (box.maxWidth >= 600) _Grid(minTileWidth: 180, children: tiles) else _ChannelList(tiles: tiles),
+                if (box.maxWidth >= 600) _ChannelsCard(tiles: tiles) else _ChannelList(tiles: tiles),
               ],
             );
           },
         ),
         const SizedBox(height: 12),
+        ?kitchen,
         LayoutBuilder(
           builder: (context, box) {
             final kpis = <Widget>[
@@ -438,6 +446,14 @@ class _SectionLabel extends StatelessWidget {
   );
 }
 
+/// Yesterday, and the same weekday of last week, both until this hour.
+class DayDeltas extends StatelessWidget {
+  const DayDeltas(this.day, this.week, {super.key});
+  final double? day, week;
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 2, children: [_Delta('Dün', day), _Delta('Geçen hafta', week)]);
+}
+
 class _Delta extends StatelessWidget {
   const _Delta(this.label, this.change, {this.onDark = false});
   final String label;
@@ -454,7 +470,7 @@ class _Delta extends StatelessWidget {
         : v > 0
         ? (onDark ? const Color(0xff9FE0B5) : const Color(0xff1E7A46))
         : (onDark ? const Color(0xffFFB4A8) : const Color(0xffB3261E));
-    return Row(
+    return FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('$label ', style: TextStyle(fontSize: 12, color: muted)),
@@ -472,7 +488,7 @@ class _Delta extends StatelessWidget {
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color),
         ),
       ],
-    );
+    ));
   }
 }
 
@@ -892,28 +908,22 @@ class _ChannelTile extends StatelessWidget {
     required this.share,
     required this.detail,
     this.change,
+    this.week,
   });
   final String keyName, title, caption, detail;
   final Color color;
   final IconData icon;
   final int cents;
   final double share;
-  final double? change;
+  final double? change, week;
   @override
   Widget build(BuildContext context) {
     final nc = context.nohut;
     return Container(
       key: ValueKey('overview-channel-$keyName'),
-      decoration: BoxDecoration(
-        color: nc.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _border(context)),
-      ),
-      clipBehavior: Clip.antiAlias,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(width: 5, color: color),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -956,7 +966,7 @@ class _ChannelTile extends StatelessWidget {
                     style: TextStyle(fontSize: 12.5, color: nc.muted),
                   ),
                   const SizedBox(height: 6),
-                  if (change != null) _Delta('Dün', change),
+                  DayDeltas(change, week),
                 ],
               ),
             ),
@@ -965,6 +975,17 @@ class _ChannelTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Masa | Gel-Al | Online in one card (owner 2026-12-24).
+class _ChannelsCard extends StatelessWidget {
+  const _ChannelsCard({required this.tiles});
+  final List<_ChannelTile> tiles;
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: context.nohut.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: _border(context))),
+    child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, t) in tiles.indexed) ...[if (i > 0) VerticalDivider(width: 1, color: _border(context)), Expanded(child: t)]])));
 }
 
 /// Phones: the three channel tiles as one compact card (one row each), so
@@ -1015,6 +1036,8 @@ class _ChannelList extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontSize: 12, color: nc.muted),
                                 ),
+                                const SizedBox(height: 2),
+                                DayDeltas(t.change, t.week),
                               ],
                             ),
                           ),
@@ -1026,12 +1049,10 @@ class _ChannelList extends StatelessWidget {
                                 money(t.cents),
                                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: nc.ink),
                               ),
-                              t.change == null
-                                  ? Text(
-                                      '%${(t.share * 100).round()}',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: nc.muted),
-                                    )
-                                  : _Delta('%${(t.share * 100).round()} · Dün', t.change),
+                              Text(
+                                '%${(t.share * 100).round()}',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: nc.muted),
+                              ),
                             ],
                           ),
                         ],

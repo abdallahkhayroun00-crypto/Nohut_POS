@@ -48,6 +48,12 @@ permissions = (
     '    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />\n'
     '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n'
 )
+# Only to see whether the Yemeksepeti restaurant app is on this phone.
+permissions += (
+    '    <queries>\n'
+    '        <package android:name="com.deliveryhero.yemeksepetipartner" />\n'
+    '    </queries>\n'
+)
 raw = raw.replace("<application", permissions + "    <application", 1)
 raw = raw.replace('android:label="nohut_personel"',
                   'android:label="Nohut Personel"')
@@ -65,6 +71,15 @@ raw = raw.replace("</application>", '''    <service
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Restaurant order alerts for signed-in staff" />
+        </service>
+        <service
+            android:name="com.nohutfalafel.nohut_personel.NohutListener"
+            android:exported="true"
+            android:label="Nohut · platform yorumları"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
         <receiver
             android:name="com.nohutfalafel.nohut_personel.NohutUpdateReceiver"

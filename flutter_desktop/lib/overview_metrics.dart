@@ -256,13 +256,15 @@ String shiftDay(String day, int days) {
 /// Cash and card collected on [day] for local orders, net of refunds.
 ({int cashCents, int cardCents, int refundCents}) dayCollections(
   Json state,
-  String day,
-) {
+  String day, {
+  int? untilMinute,
+}) {
   var cash = 0, card = 0, refunds = 0;
   for (final e in ledger(state)) {
     if (e.source != 'Masa' && e.source != 'Gel-Al') continue;
     final instant = DateTime.tryParse(e.stamp);
     if (instant == null || istanbulDay(instant) != day) continue;
+    if (untilMinute != null && istanbulMinuteOfDay(instant) >= untilMinute) continue;
     if (e.amount < 0) refunds += -e.amount;
     if (e.method == 'Nakit') cash += e.amount;
     if (e.method == 'Kart') card += e.amount;

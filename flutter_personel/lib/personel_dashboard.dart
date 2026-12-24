@@ -11,7 +11,9 @@ import 'dart:async';
 import 'tr.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
-import 'recipes_page.dart' show RecipesCard;
+import 'heard_reviews.dart';
+import 'kitchen_card.dart';
+import 'recipes_page.dart' show RecipesPage;
 import 'money_page.dart';
 import 'my_work_stats.dart';
 import 'performance_page.dart';
@@ -174,6 +176,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         widget.openOrders == 0 ? null : '${widget.openOrders} açık'),
     // Owner 2026-12-22: shown to a guest from the phone.
     (Icons.qr_code_2, 'QR Menü', () => openMenuQr(context), null),
+    // Owner 2026-12-24: a quick action, not a card.
+    if (widget.api.cloud case final link?) (Icons.soup_kitchen_outlined, 'Tarifler', () => DeskMenu.open(context, 'recipes', RecipesPage(link: link)), null),
   ];
   List<(IconData, String, VoidCallback, String?)> get _work => [
     (Icons.more_time, 'Mesai Ekle', () => widget.onWork(0, 'work'), null),
@@ -209,6 +213,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       const SizedBox(height: 12),
       DeskSplit(left: [
       if (_canWork && widget.api.cloudMode) ...[
+        const HearReviewsCard(),
         DutyCard(api: widget.api, onChanged: _load),
         const SizedBox(height: 12),
         widget.liveOrders,
@@ -217,8 +222,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         TeamScope(link: widget.api.cloud!, builder: (context, weeks) => TeamDayCard(weeks: weeks,
             onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: widget.api.cloud!)))),
         const SizedBox(height: 12),
-        RecipesCard(link: widget.api.cloud!),
-        const SizedBox(height: 12),
+        KitchenCard(link: widget.api.cloud!),
         MoneyCard(link: widget.api.cloud!),
         const SizedBox(height: 12),
       ] else ...[widget.liveOrders, const SizedBox(height: 12)],

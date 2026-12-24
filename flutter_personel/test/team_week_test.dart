@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/cloud_link.dart';
+import 'package:nohut_personel/pos_api.dart' show NohutApi;
+import 'package:nohut_personel/staff_plan_form.dart';
 import 'package:nohut_personel/style.dart';
 import 'package:nohut_personel/team_week.dart';
-import 'package:nohut_personel/work_page.dart' show WorkFormat;
+import 'package:nohut_personel/work_page.dart' show WorkFormat, WorkPage;
 
 import 'visual/render_harness.dart';
 import 'walkthrough/synthetic_cloud.dart';
@@ -108,6 +110,66 @@ void main() {
       expect(k('team-week-payroll'), findsOneWidget);
       await shot(t, 'team-yonetici-${dark ? 'dark' : 'light'}');
     }
+  });
+
+  testWidgets('Yönetici plans several days of an employee, also the next weeks (owner 2026-12-24)', (t) async {
+    final (cloud, _) = await open(t, 'yonetici', (l) => Scaffold(body: TeamScope(link: l, builder: (_, w) => ListView(padding: const EdgeInsets.all(12), children: [
+      TeamPlanCard(weeks: w)]))));
+    final next = WorkFormat.addDays(WorkFormat.mondayOf(cloud.day()), 7);
+    await t.tap(k('team-plan-next'));
+    await settle(t);
+    await t.tap(k('team-pick-2'));
+    await settle(t);
+    await t.tap(k('team-plan-add-2'));
+    await settle(t);
+    // Who else is there, on every open day; not the person this is for.
+    expect(k('colleague-3-$next'), findsOneWidget);
+    expect(k('colleague-2-$next'), findsNothing);
+    // Nothing chosen: a word about it, no command.
+    await t.tap(k('staff-plan-save'));
+    await settle(t);
+    expect(k('staff-plan-error'), findsOneWidget);
+    await t.tap(k('staff-plan-all'));
+    await t.pump();
+    await t.tap(k('staff-plan-time-10:30–21:30'));
+    await t.pump();
+    await shot(t, 'staff-plan');
+    await t.tap(k('staff-plan-save'));
+    await settle(t, 14);
+    expect(k('staff-plan-form'), findsNothing);
+    final sent = [for (final c in cloud.commands) if (c['p_action'] == 'staff_plan_save') c['p_payload'] as Map];
+    expect(sent.map((p) => p['date']).toSet(), {for (var i = 0; i < 7; i++) WorkFormat.addDays(next, i)});
+    expect(sent.every((p) => p['employeeId'] == 2 && p['start'] == '10:30' && p['end'] == '21:30'), isTrue);
+    // A day that is planned is changed, not planned twice.
+    expect(sent.any((p) => p['id'] != null && p['expectedUpdatedAt'] != null && !p.containsKey('repeatWeeks')), isTrue);
+  });
+
+  testWidgets('My own Vardiya form shows the colleagues of that day (owner 2026-12-24)', (t) async {
+    final (cloud, _) = await open(t, 'personel', (l) => WorkPage(api: NohutApi()..cloud = l, add: 'plan'));
+    await settle(t, 14);
+    expect(k('colleagues'), findsOneWidget);
+    expect(k('colleague-2-${cloud.day()}'), findsOneWidget);
+    expect(find.descendant(of: k('colleagues'), matching: find.textContaining('₺')), findsNothing);
+    await shot(t, 'my-plan');
+    await t.tapAt(const Offset(20, 20));
+    await settle(t);
+    expect(k('colleagues'), findsNothing);
+  });
+
+  testWidgets('Personel plans for a colleague too', (t) async {
+    await open(t, 'personel', (l) => Scaffold(body: TeamScope(link: l, builder: (_, w) => ListView(children: [TeamPlanCard(weeks: w)]))));
+    await t.tap(k('team-pick-2'));
+    await settle(t);
+    expect(k('team-plan-add-2'), findsOneWidget);
+  });
+
+  test('five weeks off are seven commands; a planned day in between is changed', () {
+    List<Map<String, dynamic>> plan(Map<String, dynamic>? Function(String) old) => staffPlanCommands(employeeId: 2, repeat: 4, dayOff: true, existing: old,
+        days: [for (var i = 0; i < 7; i++) WorkFormat.addDays('2027-01-11', i)]);
+    final all = plan((_) => null);
+    expect(all.map((c) => (c['date'], c['repeatWeeks'])).toList(), [for (var i = 11; i < 18; i++) ('2027-01-$i', 4)]);
+    final one = plan((d) => d == '2027-01-25' ? {'id': 'p9', 'updatedAt': 'u'} : null).where((c) => WorkFormat.mondayOf('${c['date']}') == c['date']).toList();
+    expect(one.map((c) => (c['date'], c['repeatWeeks'], c['id'])).toList(), [('2027-01-11', 1, null), ('2027-01-25', null, 'p9'), ('2027-02-01', 1, null)]);
   });
 
   test('a shift past midnight belongs to its first day; an open one counts until now', () {

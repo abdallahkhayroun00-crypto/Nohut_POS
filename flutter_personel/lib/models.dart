@@ -1,13 +1,10 @@
+import 'package:nohut_core/kitchen_count.dart' show falafelIn;
 import 'package:nohut_core/dish_options.dart';
 
 import 'pos_api.dart';
 
 /// What is in a dish: `{tr: …}` on the restaurant Wi-Fi, plain text from the cloud.
 String dishText(Object? description) => '${description is Map ? description['tr'] ?? '' : description ?? ''}'.trim();
-
-/// Falafel in a dürüm by product id (owner 2026-12-22); a number written in
-/// the menu text ("5 falafel, …") wins.
-const _falafel = {0: 4, 51: 4, 2: 4, 3: 3, 4: 3, 55: 5};
 
 /// The line under a product: what is on a porsiyon, for a dürüm only how many
 /// falafel, nothing for the rest (owner 2026-12-22).
@@ -16,8 +13,8 @@ String cardText(Json p) {
   const plates = {'plate', 'Porsiyonlar', 'Tabaklar'}, wraps = {'wrap', 'Dürümler'};
   if (plates.contains(p['category'])) return text;
   if (!wraps.contains(p['category'])) return '';
-  final n = int.tryParse(RegExp(r'(\d+)\s*(?:adet\s+)?falafel', caseSensitive: false).firstMatch(text)?[1] ?? '') ?? _falafel[p['id']];
-  return n == null ? '' : '$n falafel';
+  final n = falafelIn(id: p['id'], text: text);
+  return n == null || n == 0 ? '' : '$n falafel';
 }
 
 /// "Falafel Dürüm · Çıkar: Nane · Acısız" for one product of a menu.

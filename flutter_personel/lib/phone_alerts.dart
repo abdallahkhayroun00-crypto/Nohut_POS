@@ -11,6 +11,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'tr.dart';
 import 'cloud_link.dart';
+import 'heard_reviews.dart';
 import 'pos_api.dart' show StaffNotifications;
 import 'desk.dart' show onComputer;
 import 'style.dart';
@@ -130,6 +131,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
   String _webState = 'granted';
   bool _later = false, _steps = false;
   bool? _running;
+  late final _heard = HeardSender(widget.link);
 
   @override
   void initState() {
@@ -142,6 +144,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
       return;
     }
     if (!alerts.available) return;
+    _heard.start();
     WidgetsBinding.instance.addObserver(this);
     widget.link.presence.addListener(_service);
     appLang.addListener(_language);
@@ -153,6 +156,7 @@ class _WithPhoneAlertsState extends State<WithPhoneAlerts> with WidgetsBindingOb
     if (web.available) {
       WidgetsBinding.instance.removeObserver(this);
     } else if (alerts.available) {
+      _heard.stop();
       WidgetsBinding.instance.removeObserver(this);
       widget.link.presence.removeListener(_service);
       appLang.removeListener(_language);
@@ -368,6 +372,7 @@ class _AlertSettingsState extends State<AlertSettings> with WidgetsBindingObserv
         const Divider(height: 1),
         ListTile(key: const ValueKey('alerts-test'), leading: const Icon(Icons.campaign_outlined),
           title: const Text('Deneme bildirimi gönder'), onTap: s.allowed ? alerts.test : null),
+        const HearReviewsTile(),
       ])),
     ]);
   }

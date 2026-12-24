@@ -9,6 +9,7 @@ import 'dart:async';
 import 'cloud_link.dart' hide Json;
 import 'pos_api.dart' show Json, money, rows;
 import 'profile_pages.dart' show StaffPhoto;
+import 'staff_plan_form.dart' show canPlanStaff, planStaff;
 import 'style.dart';
 import 'tr.dart';
 import 'week_look.dart';
@@ -486,8 +487,12 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
   Widget _words(BuildContext context, TeamWeek week, TeamPerson p, DateTime now) {
     final nc = context.nohut, color = _color(widget.weeks, p, _solid);
     final soft = Theme.of(context).brightness == Brightness.dark ? Color.lerp(color, Colors.white, .45)! : color;
+    final may = canPlanStaff(widget.weeks.link) && int.tryParse(p.id) != null;
+    bool can(String d) => may && d.compareTo(week.today) >= 0;
     return Column(key: ValueKey('team-plan-person-${p.id}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final d in week.days) Container(key: ValueKey('team-row-$d'), padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
+      if (may && week.days.any(can)) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: FilledButton.icon(key: ValueKey('team-plan-add-${p.id}'),
+          onPressed: () => planStaff(context, widget.weeks, week, p), icon: const Icon(Icons.edit_calendar_outlined, size: 18), label: const Text('Vardiya Planla'))),
+      for (final d in week.days) InkWell(onTap: can(d) ? () => planStaff(context, widget.weeks, week, p, day: d) : null, child: Container(key: ValueKey('team-row-$d'), padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
         decoration: BoxDecoration(border: Border(top: BorderSide(color: nc.outline))),
         child: Row(children: [
           Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: DateSquare(d, today: d == week.today)), const SizedBox(width: 12),
@@ -498,8 +503,57 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: soft)),
           ])),
           if (p.shiftsOn(d).isNotEmpty) Text(WorkFormat.hours(p.workedOn(d, now)), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: soft)),
-        ])),
+          if (can(d)) Padding(padding: const EdgeInsetsDirectional.only(start: 10), child: Icon(Icons.edit_outlined, size: 18, color: nc.muted)),
+        ]))),
     ]);
+  }
+}
+
+/// While a Vardiya is written: who else is planned on those [days], one row
+/// for each day (owner 2026-12-24: "when I add vardiye I need to see others").
+class ColleaguesOn extends StatelessWidget {
+  const ColleaguesOn({super.key, required this.weeks, required this.days, required this.others});
+  final TeamWeeks weeks;
+  final List<String> days;
+  final bool Function(TeamPerson p) others;
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nohut;
+    return ListenableBuilder(listenable: weeks, builder: (context, _) {
+      Widget person(TeamPerson p, String d) {
+        final plans = p.plansOn(d), color = _color(weeks, p, _solid);
+        return Padding(key: ValueKey('colleague-${p.id}-$d'), padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+          _face(p, 13, color), const SizedBox(width: 8),
+          Expanded(child: Text(_own(p.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: nc.ink))),
+          const SizedBox(width: 8),
+          Text(plans.isNotEmpty ? plans.map(planText).join(' · ') : p.offOn(d) ? 'İzinli' : 'Plan yok',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: plans.isNotEmpty ? nc.heading : p.offOn(d) ? nc.warning : nc.muted)),
+        ]));
+      }
+      Widget day(String d) {
+        final start = WorkFormat.mondayOf(d), week = weeks.week(start);
+        if (week == null) {
+          // Another week was picked in the form.
+          if (weeks.current != null && !weeks.failed(start)) WidgetsBinding.instance.addPostFrameCallback((_) { if (context.mounted) weeks.want(start); });
+          return _Loading(weeks: weeks, start: weeks.current == null ? null : start);
+        }
+        final list = [for (final p in week.people) if (others(p)) p]
+          ..sort((a, b) => a.plansOn(d).isEmpty == b.plansOn(d).isEmpty ? 0 : a.plansOn(d).isEmpty ? 1 : -1);
+        return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 14, 4), child: Row(children: [
+          DateSquare(d, today: d == week.today), const SizedBox(width: 12),
+          Expanded(child: list.isEmpty ? Text('Personel kaydı yok.', style: TextStyle(color: nc.muted))
+              : Column(children: [for (final p in list) person(p, d)])),
+        ]));
+      }
+      return Column(key: const ValueKey('colleagues'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.only(top: 16, bottom: 8), child: Text(upperTr('Ekip bu günlerde'),
+            style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: nc.muted))),
+        Card(margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, d) in days.indexed) ...[if (i > 0) Divider(height: 1, color: nc.outline), day(d)],
+        ])),
+      ]);
+    });
   }
 }
 

@@ -8,6 +8,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:nohut_core/kitchen_count.dart' show KitchenDay;
 import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -404,6 +405,9 @@ class CloudLink {
   bool _onSale(Map p) => !_soldOut.contains(p['id']) &&
       !(p['components'] is List && (p['components'] as List).any((c) => c is Map && _soldOut.contains(c['productId'])));
   Map _descriptions = const {};
+  /// Falafel and dürüm of today, counted by Nohut POS (owner 2026-12-24).
+  final kitchen = ValueNotifier<KitchenDay?>(null);
+  Future<void> loadKitchen() => _posList('ordering_menu', 'products', const Duration(minutes: 1));
   final _posListAt = <String, DateTime>{};
 
   /// A list Nohut POS keeps in the cloud for the phones. An older database, a
@@ -416,6 +420,7 @@ class CloudLink {
         final r = await read('nohut_owner_projection_view', {'p_kind': kind});
         final list = r['payload'] is Map ? (r['payload'] as Map)[field] : null;
         if (kind == 'ordering_menu' && r['payload'] is Map) {
+          kitchen.value = KitchenDay.parse((r['payload'] as Map)['kitchen']);
           _bestSellers = _ids((r['payload'] as Map)['popular']);
           _soldOut = _ids((r['payload'] as Map)['soldOut']).toSet();
           if ((r['payload'] as Map)['descriptions'] case final Map d) _descriptions = d;
@@ -509,6 +514,24 @@ class CloudLink {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Yemeksepeti / Migros reviews the restaurant phone heard; optional, so an
+  /// older server still works.
+  Future<List<Json>> heardReviews() async {
+    try {
+      final r = await read('nohut_heard_reviews_view', {});
+      return [if (r['status'] == 'ok' && r['reviews'] is List)
+        for (final v in r['reviews'] as List) if (v is Map) Map<String, dynamic>.from(v)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Hands one over. True: the server has it, or never wants it.
+  Future<bool> reviewHeard(Json args) async {
+    final r = await read('nohut_review_heard', args);
+    return const {'ok', 'invalid'}.contains(r['status']);
   }
 
   Future<Json?> ownerOverview(String? day) async {

@@ -71,6 +71,41 @@ begin
   reset role;
   assert (select (x->>'rateCents')::int from jsonb_array_elements(res->'people') x where x->>'name' = 'Syn Can') = 98765, res::text;
 
+  -- Yönetici plans Can's Vardiya (owner 2026-12-24): seen by both, waits 7 days.
+  assert nohut_private.enqueue_command(boss, s1, d1, 'yonetici', 1, 'f9000000-0000-4000-8000-000000000702', 'staff_plan_save',
+    jsonb_build_object('action', 'plan_save', 'employeeId', 3, 'date', ws + 9, 'start', '10:30', 'end', '21:30', 'dayOff', false, 'repeatWeeks', 4)::text) = 'accepted';
+  assert (select envelope->>'operation' = 'shifts.self' and expires_at - issued_at = interval '7 days' and envelope->>'actor_user_id' = boss::text
+    from nohut_private.commands where request_id = 'f9000000-0000-4000-8000-000000000702'), 'staff plan';
+  set local role authenticated;
+  res := public.nohut_team_week_view(d1, 'yonetici', 1, ws + 7);
+  reset role;
+  select x into p from jsonb_array_elements(res->'people') x where x->>'name' = 'Syn Can';
+  assert jsonb_array_length(p->'writes') = 2 and p->'writes'->1->'payload'->>'start' = '10:30', p::text;
+  assert (select coalesce(sum(jsonb_array_length(x->'writes')), 0) from jsonb_array_elements(res->'people') x where x->>'name' <> 'Syn Can') = 0, res::text;
+  perform nohut_private.validate_command_payload('staff_plan_save', jsonb_build_object('action', 'plan_save', 'employeeId', 3, 'date', ws + 9,
+    'start', '10:30', 'end', '21:30', 'dayOff', false, 'repeatWeeks', 4, 'confirmOverlap', true));
+  perform nohut_private.validate_command_payload('staff_plan_save', jsonb_build_object('action', 'plan_save', 'employeeId', 3, 'date', ws + 9,
+    'start', '', 'end', '', 'dayOff', true, 'repeatWeeks', 0));
+  perform nohut_private.validate_command_payload('staff_plan_cancel', jsonb_build_object('action', 'plan_cancel', 'employeeId', 3, 'id', 'p1', 'expectedUpdatedAt', 'x'));
+  -- Ayşe's own, written by the Yönetici, is in her own week too.
+  assert nohut_private.enqueue_command(boss, s1, d1, 'yonetici', 1, 'f9000000-0000-4000-8000-000000000703', 'staff_plan_save',
+    jsonb_build_object('action', 'plan_save', 'employeeId', 2, 'date', ws + 9, 'start', '', 'end', '', 'dayOff', true)::text) = 'accepted';
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', ayse, 'session_id', s2, 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  res := public.nohut_work_writes(d2, 'personel', 1);
+  reset role;
+  assert jsonb_array_length(res->'items') = 1 and (res->'items'->0->'payload'->>'dayOff')::boolean, res::text;
+  -- An employee plans for a colleague too; without the right nobody does.
+  assert nohut_private.enqueue_command(ayse, s2, d2, 'personel', 1, 'f9000000-0000-4000-8000-000000000704', 'staff_plan_save',
+    jsonb_build_object('action', 'plan_save', 'employeeId', 3, 'date', ws + 9, 'start', '10:30', 'end', '21:30')::text) = 'accepted';
+  refused := false;
+  begin
+    perform nohut_private.validate_command_payload('staff_plan_cancel', jsonb_build_object('action', 'plan_cancel', 'id', 'p1', 'expectedUpdatedAt', 'x'));
+  exception when sqlstate '22023' then refused := true;
+  end;
+  assert refused, 'employee';
+
+  refused := false;
   -- No permission, no answer; nothing for the public.
   delete from nohut_private.user_grants where user_id = ayse;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', ayse, 'session_id', s2, 'aal', 'aal1')::text, true);
@@ -81,6 +116,13 @@ begin
   end;
   reset role;
   assert refused, 'permission';
+  refused := false;
+  begin
+    perform nohut_private.enqueue_command(ayse, s2, d2, 'personel', (select permission_version from nohut_private.app_users where user_id = ayse), gen_random_uuid(), 'staff_plan_save',
+      jsonb_build_object('action', 'plan_save', 'employeeId', 3, 'date', ws + 9, 'start', '10:30', 'end', '21:30')::text);
+  exception when insufficient_privilege then refused := true;
+  end;
+  assert refused, 'staff plan without the right';
   assert not has_function_privilege('anon', 'public.nohut_team_week_view(uuid,text,bigint,date)', 'execute'), 'anon';
 end $$;
 rollback;

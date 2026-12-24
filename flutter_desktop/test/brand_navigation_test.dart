@@ -185,7 +185,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Google Maps'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Yemeksepeti'));
+      await t.tap(find.text('Partner Paneli'));
       await t.pumpAndSettle();
       expect(find.text('Partner Panelini Aç'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('navigation-settings')));

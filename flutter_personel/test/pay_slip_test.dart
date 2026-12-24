@@ -11,6 +11,7 @@ import 'package:nohut_personel/pay_slip.dart';
 import 'package:nohut_personel/pay_slip_page.dart';
 import 'package:nohut_personel/pos_api.dart' show money;
 import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/tr.dart' show AppLang, appLang;
 
 import 'visual/render_harness.dart';
 import 'walkthrough/synthetic_cloud.dart';
@@ -92,7 +93,10 @@ void main() {
       size: const Size(452, 1500));
     await t.runAsync(() async => pdf = await slipPdf(keys, title: 'test'));
     expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
-    expect(RegExp(r'/Type\s*/Page\b').allMatches(String.fromCharCodes(pdf)).length, 2, reason: 'two A4 pages');
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(String.fromCharCodes(pdf)).length, 1, reason: 'one page, however long');
+    final size = RegExp(r'/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)').firstMatch(String.fromCharCodes(pdf))!;
+    expect(double.parse(size[1]!), closeTo(226.77, .1), reason: '80 mm, the paper of the receipt printer');
+    expect(double.parse(size[2]!), greaterThan(500));
     final out = Platform.environment['NOHUT_RENDER_DIR'];
     if (out != null) File('$out/pay-slip.pdf').writeAsBytesSync(pdf);
     expect(t.takeException(), isNull);
@@ -120,6 +124,17 @@ void main() {
         await settle(t);
         expect(find.byKey(const ValueKey('slip-paper')), findsOneWidget, reason: p);
         expect(t.takeException(), isNull, reason: p);
+      }
+      // The slip changes its language, the app keeps its own.
+      for (final (l, word) in [('fr', 'Fiche d’heures et de paie'), ('ar', ''), ('tr', 'Mesai ve Maaş Fişi')]) {
+        await t.tap(find.byKey(const ValueKey('slip-lang')));
+        await settle(t);
+        await t.tap(find.byKey(ValueKey('slip-lang-$l')));
+        await settle(t);
+        if (l != 'ar') expect(find.text(word), findsOneWidget, reason: l);
+        expect(appLang.value, AppLang.tr);
+        expect(find.text('PDF indir'), findsOneWidget);
+        await shot(t, 'pay-slip-page-$role-slip-$l');
       }
       Future<void> press(String key) async {
         await t.tap(find.byKey(ValueKey(key)));

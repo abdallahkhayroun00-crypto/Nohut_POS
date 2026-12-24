@@ -231,37 +231,8 @@ class ReviewSyncService extends ChangeNotifier {
       final merge = mergeReviews(
         state[reviewRowsStateKey] as List? ?? const [], fetched,
         now: startedAt, suppressNotifications: firstSync);
-      final recentFloor = startedAt.subtract(const Duration(days: 7));
-      final events = <Json>[];
       final rows = merge.rows;
-      for (final key in merge.newKeys) {
-        final i = rows.indexWhere((r) => reviewKey(r) == key);
-        final r = rows[i];
-        final created = DateTime.tryParse('${r['createdAt']}');
-        if (r['notification'] != 'pending') continue;
-        if (created == null || created.isBefore(recentFloor)) {
-          rows[i] = Json.from(r)..['notification'] = 'suppressed';
-          continue;
-        }
-        final stars = reviewStars10(r);
-        events.add({
-          'eventId': 'review:$key',
-          'category': 'review',
-          'severity': stars != null && stars <= 25 ? 'high' : 'normal',
-          'createdAt': _iso(startedAt),
-          'title': 'Yeni Yorum · Trendyol Go',
-          'body': '${stars == null ? '' : '${(stars / 10).toStringAsFixed(1)} ★ '}'
-              '${_preview('${r['comment'] ?? ''}')}'
-              '${r['products'] is List && (r['products'] as List).isNotEmpty ? '\n– ${[for (final p in r['products'] as List) p is Map ? p['name'] : p].join(', ')}' : ''}'.trim(),
-          'ref': {'kind': 'review', 'key': key},
-          'permission': 'reviews.reply',
-        });
-        rows[i] = Json.from(r)..['notification'] = 'created';
-      }
-      state[reviewRowsStateKey] = rows;
-      final (notes, added) = addNotifications(state[notificationsStateKey] as List?, events);
-      state[notificationsStateKey] = notes;
-      newEvents = [for (final e in events) if (added.contains(e['eventId'])) e];
+      newEvents = _record(state, merge, startedAt);
       final storeRows = rows.where((r) =>
           r['supplierId'] == api.supplierId && r['storeId'] == storeId);
       String? latest;
@@ -291,6 +262,58 @@ class ReviewSyncService extends ChangeNotifier {
       };
     });
     if (newEvents.isNotEmpty) onNewReviews?.call(newEvents);
+  }
+
+  /// New rows and their notifications into [state]; returns the new events.
+  List<Json> _record(Json state, ReviewMergeResult merge, DateTime at) {
+    final recentFloor = at.subtract(const Duration(days: 7));
+    final events = <Json>[];
+    final rows = merge.rows;
+    for (final key in merge.newKeys) {
+      final i = rows.indexWhere((r) => reviewKey(r) == key);
+      final r = rows[i];
+      final created = DateTime.tryParse('${r['createdAt']}');
+      if (r['notification'] != 'pending') continue;
+      if (created == null || created.isBefore(recentFloor)) {
+        rows[i] = Json.from(r)..['notification'] = 'suppressed';
+        continue;
+      }
+      final stars = reviewStars10(r);
+      events.add({
+        'eventId': 'review:$key',
+        'category': 'review',
+        'severity': stars != null && stars <= 25 ? 'high' : 'normal',
+        'createdAt': _iso(at),
+        'title': 'Yeni Yorum · ${reviewPlatforms[r['platform']] ?? r['platform']}',
+        'body': '${stars == null ? '' : '${(stars / 10).toStringAsFixed(1)} ★ '}'
+            '${_preview('${r['comment'] ?? ''}')}'
+            '${r['products'] is List && (r['products'] as List).isNotEmpty ? '\n– ${[for (final p in r['products'] as List) p is Map ? p['name'] : p].join(', ')}' : ''}'.trim(),
+        'ref': {'kind': 'review', 'key': key},
+        'permission': 'reviews.reply',
+      });
+      rows[i] = Json.from(r)..['notification'] = 'created';
+    }
+    state[reviewRowsStateKey] = rows;
+    final (notes, added) = addNotifications(state[notificationsStateKey] as List?, events);
+    state[notificationsStateKey] = notes;
+    return [for (final e in events) if (added.contains(e['eventId'])) e];
+  }
+
+  /// Yemeksepeti / Migros reviews the restaurant phone heard. Writes only when
+  /// one is new.
+  void addHeard(List<Object?> list) {
+    final heard = [for (final r in list) if (r is Map) heardReview(r)].whereType<Json>().toList();
+    final now = _clock();
+    bool fresh(Json state) {
+      final known = {for (final r in (state[reviewRowsStateKey] as List? ?? const [])) if (r is Map) reviewKey(r)};
+      return heard.any((r) => !known.contains(reviewKey(r)));
+    }
+    if (heard.isEmpty || !fresh(store.read().data)) return;
+    var events = <Json>[];
+    _write((state) => events = _record(state,
+        mergeReviews(state[reviewRowsStateKey] as List? ?? const [], heard, now: now, suppressNotifications: false), now));
+    notifyListeners();
+    if (events.isNotEmpty) onNewReviews?.call(events);
   }
 
   static String _preview(String text) =>

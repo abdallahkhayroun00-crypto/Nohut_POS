@@ -14,6 +14,29 @@ import 'pos_logic.dart';
 
 const tgoPlatform = 'trendyol_go';
 
+/// Every platform whose reviews are shown, with its name.
+const reviewPlatforms = {tgoPlatform: 'Trendyol Go', 'yemeksepeti': 'Yemeksepeti', 'migros_yemek': 'Migros Yemek'};
+
+/// Yemeksepeti and Migros give no reviews by API: these rows are what the
+/// partner app's notification said on the restaurant phone. They are answered
+/// in the platform's own panel, so no reply state is known.
+bool isHeardReview(Map r) => r['platform'] != tgoPlatform && reviewPlatforms.containsKey(r['platform']);
+
+Json? heardReview(Map raw) {
+  final platform = '${raw['platform'] ?? ''}', id = '${raw['reviewId'] ?? ''}';
+  final at = DateTime.tryParse('${raw['createdAt'] ?? ''}');
+  final text = '${raw['comment'] ?? ''}'.trim();
+  if (platform == tgoPlatform || !reviewPlatforms.containsKey(platform) || id.isEmpty || id.length > 80 || at == null || text.isEmpty) return null;
+  final stars = raw['average'];
+  return {
+    'platform': platform, 'supplierId': 'phone', 'storeId': 'phone', 'reviewId': id,
+    'createdAt': at.toUtc().toIso8601String(),
+    'rating': {if (stars is num && stars >= 0 && stars <= 50) 'average': stars.toInt()},
+    'comment': text.length > 4000 ? text.substring(0, 4000) : text,
+    'products': const <String>[],
+  };
+}
+
 String reviewKey(Map r) =>
     '${r['platform']}:${r['supplierId']}:${r['storeId']}:${r['reviewId']}';
 
@@ -188,6 +211,7 @@ class ReviewQuery {
 }
 
 String replyStatusOf(Map r) {
+  if (isHeardReview(r)) return 'external';
   final reply = r['reply'];
   if (reply is Map) {
     switch ('${reply['status']}') {
