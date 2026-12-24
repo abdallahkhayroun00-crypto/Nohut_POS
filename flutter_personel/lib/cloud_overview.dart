@@ -144,7 +144,6 @@ class CloudOverview extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        ?kitchen,
         LayoutBuilder(
           builder: (context, box) {
             final kpis = <Widget>[
@@ -165,8 +164,9 @@ class CloudOverview extends StatelessWidget {
             ];
             // Owner 2026-12-22: one card split in Kart | Nakit.
             final paid = _CardCash(card: t.card, cash: t.cash, onTap: () => onNavigate('payments'));
-            if (box.maxWidth >= 600) return _Grid(minTileWidth: 210, children: [paid, ...kpis]);
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            final made = [if (kitchen != null) ...[kitchen!, const SizedBox(height: 12)]];
+            if (box.maxWidth >= 600) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...made, _Grid(minTileWidth: 210, children: [paid, ...kpis])]);
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...made,
               paid, const SizedBox(height: 12), _Grid(minTileWidth: 150, children: kpis)]);
           },
         ),
@@ -212,7 +212,7 @@ class CloudOverview extends StatelessWidget {
         _SectionLabel(isToday ? 'Şu An' : 'Gün Sonu Durumu'),
         const SizedBox(height: 8),
         _Grid(
-          minTileWidth: 260,
+          minTileWidth: 240,
           children: [
             _Live(
               key: const ValueKey('overview-live-tables'),
@@ -448,10 +448,12 @@ class _SectionLabel extends StatelessWidget {
 
 /// Yesterday, and the same weekday of last week, both until this hour.
 class DayDeltas extends StatelessWidget {
-  const DayDeltas(this.day, this.week, {super.key});
+  const DayDeltas(this.day, this.week, {super.key, this.before = 'Dün'});
+  /// What [day] is compared with.
+  final String before;
   final double? day, week;
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 2, children: [_Delta('Dün', day), _Delta('Geçen hafta', week)]);
+  Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 2, children: [_Delta(before, day), _Delta('Geçen hafta', week)]);
 }
 
 class _Delta extends StatelessWidget {
@@ -1130,7 +1132,7 @@ class _Service extends StatelessWidget {
     Map? top(Map p) => p['tables'] is List && (p['tables'] as List).isNotEmpty ? (p['tables'] as List).first as Map : null;
     String name(Object? t) => '$t'.startsWith('Masa') ? '$t' : 'Masa $t';
     final dayTop = top(d), monthTop = top(m), best = dayTop ?? monthTop;
-    return _Grid(minTileWidth: 260, children: [
+    return _Grid(minTileWidth: 240, children: [
       card('overview-delivery', Icons.timer_outlined, 'Ortalama Teslim', minutesText(d['deliveryMinutes']),
         (d['deliveryOrders'] ?? 0) == 0 && (m['deliveryOrders'] ?? 0) == 0
           ? '“Teslim Edildi” işaretlenince hesaplanır · Masa ve Gel-Al'

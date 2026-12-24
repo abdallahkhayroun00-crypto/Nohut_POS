@@ -19,7 +19,7 @@ int? falafelIn({Object? id, String name = '', String text = ''}) {
 /// last week were at each minute.
 class KitchenDay {
   const KitchenDay({required this.day, this.falafel = 0, this.wraps = 0, this.onlineFalafel = 0, this.onlineWraps = 0,
-    this.unknown = const [], this.unlinked = 0, this.before = const [], this.lastWeek = const []});
+    this.unknown = const [], this.unlinked = 0, this.before = const [], this.lastWeek = const [], this.history = const {}});
   final String day;
   final int falafel, wraps, onlineFalafel, onlineWraps;
   /// Falafel dishes sold today whose number is not known.
@@ -28,6 +28,25 @@ class KitchenDay {
   final int unlinked;
   /// Yesterday and a week ago: (minute of the day, falafel, dürüm).
   final List<(int, int, int)> before, lastWeek;
+  /// Whole days before [day], by date: falafel, dürüm, and the online part.
+  final Map<String, (int, int, int, int)> history;
+
+  /// How far back the card goes; [history] holds one more week to compare.
+  static const daysBack = 7;
+
+  static String shift(String day, int by) =>
+      DateTime.parse('${day}T00:00:00Z').add(Duration(days: by)).toIso8601String().substring(0, 10);
+
+  /// One whole day; online is null when Nohut POS did not send it. An older
+  /// Nohut POS sends only yesterday and the same weekday of last week.
+  ({int falafel, int wraps, int? onlineFalafel, int? onlineWraps})? on(String date) {
+    if (date == day) return (falafel: falafel, wraps: wraps, onlineFalafel: onlineFalafel, onlineWraps: onlineWraps);
+    if (history[date] case (final f, final w, final of, final ow)) return (falafel: f, wraps: w, onlineFalafel: of, onlineWraps: ow);
+    final old = history.isNotEmpty ? null : date == shift(day, -1) ? before : date == shift(day, -7) ? lastWeek : null;
+    if (old == null || old.isEmpty) return null;
+    final all = _until(old, 1440);
+    return (falafel: all.falafel, wraps: all.wraps, onlineFalafel: null, onlineWraps: null);
+  }
 
   static ({int falafel, int wraps}) _until(List<(int, int, int)> of, int minute) => (
     falafel: of.where((b) => b.$1 < minute).fold(0, (n, b) => n + b.$2),
@@ -40,7 +59,8 @@ class KitchenDay {
 
   Map<String, Object?> toJson() => {'day': day, 'falafel': falafel, 'wraps': wraps, 'onlineFalafel': onlineFalafel,
     'onlineWraps': onlineWraps, 'unknown': unknown, 'unlinked': unlinked, 'before': [for (final b in before) [b.$1, b.$2, b.$3]],
-    'lastWeek': [for (final b in lastWeek) [b.$1, b.$2, b.$3]]};
+    'lastWeek': [for (final b in lastWeek) [b.$1, b.$2, b.$3]],
+    if (history.isNotEmpty) 'history': {for (final MapEntry(:key, value: v) in history.entries) key: [v.$1, v.$2, v.$3, v.$4]}};
 
   static KitchenDay? parse(Object? raw) {
     if (raw is! Map || raw['day'] is! String) return null;
@@ -49,6 +69,8 @@ class KitchenDay {
     return KitchenDay(day: raw['day'] as String, falafel: i(raw['falafel']), wraps: i(raw['wraps']),
       onlineFalafel: i(raw['onlineFalafel']), onlineWraps: i(raw['onlineWraps']), unlinked: i(raw['unlinked']),
       unknown: [if (raw['unknown'] is List) for (final n in raw['unknown'] as List) '$n'],
-      before: times(raw['before']), lastWeek: times(raw['lastWeek']));
+      before: times(raw['before']), lastWeek: times(raw['lastWeek']), history: {
+        if (raw['history'] is Map) for (final MapEntry(:key, value: v) in (raw['history'] as Map).entries)
+          if (v is List && v.length == 4 && DateTime.tryParse('$key') != null) '$key': (i(v[0]), i(v[1]), i(v[2]), i(v[3]))});
   }
 }

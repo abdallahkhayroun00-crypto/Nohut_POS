@@ -37,18 +37,17 @@ List<WorkEntry> myWorkEntries(Iterable<Json> weeks) {
 
 /// What this week will bring (owner 2026-12-24): earned so far plus the plan
 /// that is still ahead. Of today only what the plan has over the hours worked.
-/// Null without a wage; [minutes] = planned time still ahead.
-({int cents, int minutes})? expectedPay(Json week, String today) {
-  final pay = week['pay'] is Map ? week['pay'] as Map : const {};
+/// Null without a wage; [minutes] = planned time still ahead. A coming week
+/// has no pay yet: it is counted with the wage of [wage], this week.
+({int cents, int minutes})? expectedPay(Json week, String today, {Json? wage}) {
+  final pay = wage?['pay'] is Map ? {...wage!['pay'] as Map, 'earnedCents': 0} : week['pay'] is Map ? week['pay'] as Map : const {};
   final type = pay['payType'] ?? (week['employee'] as Map?)?['payType'], rate = pay['rateCents'] ?? (week['employee'] as Map?)?['payRateCents'];
   final earned = pay['earnedCents'];
   if (pay['payrollEligible'] == false || pay['rateComplete'] == false || rate is! int || earned is! int) return null;
-  int at(Object? hm) => switch ('$hm'.split(':')) { [final h, final m, ...] => (int.tryParse(h) ?? 0) * 60 + (int.tryParse(m) ?? 0), _ => 0 };
   var ahead = 0, planned = 0;
   for (final p in rows(week['plans'])) {
-    if (p['dayOff'] == true || p['cancelled'] == true || '${p['date']}'.compareTo(today) < 0) continue;
-    final a = at(p['start']), b = at(p['end']), rest = p['breakMinutes'];
-    final m = (b <= a ? b + 1440 : b) - a - (rest is int ? rest : 0);
+    if ('${p['date']}'.compareTo(today) < 0) continue;
+    final m = planMinutes(p);
     if (m > 0) p['date'] == today ? planned += m : ahead += m;
   }
   // An open Mesai is not earned yet, so it stays part of the plan.
@@ -58,6 +57,27 @@ List<WorkEntry> myWorkEntries(Iterable<Json> weeks) {
   if (planned > 0) ahead += planned;
   if (type == 'Haftalık Sabit') return (cents: ahead > 0 && earned < rate ? rate : earned, minutes: ahead);
   return type == 'Saatlik' ? (cents: earned + (ahead * rate / 60).round(), minutes: ahead) : null;
+}
+
+/// The planned days of a week and their minutes.
+({int days, int minutes}) plannedWork(Json week) {
+  final days = <Object?>{};
+  var minutes = 0;
+  for (final p in rows(week['plans'])) {
+    final m = planMinutes(p);
+    if (m <= 0) continue;
+    days.add(p['date']);
+    minutes += m;
+  }
+  return (days: days.length, minutes: minutes);
+}
+
+/// Minutes of one plan; a day off or a cancelled plan has none.
+int planMinutes(Json p) {
+  if (p['dayOff'] == true || p['cancelled'] == true) return 0;
+  int at(Object? hm) => switch ('$hm'.split(':')) { [final h, final m, ...] => (int.tryParse(h) ?? 0) * 60 + (int.tryParse(m) ?? 0), _ => 0 };
+  final a = at(p['start']), b = at(p['end']), rest = p['breakMinutes'];
+  return (b <= a ? b + 1440 : b) - a - (rest is int ? rest : 0);
 }
 
 /// Mondays from the week of last month's 1st up to this week.

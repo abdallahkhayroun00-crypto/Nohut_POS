@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nohut_core/kitchen_count.dart' show KitchenDay;
 
 import 'brand.dart';
 import 'nohut_ui.dart';
@@ -70,7 +71,7 @@ class OverviewPanel extends StatelessWidget {
         current == null || previous == null ? null : percentChange(current, previous);
     final collected = dayCollections(state, businessDay);
     final before = dayCollections(state, shiftDay(businessDay, -1), untilMinute: minute);
-    final kitchen = kitchenDay(state, businessDay), kitchenBefore = kitchen.yesterday(minute), kitchenWeek = kitchen.weekAgo(minute);
+    final kitchen = kitchenDay(state, businessDay);
     final weekBefore = dayCollections(state, shiftDay(businessDay, -7), untilMinute: minute);
     final live = liveOperations(state, businessDay);
     final top = topProducts(state, businessDay);
@@ -96,18 +97,9 @@ class OverviewPanel extends StatelessWidget {
               change: percentChange(collected.cardCents, before.cardCents), week: percentChange(collected.cardCents, weekBefore.cardCents)),
             right: _Half('Nakit', Icons.payments_outlined, formatTry(collected.cashCents), _up,
               change: percentChange(collected.cashCents, before.cashCents), week: percentChange(collected.cashCents, weekBefore.cashCents))),
-          // Owner 2026-12-24: what the kitchen made today, online included.
-          _HalvesCard(keyName: 'kitchen', onTap: () => onNavigate('products'),
-            note: [
-              kitchen.onlineFalafel + kitchen.onlineWraps == 0 ? 'Bugün hazırlanan · online dahil'
-                : 'Online: ${kitchen.onlineFalafel} falafel, ${kitchen.onlineWraps} dürüm',
-              if (kitchen.unlinked > 0) '${kitchen.unlinked} online ürün eşleşmedi',
-              if (kitchen.unknown.isNotEmpty) 'sayısı bilinmiyor: ${kitchen.unknown.join(', ')}',
-            ].join(' · '),
-            left: _Half('Falafel', Icons.bubble_chart_outlined, '${kitchen.falafel}', NohutBrand.green, unit: 'adet',
-              change: percentChange(kitchen.falafel, kitchenBefore.falafel), week: percentChange(kitchen.falafel, kitchenWeek.falafel)),
-            right: _Half('Dürüm', Icons.kebab_dining_outlined, '${kitchen.wraps}', const Color(0xff9B6F24), unit: 'adet',
-              change: percentChange(kitchen.wraps, kitchenBefore.wraps), week: percentChange(kitchen.wraps, kitchenWeek.wraps))),
+          // Owner 2026-12-24: what the kitchen made, online included; the days
+          // before with the arrows or a swipe.
+          _KitchenCard(kitchen: kitchen, minute: minute, onTap: () => onNavigate('products')),
           _Kpi(
             icon: Icons.receipt_long_outlined,
             label: 'Sipariş',
@@ -342,12 +334,14 @@ class _Notice extends StatelessWidget {
 
 /// Yesterday, and the same weekday of last week, both until this hour.
 class _Deltas extends StatelessWidget {
-  const _Deltas(this.day, this.week);
+  const _Deltas(this.day, this.week, {this.today = true});
+  /// False: a whole earlier day, compared with whole days.
+  final bool today;
   final double? day, week;
   @override
   Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 2, children: [
-    Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', day)),
-    Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar', child: _Delta('Geçen hafta', week)),
+    Tooltip(message: today ? 'Dün aynı saate kadar' : 'Bir önceki gün', child: _Delta(today ? 'Dün' : 'Önceki gün', day)),
+    Tooltip(message: today ? 'Geçen hafta aynı gün, aynı saate kadar' : 'Geçen hafta aynı gün', child: _Delta('Geçen hafta', week)),
   ]);
 }
 
@@ -401,7 +395,7 @@ class _Kpi extends StatelessWidget {
     valueKey: ValueKey('overview-kpi-$label'),
     footer: Wrap(spacing: 12, children: [
       Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', yesterday)),
-      Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar', child: _Delta('Geçen hafta', lastWeek)),
+      Tooltip(message: today ? 'Geçen hafta aynı gün, aynı saate kadar' : 'Geçen hafta aynı gün', child: _Delta('Geçen hafta', lastWeek)),
     ]));
 }
 
@@ -1065,8 +1059,11 @@ class _Half {
 
 /// Two numbers of today in one card: Kart | Nakit, Falafel | Dürüm.
 class _HalvesCard extends StatelessWidget {
-  const _HalvesCard({required this.keyName, required this.left, required this.right, required this.note, required this.onTap});
+  const _HalvesCard({required this.keyName, required this.left, required this.right, required this.note, required this.onTap, this.head, this.today = true});
+  final bool today;
   final String keyName, note;
+  /// Above the two halves.
+  final Widget? head;
   final _Half left, right;
   final VoidCallback onTap;
 
@@ -1087,7 +1084,7 @@ class _HalvesCard extends StatelessWidget {
             if (h.unit != null) Text(' ${h.unit}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: NohutBrand.muted)),
           ])),
         const SizedBox(height: 3),
-        _Deltas(h.change, h.week),
+        _Deltas(h.change, h.week, today: today),
       ]),
     );
     return Material(
@@ -1101,6 +1098,7 @@ class _HalvesCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            ?head,
             IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               half(left),
               Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
@@ -1113,6 +1111,63 @@ class _HalvesCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Falafel | Dürüm of today and of the seven days before.
+class _KitchenCard extends StatefulWidget {
+  const _KitchenCard({required this.kitchen, required this.minute, required this.onTap});
+  final KitchenDay kitchen;
+  final int minute;
+  final VoidCallback onTap;
+  @override
+  State<_KitchenCard> createState() => _KitchenCardState();
+}
+
+class _KitchenCardState extends State<_KitchenCard> {
+  int back = 0;
+  void _move(int by) => setState(() => back = (back + by).clamp(0, KitchenDay.daysBack));
+
+  @override
+  Widget build(BuildContext context) {
+    final k = widget.kitchen, day = shiftDay(k.day, -back), at = k.on(day);
+    // Today until this minute, an earlier day as a whole.
+    final (bf, bw) = _other(back == 0 ? k.yesterday(widget.minute) : null, k, shiftDay(day, -1));
+    final (wf, ww) = _other(back == 0 ? k.weekAgo(widget.minute) : null, k, shiftDay(day, -7));
+    final falafel = at?.falafel ?? 0, wraps = at?.wraps ?? 0, of = at?.onlineFalafel ?? 0, ow = at?.onlineWraps ?? 0;
+    Widget arrow(String key, String tip, IconData icon, VoidCallback? go) => SizedBox(width: 30, height: 30, child: IconButton(
+      key: ValueKey(key), tooltip: tip, padding: EdgeInsets.zero, iconSize: 20, onPressed: go, icon: Icon(icon)));
+    return GestureDetector(
+      onHorizontalDragEnd: (d) { final v = d.primaryVelocity ?? 0; if (v.abs() > 200) _move(v > 0 ? 1 : -1); },
+      child: _HalvesCard(keyName: 'kitchen', onTap: widget.onTap, today: back == 0,
+        head: Row(children: [
+          Expanded(child: Text(switch (back) { 0 => 'Bugün', 1 => 'Dün', _ => _dayName(day) }, key: const ValueKey('overview-kitchen-day'),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: NohutBrand.green))),
+          arrow('overview-kitchen-prev', 'Önceki gün', Icons.chevron_left, back < KitchenDay.daysBack ? () => _move(1) : null),
+          arrow('overview-kitchen-next', 'Sonraki gün', Icons.chevron_right, back > 0 ? () => _move(-1) : null),
+        ]),
+        note: [
+          of + ow == 0 ? '${back == 0 ? 'Bugün hazırlanan' : 'Hazırlanan'} · online dahil' : 'Online: $of falafel, $ow dürüm',
+          if (back == 0 && k.unlinked > 0) '${k.unlinked} online ürün eşleşmedi',
+          if (back == 0 && k.unknown.isNotEmpty) 'sayısı bilinmiyor: ${k.unknown.join(', ')}',
+        ].join(' · '),
+        left: _Half('Falafel', Icons.bubble_chart_outlined, '$falafel', NohutBrand.green, unit: 'adet',
+          change: percentChange(falafel, bf), week: percentChange(falafel, wf)),
+        right: _Half('Dürüm', Icons.kebab_dining_outlined, '$wraps', const Color(0xff9B6F24), unit: 'adet',
+          change: percentChange(wraps, bw), week: percentChange(wraps, ww))));
+  }
+
+  static (int, int) _other(({int falafel, int wraps})? until, KitchenDay k, String day) {
+    if (until != null) return (until.falafel, until.wraps);
+    final d = k.on(day);
+    return (d?.falafel ?? 0, d?.wraps ?? 0);
+  }
+
+  /// "Sal 22 Ara".
+  static String _dayName(String day) {
+    final d = DateTime.parse(day);
+    return '${const ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'][d.weekday - 1]} ${d.day} '
+      '${const ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'][d.month - 1]}';
   }
 }
 
@@ -1184,7 +1239,7 @@ class _TotalTile extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (change != null) Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', change, onDark: true)),
                   if (change != null && weekChange != null) const SizedBox(width: 10),
-                  if (weekChange != null) Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar',
+                  if (weekChange != null) Tooltip(message: today ? 'Geçen hafta aynı gün, aynı saate kadar' : 'Geçen hafta aynı gün',
                     child: _Delta('Geçen hafta', weekChange, onDark: true)),
                 ]))),
           ],

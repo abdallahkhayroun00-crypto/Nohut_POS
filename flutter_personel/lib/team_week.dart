@@ -157,8 +157,9 @@ class _TeamScopeState extends State<TeamScope> {
 }
 
 /// Swipe to the next or the one before, also from right to left in Arabic.
-class _Swipe extends StatelessWidget {
-  const _Swipe({super.key, required this.onMove, required this.child});
+/// A swipe to the next (1) or the one before (-1), also from right to left.
+class SideSwipe extends StatelessWidget {
+  const SideSwipe({super.key, required this.onMove, required this.child});
   final void Function(int by) onMove;
   final Widget child;
   @override
@@ -243,7 +244,7 @@ class _TeamDayCardState extends State<TeamDayCard> {
           final two = working.length > 1, width = two ? (c.maxWidth - 10) / 2 : c.maxWidth;
           return Wrap(spacing: 10, runSpacing: 10, children: [for (final p in working) SizedBox(width: width, child: _now(p, now, today!, wide: !two))]);
         })),
-        if (day != null && today != null) _Swipe(key: const ValueKey('team-day-swipe'), onMove: (by) => _pick(WorkFormat.addDays(day, by)),
+        if (day != null && today != null) SideSwipe(key: const ValueKey('team-day-swipe'), onMove: (by) => _pick(WorkFormat.addDays(day, by)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(height: 1, color: Colors.white12),
             _dayHead(day, today),
@@ -330,7 +331,7 @@ class _TeamDayCardState extends State<TeamDayCard> {
           // Behind the names and bars, so it never crosses a word.
           if (showNow)
             Positioned(left: face + x(at) - 1, top: 18, bottom: 6, child: Container(key: const ValueKey('team-now-line'), width: 2, color: Colors.white)),
-          Padding(padding: const EdgeInsets.only(top: 24), child: Column(children: [for (final p in list) _bar(p, plans(p), work(p), x, face, day, now)])),
+          Padding(padding: const EdgeInsets.only(top: 24), child: Column(children: [for (final p in list) _bar(p, plans(p), work(p), x, face, day, now, showNow ? at : null)])),
           if (showNow) ...[
             Positioned(left: (face + x(at) - 21).clamp(0, c.maxWidth - 42).toDouble(), top: 0, width: 42, child: Container(padding: const EdgeInsets.symmetric(vertical: 1.5),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(7)),
@@ -351,21 +352,29 @@ class _TeamDayCardState extends State<TeamDayCard> {
     ];
   }
 
-  Widget _bar(TeamPerson p, List<(double, double, String)> plans, List<(double, double, String)> work, double Function(double) x, double face, String day, DateTime now) {
+  Widget _bar(TeamPerson p, List<(double, double, String)> plans, List<(double, double, String)> work, double Function(double) x, double face, String day, DateTime now, double? line) {
     final color = _color(widget.weeks, p, _bright), open = p.shiftsOn(day).any((s) => s.open);
     Widget at((double, double, String) s, {required bool worked}) => Positioned(left: x(s.$1), width: (x(s.$2) - x(s.$1)).clamp(4, 2000).toDouble(),
       top: worked && plans.isNotEmpty ? 4 : 0, bottom: worked && plans.isNotEmpty ? 4 : 0,
       child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(worked && plans.isNotEmpty ? 7 : 10),
         color: worked ? color : color.withValues(alpha: .22), border: worked ? null : Border.all(color: color, width: 1.5))));
     // The hours of the plan on the bars, else those worked.
-    Widget label((double, double, String) s) => Positioned(left: x(s.$1), width: (x(s.$2) - x(s.$1)).clamp(44, 2000).toDouble(), top: 0, bottom: 0,
+    // Beside the line of this moment, on the wider side when there is room.
+    (double, double) room((double, double, String) s) {
+      final a = x(s.$1), b = x(s.$2), at = line == null ? a : x(line);
+      if (at <= a || at >= b) return (a, b);
+      return b - at >= at - a ? (b - at >= 92 ? (at + 2, b) : (a, b)) : at - a >= 92 ? (a, at - 2) : (a, b);
+    }
+    Widget label((double, double, String) s) => Positioned(left: room(s).$1, width: (room(s).$2 - room(s).$1).clamp(44, 2000).toDouble(), top: 0, bottom: 0,
       child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: Center(child: fitText(s.$3, const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white,
           shadows: [Shadow(color: Color(0x99000000), blurRadius: 3)])))));
     return Padding(key: ValueKey('team-day-person-${p.id}'), padding: const EdgeInsets.only(bottom: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
       SizedBox(width: face, child: Align(alignment: Alignment.centerLeft, child: _face(p, 17, color))),
       Expanded(child: Column(children: [
         Row(children: [
-          Expanded(child: Text(_own(p.name), maxLines: 1, textAlign: TextAlign.left, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white))),
+          // On the green of the panel: the line of this moment stops at the name.
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: Container(color: NohutStyle.green, padding: const EdgeInsets.only(right: 6),
+            child: Text(_own(p.name), maxLines: 1, textAlign: TextAlign.left, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white))))),
           if (work.isNotEmpty) Container(color: NohutStyle.green, padding: const EdgeInsets.only(left: 6), child: Text(open ? 'Çalışıyor' : WorkFormat.hours(p.workedOn(day, now)),
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: open ? _live : _onSoft))),
         ]),
@@ -437,7 +446,7 @@ class _TeamPlanCardState extends State<TeamPlanCard> {
     final monday = start ?? weeks.current, week = weeks.week(start);
     final people = week?.people ?? const <TeamPerson>[];
     final label = monday == null || weeks.current == null ? '' : weekName(monday, weeks.current!);
-    return _Swipe(key: const ValueKey('team-plan-swipe'), onMove: _move, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return SideSwipe(key: const ValueKey('team-plan-swipe'), onMove: _move, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsetsDirectional.only(start: 4, bottom: 4), child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(upperTr('Haftalık Plan'), style: TextStyle(fontSize: 12, letterSpacing: 1.3, fontWeight: FontWeight.w800, color: nc.muted)),

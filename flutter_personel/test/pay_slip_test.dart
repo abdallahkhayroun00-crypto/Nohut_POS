@@ -6,7 +6,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nohut_personel/cloud_link.dart';
+import 'package:nohut_personel/currency.dart';
 import 'package:nohut_personel/pay_slip.dart';
 import 'package:nohut_personel/pay_slip_page.dart';
 import 'package:nohut_personel/pos_api.dart' show money;
@@ -99,6 +102,18 @@ void main() {
     expect(double.parse(size[2]!), greaterThan(500));
     final out = Platform.environment['NOHUT_RENDER_DIR'];
     if (out != null) File('$out/pay-slip.pdf').writeAsBytesSync(pdf);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the slip in euro keeps the lira sum and names the rate', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final euro = CurrencyChoice(client: () => MockClient((r) async => http.Response('{"date":"2026-12-23","rate":50.0}', 200)));
+    await t.runAsync(() => euro.pick('EUR'));
+    final slip = PaySlip.of(sample(), first, sunday);
+    await renderScreen(t, 'pay-slip-eur', LangApp(theme: NohutStyle.theme, home: Scaffold(body: SingleChildScrollView(child: Padding(
+      padding: const EdgeInsets.all(16), child: PaySlipPaper(slip, currency: euro, printed: '21.12.2026 10:05'))))), size: const Size(452, 1500));
+    expect(find.text(money((slip.balance! / 50).round()).replaceFirst('₺', '€')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('slip-hero')), matching: find.text(money(slip.balance!))), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

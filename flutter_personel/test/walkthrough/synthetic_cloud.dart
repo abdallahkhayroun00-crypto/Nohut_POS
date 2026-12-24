@@ -107,7 +107,15 @@ class SyntheticCloud {
     };
   }
 
-  Map<String, dynamic> ownWeek(String start) => {
+  Map<String, dynamic> ownWeek(String start) => start.compareTo(day(-_wd)) > 0 ? {
+        // A coming week: five planned days, nothing worked, no pay yet.
+        'status': 'ok', 'today': day(), 'employee': {'id': 3, 'name': 'Test Personel', 'active': true},
+        'week': {'weekStart': start, 'weekEnd': _plus(start, 6), 'work': [],
+          'plans': [for (final i in [0, 1, 2, 4, 5]) {'id': 'f$i', 'updatedAt': ago(9000), 'date': _plus(start, i), 'start': '10:30', 'end': '21:30',
+              'endsNextDay': false, 'dayOff': false, 'breakMinutes': 0, 'note': null, 'cancelled': false},
+            {'id': 'f3', 'updatedAt': ago(9000), 'date': _plus(start, 3), 'start': '00:00', 'end': '00:00', 'endsNextDay': false, 'dayOff': true, 'breakMinutes': 0, 'cancelled': false}],
+          'status': {'submission': 'Taslak', 'submittedAt': null, 'workedMinutes': 0, 'plannedMinutes': 3300}},
+      } : {
         'status': 'ok', 'today': day(),
         'employee': {'id': 3, 'name': 'Test Personel', 'active': true},
         'week': {
@@ -274,7 +282,7 @@ class SyntheticCloud {
           'google_profile' => {'status': 'ok', 'canReply': true, 'updatedAt': ago(8), 'payload': {'profile': {'title': 'Örnek'}, 'averageRating': 4.7,
             'totalReviewCount': 128, 'reviews': [{'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Paket geç geldi.', 'createTime': ago(600)}]}},
           'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'kitchen': {'day': day(), 'falafel': 146, 'wraps': 31, 'onlineFalafel': 42, 'onlineWraps': 9, 'unlinked': 1,
-              'before': [[0, 120, 26]], 'lastWeek': [[0, 160, 36]]}, 'popular': [3, 1, 2], 'products': [
+              'history': {for (var i = 1; i <= 14; i++) day(-i): [120 + i * 3, 26 + i, 30, 6]}, 'before': [[0, 120, 26]], 'lastWeek': [[0, 160, 36]]}, 'popular': [3, 1, 2], 'products': [
             {'id': -100007, 'name': 'Öğrenci Menüsü', 'category': 'campaign', 'price': 180.0, 'active': true, 'description': {'tr': 'Falafel Dürüm + Ayran'},
               'components': [{'slot': 0, 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 1, 'price': 140.0, 'description': {'tr': 'Falafel, humus, marul, domates, nane'}},
                 {'slot': 1, 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40.0}]}],
