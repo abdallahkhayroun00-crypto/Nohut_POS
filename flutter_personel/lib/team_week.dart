@@ -533,7 +533,11 @@ class ColleaguesOn extends StatelessWidget {
       }
       Widget day(String d) {
         final start = WorkFormat.mondayOf(d), week = weeks.week(start);
-        if (week == null) return _Loading(weeks: weeks, start: start);
+        if (week == null) {
+          // Another week was picked in the form.
+          if (weeks.current != null && !weeks.failed(start)) WidgetsBinding.instance.addPostFrameCallback((_) { if (context.mounted) weeks.want(start); });
+          return _Loading(weeks: weeks, start: weeks.current == null ? null : start);
+        }
         final list = [for (final p in week.people) if (others(p)) p]
           ..sort((a, b) => a.plansOn(d).isEmpty == b.plansOn(d).isEmpty ? 0 : a.plansOn(d).isEmpty ? 1 : -1);
         return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 14, 4), child: Row(children: [
