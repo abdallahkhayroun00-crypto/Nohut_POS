@@ -15,6 +15,7 @@ import 'staff_expense_page.dart';
 import 'custom_product.dart';
 import 'customer_pages.dart';
 import 'dish_options_view.dart';
+import 'wrap_board.dart';
 import 'event_alert.dart';
 import 'floor_plan_view.dart';
 import 'live_orders.dart';
@@ -342,6 +343,16 @@ class _StaffHomeState extends State<StaffHome> {
     }
     // Not disposed here: the sheet is still animating out and would read them.
     // A plain controller with no listeners is released with its widgets.
+  }
+
+  /// All Dürüm of the cart on one page.
+  Future<void> _wraps() async {
+    final lines = await openWrapBoard(context, [...cart]);
+    if (lines == null || !mounted) return;
+    setState(() {
+      _dirty();
+      cart..clear()..addAll(lines);
+    });
   }
 
   /// Items already on the open account, one tap each (Ek Sipariş).
@@ -1522,6 +1533,8 @@ class _StaffHomeState extends State<StaffHome> {
       if (cart.isEmpty && source != 'Rezervasyon') Card(child: NohutEmpty(
         icon: Icons.shopping_basket_outlined, message: 'Sepet henüz boş',
         action: isDesk(context) ? null : 'Ürün Ekle', onAction: isDesk(context) ? null : () => setState(() => tab = 1))),
+      if (wrapsIn(cart) > 1) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.tonalIcon(key: const ValueKey('cart-wraps'),
+        onPressed: _wraps, icon: const Icon(Icons.checklist_rtl), label: Text('${wrapsIn(cart)} dürüm · malzeme çıkar'))),
       for (final line in cart) _cartLine(line),
       ])),
       DecoratedBox(

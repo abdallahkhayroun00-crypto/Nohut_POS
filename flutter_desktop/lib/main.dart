@@ -12,6 +12,7 @@ import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
 import 'discount_dialog.dart';
 import 'product_customization.dart';
+import 'wrap_board.dart';
 import 'service_metrics.dart';
 import 'simple_settings.dart';
 import 'sync_alert.dart';

@@ -4,6 +4,15 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'Marul': ('Lettuce', 'Laitue', 'خس'),
+  '{0} dürüm': ('{0} wraps', '{0} dürüms', '{0} درم'),
+  'Çıkarmak için dokunun': ('Tap to leave out', 'Touchez pour retirer', 'اضغط للإزالة'),
+  'malzeme çıkar': ('leave something out', 'retirer des ingrédients', 'إزالة مكونات'),
+  'Üstteki gibi': ('Same as above', 'Comme au-dessus', 'مثل الذي فوقه'),
+  'Tarator': ('Tarator', 'Tarator', 'طرطور'),
+  'Tahinli': ('Tahini', 'Tahini', 'طحينة'),
+  'Dürümler tek sayfada': ('All wraps on one page', 'Tous les dürüms sur une page', 'كل الدرم في صفحة واحدة'),
+  'Sepette birkaç dürüm varsa “malzeme çıkar”a dokunun: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.': ('With several wraps in the cart, tap “leave something out”: all of them are listed, one tap for each thing to leave out.', 'Avec plusieurs dürüms dans le panier, touchez « retirer des ingrédients » : ils sont tous listés, un geste par ingrédient à retirer.', 'إذا كان في السلة أكثر من درم، اضغط «إزالة مكونات»: كلها تحت بعضها، وبلمسة واحدة تزيل ما تريد من كل واحد.'),
   '“Avans ve alacak” sayfası yenilendi: üstte toplam, altında Dükkan için, Avans ve Maaş ayrı ayrı, ay ay sıralı.': ('The “Advances and money owed” page is new: the total on top, then Shop, Advances and Pay apart, sorted by month.', 'La page « Avances et sommes dues » est refaite : le total en haut, puis Restaurant, Avances et Salaire séparés, triés par mois.', 'صفحة «السلف والمستحقات» جديدة: المجموع في الأعلى، وتحته المحل والسلف والراتب كل على حدة، مرتبة حسب الشهر.'),
   'kalan': ('remaining', 'restant', 'المتبقي'),
   'Herkes': ('Everyone', 'Tout le monde', 'الجميع'),
