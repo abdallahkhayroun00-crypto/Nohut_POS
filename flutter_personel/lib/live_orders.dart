@@ -3,6 +3,7 @@ import 'tr.dart';
 import 'models.dart' show orderTotal;
 import 'online_board.dart' show onlineCancelled, onlineLane, onlineStatusLabel, platformColor;
 import 'open_accounts.dart';
+import 'order_sheet.dart' show orderPerson;
 import 'pos_api.dart' show Json, money, rows;
 import 'style.dart';
 import 'tables_board.dart';
@@ -133,6 +134,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     final local = !online && o['id'] is int, settled = local && total > 0 && due == 0;
     final waiting = rows(o['waitingPayments']).isNotEmpty;
     final delivered = !online && o['deliveredAt'] != null;
+    final person = orderPerson(o);
     final state = online ? onlineStatusLabel(o) : delivered && due > 0 && !waiting ? 'Teslim edildi' : boardStatus(o).$1;
     return InkWell(
       key: ValueKey('live-order-${online ? number : o['id']}'),
@@ -154,6 +156,12 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
                 style: TextStyle(fontSize: 13, color: late ? nc.danger : nc.muted, fontWeight: late ? FontWeight.w700 : null)),
             if (items.isNotEmpty) Text(items, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: nc.muted)),
+            // Who took it; online who ordered (owner 2026-12-24).
+            if (person.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Row(children: [
+              Icon(Icons.person, size: 15, color: tone), const SizedBox(width: 4),
+              Expanded(child: Text('$person¦', key: ValueKey('live-person-${online ? number : o['id']}'), maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone))),
+            ])),
           ])),
           const SizedBox(width: 8),
           Text(money(due > 0 ? due : total), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),

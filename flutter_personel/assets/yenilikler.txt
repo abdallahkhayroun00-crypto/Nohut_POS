@@ -1,3 +1,7 @@
+24 Aralık 2026 · Sipariş ayrıntıları yenilendi
+Siparişi alan kişinin adı artık “Şu Anki Siparişler” listesinde ve sipariş açılınca yazıyor.
+Online siparişte aşamalar, çıkarılacak malzemeler ve not hemen görünür.
+
 24 Aralık 2026 · Dürümler tek sayfada
 Sepette birkaç dürüm varsa “malzeme çıkar”a dokunun: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
 
