@@ -144,7 +144,7 @@ function RemoveFontResourceEx(Name: String; Flags, Reserved: LongWord): Integer;
   external 'RemoveFontResourceExW@gdi32.dll stdcall';
 
 var
-  FilesInstalled: Boolean;
+  FilesInstalled, GaveUp: Boolean;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
@@ -158,7 +158,7 @@ var
   Folder: String;
   Code: Integer;
 begin
-  if FilesInstalled or (ExpandConstant('{param:POSUPDATE|0}') <> '1') then Exit;
+  if GaveUp or FilesInstalled or (ExpandConstant('{param:POSUPDATE|0}') <> '1') then Exit;
   if not RegQueryStringValue(HKCU, '{#UninstallKey}', 'InstallLocation', Folder) then Exit;
   Folder := AddBackslash(Folder);
   if FileExists(Folder + '{#AppExe}') then
@@ -223,8 +223,19 @@ function InitializeSetup(): Boolean;
 var
   InstalledVersion: String;
   Previous, Current: Int64;
+  Go: String;
 begin
   Result := True;
+  // The POS waits until this file is gone, then closes itself. No file: it
+  // stopped waiting (an antivirus held this Setup back) and goes on working.
+  Go := ExpandConstant('{param:GO|}');
+  if (Go <> '') and not DeleteFile(Go) then
+  begin
+    Log('The POS no longer waits for this Setup.');
+    GaveUp := True;
+    Result := False;
+    Exit;
+  end;
   if RegQueryStringValue(HKCU, '{#UninstallKey}', 'DisplayVersion', InstalledVersion)
     and StrToVersion(InstalledVersion, Previous)
     and StrToVersion('{#SetupVersion}', Current)

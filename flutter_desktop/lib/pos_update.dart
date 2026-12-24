@@ -44,6 +44,10 @@ const skippedUpdateKey = 'skippedUpdate';
 /// The last build that started by itself: one that failed is not tried again
 /// and again, the owner's button still works.
 const autoUpdateTriedKey = 'autoUpdateTried';
+/// The last Setup this POS handed over to: build and time. A program that is
+/// still older when it opens again knows that it failed.
+const updateAttemptKey = 'updateAttempt';
+const _blocked = 'Kurulum başlayamadı. Antivirüs durdurmuş veya hâlâ inceliyor olabilir. Program eskisi gibi çalışıyor.';
 const _repository = 'abdallahkhayroun00-crypto/Nohut_POS';
 const _maxSetupBytes = 400 * 1024 * 1024;
 
@@ -150,14 +154,15 @@ enum PosUpdatePhase { idle, checking, downloading, waiting, copying, starting }
 
 class PosUpdater extends ChangeNotifier {
   PosUpdater({this.current = posBuild, PosUpdateSource? source, Directory? folder,
-    required this.copyData, required this.busy, Future<void> Function(File setup)? launch, this.onFound,
+    required this.copyData, required this.busy, Future<void> Function(File setup)? launch, this.onFound, this.onLaunch,
     bool Function()? automatic, int Function()? skipped, this.onSkip,
     this.pause = const Duration(seconds: 2)})
     : source = source ?? GithubUpdateSource(),
       folder = folder ?? Directory(paths.join(Directory.systemTemp.path, 'NohutPOS-Update')),
       automatic = automatic ?? (() => false),
-      skipped = skipped ?? (() => 0),
-      launch = launch ?? _start;
+      skipped = skipped ?? (() => 0) {
+    this.launch = launch ?? (setup) => startSetup(setup, busy: busy);
+  }
 
   static const interval = Duration(minutes: 15);
 
@@ -170,7 +175,9 @@ class PosUpdater extends ChangeNotifier {
 
   /// What must finish first (a payment, a slip); null = free.
   final String? Function() busy;
-  final Future<void> Function(File setup) launch;
+  late final Future<void> Function(File setup) launch;
+  /// Just before Setup starts, so the next start knows what was tried.
+  final void Function(int build)? onLaunch;
   /// Called once for each new build.
   final void Function(PosRelease release)? onFound;
 
@@ -243,6 +250,11 @@ class PosUpdater extends ChangeNotifier {
 
   PosRelease? available;
 
+  /// The version that was tried last and is not the one running.
+  int? failedBuild;
+  String? get problem => error ?? (failedBuild == null ? null
+      : 'Sürüm $failedBuild kurulamadı. Antivirüs kurulumu durdurmuş olabilir. Program eskisi gibi çalışıyor, kendiliğinden yeniden denemez.');
+
   /// Downloaded and checked, waiting to be installed.
   bool get ready => _file != null && _fileBuild == available?.build;
   File? _file;
@@ -304,6 +316,7 @@ class PosUpdater extends ChangeNotifier {
     SocketException() || TimeoutException() || HandshakeException() => 'İnternete ulaşılamadı. Biraz sonra yeniden deneyin.',
     FileSystemException() => 'Bu bilgisayara dosya yazılamadı. Boş yer olduğundan emin olun.',
     FormatException(:final message) => message,
+    ProcessException() => _blocked,
     _ => otherwise,
   };
 
@@ -357,6 +370,7 @@ class PosUpdater extends ChangeNotifier {
     final r = available;
     if (r == null || _installing) return false;
     _installing = true;
+    failedBuild = null;
     _cancelled = false;
     open = true;
     _set(PosUpdatePhase.downloading);
@@ -374,6 +388,7 @@ class PosUpdater extends ChangeNotifier {
       _set(PosUpdatePhase.copying);
       await copyData(current);
       _set(PosUpdatePhase.starting);
+      onLaunch?.call(r.build);
       await launch(file);
       return true;
     } catch (e) {
@@ -386,10 +401,37 @@ class PosUpdater extends ChangeNotifier {
   static const setupArguments = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS',
     '/FORCECLOSEAPPLICATIONS', '/LANG=turkish', '/POSUPDATE=1'];
 
-  static Future<void> _start(File setup) async {
-    await Process.start(setup.path, setupArguments, mode: ProcessStartMode.detached);
+  /// Starts Setup and closes this program only once Setup really runs (owner
+  /// 2026-12-24: the antivirus held it back, the POS was already gone and was
+  /// opened and closed three times). Setup takes the file [go] away as its
+  /// first step; when the POS gave up first, there is no file and Setup ends.
+  static Future<void> startSetup(File setup, {String? Function()? busy, Duration patience = const Duration(minutes: 2),
+      Duration look = const Duration(milliseconds: 300), Future<void> Function(List<String> arguments)? run, void Function()? leave}) async {
+    final go = File(paths.join(setup.parent.path, 'kurulum-izni.txt'));
+    await go.writeAsString('1', flush: true);
+    Future<bool> withdraw() async {
+      try { await go.delete(); return true; } on FileSystemException { return !await go.exists() ? false : throw const FormatException(_blocked); }
+    }
+    try {
+      final arguments = [...setupArguments, '/GO=${go.path}'];
+      if (run != null) { await run(arguments); }
+      else { await Process.start(setup.path, arguments, mode: ProcessStartMode.detached); }
+    } catch (_) {
+      await withdraw();
+      rethrow;
+    }
+    final end = DateTime.now().add(patience);
+    while (await go.exists()) {
+      final work = busy?.call(), late = DateTime.now().isAfter(end);
+      if (work != null || late) {
+        if (!await withdraw()) break; // Setup was faster.
+        throw FormatException(late ? _blocked : 'Açık bir işiniz vardı, kurulum durduruldu. Bitince yeniden deneyin.');
+      }
+      await Future<void>.delayed(look);
+    }
     // Setup replaces the program files, so this one has to go.
-    Timer(const Duration(milliseconds: 600), () => exit(0));
+    if (leave != null) return leave();
+    Timer(const Duration(milliseconds: 300), () => exit(0));
   }
 
   @override
@@ -420,10 +462,22 @@ Future<void> copyBeforeUpdate(String databaseFile, int build, void Function(Stri
 const quietBeforeUpdate = Duration(minutes: 5);
 const countdownSeconds = 60;
 
+/// After a Setup that did not go through nothing starts by itself for a day,
+/// also not a newer version: the same antivirus would stop it again.
+bool _failedToday(Object? attempt, int current, DateTime now) {
+  final build = failedUpdate(attempt, current), at = build == null ? null : DateTime.tryParse('${(attempt as Map)['at']}');
+  return build != null && (at == null || now.difference(at) < const Duration(hours: 24));
+}
+
+/// The build of [attempt] when it is newer than the running program.
+int? failedUpdate(Object? attempt, int current) => attempt is Map && attempt['build'] is int && (attempt['build'] as int) > current
+    ? attempt['build'] as int : null;
+
 bool mayUpdateNow({required PosUpdater updater, required Map? settings, required DateTime now,
     required DateTime lastTouch, required bool screenFree}) =>
   settings?[autoUpdateKey] != false && updater.countdown == null && updater.ready && !updater.installing && updater.busy() == null &&
-  settings?[autoUpdateTriedKey] != updater.available!.build && !updater.isSkipped && screenFree &&
+  settings?[autoUpdateTriedKey] != updater.available!.build && !_failedToday(settings?[updateAttemptKey], updater.current, now) &&
+  !updater.isSkipped && screenFree &&
   now.difference(lastTouch) >= quietBeforeUpdate && (updater.putOffUntil == null || !now.isBefore(updater.putOffUntil!));
 
 
@@ -446,7 +500,7 @@ class PosUpdateCard extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(listenable: updater, builder: (context, _) {
     final r = updater.available;
     if (r == null || !updater.open) return const SizedBox.shrink();
-    final count = updater.countdown, error = updater.error, loading = updater.downloading && !updater.ready;
+    final count = updater.countdown, error = updater.problem, loading = updater.downloading && !updater.ready;
     final (double? value, String label) = count != null ? (count / countdownSeconds, '$count')
       : loading ? (updater.progress, '%${(updater.progress * 100).round()}')
       : updater.installing ? (null, '') : (updater.ready ? 1.0 : 0.0, '');

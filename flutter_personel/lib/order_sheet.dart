@@ -1,3 +1,6 @@
+import 'package:nohut_core/delivery_map.dart' show hasDeliveryMap;
+
+import 'delivery_map_window.dart' show showDeliveryMap;
 import 'tr.dart';
 import 'models.dart' show menuPartText, orderTotal;
 import 'order_payments.dart' show billLines;
@@ -266,6 +269,9 @@ Future<void> showPlatformOrder(BuildContext context, Json order, {bool canWrite 
         cents: ((l['unitPriceCents'] as num?)?.toInt() ?? 0) * ((l['qty'] as num?)?.toInt() ?? 1),
         detail: join(l['options']), removed: join(l['removed']), extras: join(l['extras']))],
       actions: [
+        // Our own courier only: the server sends the place for no other order.
+        if (open && hasDeliveryMap(order)) Padding(padding: const EdgeInsets.only(top: 11), child: OutlinedButton.icon(key: const ValueKey('quick-map'),
+          onPressed: () => showDeliveryMap(ctx, order), icon: const Icon(Icons.map_outlined), label: const Text('Harita'))),
         if (!act && !cloud && const {'created', 'picking'}.contains(status)) Padding(padding: const EdgeInsets.only(top: 8),
           child: Text('Kabul Et / Hazır şu an laptopta kapalı.', style: TextStyle(fontSize: 13, color: ctx.nohut.muted))),
         if (act && status == 'created') button('tgo-accept', Icons.check, 'Kabul Et', 'accept'),

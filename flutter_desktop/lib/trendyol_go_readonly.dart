@@ -114,6 +114,11 @@ String tgoModifierText(Map m) {
   ].join(' · ');
 }
 
+double? _degrees(Object? v, double max) {
+  final n = double.tryParse('${v ?? ''}'.trim());
+  return n == null || !n.isFinite || n == 0 || n.abs() > max ? null : n;
+}
+
 Json normalizeTgoPackage(Json p) {
   final id = '${p['id'] ?? ''}',
       number = '${p['orderNumber'] ?? p['orderId'] ?? ''}';
@@ -191,6 +196,9 @@ Json normalizeTgoPackage(Json p) {
     if (clean(address['phone']).isNotEmpty)
       'customerPhone': clean(address['phone']),
     if (addressText.isNotEmpty) 'deliveryAddress': addressText,
+    // For the map of an order we bring (owner 2026-12-24); stays on this PC.
+    if (_degrees(address['latitude'], 85) case final lat?)
+      if (_degrees(address['longitude'], 180) case final lng?) ...{'customerLat': lat, 'customerLng': lng},
     if (clean(sourceApp['appName']).isNotEmpty)
       'appName': clean(sourceApp['appName']),
     if (clean(p['deliveryType']).isNotEmpty)

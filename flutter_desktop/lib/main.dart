@@ -546,6 +546,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     if (_runsServices && defaultTargetPlatform == TargetPlatform.windows) {
       backups.startAutomatic();
       if (!nohutTestBuild) {
+        _updater.failedBuild = failedUpdate((store.read().data['settings'] as Map?)?[updateAttemptKey], posBuild);
         _updater.start();
         _watchingTouch = true;
         GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
@@ -746,6 +747,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     automatic: () => (store.read().data['settings'] as Map?)?[autoDownloadKey] != false,
     skipped: () => (store.read().data['settings'] as Map?)?[skippedUpdateKey] as int? ?? 0,
     onSkip: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[skippedUpdateKey] = build),
+    onLaunch: (build) => _edit((s) => (s.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[updateAttemptKey] =
+        {'build': build, 'at': DateTime.now().toIso8601String()}),
     onFound: (r) {
       // The card in the corner is its pop-up inside the POS.
       _updater.show(true);

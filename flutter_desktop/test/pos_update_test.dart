@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -131,6 +132,11 @@ void main() {
     expect(may(), isTrue);
     expect(may(settings: {autoUpdateKey: false}), isFalse);
     expect(may(settings: {autoUpdateTriedKey: 12}), isFalse);
+    // A Setup that did not go through: a day of quiet, also for a newer one.
+    Map tried(int build, int hours) => {updateAttemptKey: {'build': build, 'at': now.subtract(Duration(hours: hours)).toIso8601String()}};
+    expect(may(settings: tried(11, 3)), isFalse);
+    expect(may(settings: tried(11, 25)), isTrue);
+    expect(may(settings: tried(10, 1)), isTrue, reason: 'that one is running now');
     expect(may(touch: now.subtract(const Duration(minutes: 1))), isFalse);
     expect(may(free: false), isFalse);
     expect(may(off: now.add(const Duration(minutes: 20))), isFalse);
@@ -306,11 +312,43 @@ void main() {
     expect(names[1], contains('surum3'));
   });
 
+  test('the POS closes only once Setup runs; held back by an antivirus it stays open', () async {
+    final setup = File('${dir.path}/$posSetupName')..writeAsStringSync('x');
+    final go = File('${dir.path}/kurulum-izni.txt');
+    var left = 0;
+    Future<void> start({required Future<void> Function(List<String>) run, String? Function()? busy}) => PosUpdater.startSetup(setup,
+      busy: busy, patience: const Duration(milliseconds: 120), look: const Duration(milliseconds: 10), run: run, leave: () => left++);
+    await start(run: (a) async {
+      expect(a.last, '/GO=${go.path}');
+      expect(go.existsSync(), isTrue);
+      Timer(const Duration(milliseconds: 40), go.deleteSync);
+    });
+    expect(left, 1);
+    // Never started, refused, or someone began to work: nothing is left for a late Setup.
+    await expectLater(start(run: (_) async {}), throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('Antivirüs'))));
+    await expectLater(start(run: (_) async => throw const ProcessException('x', [])), throwsA(isA<ProcessException>()));
+    await expectLater(start(run: (_) async {}, busy: () => 'x'), throwsA(isA<FormatException>()));
+    expect((left, go.existsSync()), (1, false));
+
+    // The program that opens again says so once and the button still works.
+    final launched = <int>[];
+    final u = PosUpdater(current: 10, source: FakeSource([release(12)]), folder: Directory('${dir.path}/u'), busy: () => null,
+      copyData: (_) async {}, launch: (_) async => throw const ProcessException('x', []), onLaunch: launched.add)
+      ..failedBuild = failedUpdate({'build': 12, 'at': ''}, 10);
+    expect(u.problem, contains('Sürüm 12 kurulamadı'));
+    await u.check();
+    expect(await u.install(), isFalse);
+    expect((launched.single, u.problem!.contains('Antivirüs')), (12, true));
+    expect(failedUpdate({'build': 10}, 10), isNull);
+  });
+
   test('Setup opens the POS again only when the POS started it', () {
     final iss = File('windows/installer/NohutFalafelPOS.iss').readAsStringSync();
     expect(iss, contains("{param:POSUPDATE|0}"));
     expect(iss, contains('Check: StartedByPos'));
     expect(iss, contains('ReopenAfterFailure();'));
+    expect(iss, contains("{param:GO|}"));
+    expect(iss, contains('if GaveUp or FilesInstalled'));
     expect(PosUpdater.setupArguments, contains('/POSUPDATE=1'));
   });
 

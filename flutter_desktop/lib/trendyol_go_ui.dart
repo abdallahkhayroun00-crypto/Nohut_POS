@@ -9,6 +9,7 @@ import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'order_reporting.dart';
 import 'compact_review_card.dart';
+import 'delivery_map_window.dart' show deliveryMapButton;
 import 'rating_card.dart' show ReviewScores;
 import 'review_customers.dart';
 import 'review_display.dart';
@@ -727,6 +728,7 @@ class TgoOrderCard extends StatelessWidget {
                       if (customer.isNotEmpty) SelectableText('Müşteri: $customer'),
                       if (contact.isNotEmpty) SelectableText('Telefon: $contact'),
                       if (address.isNotEmpty) SelectableText('Adres: $address'),
+                      if (deliveryMapButton(context, order) case final map?) Padding(padding: const EdgeInsets.only(top: 8), child: map),
                     ],
                   ),
                 ),
