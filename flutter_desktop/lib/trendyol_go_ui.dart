@@ -9,6 +9,9 @@ import 'ledger_ui.dart';
 import 'pos_logic.dart';
 import 'order_reporting.dart';
 import 'compact_review_card.dart';
+import 'delivery_map_window.dart' show deliveryMapButton;
+import 'rating_card.dart' show ReviewScores;
+import 'review_customers.dart';
 import 'review_display.dart';
 import 'review_repository.dart';
 import 'review_sync_service.dart';
@@ -725,6 +728,7 @@ class TgoOrderCard extends StatelessWidget {
                       if (customer.isNotEmpty) SelectableText('Müşteri: $customer'),
                       if (contact.isNotEmpty) SelectableText('Telefon: $contact'),
                       if (address.isNotEmpty) SelectableText('Adres: $address'),
+                      if (deliveryMapButton(context, order) case final map?) Padding(padding: const EdgeInsets.only(top: 8), child: map),
                     ],
                   ),
                 ),
@@ -1136,6 +1140,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final st = data[reviewSyncStateKey] is Map
         ? Json.from(data[reviewSyncStateKey] as Map) : <String, dynamic>{};
     final storeId = st['storeId'] == null ? null : '${st['storeId']}';
+    _customers = ReviewCustomers(data);
     final every = [
       for (final r in (data[reviewRowsStateKey] as List? ?? const []))
         if (r is Map && (isHeardReview(r) || r['platform'] == tgoPlatform &&
@@ -1257,12 +1262,15 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     });
   }
 
+  ReviewCustomers? _customers;
+
   Widget _reviewTile(Json review) {
     final key = reviewKey(review);
     final reply = review['reply'] is Map ? review['reply'] as Map : null;
     final draft = review['replyDraft'] is Map ? review['replyDraft'] as Map : null;
     final draftState = '${draft?['state'] ?? ''}';
-    final stars = reviewStars10(review);
+    final stars = reviewStars10(review), rating = review['rating'];
+    double? tenths(Object? v) => v is num ? v / 10 : null;
     final text = '${review['comment'] ?? ''}';
     final uncertain = draftState == 'unknown' || draftState == 'sending';
     final heard = isHeardReview(review);
@@ -1275,6 +1283,9 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       score: stars == null ? null : stars / 10,
       dateLabel: '${reviewDateText(review['createdAt'])} · ${reviewRelativeAge(review['createdAt'])}',
       comment: text.isEmpty ? null : text,
+      customerName: _customers?.of(review),
+      scores: rating is Map && rating.keys.any(const {'flavor', 'service', 'delivery'}.contains)
+          ? ReviewScores(delivery: tenths(rating['delivery']), packaging: tenths(rating['service']), taste: tenths(rating['flavor'])) : null,
       orderNumber: review['orderNumber'] == null ? null : '${review['orderNumber']}',
       orderDate: review['orderCreatedAt'] == null ? null : reviewDateText(review['orderCreatedAt']),
       products: [for (final p in (review['products'] as List? ?? const [])) '$p'],

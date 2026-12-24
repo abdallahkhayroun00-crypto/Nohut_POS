@@ -116,16 +116,18 @@ void main() {
     expect(googleCalls, 2);
   });
 
-  test('platform reviews payload: same rows as Geri Bildirimler, no identity fields', () {
+  test('platform reviews payload: same rows as Geri Bildirimler, the name but no contact', () {
     final p = platformReviewsPayload({'platformReviews': [
       {'platform': 'trendyol_go', 'reviewId': 't-1', 'createdAt': '2026-12-21T10:00:00.000Z', 'orderNumber': '123',
         'rating': {'average': 45, 'flavor': 45}, 'comment': 'Lezzetli', 'products': ['Falafel'],
         'reply': {'text': 'Teşekkürler', 'status': 'APPROVED'}},
-    ]}, 4, now);
+    ], 'trendyolGoOrders': [{'orderNumber': '123', 'customerName': 'Ayşe W', 'customerPhone': '000', 'deliveryAddress': 'Örnek Sokak'}]}, 4, now);
     final r = (p['reviews'] as List).single as Map;
     expect(p['total'], 1);
     expect(r['replyStatus'], 'answered');
     expect(r['replyText'], 'Teşekkürler');
-    expect(r.containsKey('orderNumber'), false);
+    expect((r['orderNumber'], r['customerName']), ('123', 'Ayşe W'));
+    expect('$p', isNot(anyOf(contains('customerPhone'), contains('Örnek Sokak'))));
+    expect(p['sums'], containsPair('n', 1));
   });
 }

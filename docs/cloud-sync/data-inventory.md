@@ -194,7 +194,7 @@ Fields:
 | Ekran boyutu | `uiZoom` | DEVICE_LOCAL | never (size of the POS on this screen) |
 | Fişteki Google yorum kodu | `receiptReviewQr`, `receiptReviewUrl` | DEVICE_LOCAL | never (what this PC prints under a slip) |
 | Bekleme süreleri | `lateOrderAlert`, `lateOrderMinutes`, `lateOnlineMinutes`, `tableTimeAlert`, `tableWarnMinutes`, `tableLongMinutes` | DEVICE_LOCAL | never (warnings on this screen) |
-| Program sürümü | `seenBuild`, `autoDownload`, `autoUpdate`, `autoUpdateTried`, `skippedUpdate` | DEVICE_LOCAL | never (last program version whose news were shown; fetches / installs by itself; last version it tried by itself; version the owner skipped) |
+| Program sürümü | `seenBuild`, `autoDownload`, `autoUpdate`, `autoUpdateTried`, `skippedUpdate`, `updateAttempt` | DEVICE_LOCAL | never (last program version whose news were shown; fetches / installs by itself; last version it tried by itself; version the owner skipped; build and time of the last Setup it started) |
 | Bugün tükenenler | `soldOutToday` | INTERNAL | only its ids, in the `ordering_menu` projection |
 | Saat ve maaş fişi | `staffSlip` {auto, from, pay, days, sign, team, lastWeek, error} | DEVICE_LOCAL | never (printed by the PC with the receipt printer) |
 

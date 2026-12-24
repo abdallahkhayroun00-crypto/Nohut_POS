@@ -25,6 +25,7 @@ class CompactReviewCard extends StatefulWidget {
     this.replyLabel = 'Yanıtla',
     this.extraActions = const [],
     this.footnote,
+    this.scores,
   });
   final String platform, dateLabel;
   final num? score;
@@ -37,6 +38,8 @@ class CompactReviewCard extends StatefulWidget {
   /// Page-specific actions shown after Yanıtla / Detaylar (e.g. Okundu).
   final List<Widget> extraActions;
   final Widget? footnote;
+  /// Teslimat · Paketleme · Lezzet of a Trendyol review.
+  final Widget? scores;
 
   @override
   State<CompactReviewCard> createState() => _CompactReviewCardState();
@@ -127,12 +130,13 @@ class _CompactReviewCardState extends State<CompactReviewCard> {
                   if ((widget.customerName ?? '').trim().isNotEmpty)
                     Text(widget.customerName!,
                       style: const TextStyle(fontFamily: NohutBrand.bodyFont,
-                        fontWeight: FontWeight.w700, fontSize: 13,
+                        fontWeight: FontWeight.w800, fontSize: 15.5,
                         color: NohutBrand.ink)),
                   Text(widget.dateLabel, style: Ledger.small),
                 ],
               ),
               const SizedBox(height: 6),
+              if (widget.scores != null) Padding(padding: const EdgeInsets.only(bottom: 7), child: widget.scores),
               if (hasComment)
                 Text(comment,
                   maxLines: expanded ? null : 2,

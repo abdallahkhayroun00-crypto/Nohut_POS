@@ -1,3 +1,9 @@
+24 Aralık 2026 · Harita, yorumlarda isim ve üç puan
+Geri Bildirimler: her yorumda müşterinin adı ve Teslimat, Paketleme, Lezzet yıldızları ayrı ayrı.
+Yönetici › Genel Bakış: genel puanımız, 30 günde ne kadar çıktığı ya da indiği ve son altı ay.
+Kendi kuryemizle giden Trendyol siparişinde “Harita”: müşterinin yeri, dükkanla arasındaki çizgi, mesafe, Yol Tarifi ve Ara.
+Her güncellemeden sonra yenilikler bu pencerede, uygulamanın dilinde açılır.
+
 24 Aralık 2026 · Sipariş ayrıntıları yenilendi
 Siparişi alan kişinin adı artık “Şu Anki Siparişler” listesinde ve sipariş açılınca yazıyor.
 Bir siparişe dokununca küçük bir pencere açılır: ürünler, çıkarılacaklar, not ve butonlar bir arada.

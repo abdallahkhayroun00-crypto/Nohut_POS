@@ -1,7 +1,9 @@
 // Read-only Trendyol GO reader. GET requests only; this file has no code that
-// can accept, change or cancel an order. Phone, address and e-mail are
-// dropped here and never stored; the name is kept as Trendyol sends it (owner
-// 2026-12-24: the phones show who ordered).
+// can accept, change or cancel an order. E-mail is dropped here and never
+// stored; the name is kept as Trendyol sends it (owner 2026-12-24: the phones
+// show who ordered). Phone, address and place are kept only while we bring an
+// open order ourselves (owner 2026-12-24: map for who delivers); the next copy
+// after "delivered" has none of them.
 
 const HOST = 'https://api.tgoapis.com';
 const DAY = 86_400_000;
@@ -31,6 +33,22 @@ export function loadConfig(env, restaurant) {
   return c;
 }
 
+const masked = (v) => v.includes('*') || /[xX•]{3,}/.test(v);
+const degrees = (v, max) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) && n !== 0 && Math.abs(n) <= max ? n : null; };
+
+/// Where our own courier goes, or nothing.
+function projectDelivery(p) {
+  if (p.deliveryType !== 'STORE' || p.storePickupSelected === true || finished.has(text(p.packageStatus, 32))) return {};
+  const a = p.address ?? {}, out = {};
+  const phone = text(a.phone, 40);
+  const address = [a.address1, a.address2, a.district, a.city, a.addressDescription].map((v) => text(v, 300)).filter(Boolean).join(' · ').slice(0, 600);
+  const lat = degrees(a.latitude, 85), lng = degrees(a.longitude, 180);
+  if (phone && !masked(phone)) out.customerPhone = phone;
+  if (address && !masked(address)) out.deliveryAddress = address.toWellFormed();
+  if (lat !== null && lng !== null) Object.assign(out, { customerLat: lat, customerLng: lng });
+  return out;
+}
+
 /// Same field names as the POS order rows the app already shows.
 export function projectOrder(p) {
   const packageId = text(p?.id, 64), orderNumber = text(p?.orderNumber ?? p?.orderId, 64);
@@ -44,6 +62,7 @@ export function projectOrder(p) {
     pickup: p.storePickupSelected === true,
     customerName: text([p.customer?.firstName, p.customer?.lastName].map((v) => text(v, 80)).filter(Boolean).join(' '), 120),
     customerNote: text(p.customerNote, 300),
+    ...projectDelivery(p),
     lines: list(p.lines).map((l) => {
       const items = list(l.items);
       return {
