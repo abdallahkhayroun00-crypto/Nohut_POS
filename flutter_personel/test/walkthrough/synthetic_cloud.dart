@@ -18,6 +18,8 @@ class MemStore implements SessionStore {
 String _two(int v) => v.toString().padLeft(2, '0');
 
 class SyntheticCloud {
+  /// Personel may change amounts too (the owner decides it per role).
+  bool staffEdits = false;
   final commands = <Map<String, dynamic>>[];
   final unknown = <String>{};
   final decided = <String, String>{};
@@ -26,7 +28,7 @@ class SyntheticCloud {
   final now = DateTime.now().toUtc();
   bool varim = true;
   String? appLanguage;
-  final claims = <Map<String, dynamic>>[];
+  final claims = <Map<String, dynamic>>[], parts = <Map<String, dynamic>>[];
   final profile = <String, dynamic>{'name': 'Test Personel'};
   Map<String, dynamic> _claim(String id, String kind, int cents, String what, {String? place, String name = 'Test Personel', String state = 'open', String? method}) => {
         'id': id, 'employeeId': 3, 'name': name, 'kind': kind, 'date': day(-1), 'amountCents': cents, 'what': what, 'place': place,
@@ -45,8 +47,8 @@ class SyntheticCloud {
         'createdAt': ago(minutes), 'serviceStatus': status, 'customer': source == 'Gel-Al' ? {'time': '20:30', 'channel': 'Telefon'} : null,
         'totalCents': cents, 'paidCents': paid, 'dueCents': cents - paid,
         'batches': [{'id': 1, 'at': ago(minutes), 'staff': 'Test Personel', 'lines': [
-          {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false},
-          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false},
+          {'key': 'l1', 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 2, 'price': (cents - 4000) / 200, 'voided': false, 'note': '', 'removed': []},
+          {'key': 'l2', 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40, 'voided': false, 'note': '', 'removed': []},
           if (table == 3) {'key': 'l3', 'productId': -100007, 'name': 'Öğrenci Menüsü', 'qty': 1, 'price': 0, 'voided': false, 'note': '', 'removed': [],
             'components': [{'name': 'Falafel Dürüm', 'removed': ['Nane'], 'note': 'Acısız'}, {'name': 'Ayran', 'removed': [], 'note': ''}]}]}],
         'guestChecks': [],
@@ -74,7 +76,17 @@ class SyntheticCloud {
           {'id': 3, 'name': 'Humus Tabağı', 'category': 'Tabaklar', 'price': 165.0, 'active': true, 'soldOut': true}],
         'orders': [_order(41, 'Masa', 32000, 25, table: 3), _order(42, 'Gel-Al', 18000, 8), _order(43, 'Masa', 50000, 70, table: 5, paid: 20000)],
         'onlineOrders': [],
+        'waitingOrders': [if (posOff) for (final c in commands) if (const {'create_order', 'add_order_items'}.contains(c['p_action'])) {
+          ...(c['p_payload'] as Map), 'requestId': c['p_request_id'], 'action': c['p_action'] == 'create_order' ? 'create' : 'add',
+          'by': 'Test Personel', 'issuedAt': ago(0), 'state': 'waiting'}],
       };
+  /// Synthetic Tarifler.
+  late final recipes = <String, Map<String, dynamic>>{'11111111-1111-4111-8111-111111111101': {
+    'id': '11111111-1111-4111-8111-111111111101', 'name': 'Deneme Sosu', 'version': 1, 'deleted': false, 'note': 'Hepsini karıştır.',
+    'updatedAt': ago(500), 'updatedBy': 'İkinci Personel', 'madeAt': null, 'madeBy': null,
+    'items': [{'text': 'Yoğurt', 'amount': '1 kase'}, {'text': 'Tuz', 'amount': '2 kaşık'}, {'text': 'Maydanoz', 'part': 'Üst'}]}};
+  /// Nohut POS is off: commands stay pending.
+  bool posOff = false;
 
   Map<String, dynamic> overview(String d) {
     final today = d == day();
@@ -95,7 +107,15 @@ class SyntheticCloud {
     };
   }
 
-  Map<String, dynamic> ownWeek(String start) => {
+  Map<String, dynamic> ownWeek(String start) => start.compareTo(day(-_wd)) > 0 ? {
+        // A coming week: five planned days, nothing worked, no pay yet.
+        'status': 'ok', 'today': day(), 'employee': {'id': 3, 'name': 'Test Personel', 'active': true},
+        'week': {'weekStart': start, 'weekEnd': _plus(start, 6), 'work': [],
+          'plans': [for (final i in [0, 1, 2, 4, 5]) {'id': 'f$i', 'updatedAt': ago(9000), 'date': _plus(start, i), 'start': '10:30', 'end': '21:30',
+              'endsNextDay': false, 'dayOff': false, 'breakMinutes': 0, 'note': null, 'cancelled': false},
+            {'id': 'f3', 'updatedAt': ago(9000), 'date': _plus(start, 3), 'start': '00:00', 'end': '00:00', 'endsNextDay': false, 'dayOff': true, 'breakMinutes': 0, 'cancelled': false}],
+          'status': {'submission': 'Taslak', 'submittedAt': null, 'workedMinutes': 0, 'plannedMinutes': 3300}},
+      } : {
         'status': 'ok', 'today': day(),
         'employee': {'id': 3, 'name': 'Test Personel', 'active': true},
         'week': {
@@ -109,6 +129,27 @@ class SyntheticCloud {
             'remainingCents': 127500, 'financialStatus': 'Ödenmedi', 'overdue': false, 'lastPaidOn': null},
         },
       };
+  /// Three synthetic people; a Yönetici's answer also has the rate.
+  Map<String, dynamic> teamWeek(String start, bool boss) {
+    String at(String d, String hm) => DateTime.parse('${d}T$hm:00+03:00').toUtc().toIso8601String();
+    Map<String, dynamic> plan(String id, int i, String a, String b, {bool off = false}) => {'id': id, 'updatedAt': ago(9000), 'date': _plus(start, i),
+      'start': off ? '00:00' : a, 'end': off ? '00:00' : b, 'endsNextDay': !off && b.compareTo(a) <= 0, 'dayOff': off, 'breakMinutes': 0};
+    final here = start == day(-_wd), past = start.compareTo(day(-_wd)) < 0;
+    bool done(int i) => past || here && i < _wd;
+    Map<String, dynamic> person(int id, String name, List<Map<String, dynamic>> plans, List<Map<String, dynamic>> work, {List<Object> writes = const []}) => {
+      'id': id, 'name': name, 'photoUrl': null, 'me': !boss && id == 3, 'plans': plans, 'work': work, 'writes': writes,
+      if (boss) ...{'payType': 'Saatlik', 'rateCents': 12000}};
+    return {'status': 'ok', 'today': day(), 'weekStart': start, 'people': [
+      person(2, 'İkinci Personel', [for (final i in [0, 1, 3, 4, 5, 6]) plan('b$i', i, '18:00', '01:00'), plan('b2', 2, '', '', off: true)],
+        [for (final i in [0, 1, 3]) if (done(i)) {'start': at(_plus(start, i), '18:05'), 'end': at(_plus(start, i + 1), '00:50'), 'breakMinutes': 0},
+          if (here) {'start': ago(125), 'end': null, 'breakMinutes': 0}]),
+      person(3, 'Test Personel', [for (final i in [0, 1, 2, 3, 4]) plan('a$i', i, '10:00', '18:00')],
+        [for (var i = 0; i < 5; i++) if (done(i)) {'start': at(_plus(start, i), '10:00'), 'end': at(_plus(start, i), '18:30'), 'breakMinutes': 0}],
+        // Written while Nohut POS is off, for Saturday of next week.
+        writes: [{'requestId': 'r9', 'issuedAt': ago(9), 'state': 'pending', 'payload': {'action': 'plan_save', 'date': day(12 - _wd), 'start': '12:00', 'end': '20:00', 'dayOff': false}}]),
+      person(4, 'Üçüncü Personel', const [], const []),
+    ]};
+  }
   static String _plus(String d, int n) => DateTime.parse('${d}T00:00:00Z').add(Duration(days: n)).toIso8601String().substring(0, 10);
 
   Object? _answer(String name, Map<String, dynamic> b, String role) {
@@ -120,8 +161,18 @@ class SyntheticCloud {
           'has_pin': true, 'employee_id': 3, 'permission_version': 1,
           'grants': ['tables.view', 'menu.view', 'orders.create', 'orders.modify', 'orders.release', 'payments.take', 'online.view', 'online.act',
             'shifts.self', 'performance.self', 'reviews.view',
+            if (boss || staffEdits) 'orders.edit',
             if (boss) ...['dashboard.view', 'staff.manage', 'sales.view', 'finance.view', 'google.view', 'reviews.reply', 'platform.view']]}};
       case 'logout': return {'ok': true};
+      case 'nohut_recipes_view': return {'status': 'ok', 'recipes': [...recipes.values.where((r) => r['deleted'] != true)]};
+      case 'nohut_recipe_save':
+        final old = recipes[b['p_id']];
+        if (old != null && old['version'] != b['p_version']) return {'status': 'changed', 'recipe': old};
+        final r = {...?old, 'id': b['p_id'], 'name': b['p_name'], 'items': b['p_items'], 'note': b['p_note'], 'deleted': b['p_deleted'] == true,
+          'version': (b['p_version'] as int) + 1, 'updatedAt': ago(0), 'updatedBy': 'Test Personel'};
+        return {'status': 'ok', 'recipe': recipes['${b['p_id']}'] = r};
+      case 'nohut_recipe_made':
+        return {'status': 'ok', 'recipe': recipes['${b['p_id']}'] = {...recipes[b['p_id']]!, 'madeAt': ago(0), 'madeBy': 'Test Personel'}};
       case 'nohut_staff_state': return {'status': 'ok', 'state': staffState};
       case 'nohut_trendyol_live_view':
         return b['p_part'] == 'orders' ? {'status': 'ok', 'fresh': true, 'rev': 1, 'orders': liveOrders}
@@ -145,6 +196,12 @@ class SyntheticCloud {
       case 'nohut_staff_claim_edit':
         edits['${b['p_id']}'] = {'date': b['p_day'], 'amountCents': b['p_amount'], 'what': b['p_what'], 'place': b['p_place'],
           if (b['p_state'] != null) 'state': b['p_state']};
+        return {'status': 'ok'};
+      case 'nohut_staff_claim_part':
+        parts.add(b);
+        final rest = (b['p_expected'] as int) - (b['p_amount'] as int);
+        edits['${b['p_id']}'] = {...?edits['${b['p_id']}'], 'amountCents': rest};
+        claims.add({..._claim('${b['p_part_id']}', 'masraf', b['p_amount'] as int, 'Domates ve limon', place: 'Pazar', state: 'paid', method: '${b['p_method']}'), 'partOf': b['p_id'], 'byPerson': role != 'yonetici'});
         return {'status': 'ok'};
       case 'nohut_staff_received_cancel': cancelled.add('${b['p_request_id']}'); return {'status': 'ok'};
       case 'nohut_staff_claim_decide':
@@ -172,6 +229,7 @@ class SyntheticCloud {
             'month': {'deliveryMinutes': 14, 'deliveryOrders': 120, 'stayMinutes': 71, 'stayOrders': 69, 'tables': [{'table': 'Masa 5', 'orders': 24, 'cents': 1450000}]}},
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
+      case 'nohut_team_week_view': return teamWeek('${b['p_week_start'] ?? day(-_wd)}', boss);
       case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
       case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':
@@ -223,7 +281,8 @@ class SyntheticCloud {
             {'key': 'nohut', 'title': 'Nohut 1 kg', 'market': 'Örnek Market', 'unit': '1 kg', 'priceCents': 8950, 'previousPriceCents': 7990, 'lastCheckedAt': ago(30)}]}},
           'google_profile' => {'status': 'ok', 'canReply': true, 'updatedAt': ago(8), 'payload': {'profile': {'title': 'Örnek'}, 'averageRating': 4.7,
             'totalReviewCount': 128, 'reviews': [{'reviewId': 'r2', 'starRating': 'THREE', 'comment': 'Paket geç geldi.', 'createTime': ago(600)}]}},
-          'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'popular': [3, 1, 2], 'products': [
+          'ordering_menu' => {'status': 'ok', 'updatedAt': ago(3), 'payload': {'kitchen': {'day': day(), 'falafel': 146, 'wraps': 31, 'onlineFalafel': 42, 'onlineWraps': 9, 'unlinked': 1,
+              'history': {for (var i = 1; i <= 14; i++) day(-i): [120 + i * 3, 26 + i, 30, 6]}, 'before': [[0, 120, 26]], 'lastWeek': [[0, 160, 36]]}, 'popular': [3, 1, 2], 'products': [
             {'id': -100007, 'name': 'Öğrenci Menüsü', 'category': 'campaign', 'price': 180.0, 'active': true, 'description': {'tr': 'Falafel Dürüm + Ayran'},
               'components': [{'slot': 0, 'productId': 1, 'name': 'Falafel Dürüm', 'qty': 1, 'price': 140.0, 'description': {'tr': 'Falafel, humus, marul, domates, nane'}},
                 {'slot': 1, 'productId': 2, 'name': 'Ayran', 'qty': 1, 'price': 40.0}]}],
@@ -237,6 +296,7 @@ class SyntheticCloud {
         return {'status': 'accepted', 'request_id': b['p_request_id']};
       case 'nohut_command_status':
         if (!commands.any((c) => c['p_request_id'] == b['p_request_id'])) return {'state': 'not_found'};
+        if (posOff) return {'request_id': b['p_request_id'], 'state': 'pending'};
         return {'request_id': b['p_request_id'], 'state': 'confirmed', 'result': {'ok': true, 'orderNumber': 44, 'orderId': 44}};
       case 'nohut_app_push_key': return {'status': 'ok', 'key': 'synthetic'};
     }

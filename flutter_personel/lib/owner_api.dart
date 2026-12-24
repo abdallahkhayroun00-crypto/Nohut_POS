@@ -388,15 +388,17 @@ class OwnerApi extends NohutApi {
       rethrow;
     }
   }
+  // In the cloud a manager's order, payment or change goes the same way as a
+  // Personel's: queued for Nohut POS.
   @override
-  Future<Json> submitOrder(Json payload) =>
-    request({'operation':'ownerOrder','data':payload});
+  Future<Json> submitOrder(Json payload) => cloudMode ? super.submitOrder(payload)
+    : request({'operation':'ownerOrder','data':payload});
   @override
-  Future<Json> submitAction(Json payload) =>
-    request({'operation':'ownerAction','data':payload});
+  Future<Json> submitAction(Json payload) => cloudMode ? super.submitAction(payload)
+    : request({'operation':'ownerAction','data':payload});
   @override
-  Future<Json> submitPlatform(Json payload) =>
-    request({'operation':'ownerPlatformAct','data':payload});
+  Future<Json> submitPlatform(Json payload) => cloudMode ? super.submitPlatform(payload)
+    : request({'operation':'ownerPlatformAct','data':payload});
 
   @override
   Future<bool> discover() async {

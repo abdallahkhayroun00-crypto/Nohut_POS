@@ -19,6 +19,8 @@ begin
   if nohut_private.enqueue_command(u,s,d,'personel',1,q2,'create_order','{}')<>'accepted' then raise exception 'enqueue 2'; end if;
   update nohut_private.commands set lease_until=clock_timestamp()-interval '1 second' where restaurant_id=r and request_id=q1::text;
   update nohut_private.sessions set revoked_at=clock_timestamp() where session_id=s;
+  if not nohut_private.command_still_authorized(r,claimed.envelope) then raise exception 'renewed sign-in cancelled a waiting order'; end if;
+  update nohut_private.devices set revoked_at=clock_timestamp() where device_id=d;
   if exists(select 1 from nohut_private.claim_authorized_commands(r,e,20)) then raise exception 'revoked command dispatched'; end if;
   if (select state from nohut_private.commands where restaurant_id=r and request_id=q1::text)<>'reconciliation_required' then raise exception 'uncertain operation incorrectly rejected'; end if;
   if (select state from nohut_private.commands where restaurant_id=r and request_id=q2::text)<>'rejected' then raise exception 'pending revoked operation not rejected'; end if;

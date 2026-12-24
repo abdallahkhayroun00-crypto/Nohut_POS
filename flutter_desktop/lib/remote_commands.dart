@@ -85,8 +85,8 @@ class _Route {
 
 const _untilOpen = Duration(days: 7);
 const _routes = <String, _Route>{
-  'create_order': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
-  'add_order_items': _Route('orders.create', 'order', ttl: Duration(minutes: 15)),
+  'create_order': _Route('orders.create', 'order', ttl: _untilOpen),
+  'add_order_items': _Route('orders.create', 'order', ttl: _untilOpen),
   'record_payment': _Route('payments.take', 'action', actions: {'pay', 'payMixed', 'payProducts', 'discount'}, ttl: _untilOpen),
   'split_bill': _Route('payments.take', 'action', actions: {'splitEqual', 'addGuest', 'allocate', 'resetGuests'}),
   'move_order': _Route('orders.move', 'action', actions: {'move'}),
@@ -101,6 +101,9 @@ const _routes = <String, _Route>{
   // on again (owner 2026-12-21: Çıkış sent after closing was lost).
   'work_save': _Route('shifts.self', 'manualWork', actions: {'work_save'}, ttl: _untilOpen),
   'plan_save': _Route('shifts.self', 'manualPlan', actions: {'plan_save'}, ttl: _untilOpen),
+  // Owner 2026-12-24: the team plans each other's Vardiya (never the past).
+  'staff_plan_save': _Route('shifts.self', 'staffPlan', actions: {'plan_save'}, ttl: _untilOpen),
+  'staff_plan_cancel': _Route('shifts.self', 'staffPlan', actions: {'plan_cancel'}, ttl: _untilOpen),
   // Owner 2026-12-20 ("full from cloud"): the rest of Mesai/Vardiya.
   'work_void': _Route('shifts.self', 'manualWork', actions: {'work_void'}, ttl: _untilOpen),
   'plan_cancel': _Route('shifts.self', 'manualPlan', actions: {'plan_cancel'}, ttl: _untilOpen),
@@ -239,10 +242,15 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   if (route.kind == 'weekSubmit' && payload.keys.any((k) => !const {'action', 'weekStart', 'noWork'}.contains(k))) {
     return reject('invalid_request', 'Haftalık gönderim içeriği geçersiz');
   }
-  if (route.kind == 'manualWork' || route.kind == 'manualPlan') {
+  final plans = route.kind == 'manualPlan' || route.kind == 'staffPlan';
+  if (route.kind == 'staffPlan' && payload['employeeId'] is! int) {
+    return reject('invalid_request', 'Personel seçilmemiş');
+  }
+  if (route.kind == 'manualWork' || plans) {
     final allowedKeys = {'action', 'date', 'start', 'end', 'note', 'id', 'expectedUpdatedAt',
       if (route.kind == 'manualWork') 'reason',
-      if (route.kind == 'manualPlan') ...['dayOff', 'repeatWeeks', 'confirmOverlap', 'fromWeekStart', 'toWeekStart']};
+      if (route.kind == 'staffPlan') 'employeeId',
+      if (plans) ...['dayOff', 'repeatWeeks', 'confirmOverlap', 'fromWeekStart', 'toWeekStart']};
     if (payload.keys.any((k) => !allowedKeys.contains(k)) ||
         (payload['id'] != null && (payload['id'] is! String || payload['expectedUpdatedAt'] is! String))) {
       return reject('invalid_request', 'Manuel kayıt içeriği geçersiz');
@@ -253,7 +261,7 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
     ..['staffId'] = employeeId;
   // PostgreSQL may render UTC with an offset and six fractional digits.
   // Normalize only after hash verification; never round away microseconds.
-  if ((route.kind == 'manualWork' || route.kind == 'manualPlan') && body['id'] != null) {
+  if ((route.kind == 'manualWork' || plans) && body['id'] != null) {
     final stamp = body['expectedUpdatedAt'] as String;
     final version = DateTime.tryParse(stamp);
     if (version == null || !version.isUtc) {
@@ -386,13 +394,13 @@ RemoteCommandResult executeRemoteCommand(PosStore store, Map<String, dynamic> en
     final expired = _expiry(envelope, c.route, now);
     if (expired != null) return expired;
     final result = store.withRemoteCommand('${envelope['request_id']}', fingerprint, () => switch (c.route.kind) {
-      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body)),
+      'order' => submitStaffOrder(store, _cloudOrderRevision(store, body), writtenAt: _writtenAt(envelope)),
       'shift' => submitShiftAction(store, body..['source'] = 'remote', now: now),
       'shiftCorrect' => correctShift(store, body),
       'manualWork' => applyWorkCommand(store, body, actorId: c.employee['id'] as int,
           actorName: '${c.employee['name']}', now: _writtenAt(envelope)),
-      'manualPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
-          actorName: '${c.employee['name']}', manager: false, now: _writtenAt(envelope)),
+      'manualPlan' || 'staffPlan' => applyPlanCommand(store, body, actorId: c.employee['id'] as int,
+          actorName: '${c.employee['name']}', manager: false, team: c.route.kind == 'staffPlan', now: _writtenAt(envelope)),
       'weekSubmit' => submitWeek(store, body, actorId: c.employee['id'] as int, now: _writtenAt(envelope)),
       'profileName' => store.command('${body['requestId']}', body, (s) {
           renameEmployee(s, c.employee['id'] as int, '${body['name'] ?? ''}');

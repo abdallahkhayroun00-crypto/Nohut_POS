@@ -12,6 +12,7 @@ import 'package:nohut_core/management_sections.dart';
 import 'order_actions.dart';
 import 'discount_dialog.dart';
 import 'product_customization.dart';
+import 'wrap_board.dart';
 import 'service_metrics.dart';
 import 'simple_settings.dart';
 import 'sync_alert.dart';
@@ -20,6 +21,8 @@ import 'customer_accounts.dart';
 import 'open_accounts_ui.dart';
 import 'group_payments.dart';
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
+import 'trendyol_returns_ui.dart';
 import 'trendyol_go_ui.dart';
 import 'overview_metrics.dart';
 import 'overview_panel.dart';
@@ -58,6 +61,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'brand.dart';
+import 'live_orders_panel.dart';
 import 'ledger_ui.dart';
 import 'nohut_ui.dart';
 import 'payment_dialog.dart';
@@ -470,6 +474,12 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         }
         _recordNotifications(); // Windows shows it now, not at the next tick
       },
+      onNewReturns: (rows) {
+        if (!mounted) return;
+        final data = store.read().data;
+        for (final r in rows) { _queueEvent(returnEvent(r, tgoReturnOrder(data, r), DateTime.now())); }
+        _recordNotifications();
+      },
       onOrdersSynced: (orders) => onlineAlarm.acceptSnapshot(
         'Trendyol Go',
         orders.where((order) =>
@@ -658,6 +668,15 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     });
   }
 
+  DateTime? _heardAt;
+  /// Yemeksepeti / Migros reviews heard by the restaurant phone, every 20 s.
+  Future<void> _loadHeardReviews(SupabaseAgentTransport transport) async {
+    final now = DateTime.now();
+    if (_heardAt != null && now.difference(_heardAt!) < const Duration(seconds: 20)) return;
+    _heardAt = now;
+    try { reviewSync.addHeard(await transport.heardReviews()); } catch (e) { debugPrint('Heard reviews: $e'); }
+  }
+
   Future<void> _loadStaffClaims(SupabaseAgentTransport transport) async {
     try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
   }
@@ -698,6 +717,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           try { setStaffProfiles(await transport.staffProfiles()); } catch (e) { debugPrint('Staff profiles: $e'); }
           await _loadStaffClaims(transport);
         }
+        await _loadHeardReviews(transport);
         if (!_linkDialogOpen) {
           final pending = [
             for (final raw in await transport.linkRequests())
@@ -1194,6 +1214,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           onPressed: () => setState(() {
             page = 'online';
             onlinePlatform = first.platform;
+            _onlineReturns = false;
             _onlineView++;
           }),
           child: const Text('Siparişi Aç'),
@@ -1235,6 +1256,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _scheduleStaffPopup();
   }
 
+  bool _onlineReturns = false;
+  void _openReturns() => setState(() {
+    page = 'online';
+    onlinePlatform = 'Trendyol Go';
+    _onlineReturns = true;
+    _onlineView++;
+  });
+
   void _openEvent(PosEvent event) {
     switch (event.kind) {
       case 'reservation':
@@ -1243,8 +1272,11 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
         setState(() {
           page = 'online';
           onlinePlatform = '${event.payload['platform'] ?? 'Trendyol Go'}';
+          _onlineReturns = false;
           _onlineView++;
         });
+      case 'return':
+        _openReturns();
       case 'review':
         setState(() => page = 'reviews');
       case 'google':
@@ -1310,6 +1342,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       page = next;
       if (next == 'online') {
         onlinePlatform = 'Tümü';
+        _onlineReturns = false;
         _onlineView++;
       }
       selectedOrder = null;
@@ -2215,6 +2248,26 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     }
   }
 
+  /// "Nakit" of Şu Anki Siparişler (owner 2026-12-23): the whole rest in
+  /// cash after one question, without the payment window.
+  Future<void> _payCash(Json order) async {
+    final due = orderDueCents(order), id = order['id'] as int, seen = jsonEncode(order);
+    if (due <= 0) return;
+    final where = 'Sipariş #${displayOrderNumber(order)}${order['table'] == null ? '' : ' · Masa ${order['table']}'}';
+    if (!await confirmAction(context, '${formatTry(due)} nakit alındı mı?', '$where\nHesabın tamamı nakit olarak kaydedilir.',
+        items: orderItemLines(order), confirm: 'Nakdi Aldım · Kaydet') || !mounted) return;
+    final ok = _edit((data) {
+      final target = mutableOrder(data, id);
+      if (target == null) throw const FormatException('Sipariş bulunamadı');
+      if (jsonEncode(target) != seen) throw const FormatException('Hesap değişti. Yeniden deneyin.');
+      recordPayment(target, due, 'Nakit', receivedCents: due);
+      finishPickupIfSettled(target);
+    });
+    if (!ok || !mounted) return;
+    _notify('Ödeme kaydedildi · ${formatTry(due)}', details: ['$where · Nakit', 'Hesap tamamen ödendi']);
+    await _offerReceipt(id);
+  }
+
   static String _dayTr(String day) => '${day.substring(8)}.${day.substring(5, 7)}.${day.substring(0, 4)}';
 
   Future<void> _payOpenAccount(List<Json> selectedOrders) async {
@@ -2966,6 +3019,24 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           title: 'Personel QR', subtitle: 'Restoran sitesi · PIN',
           onPressed: _staffQr)),
       const SizedBox(height: 12),
+      TgoReturnAlert(state: db, now: DateTime.now(), onOpen: _openReturns),
+      // Owner 2026-12-23: the orders that are open now, above the figures.
+      LiveOrdersPanel(
+        orders: currentOrders(db, businessDay), now: DateTime.now(),
+        onOpen: (o) => _showOrder(o['id'] as int),
+        onAdd: (o) => unawaited(_composer(table: o['table'] as int?, addToOrder: o['id'] as int)),
+        onPay: (o) => unawaited(_pay(o)),
+        onCash: (o) => unawaited(_payCash(o)),
+        onDeliver: (o) {
+          if (_edit((s) => markPickupDelivered(mutableOrder(s, o['id'] as int)!))) {
+            _notify('${o['source'] == 'Masa' ? 'Masa ${o['table']}' : 'Gel-Al'}: Teslim Edildi');
+          }
+        },
+        onClose: _closeTable,
+        onOnline: () => _switch('online'),
+        onAll: () => _switch('tables'),
+      ),
+      const SizedBox(height: 12),
       OverviewPanel(
         read: () => store.read().data,
         state: db,
@@ -3023,6 +3094,43 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   }
 
 
+  Widget _qtyButton(String key, IconData icon, String tip, VoidCallback onTap) =>
+      IconButton.outlined(
+        key: ValueKey(key), tooltip: tip, onPressed: onTap, iconSize: 21,
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44),
+          minimumSize: const Size(44, 44), padding: EdgeInsets.zero,
+          foregroundColor: NohutBrand.green,
+          side: const BorderSide(color: NohutBrand.line)),
+        icon: Icon(icon));
+
+  /// − / + on a product of the open bill. It counts from the saved amount, so
+  /// quick taps add up; note, price and removed items stay as they are.
+  Future<void> _stepLine(int id, String key, int by) async {
+    CheckLine? current(Json? order) => order == null ? null
+        : checkLines(order).where((l) => l.key == key).firstOrNull;
+    final shown = current(mutableOrder(store.read().data, id));
+    if (shown == null) return;
+    if ((shown.line['qty'] as int) + by <= 0) {
+      if (!await askNotice(context, 'Ürün silinsin mi?',
+          '${shown.line['name']} bu hesaptan çıkarılır.',
+          confirm: 'Sil', tone: NoticeTone.danger, kicker: 'ÜRÜNÜ SİL',
+          confirmKey: const ValueKey('line-delete-confirm')) || !mounted) return;
+    }
+    _edit((s) {
+      final order = mutableOrder(s, id), line = current(order)?.line;
+      if (order == null || line == null) {
+        throw const FormatException('Ürün artık bu hesapta yok.');
+      }
+      final next = (line['qty'] as int) + by;
+      // Someone may have changed it while the question was open.
+      if (next <= 0 && line['qty'] != shown.line['qty']) {
+        throw const FormatException('Ürün başka bir cihazda değişti. Yeniden deneyin.');
+      }
+      editLocalLine(order, key, next, '${line['note'] ?? ''}',
+        (line['removed'] as List? ?? const []).cast<String>(), 'Kasa (PC)');
+    });
+  }
+
   Widget _orderDetail(Json o) {
     final id = o['id'] as int;
     final closed = o['closed'] == true;
@@ -3051,6 +3159,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
 
     Widget wide(Widget button) => SizedBox(width: double.infinity, child: button);
 
+    final editable = local && !closed;
     final items = Container(
       padding: const EdgeInsets.all(16),
       decoration: panel(),
@@ -3065,13 +3174,27 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
               color: NohutBrand.muted, fontSize: 12.5)),
           ]),
           const SizedBox(height: 8),
-          for (final line in activeLines(o))
+          for (final CheckLine(:key, :line) in checkLines(o))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: editable
+                    ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
-                  Container(
+                  // Owner 2026-12-23: the amount changes here, one tap each.
+                  if (editable) ...[
+                    _qtyButton('line-minus-$key',
+                      line['qty'] == 1 ? Icons.delete_outline : Icons.remove,
+                      line['qty'] == 1 ? 'Ürünü sil' : 'Azalt',
+                      () => _stepLine(id, key, -1)),
+                    SizedBox(width: 40, child: Text('${line['qty']}',
+                      key: ValueKey('line-qty-$key'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 18,
+                        fontWeight: FontWeight.w900, color: NohutBrand.green))),
+                    _qtyButton('line-plus-$key', Icons.add, 'Artır',
+                      () => _stepLine(id, key, 1)),
+                  ] else Container(
                     width: 34,
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     decoration: BoxDecoration(
@@ -3895,6 +4018,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
   void _showTrendyolOrders() => setState(() {
     page = 'online';
     onlinePlatform = 'Trendyol Go';
+    _onlineReturns = false;
     _onlineView++;
   });
 
@@ -3939,6 +4063,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     initialSource: onlinePlatform,
     statementState: db,
     onEditStatement: _edit,
+    showReturns: _onlineReturns,
     // Explicit local print for any accepted active ticket, also a second
     // copy (orders are auto-confirmed now). Recheck live state after the
     // operator confirmation; never requeue a ticket that is printing.

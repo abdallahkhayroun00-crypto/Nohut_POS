@@ -1,5 +1,6 @@
 import 'app_lang.dart';
 import 'tr.dart';
+import 'waiting_orders.dart' show refusedOrders;
 import 'account_page.dart';
 import 'app_prefs.dart';
 import 'cloud_team_week.dart';
@@ -7,7 +8,9 @@ import 'requests_page.dart' show RequestsPage;
 import 'cloud_notifications.dart';
 import 'cloud_overview.dart';
 import 'dart:async';
+import 'live_orders.dart';
 import 'live_sync.dart';
+import 'recipes_page.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -16,6 +19,8 @@ import 'package:nohut_core/report_period.dart';
 
 import 'menu_qr_page.dart';
 import 'models.dart' show menuCategoryLabel;
+import 'heard_reviews.dart';
+import 'kitchen_card.dart';
 import 'money_page.dart';
 import 'orders_ledger_page.dart';
 import 'platform_page.dart';
@@ -28,15 +33,18 @@ import 'owner_api.dart';
 import 'menu_admin_page.dart';
 import 'owner_payroll.dart';
 import 'team_performance_page.dart';
+import 'team_week.dart';
 import 'demand_page.dart';
 import 'desk.dart';
 import 'sales_page.dart';
 import 'browser_storage.dart';
 import 'cloud_link.dart' show CloudLink;
 import 'pos_api.dart';
+import 'trendyol_live.dart' show reviewPlatformName;
 import 'style.dart';
 import 'tables_board.dart';
 import 'online_board.dart';
+import 'order_sheet.dart';
 import 'app_update.dart';
 import 'phone_alerts.dart';
 import 'open_accounts.dart';
@@ -314,6 +322,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   String day=ReportPeriod.day(ReportPeriod.today());
   Json? data,google,payroll,dataYesterday,dataLastWeek,market,platformReviews;
   bool reviewsBusy=false;
+  String? reviewPlatform;
   String? reviewsError;
   int reviewStarFilter=0;
   bool marketBusy=false;
@@ -352,7 +361,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   LiveSync? live;
   @override
-  void dispose(){DeskMenu.takeBack(this);widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();super.dispose();}
+  void dispose(){DeskMenu.takeBack(this);widget.controller.removeListener(_checkPopups);timer?.cancel();live?.dispose();_teamWeeks?.dispose();super.dispose();}
   bool _popupOpen=false;
   /// New booking / online order / review: the same centred card as on Windows.
   void _checkPopups(){
@@ -459,7 +468,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     }
   }
   void openPayroll()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))).then((_)=>loadPayroll());
+    builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf,link:api.cloud))).then((_)=>loadPayroll());
   /// The person's own IBAN, for the payment form (cloud only).
   Future<String?> ibanOf(Object? employeeId) async {
     final c=api.cloud;
@@ -498,6 +507,16 @@ class _OwnerHomeState extends State<OwnerHome> {
         ]),
       ]))));
   }
+  bool get teamCloud=>api.cloudMode&&api.cloud!=null;
+  /// One reading for both cards; it only refreshes while one is shown.
+  TeamWeeks? _teamWeeks;
+  TeamWeeks get teamWeeks=>_teamWeeks??=TeamWeeks(api.cloud!);
+  Widget teamToday()=>ListenableBuilder(listenable:teamWeeks,builder:(_,_)=>TeamDayCard(weeks:teamWeeks));
+  /// Everybody's week: plan, hours and the pay estimate.
+  Widget teamPlan()=>teamCloud
+    ?ListenableBuilder(listenable:teamWeeks,builder:(_,_)=>TeamPlanCard(weeks:teamWeeks,onOpenPayroll:openPayroll))
+    :TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
+      loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}});
   Widget teamPanel(){
     final nc=context.nohut;
     final team=data?['team'] is Map?data!['team'] as Map:const {};
@@ -598,7 +617,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   }
   static int stars(Object? v)=>switch('$v'){'ONE'=>1,'TWO'=>2,'THREE'=>3,'FOUR'=>4,'FIVE'=>5,_=>int.tryParse('$v')??0};
   static const _groups=<(String,List<String>)>[
-    ('Operasyon',['dashboard','tables','all-orders','online','platform','open-accounts','payments']),
+    ('Operasyon',['dashboard','tables','all-orders','online','platform','open-accounts','payments','recipes']),
     ('Müşteri',['reviews','google','qr-menu']),
     ('Yönetim',['staff','reports','finance','market-prices','settings']),
   ];
@@ -612,7 +631,7 @@ class _OwnerHomeState extends State<OwnerHome> {
   ];
   final scaffoldKey=GlobalKey<ScaffoldState>();
   String sectionLabel(String id)=>switch(id){
-    'dashboard'=>'Ana Sayfa','staff'=>'Personel','all-orders'=>'Tüm Siparişler',
+    'dashboard'=>'Ana Sayfa','staff'=>'Personel','all-orders'=>'Tüm Siparişler','recipes'=>'Tarifler',
     _=>managementSections.where((p)=>p.$1==id).map((p)=>p.$2).firstOrNull??id};
   void go(String id){
     setState(()=>section=id);
@@ -621,8 +640,8 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(id=='market-prices')unawaited(loadMarket());
     if(id=='staff'&&payroll==null)unawaited(loadPayroll());
   }
-  void openPos()=>Navigator.of(context).push(MaterialPageRoute<void>(
-    settings:fullWindow,builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName)));
+  void openPos([(Json,LiveAct)? start])=>Navigator.of(context).push(MaterialPageRoute<void>(
+    settings:fullWindow,builder:(_)=>StaffHome(controller:widget.controller,onUnpair:(){},ownerMode:true,ownerName:whoName,start:start)));
   Future<void> showAccount(OpenAccount a)=>showOpenAccount(context,a,onOrder:(_)=>openPos(),onPrint:()async{
     final error=await widget.controller.orderAction({'requestId':requestId(),'expectedRevision':widget.controller.revision,
       'staffId':widget.controller.api.sessionEmployeeId,'action':'printAccount','orderId':a.anyOrderId,'expectedDueCents':a.posDueCents});
@@ -635,6 +654,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     groups:[for(final (label,ids) in _groups)(label,[
       for(final id in ids)
         if(id=='staff')(id:id,icon:Icons.badge_outlined,label:'Personel',badge:0,onTap:()=>pick(id))
+        else if(id=='recipes')...[if(api.cloud!=null)(id:id,icon:Icons.soup_kitchen_outlined,label:sectionLabel(id),badge:0,onTap:()=>pick(id))]
         else if(id=='all-orders')(id:id,icon:Icons.receipt_long_outlined,label:sectionLabel(id),badge:0,onTap:()=>pick(id))
         else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
           (id:id,icon:icons[managementSections.indexWhere((x)=>x.$1==id)],label:sectionLabel(id),badge:0,onTap:()=>pick(id)),
@@ -677,6 +697,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             style:TextStyle(fontSize:11.5,letterSpacing:1.1,fontWeight:FontWeight.w700,color:nc.muted))),
           for(final id in ids)
             if(id=='staff')item('staff','Personel',Icons.badge_outlined)
+            else if(id=='recipes')...[if(api.cloud!=null)item(id,sectionLabel(id),Icons.soup_kitchen_outlined)]
             else if(id=='all-orders')item(id,sectionLabel(id),Icons.receipt_long_outlined)
             else if(managementSections.indexWhere((x)=>x.$1==id)>=0)
               item(id,sectionLabel(id),icons[managementSections.indexWhere((x)=>x.$1==id)]),
@@ -825,10 +846,11 @@ class _OwnerHomeState extends State<OwnerHome> {
     // same whole-star bucket as its distribution.
     int starsOf(Json r){final a=score(r['average']);return a==null?0:((a.toInt()+5)~/10).clamp(1,5);}
     String star(Object? v)=>((v as num)/10).toStringAsFixed(1);
-    final shown=reviewStarFilter==0?all:all.where((r)=>starsOf(r)==reviewStarFilter).toList();
+    final shown=[for(final r in all)if((reviewStarFilter==0||starsOf(r)==reviewStarFilter)
+      &&(reviewPlatform==null||r['platform']==reviewPlatform))r];
     final avg=score(pr?['average10']);
     String replyLabel(Object? s)=>switch('$s'){
-      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi',_=>'Yanıt bekliyor'};
+      'answered'=>'Yanıtlandı','pendingApproval'=>'Onay bekliyor','rejected'=>'Reddedildi','external'=>'Panelden yanıtlanır',_=>'Yanıt bekliyor'};
     Color replyColor(Object? s)=>switch('$s'){
       'answered'=>nc.success,'rejected'=>nc.danger,'pendingApproval'=>nc.warning,_=>nc.muted};
     Widget starRow(int n)=>Row(mainAxisSize:MainAxisSize.min,children:[
@@ -844,7 +866,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           child:Text(avg==null?'—':star(avg),style:TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:nc.heading))),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
+          Text(all.any((r)=>r['platform']!=null&&r['platform']!='trendyol_go')?'Tüm platformlar · 5 üzerinden':'Trendyol Go · 5 üzerinden',style:TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
           const SizedBox(height:4),
           Text('${pr?['total']??all.length} yorum · ${pr?['waiting']??0} yanıt bekliyor · ${pr?['unread']??0} okunmamış',
             style:TextStyle(color:nc.muted)),
@@ -857,12 +879,17 @@ class _OwnerHomeState extends State<OwnerHome> {
           label:Text(s==0?'Tümü':'$s · ${(pr?['distribution'] as Map?)?['$s']??0}'),
           selected:reviewStarFilter==s,onSelected:(_)=>setState(()=>reviewStarFilter=s))),
       ])),
+      if(all.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final p in [null,'trendyol_go','yemeksepeti','migros_yemek'])Padding(padding:const EdgeInsetsDirectional.only(end:6),child:ChoiceChip(
+          key:ValueKey('review-platform-${p??'all'}'),
+          label:Text(p==null?'Tüm platformlar':'${reviewPlatformName(p)} · ${all.where((r)=>r['platform']==p).length}'),
+          selected:reviewPlatform==p,onSelected:(_)=>setState(()=>reviewPlatform=p))),
+      ])),
       for(final r in shown.take(60))Card(key:ValueKey('tgo-review-${r['reviewId']}'),child:Padding(
         padding:const EdgeInsets.fromLTRB(16,12,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
-            starRow(starsOf(r)),const SizedBox(width:8),
-            Text(shortTime(r['createdAt']),style:TextStyle(color:nc.muted,fontSize:12.5)),
-            const Spacer(),
+            if(r['average']!=null)...[starRow(starsOf(r)),const SizedBox(width:8)],
+            Expanded(child:Text('${reviewPlatformName(r['platform'])} · ${shortTime(r['createdAt'])}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:nc.muted,fontSize:12.5))),
             Text(replyLabel(r['replyStatus']),style:TextStyle(color:replyColor(r['replyStatus']),fontWeight:FontWeight.w700,fontSize:12.5)),
           ]),
           if(r['flavor']!=null||r['service']!=null||r['delivery']!=null)Padding(padding:const EdgeInsets.only(top:4),
@@ -934,15 +961,41 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'notifications':return notificationBody();
       case 'dashboard':
         final isToday=day==ReportPeriod.day(ReportPeriod.today());
+        // Two columns: the falafel and money cards fill the shorter side.
+        final width=MediaQuery.sizeOf(context).width,two=width-(isDesk(context)?menuWidth(width):0)>=800;
+        final kitchen=api.cloud!=null?KitchenCard(key:ValueKey('kitchen-of-$day'),link:api.cloud!,day:isToday?null:day):null;
+        final money=api.cloudMode&&api.cloud!=null?MoneyCard(key:const ValueKey('dash-money'),link:api.cloud!,team:true):null;
         final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
+        // Owner 2026-12-23: the orders of this moment first, with their buttons.
+        // Side by side on a computer and a tablet (owner 2026-12-24).
+        BalancedCards(children:[
+        const HearReviewsCard(),
+        if(isToday)ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
+          orders:liveOrders(orders:widget.controller.orders,platforms:rows(widget.controller.state['trendyolGoOrders']),
+            accounts:widget.controller.accounts,now:DateTime.now()),
+          refused:refusedOrders(rows(widget.controller.state['waitingOrders'])),
+          now:DateTime.now(),enabled:widget.controller.online,
+          onAct:(o,act){if(widget.controller.online)openPos((o,act));},
+          onPlatform:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode),
+          onAll:()=>go('tables'))),
+        // Owner 2026-12-23: who works now, comes today, tomorrow, this week.
+        if(teamCloud)teamToday(),
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
-        Align(alignment:AlignmentDirectional.centerEnd,child:SizedBox(width:isDesk(context)?null:double.infinity,
-          child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
-            icon:const Icon(Icons.qr_code_2),label:const Text('QR Menü · Müşteriye Göster')))),
+        // Quick actions (owner 2026-12-24): the recipes too, without a card.
+        Row(children:[
+            Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
+              icon:const Icon(Icons.qr_code_2),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('QR Menü',maxLines:1)))),
+            if(api.cloud!=null)...[const SizedBox(width:10),
+              Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-recipes'),onPressed:()=>go('recipes'),
+                icon:const Icon(Icons.soup_kitchen_outlined),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('Tarifler',maxLines:1))))],
+          ]),
+        if(two)...[?kitchen,?money],
+        ]),
         const SizedBox(height:12),
         CloudOverview(
+          kitchen:two?null:kitchen,
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
           onNavigate:(id){if(id=='demand'){if(!offline)openDemand();}else{go(id);}},
           platformPanel:PlatformQuickCard(source:platforms,offline:offline,onOpen:()=>go('platform')),
@@ -952,15 +1005,11 @@ class _OwnerHomeState extends State<OwnerHome> {
           loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}},
         ),
         const SizedBox(height:12),
-        DeskSplit(left:[
-          TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
-            loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
-          title('Haftalık Maaş Ödemeleri'),
-          payrollPanel(),
-        ],right:[
-          if(api.cloudMode&&api.cloud!=null)...[SizedBox(height:isDesk(context)?0:12),MoneyCard(link:api.cloud!,team:true)],
-          title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
-          teamPanel(),
+        BalancedCards(children:[
+          teamPlan(),
+          Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[title('Haftalık Maaş Ödemeleri'),payrollPanel()]),
+          if(!two)?money,
+          if(!teamCloud)Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()]),
         ]),
       ];
       case 'tables':
@@ -995,11 +1044,10 @@ class _OwnerHomeState extends State<OwnerHome> {
         title('Maaş durumu'),
         payrollPanel(),
         ],right:[
-        title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),
-        teamPanel(),
+        if(teamCloud)teamToday()
+        else ...[title(day==ReportPeriod.day(ReportPeriod.today())?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()],
         const SizedBox(height:12),
-        TeamWeekCard(overview:data,day:day,onOpenPayroll:openPayroll,
-          loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}}),
+        teamPlan(),
         title('Personel Listesi'),
         for(final p in entries('employees').where((p)=>p['active']!=false))
           line((p['name']??'').toString(),(p['role']??'').toString()),
@@ -1008,6 +1056,7 @@ class _OwnerHomeState extends State<OwnerHome> {
         notice('Mesai düzeltme, ücretler, kullanıcılar, yetkiler ve cihazlar Windows POS’ta yönetilir (Personel bölümü).'),
       ];
       case 'all-orders':return [OrdersLedger(link:api.cloud,day:ReportPeriod.day(ReportPeriod.today()))];
+      case 'recipes':return [if(api.cloud case final link?)RecipeList(link:link)];
       case 'platform':return [PlatformPage(source:platforms,offline:offline)];
       // Owner 2026-12-19: Sipariş Merkezi lanes like the Windows POS.
       case 'online':return [
@@ -1017,7 +1066,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       ];
       case 'reviews':return [
         DeskSplit(left:[title('Google yorumları'),...googleContent()],
-          right:[title('Trendyol Go yorumları'),...platformReviewsContent()]),
+          right:[title('Platform yorumları'),...platformReviewsContent()]),
       ];
       case 'google':return googleContent();
       case 'qr-menu':return [
@@ -1131,7 +1180,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'finance':return [
         DeskActions([
         FilledButton.icon(key:const ValueKey('owner-payroll'),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
-          builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf))),
+          builder:(_)=>OwnerPayrollPage(request:api.request,ibanOf:ibanOf,link:api.cloud))),
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
         OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Finans')),body:ManagerFinancePage(store:finance)))),

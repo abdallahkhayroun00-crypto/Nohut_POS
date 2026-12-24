@@ -1,3 +1,57 @@
+24 Aralık 2026, 16:40 · Şu Anki Siparişler’de isim
+Her kartta siparişi alanın adı, Trendyol’da müşterinin adı yazar.
+Bir siparişe basınca küçük bir pencere açılır: ürünler, çıkarılacaklar, not, toplam ve düğmeler bir arada.
+
+24 Aralık 2026, 16:10 · Uzun fişte satır artık kesilmiyor
+İki parça basılan fişte ikinci parçanın ilk satırı yarım çıkıyordu. Artık her parça boş kağıtla başlar ve bölümler arasından kesilir.
+Boşluk az ya da çok gelirse: Ayarlar › Yazıcı › Boş başlangıç.
+
+24 Aralık 2026, 15:30 · Dürümler tek pencerede
+Sepette birkaç dürüm varsa “malzeme çıkar”a basın: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
+“Hepsi” satırı bütün dürümlere birden uygular; “Üstteki gibi” bir üstteki dürümü kopyalar.
+
+24 Aralık 2026, 12:30 · Falafel kartında önceki günler
+Genel Bakış: Falafel ve Dürüm kartında oklarla veya kaydırarak dün ve son 7 günün sayıları.
+Telefonlar da aynı günleri buradan alır.
+
+24 Aralık 2026, 03:00 · Falafel sayısı, platform yorumları
+Genel Bakış: yeni kartta bugün hazırlanan falafel ve dürüm sayısı, online siparişler dahil. Altında düne ve geçen haftanın aynı gününe göre yüzde.
+Masa, Gel-Al ve Online tek kartta, üçe bölünmüş; geçen hafta yüzdesi de eklendi. Kart ve Nakit için de.
+Eşleşmeyen online ürünler sayılmaz: Ürünler & Stok › Eşleştirme bölümünden bir kez bağlayın.
+Geri Bildirimler: Yemeksepeti ve Migros yorumları da burada. Bunun için restoranın Android telefonunda Nohut › Ayarlar › “Platform yorumlarını dinle” bir kez açılır.
+Mesai & Vardiya: ekip artık telefondan birbirinin vardiyasını planlayabilir; plan buraya kendiliğinden gelir.
+
+24 Aralık 2026, 00:30 · Yeni Mesai ve Maaş Fişi
+Fiş baştan tasarlandı: üstte logo, isim ve alacağı tutar; altında çalışma, maaş, alınan ve dükkan için kutuları.
+Her hafta yedi çubukla gösterilir: hangi gün, kaçtan kaça. Yanında Ödendi, Kısmen veya Ödenmedi ve kalan tutar yazar.
+Avanslar, ödemeler ve dükkan için aldıkları tarihleriyle altta. Ekip özeti de aynı görünümde.
+Genel Bakış: gece yarısından önce alınan Gel-Al siparişi artık 00:00'dan sonra listeden kaybolmaz.
+
+23 Aralık 2026, 22:15 · Yemeksepeti ve Migros: bugünün raporu
+Bugünün CSV raporu artık gün bitmeden aktarılır. Tamamlanan siparişler eklenir, devam edenler sayılmaz.
+Gün içinde veya ertesi gün yeniden aktarın: yeni siparişler eklenir, hiçbiri çift sayılmaz.
+
+23 Aralık 2026, 22:00 · Trendyol Go iadeleri
+Online Siparişler'de yeni "İadeler" bölümü: ürünler, neden, müşteri notu, fotoğraf ve cevap için kalan süre.
+Yeni iade talebinde pencere açılır ve Windows bildirimi gelir. Cevap verilmezse yeniden hatırlatır.
+"İadeyi Onayla" ve "Sorun Bildir" düğmeleri cevabı, siz onayladıktan sonra Trendyol'a gönderir.
+Onaylanan iade o siparişin gününden kendiliğinden düşer; siparişin kendisi değişmez.
+
+23 Aralık 2026, 17:00 · Genel Bakış: Teslim Edildi düğmesi
+Şu Anki Siparişler: her Masa ve Gel-Al kartında "Teslim Edildi" düğmesi var. Gecikme uyarısını kapatır, hesap ödenene kadar açık kalır.
+
+23 Aralık 2026, 16:00 · Geciken siparişler, Nakit düğmesi ve bekleyen siparişler
+20 dakikayı geçen, teslim edilmemiş ve ödenmemiş hesap Genel Bakış'ta kırmızı olur. "Teslim Edildi" veya ödeme uyarıyı kapatır.
+Şu Anki Siparişler: "Nakit" düğmesi kalan tutarın tamamını tek onayla nakit alır.
+Nohut POS kapalıyken telefondan yazılan sipariş kaybolmaz: 7 güne kadar bekler, kasa açılınca yazıldığı saatle kaydedilir.
+Gün sonunda Yönetici telefonuna özet gelir: satış, Nakit, Kart, Online ve ödenmemiş hesaplar.
+
+23 Aralık 2026, 15:00 · Genel Bakış: Şu Anki Siparişler
+Açık masa, Gel-Al ve online siparişler en üstte. Her siparişte Ürün Ekle, Ödeme Al ve Masayı Kapat düğmeleri var; karta dokununca hesap açılır.
+
+23 Aralık 2026, 14:30 · Hesapta − ve + düğmeleri
+Hesap ve Sipariş: her ürünün yanında − ve + var. Adet bir dokunuşla değişir, toplam hemen yenilenir. Son adette − yerine çöp kutusu çıkar ve silmeden önce sorar.
+
 23 Aralık 2026, 12:30 · Kasa kapalıyken telefon ödemesi
 Nohut POS kapalıyken telefondan alınan ödeme ve "Hesabı Kapat" artık kaybolmaz: 7 güne kadar bekler, kasa açılınca kendiliğinden işlenir.
 

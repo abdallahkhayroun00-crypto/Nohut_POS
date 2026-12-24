@@ -41,7 +41,9 @@ class PosNotice {
 
 /// True when the event already opens its own pop-up in the POS.
 bool hasOwnPopup(Map event) => switch ('${event['category']}') {
-  'order.table' || 'order.pickup' || 'order.platform' || 'review' => true,
+  'order.table' || 'order.pickup' || 'review' => true,
+  // A return opens its pop-up once; reminders and its result are cards.
+  'order.platform' => !'${event['eventId']}'.startsWith('tgo:return:') || '${event['eventId']}'.endsWith(':new'),
   // Bookings from the website; one taken by staff has only the card.
   'reservation' => '${event['eventId']}'.endsWith(':new') && '${event['title']}'.startsWith('Web sitesinden'),
   _ => false,

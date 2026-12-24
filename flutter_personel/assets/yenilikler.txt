@@ -1,3 +1,32 @@
+24 Aralık 2026 · Sipariş ayrıntıları yenilendi
+Siparişi alan kişinin adı artık “Şu Anki Siparişler” listesinde ve sipariş açılınca yazıyor.
+Bir siparişe dokununca küçük bir pencere açılır: ürünler, çıkarılacaklar, not ve butonlar bir arada.
+
+24 Aralık 2026 · Dürümler tek sayfada
+Sepette birkaç dürüm varsa “malzeme çıkar”a dokunun: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
+
+24 Aralık 2026 · Dükkan alışverişleri fişi
+Dükkan için aldıklarınız artık bir fişte: tarih, yer, alınan ve kalan tutar. PDF indirip paylaşabilirsiniz; tutarlar ₺.
+Maaş fişinde avansları ve dükkan alışverişlerini gösterip gizleyebilirsiniz.
+Maaş fişinde ₺ büyük, yanında küçük olarak € veya MAD. PDF de aynı.
+“Avans ve alacak” sayfası yenilendi: üstte toplam, altında Dükkan için, Avans ve Maaş ayrı ayrı, ay ay sıralı.
+
+24 Aralık 2026 · Gelecek haftalar, dünkü falafel, maaş fişinde € ve MAD
+Ana sayfadaki hafta kartını kaydırın: gelecek haftaların planı ve tahmini maaşı.
+Falafel ve dürüm kartını kaydırın: dün ve önceki günler.
+Maaş fişinde para birimini seçin: ₺, € veya MAD. PDF de aynı para birimiyle çıkar.
+Kısmi aldığınız alışveriş artık tek kartta: alınan tutarlar ve kalan birlikte.
+Bilgisayarda ve tablette ana sayfa kartları iki dengeli sütunda.
+
+24 Aralık 2026 · Tahmini maaş, € ve MAD
+Ana sayfadaki “Bu hafta” kartında tahmini maaşınız: çalıştığınız saatler ve kalan planınız birlikte.
+Aynı kartta tutarları € veya MAD olarak da görebilirsiniz. Kur yaklaşıktır, kayıtlar ₺ olarak kalır.
+
+24 Aralık 2026 · Platform yorumları
+Yemeksepeti ve Migros yorumları da Geri Bildirimler’de. Yemeksepeti Partner’in olduğu Android telefonda Ayarlar › “Platform yorumlarını dinle”yi bir kez açın.
+Ana sayfada bugün kaç falafel ve kaç dürüm hazırlandı.
+Ekip birbirinin vardiyasını planlayabilir: Haftalık Plan’da bir kişiye dokunun, birkaç günü ve sonraki haftaları bir seferde yazın. Vardiya yazarken arkadaşlarınızın saatleri de görünür.
+
 22 Aralık 2026 · Yeni telefon onayı
 Yöneticinin yeni telefonunu, kayıtlı bir Yönetici telefonundan da onaylayabilirsiniz: çıkan 6 haneli kodu yeni telefona yazın.
 İstekte uygulama mı web sitesi mi, hangi tarayıcı ve yaklaşık yer görünür.

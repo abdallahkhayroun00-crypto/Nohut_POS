@@ -15,6 +15,7 @@ import 'order_alert_text.dart';
 import 'pos_logic.dart';
 import 'pos_store.dart';
 import 'review_sync_service.dart' show notificationsStateKey;
+import 'trendyol_returns.dart' show tgoReturnEvents;
 
 typedef NotificationCategory = ({
   String label, String severity, String? permission, List<String> clients, bool windowsOnly});
@@ -134,7 +135,7 @@ List<String> recordOperationalNotifications(PosStore store, {DateTime Function()
       ...deriveOperationalEvents(snap.data),
       if (daily != null) {...daily, 'severity': notificationCategories['report.daily']!.severity,
         'permission': notificationCategories['report.daily']!.permission},
-      for (final r in payrollReminderEvents(snap.data, now))
+      for (final r in [...payrollReminderEvents(snap.data, now), ...tgoReturnEvents(snap.data, now)])
         {...r, 'severity': notificationCategories[r['category']]!.severity,
           'permission': r['permission'] ?? notificationCategories[r['category']]!.permission},
     ])

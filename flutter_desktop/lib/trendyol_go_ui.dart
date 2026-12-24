@@ -290,8 +290,11 @@ class TgoOrderCard extends StatelessWidget {
     this.onAction,
     this.canWrite = false,
     this.now,
+    this.returnedCents = 0,
   });
   final Json order;
+  /// Given back through accepted returns.
+  final int returnedCents;
   /// Clock for the waiting badge; defaults to DateTime.now().
   final DateTime? now;
   /// Re-queues a ticket whose earlier send needs checking.
@@ -542,6 +545,12 @@ class TgoOrderCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (returnedCents > 0) ...[
+              const SizedBox(height: 4),
+              Text('İade ${formatTry(returnedCents)} · Kalan ${formatTry((order['totalCents'] as int? ?? 0) - returnedCents)}',
+                textAlign: TextAlign.end,
+                style: const TextStyle(color: NohutBrand.danger, fontWeight: FontWeight.w700)),
+            ],
             if (onAction != null && tgoKitchenActive(order)) ...[
               const SizedBox(height: 10),
               Row(
@@ -751,9 +760,9 @@ class _FeedbackPanelState extends State<FeedbackPanel> {
   _FeedbackSource source = _FeedbackSource.trendyol;
 
   static const _labels = {
-    _FeedbackSource.trendyol: 'Trendyol Go',
+    _FeedbackSource.trendyol: 'Platform yorumları',
     _FeedbackSource.google: 'Google Maps',
-    _FeedbackSource.yemeksepeti: 'Yemeksepeti',
+    _FeedbackSource.yemeksepeti: 'Partner Paneli',
   };
 
   @override
@@ -796,7 +805,7 @@ class _FeedbackPanelState extends State<FeedbackPanel> {
             icon: Icons.restaurant_outlined,
             title: 'Yemeksepeti',
             description:
-                'Yorumları görmek için restoran hesabınızla Partner Paneli’ne giriş yapın.',
+                'Yanıtlamak ve tüm puanları görmek için restoran hesabınızla Partner Paneli’ne giriş yapın.',
             action: 'Partner Panelini Aç',
             url: 'https://partner-app.yemeksepeti.com/',
           ),
@@ -876,6 +885,8 @@ class TgoReviewsPanel extends StatefulWidget {
 
 class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
   int ratingFilter = 0;
+  /// Null: every platform together.
+  String? platformFilter;
   bool newestFirst = true, unreadOnly = false;
   bool? withText;
   ReplyFilter replyFilter = ReplyFilter.any;
@@ -1055,13 +1066,13 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
   Widget _toggle(String label, bool on, VoidCallback onTap, {Key? key, IconData? icon}) =>
       NohutChip(key: key, label: label, icon: icon, selected: on, onTap: onTap);
 
-  Widget _summary(ReviewStats stats) {
+  Widget _summary(ReviewStats stats, String from) {
     final avg = stats.average10 == null ? null : stats.average10! / 10;
     return LedgerSheet(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
-          const Expanded(child: Text('TRENDYOL GO · PUAN ÖZETİ', style: Ledger.caps)),
+          Expanded(child: Text('${trUpper(from)} · PUAN ÖZETİ', style: Ledger.caps)),
           if (widget.reviewSync.running)
             const SizedBox(width: 14, height: 14,
                 child: CircularProgressIndicator(strokeWidth: 2)),
@@ -1125,11 +1136,15 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final st = data[reviewSyncStateKey] is Map
         ? Json.from(data[reviewSyncStateKey] as Map) : <String, dynamic>{};
     final storeId = st['storeId'] == null ? null : '${st['storeId']}';
-    final all = [
+    final every = [
       for (final r in (data[reviewRowsStateKey] as List? ?? const []))
-        if (r is Map && r['platform'] == tgoPlatform &&
-            (storeId == null || r['storeId'] == storeId)) Json.from(r),
+        if (r is Map && (isHeardReview(r) || r['platform'] == tgoPlatform &&
+            (storeId == null || r['storeId'] == storeId))) Json.from(r),
     ];
+    // Rows of one platform, or all of them together.
+    final platform = platformFilter;
+    final all = platform == null ? every : [for (final r in every) if (r['platform'] == platform) r];
+    final heardAny = every.any(isHeardReview);
     final stats = reviewStats(all);
     final visible = queryReviews(all, ReviewQuery(
       stars: ratingFilter == 0 ? null : ratingFilter,
@@ -1140,6 +1155,18 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final filters = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _toggle('Tüm platformlar', platform == null, () => setState(() => platformFilter = null),
+            key: const ValueKey('review-platform-all')),
+          for (final e in reviewPlatforms.entries)
+            _toggle('${e.value} · ${every.where((r) => r['platform'] == e.key).length}', platform == e.key,
+              () => setState(() => platformFilter = e.key), key: ValueKey('review-platform-${e.key}')),
+        ]),
+        if (platform != null && platform != tgoPlatform && all.isEmpty) const Padding(
+          padding: EdgeInsets.only(top: 10),
+          child: LedgerNote('Bu platform yorumları API ile vermez. Restoranın Android telefonunda Nohut › Ayarlar › '
+              '“Platform yorumlarını dinle” açıkken, partner uygulamasının yorum bildirimleri buraya gelir.')),
+        const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           for (final star in [0, 5, 4, 3, 2, 1])
             _toggle(star == 0 ? 'Tüm Yorumlar' : '$star', ratingFilter == star,
@@ -1212,7 +1239,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       final side = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _summary(stats),
+          _summary(stats, platform != null ? reviewPlatforms[platform]! : heardAny ? 'Tüm platformlar' : 'Trendyol Go'),
           const SizedBox(height: 14),
           _diagnostics(st),
         ],
@@ -1238,12 +1265,13 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final stars = reviewStars10(review);
     final text = '${review['comment'] ?? ''}';
     final uncertain = draftState == 'unknown' || draftState == 'sending';
-    final canReply = reply == null && text.trim().isNotEmpty &&
+    final heard = isHeardReview(review);
+    final canReply = !heard && reply == null && text.trim().isNotEmpty &&
         (draft == null || draftState == 'failed') && !busy.contains(key);
     final unread = review['read'] != true;
     final card = CompactReviewCard(
       key: ValueKey('tgo-review-$key'),
-      platform: 'Trendyol Go',
+      platform: reviewPlatforms[review['platform']] ?? 'Trendyol Go',
       score: stars == null ? null : stars / 10,
       dateLabel: '${reviewDateText(review['createdAt'])} · ${reviewRelativeAge(review['createdAt'])}',
       comment: text.isEmpty ? null : text,
@@ -1268,7 +1296,9 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
             label: const Text('Okundu İşaretle'),
           ),
       ],
-      footnote: uncertain
+      footnote: heard
+          ? const Text('Telefon bildiriminden. Yanıt platformun kendi panelinden verilir.', style: Ledger.small)
+          : uncertain
           ? const Text('Yanıt sonucu belirsiz: otomatik tekrar gönderilmez. '
               'Partner Paneli’nden kontrol edin.', style: Ledger.small)
           : draftState == 'failed'

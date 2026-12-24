@@ -278,6 +278,21 @@ class _OrderComposerState extends State<_OrderComposer> {
       });
   }
 
+  /// All Dürüm of the cart in one window.
+  Future<void> wraps() async {
+    final before = [...draft], lines = await openWrapBoard(context, before);
+    if (lines == null || !mounted || before.length != draft.length) return;
+    if (lines.values.fold(before.length - lines.length, (n, l) => n + l.length) > 200) return;
+    setState(() {
+      draft.clear();
+      for (final (i, old) in before.indexed) {
+        for (final (k, l) in (lines[i] ?? [old]).indexed) {
+          draft.add(k == 0 ? (old..addAll(l)) : {...l, '_draftId': nextLine++});
+        }
+      }
+    });
+  }
+
   Future<void> addCustomItem() async {
     if (draft.length >= 200) return;
     final result = await askFields(
@@ -893,10 +908,11 @@ class _OrderComposerState extends State<_OrderComposer> {
                             : (v) => setState(() => table = v),
                       ),
                     ),
-                  if (source == 'Gel-Al')
+                  if (source == 'Gel-Al' && !widget.adding)
                     SizedBox(
                       width: 180,
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: pickup,
                         decoration: const InputDecoration(
                           labelText: 'Teslim alma',
@@ -914,6 +930,7 @@ class _OrderComposerState extends State<_OrderComposer> {
                       width: 150,
                       child: DropdownButtonFormField<String>(
                         key: const ValueKey('service-mode'),
+                        isExpanded: true,
                         initialValue: serviceMode,
                         decoration: const InputDecoration(labelText: 'Servis'),
                         items: ['Paket', 'Yerinde']
@@ -961,6 +978,9 @@ class _OrderComposerState extends State<_OrderComposer> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (wrapsIn(draft) > 1) Padding(padding: const EdgeInsets.only(bottom: 10), child: OutlinedButton.icon(
+                            key: const ValueKey('composer-wraps'), onPressed: wraps, icon: const Icon(Icons.checklist_rtl),
+                            label: Text('${wrapsIn(draft)} dürüm · malzeme çıkar'))),
                           Expanded(child: cartList()),
                         if (saveError != null) ...[
                           Text(

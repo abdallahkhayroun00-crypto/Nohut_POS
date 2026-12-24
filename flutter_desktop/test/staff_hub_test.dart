@@ -185,6 +185,6 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.byKey(const ValueKey('slip-print')));
     await t.pump(const Duration(milliseconds: 100));
-    expect(slips.single, allOf(contains('@Ayşe Test'), contains('10:00–12:30\t2 sa 30 dk')));
+    expect(slips.single, allOf(contains('@Ayşe Test'), contains('\t150\t10:00–12:30')));
   });
 }

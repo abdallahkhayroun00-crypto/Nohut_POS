@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/online_board.dart';
+import 'package:nohut_personel/order_sheet.dart';
 import 'package:nohut_personel/style.dart';
 
 import 'render_harness.dart';
@@ -61,8 +62,8 @@ void main() {
     ), size: const Size(412, 800), brightness: Brightness.light);
     await t.tap(find.text('Aç'));
     await t.pumpAndSettle();
-    expect(find.text('2 × Falafel Dürüm'), findsOneWidget);
-    expect(find.text('Büyük · Çıkar: Soğan'), findsOneWidget);
+    expect(find.text('2×'), findsOneWidget);
+    expect(find.text('Çıkar: Soğan'), findsOneWidget);
     expect(find.textContaining('laptop'), findsNothing);
     expect(t.takeException(), isNull);
   });

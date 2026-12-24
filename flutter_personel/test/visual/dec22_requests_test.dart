@@ -13,6 +13,7 @@ import 'package:nohut_personel/main.dart';
 import 'package:nohut_personel/manager_main.dart';
 import 'package:nohut_personel/menu_qr_page.dart';
 import 'package:nohut_personel/money_page.dart';
+import 'package:nohut_personel/pos_api.dart' show money;
 import 'package:nohut_personel/profile_pages.dart';
 import 'package:nohut_personel/style.dart';
 import 'package:nohut_personel/work_page.dart' show WorkFormat, WorkPage;
@@ -130,6 +131,8 @@ void main() {
     await open(t, 'personel', (_, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 2000);
     expect(find.byKey(const ValueKey('home-money')), findsOneWidget);
     await capture(t, 'dec22-personel-home');
+    await t.ensureVisible(find.text('QR Menü'));
+    await settle(t);
     await t.tap(find.text('QR Menü'));
     await settle(t);
     expect(find.byKey(const ValueKey('menu-qr')), findsOneWidget);
@@ -152,6 +155,44 @@ void main() {
       await capture(t, 'dec22-qr-${mode.name}');
       await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 1500, mode: mode);
       await capture(t, 'dec22-money-${mode.name}');
+    });
+  }
+
+  for (final role in ['personel', 'yonetici']) {
+    testWidgets('$role: one subject at a time, sorted by month (owner 2026-12-24)', (t) async {
+      final boss = role == 'yonetici', big = (WidgetTester t) => t.widget<Text>(find.byKey(const ValueKey('money-balance-total'))).data;
+      Map<String, dynamic> buy(String id, String on, int cents, String what, String state, {String? of}) => {'id': id, 'employeeId': 3, 'name': 'Test Personel', 'kind': 'masraf',
+        'date': on, 'amountCents': cents, 'what': what, 'place': 'A101', 'state': state, 'method': 'Nakit', 'decidedAt': '2026-12-07T10:00:00Z', 'partOf': of, 'byPerson': !boss};
+      await open(t, role, (c, link) {
+        c.claims.addAll([buy('p1', '2026-12-05', 20000, 'Yoğurt', 'paid'), buy('p2', '2026-12-05', 14500, 'Yoğurt', 'paid', of: 'p1'),
+          buy('p3', '2026-11-28', 9900, 'Ekmek', 'paid'), {...buy('p4', '2026-12-03', 5000, 'Limon', 'open'), 'employeeId': 4, 'name': 'Örnek Kişi'}]);
+        return MoneyPage(link: link, team: boss);
+      }, height: 1300);
+      expect(find.byKey(const ValueKey('claim-p2')), findsNothing, reason: 'a part is a line of its purchase');
+      expect(find.descendant(of: find.byKey(const ValueKey('claim-p1')), matching: find.text(money(34500))), findsOneWidget);
+      if (boss) {
+        await t.tap(find.byKey(const ValueKey('money-person-4')));
+        await settle(t);
+        expect(find.byKey(const ValueKey('claim-p1')), findsNothing);
+        expect(find.byKey(const ValueKey('claim-p4')), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('money-person-null')));
+        await settle(t);
+      }
+      expect(find.byKey(const ValueKey('money-panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('claim-22222222-2222-4222-8222-222222222201')), findsOneWidget);
+      expect(find.byKey(const ValueKey('received-a1')), findsNothing, reason: 'advances have their own tab');
+      expect(big(t), isNot('—'));
+      await capture(t, 'dec24-money-$role-shop');
+      await t.tap(find.byKey(const ValueKey('money-tab-advance')));
+      await settle(t);
+      expect(find.byKey(const ValueKey('received-a1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('claim-22222222-2222-4222-8222-222222222201')), findsNothing);
+      await capture(t, 'dec24-money-$role-advance');
+      await t.tap(find.byKey(const ValueKey('money-tab-pay')));
+      await settle(t);
+      expect(find.byKey(const ValueKey('money-balance')), findsOneWidget);
+      await capture(t, 'dec24-money-$role-pay');
+      expect(t.takeException(), isNull);
     });
   }
 
@@ -187,9 +228,56 @@ void main() {
     expect(cloud.commands.single['p_action'], 'pay_received');
   });
 
+  testWidgets('The same advance twice asks first (owner 2026-12-23)', (t) async {
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
+    await t.tap(find.byKey(const ValueKey('money-got-advance')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('received-amount')), '1000');
+    await t.tap(find.text('Nakit').last);
+    await t.tap(find.text('Dün').last);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('received-save')));
+    await settle(t);
+    expect(find.text('Bu kayıt zaten var'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('received-twice-no')));
+    await settle(t);
+    expect(cloud.commands, isEmpty);
+  });
+
+  testWidgets('A part of one purchase is received; the rest stays open (owner 2026-12-23)', (t) async {
+    const id = '22222222-2222-4222-8222-222222222201';
+    final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
+    expect(find.byKey(const ValueKey('claim-part-22222222-2222-4222-8222-222222222202')), findsNothing, reason: 'an advance goes to Maaş whole');
+    await t.tap(find.byKey(const ValueKey('claim-part-$id')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('part-amount')), '345');
+    await t.tap(find.byKey(const ValueKey('part-save')));
+    await settle(t);
+    expect(find.textContaining('az olmalı'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('part-amount')), '100');
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('part-method')), matching: find.text('Nakit')));
+    await settle(t);
+    expect(find.text('Bundan sonra kalan 245,00 ₺'), findsOneWidget);
+    await capture(t, 'dec23-part');
+    await t.tap(find.byKey(const ValueKey('part-save')));
+    await settle(t);
+    expect(cloud.parts.single, allOf(containsPair('p_amount', 10000), containsPair('p_expected', 34500), containsPair('p_method', 'Nakit')));
+    expect(find.text('Toplam 345,00 ₺ · Alınan 100,00 ₺'), findsOneWidget);
+    // Owner 2026-12-24: one purchase, one card; the part is a line on it.
+    final part = '${cloud.parts.single['p_part_id']}';
+    expect(find.byKey(ValueKey('claim-$part')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('claim-$id')), matching: find.text('100,00 ₺ · Nakit')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('claim-$id')), matching: find.text('245,00 ₺')), findsOneWidget);
+    expect(find.byKey(ValueKey('claim-reopen-$part')), findsOneWidget);
+    await capture(t, 'dec23-part-done');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Salary: what is left per week, and only a part of it received', (t) async {
     final cloud = await open(t, 'personel', (_, link) => MoneyPage(link: link), height: 2000);
     expect(find.byKey(const ValueKey('money-balance-total')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('money-tab-pay')));
+    await settle(t);
     await capture(t, 'dec22-kalan-maas');
     final week = WorkFormat.addDays(WorkFormat.mondayOf(cloud.day()), -7);
     await t.tap(find.byKey(ValueKey('balance-part-$week')));
@@ -237,9 +325,14 @@ void main() {
     const id = '22222222-2222-4222-8222-222222222201';
     late SyntheticCloud cloud;
     cloud = await open(t, 'personel', (c, link) { c.decided[id] = 'cancelled'; return MoneyPage(link: link); }, height: 2600);
+    expect(find.byKey(const ValueKey('claim-reopen-$id')), findsNothing, reason: 'folded away');
+    await t.tap(find.byKey(const ValueKey('money-gone')));
+    await settle(t);
     await t.tap(find.byKey(const ValueKey('claim-reopen-$id')));
     await settle(t);
     expect(cloud.edits[id]!['state'], 'open');
+    await t.tap(find.byKey(const ValueKey('money-tab-advance')));
+    await settle(t);
     await t.tap(find.byKey(const ValueKey('received-a1')));
     await settle(t);
     await t.enterText(find.byKey(const ValueKey('received-amount')), '900');
@@ -253,14 +346,44 @@ void main() {
     await open(t, 'yonetici', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link, team: true)]))));
     expect(find.text('Test Personel · Domates ve limon'), findsOneWidget);
     expect(find.textContaining('Pazar'), findsOneWidget);
-    expect(find.byKey(const ValueKey('money-advance-a1')), findsOneWidget);
+    expect(find.text('Test Personel · Avans'), findsOneWidget, reason: 'asked for');
     await capture(t, 'dec22-yonetici-avans-karti');
+  });
+
+  test('an advance is closed once the wage of its week is paid', () {
+    final p = <String, dynamic>{'kind': 'Avans', 'weekStart': '2026-12-14', 'amountCents': 10000};
+    final paid = {'earnedCents': 90000, 'paidCents': 90000, 'remainingCents': 0, 'overpaidCents': 0};
+    expect(advanceClosed(p, paid, '2026-12-24'), isTrue);
+    expect(advanceClosed(p, paid, '2026-12-20'), isFalse, reason: 'the week still runs');
+    expect(advanceClosed(p, {...paid, 'remainingCents': 5000}, '2026-12-24'), isFalse);
+    expect(advanceClosed(p, {...paid, 'remainingCents': 5000}, '2026-12-24', waiting: 5000), isTrue, reason: 'the rest waits for Nohut POS');
+    expect(advanceClosed(p, {...paid, 'overpaidCents': 5000}, '2026-12-24'), isFalse, reason: 'more advance than wage');
+    expect(advanceClosed(p, {'earnedCents': 0, 'remainingCents': 0}, '2026-12-24'), isFalse);
+    expect(advanceClosed(p, null, '2026-12-24'), isFalse, reason: 'not known');
+  });
+
+  testWidgets('Avans card: four periods by tap and swipe', (t) async {
+    await open(t, 'personel', (_, link) => Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [MoneyCard(link: link)]))));
+    await capture(t, 'dec24-avans-hafta');
+    await t.tap(find.byKey(const ValueKey('money-period-0')));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await t.drag(find.byKey(const ValueKey('money-pages')), const Offset(-300, 0));
+    await settle(t);
+    await capture(t, 'dec24-avans-ay');
+    expect(find.byKey(const ValueKey('money-pages')), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Sipariş: Özel Ürün, and Gel-Al asks for an open account', (t) async {
     final cloud = await open(t, 'personel', (c, link) => NohutPersonelApp(cloud: link, onSignOut: () {}), height: 1400);
     expect(find.byType(MyPhoto), findsOneWidget, reason: 'the photo, not a letter, at the top');
-    await t.ensureVisible(find.text('Sipariş Al'));
+    // Clear of the bottom bar, which covers the edge of the page.
+    await Scrollable.ensureVisible(t.element(find.text('Sipariş Al')), alignment: .5);
+    await settle(t);
     await t.tap(find.text('Sipariş Al'));
     await settle(t);
     await t.tap(find.byKey(const ValueKey('custom-product')));
@@ -318,6 +441,8 @@ void main() {
     for (final boss in [true, false]) {
       final cloud = await open(t, boss ? 'yonetici' : 'personel', (_, link) => MoneyPage(key: UniqueKey(), link: link, team: boss), height: 2400);
       final button = find.byKey(ValueKey('claim-${boss ? 'pay' : 'got'}-$id'));
+      await t.tap(find.byKey(const ValueKey('money-tab-advance')));
+      await settle(t);
       await t.ensureVisible(button);
       await t.tap(button);
       await settle(t);

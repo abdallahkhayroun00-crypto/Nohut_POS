@@ -5,6 +5,7 @@
 
 import 'tr.dart';
 import 'pos_api.dart';
+import 'trendyol_live.dart' show reviewPlatformName;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
@@ -86,19 +87,27 @@ class _LoaderState extends State<_Loader> {
   );
 }
 
-class ReviewsPage extends StatelessWidget {
+class ReviewsPage extends StatefulWidget {
   const ReviewsPage({super.key, required this.api});
   final NohutApi api;
+  @override
+  State<ReviewsPage> createState() => _ReviewsPageState();
+}
+
+class _ReviewsPageState extends State<ReviewsPage> {
+  /// Null: every platform.
+  String? _platform;
 
   @override
   Widget build(BuildContext context) => _Loader(
     title: 'Geri Bildirimler',
     icon: Icons.star_outline,
-    fetch: () => api.work('GET', 'reviews'),
+    fetch: () => widget.api.work('GET', 'reviews'),
     builder: (context, d) {
       final nc = context.nohut;
       int i(Object? v) => v is num ? v.toInt() : 0;
-      final reviews = rows(d['reviews']);
+      final all = rows(d['reviews']);
+      final reviews = [for (final r in all) if (_platform == null || r['platform'] == _platform) r];
       return [
         NohutMetricGrid(minTileWidth: 150, children: [
           NohutMetric(label: 'Ortalama', value: d['average10'] is num ? '${((d['average10'] as num) / 10).toStringAsFixed(1)} ★' : '—',
@@ -108,6 +117,13 @@ class ReviewsPage extends StatelessWidget {
           NohutMetric(label: 'Okunmamış', value: '${i(d['unread'])}', icon: Icons.mail_outline),
         ]),
         const SizedBox(height: 12),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+          for (final p in [null, 'trendyol_go', 'yemeksepeti', 'migros_yemek'])
+            Padding(padding: const EdgeInsetsDirectional.only(end: 6, bottom: 8), child: ChoiceChip(
+              key: ValueKey('review-platform-${p ?? 'all'}'),
+              label: Text(p == null ? 'Tüm platformlar' : '${reviewPlatformName(p)} · ${all.where((r) => r['platform'] == p).length}'),
+              selected: _platform == p, onSelected: (_) => setState(() => _platform = p))),
+        ])),
         if (reviews.isEmpty)
           Card(child: NohutEmpty(icon: Icons.star_outline, message: 'Henüz yorum yok.'))
         else
@@ -115,9 +131,9 @@ class ReviewsPage extends StatelessWidget {
             Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Text(_stars(r['average'] as num?), style: const TextStyle(fontSize: 16, color: Color(0xffC98A00))),
+                  if (r['average'] is num) Text(_stars(r['average'] as num?), style: const TextStyle(fontSize: 16, color: Color(0xffC98A00))),
                   const Spacer(),
-                  Text('${r['platform'] == 'trendyol_go' ? 'Trendyol GO' : '${r['platform'] ?? ''}'} · ${_day(r['createdAt'])}',
+                  Text('${reviewPlatformName(r['platform'])} · ${_day(r['createdAt'])}',
                     style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
                 ]),
                 if ('${r['comment'] ?? ''}'.isNotEmpty) ...[
@@ -133,6 +149,7 @@ class ReviewsPage extends StatelessWidget {
                   'answered' => 'Yanıtlandı${'${r['replyText'] ?? ''}'.isEmpty ? '' : ': ${r['replyText']}'}',
                   'pendingApproval' => 'Yanıt onay bekliyor',
                   'rejected' => 'Yanıt reddedildi',
+                  'external' => 'Yanıt platformun panelinden verilir',
                   _ => 'Yanıt bekliyor',
                 }, style: TextStyle(color: nc.muted, fontSize: 13, fontWeight: FontWeight.w600)),
               ]))),

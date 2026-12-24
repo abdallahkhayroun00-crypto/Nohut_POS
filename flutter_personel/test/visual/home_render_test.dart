@@ -8,9 +8,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'package:nohut_personel/currency.dart';
 import 'package:nohut_personel/home.dart';
 import 'package:nohut_personel/pos_api.dart';
 import 'package:nohut_personel/style.dart';
+import 'package:nohut_personel/tr.dart' show AppLang, appLang;
 
 import '../work_page_test.dart' show weekReply;
 import 'render_harness.dart';
@@ -48,10 +51,13 @@ void main() {
           await renderScreen(t, 'home-$s-${w.toInt()}-$m', app('Test Personel A'),
               size: Size(w, h), brightness: mode);
           expect(t.takeException(), isNull);
-          // The week is above the fold, nav labels visible, every action reachable.
+          // Current orders first, nav labels visible, every action reachable.
           expect(find.text('Kazanılan'), findsOneWidget);
           final week = t.getRect(find.byKey(const ValueKey('home-week')));
-          expect(week.top, lessThan(h * .5), reason: 'week overview near the top');
+          // Owner 2026-12-23: the orders of this moment come first, then the week.
+          final live = t.getRect(find.byKey(const ValueKey('live-orders')));
+          expect(live.top, lessThan(h * .3), reason: 'current orders at the top');
+          expect(week.top - live.bottom, lessThan(20), reason: 'week overview right below them');
           final nav = find.byType(NavigationBar);
           for (final l in ['Ana Sayfa', 'Masalar', 'Sipariş', 'Siparişler', 'Daha Fazla']) {
             expect(find.descendant(of: nav, matching: find.text(l)), findsOneWidget, reason: 'nav label $l');
@@ -79,6 +85,28 @@ void main() {
       final a = t.getRect(find.ancestor(of: find.text('Masalar').first, matching: find.byType(Material)).first);
       final b = t.getRect(find.ancestor(of: find.text('Sipariş Al'), matching: find.byType(Material)).first);
       expect(a.height, b.height);
+    });
+    testWidgets('home $s: the week in lira, euro and dirham, with the expected pay (owner 2026-12-24)', (t) async {
+      addTearDown(() { appCurrency..picked = 'TRY'..rates.clear(); });
+      appCurrency.rates.addAll({'EUR': (lira: 50.0, date: '2026-11-27'), 'MAD': (lira: 4.8, date: '2026-11-27')});
+      await renderScreen(t, 'home-$s-lira', app('Test Personel A'), size: const Size(360, 1000));
+      final sums = find.byKey(const ValueKey('home-expected-pay'));
+      expect(find.descendant(of: sums, matching: find.text('2.560,00 ₺')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-rate')), findsNothing);
+      for (final (code, sum) in [('EUR', '51,20 €'), ('MAD', '533,33 MAD')]) {
+        appCurrency.picked = code;
+        await renderScreen(t, 'home-$s-$code', app('Test Personel A'), size: const Size(360, 1000));
+        expect(find.descendant(of: sums, matching: find.text(sum)), findsOneWidget);
+        expect(find.byKey(const ValueKey('home-rate')), findsOneWidget);
+      }
+      expect(t.takeException(), isNull);
+      appLang.value = AppLang.fr;
+      addTearDown(() => appLang.value = AppLang.tr);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(app('Test Personel A'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('approximatif'), findsOneWidget);
+      expect(find.textContaining('yaklaşık'), findsNothing);
     });
     testWidgets('home $s tablet', (t) async {
       await renderScreen(t, 'home-$s-tablet', app(longName), size: const Size(1100, 800));

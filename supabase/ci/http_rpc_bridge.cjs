@@ -177,7 +177,9 @@ async function main(){
         const windows=['nohut_windows_owner_session','nohut_enroll_agent','nohut_revoke_agent','nohut_owner_rotate_authority_epoch'].includes(method);
         const app=windows||['nohut_enqueue_command','nohut_command_status','nohut_daily_report_view','nohut_notifications_list'].includes(method);
         if(app&&req.headers.authorization!==`Bearer ${windows?'synthetic-windows-owner-jwt':'synthetic-user-jwt'}`){res.writeHead(403).end('{}');return;}
-        await db.query('begin');
+        // Like PostgREST: a STABLE or IMMUTABLE function runs read-only.
+        const kind=(await db.query("select provolatile from pg_proc where pronamespace='public'::regnamespace and proname=$1",[method])).rows[0]?.provolatile;
+        await db.query(kind==='v'?'begin':'begin read only');
         try{
           await db.query(`set local role ${app?'authenticated':'anon'}`);
           if(app)await db.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:ids.userId,session_id:windows?ids.windowsSessionId:ids.sessionId,aal:'aal2'})]);

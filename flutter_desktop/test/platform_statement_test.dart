@@ -119,7 +119,7 @@ void main() {
   });
 
   group('real panel formats (synthetic values)', () {
-    test('Yemeksepeti "Alındı" (Restoran Teslimatlı) counts on a closed day only', () {
+    test('Yemeksepeti "Alındı" (Restoran Teslimatlı) counts on a closed day', () {
       const head = 'Sipariş No,Teslimat türü,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n';
       const csv = '${head}r-1,Restoran Teslimatlı,Alındı,2026-12-19 14:31,"485,00","415,16"\n'
           'r-2,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-19 15:00,"1.050,00","637,25"\n';
@@ -127,11 +127,46 @@ void main() {
       expect(p.delivered.length, 2);
       expect(p.grossCents, 48500 + 105000);
       expect(p.netCents, 41516 + 63725);
-      expect(
-          () => PlatformStatement.parse(
-              '${head}r-3,Restoran Teslimatlı,Alındı,2026-12-21 10:00,"100,00","80,00"\n',
-              source: ys, now: DateTime.utc(2026, 12, 21, 12)),
-          throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('kapanmadı'))));
+    });
+
+    test('the running day: finished and own-courier orders count, open ones wait', () {
+      const head = 'Sipariş No,Teslimat türü,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n';
+      const first = '${head}n-1,Restoran Teslimatlı,Alındı,2026-12-21 10:00,"100,00","80,00"\n'
+          'n-2,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-21 11:00,"200,00","120,00"\n';
+      const open = 'n-3,Yemeksepeti Teslimatlı,Alındı,2026-12-21 14:50,"300,00","180,00"\n'
+          'n-4,Yemeksepeti Teslimatlı,Hazırlanıyor,2026-12-21 14:55,"50,00",\n';
+      final now = DateTime.utc(2026, 12, 21, 12), s = emptyPosState();
+      final p = PlatformStatement.parse(first + open, source: ys, now: now);
+      expect((p.delivered.length, p.grossCents, p.todayOpen, p.todayTaken, p.today), (2, 30000, 2, 1, '2026-12-21'));
+      p.apply(s, expectedSnapshot: p.snapshot(s), now: now);
+      expect(unfinishedImportDays(s, ys, '2026-12-21'), isEmpty);
+      expect(unfinishedImportDays(s, ys, '2026-12-22'), ['2026-12-21']);
+
+      // Next day with everything delivered: no question, nothing twice.
+      final later = DateTime.utc(2026, 12, 22, 8);
+      final full = PlatformStatement.parse('${first}n-3,Yemeksepeti Teslimatlı,Teslim Edildi,2026-12-21 14:50,"300,00","180,00"\n',
+          source: ys, now: later);
+      expect((full.today, full.existingDays(s)), (null, 0));
+      full.apply(s, expectedSnapshot: full.snapshot(s), now: later);
+      expect(manualDailyPlatformSale(s, ys, '2026-12-21')!['grossCents'], 60000);
+      expect(unfinishedImportDays(s, ys, '2026-12-22'), isEmpty);
+
+      // Only open orders: said plainly, nothing saved.
+      expect(() => PlatformStatement.parse(head + open, source: ys, now: now),
+          throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('2 siparişi henüz tamamlanmadı'))));
+      // An unfinished order of a past day is still refused.
+      expect(() => PlatformStatement.parse(head + open, source: ys, now: later), throwsFormatException);
+    });
+
+    test('a file with fewer orders, or one the owner removed, still asks', () {
+      const head = 'Sipariş No,Sipariş Durumu,Siparişin Alındığı Zaman,Ara Toplam,Tahmini Kazanç\n';
+      const a = 'm-1,Teslim Edildi,2026-12-21 10:00,"100,00","80,00"\n', b = 'm-2,Teslim Edildi,2026-12-21 11:00,"200,00","120,00"\n';
+      final now = DateTime.utc(2026, 12, 21, 12), s = emptyPosState();
+      final both = PlatformStatement.parse(head + a + b, source: ys, now: now)..apply(s, expectedSnapshot: jsonEncode([null]), now: now);
+      expect(PlatformStatement.parse(head + a, source: ys, now: now).existingDays(s), 1);
+      excludeImportedPlatformOrder(s, source: ys, day: '2026-12-21', id: 'm-2', now: now.add(const Duration(minutes: 1)),
+          expectedUpdatedAt: '${manualDailyPlatformSale(s, ys, '2026-12-21')!['updatedAt']}');
+      expect(both.existingDays(s), 1);
     });
 
     test('own-courier Yemeksepeti rows use the Finans rate, not the report net', () {
@@ -403,6 +438,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Platform neti: ${formatTry(15000)}'), findsOneWidget);
       expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+      expect(find.byKey(const ValueKey('statement-today')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('statement-complete')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('statement-complete')));
       await tester.pump();
       await tester.tap(apply);

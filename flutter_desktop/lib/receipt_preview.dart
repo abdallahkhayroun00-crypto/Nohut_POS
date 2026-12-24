@@ -163,7 +163,7 @@ class _ReceiptPaperState extends State<ReceiptPaper> {
         return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.topCenter, child: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: cfg.paper * _scale, height: 22, child: CustomPaint(painter: _Ruler(cfg.paper, _scale))),
           for (final (i, art) in parts.indexed) ...[
-            _part(art, cfg, parts.length > 1 && i == 0 ? split.topLeadMm : 0),
+            _part(art, cfg, parts.length > 1 ? split.topLeadMm : 0),
             Padding(padding: const EdgeInsets.only(top: 6, bottom: 14), child: Text(
               parts.length == 1 ? 'Uzunluk ${_mm(art.height)}' : '${i + 1}. parça · ${_mm(art.height)}', style: Ledger.small)),
           ],

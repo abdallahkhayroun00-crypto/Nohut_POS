@@ -169,95 +169,128 @@ String _claimText(Json c) => [c['what'], c['place']].whereType<String>()
 String _period(String from, String to) => from == to ? '${_wd(from)} ${_dmy(from)}'
     : '${_wd(from)} ${_dmy(from)} – ${_wd(to)} ${_dmy(to)}';
 
-/// Tabs separate columns, "*" is a bold row, "=" the large total and "@" the
-/// name (receipt_layout.dart).
+/// "07.12 – 20.12.2026".
+String _shortPeriod(String from, String to) => from == to ? _dmy(from)
+    : from.substring(0, 4) == to.substring(0, 4) ? '${_dm(from)} – ${_dmy(to)}' : '${_dmy(from)} – ${_dmy(to)}';
+
+const _months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+
+/// "07 – 13 Aralık", "30 Kasım – 06 Aralık".
+String _weekName(String from, String to) {
+  String month(String day) => _months[int.parse(day.substring(5, 7)) - 1];
+  final a = from.substring(8, 10), b = '${to.substring(8, 10)} ${month(to)}';
+  return from == to ? b : from.substring(0, 7) == to.substring(0, 7) ? '$a – $b' : '$a ${month(from)} – $b';
+}
+
+/// Whole amounts without ",00", for the tiles.
+String _round(int cents) => formatTry(cents).replaceFirst(',00', '');
+
+const _states = {'Kısmen Ödendi': 'Kısmen'};
+
+/// The lines of one slip; how they are drawn is in staff_slip_art.dart.
 String staffSlipText(Json state, int employeeId, String from, String to,
     {required DateTime now, bool days = true, bool pay = true, bool sign = false, List<Json>? claims}) {
   final d = StaffSlipData.of(state, employeeId, from, to, today: istanbulDayOfInstant(now));
-  final lines = ['NOHUT FALAFEL · $staffSlipTitle', '@${d.employee['name']}', _period(from, to)];
-  if (d.work.isEmpty) lines.add('Bu dönemde mesai kaydı yok');
-  if (days) {
-    String? last;
-    for (final w in d.work) {
-      final start = DateTime.parse('${w['start']}'), day = istanbulDayOfInstant(start);
-      lines.add('${day == last ? '' : '${_wd(day)} ${_dm(day)}'}\t${hmOf(start)}–'
-          '${w['end'] == null ? '?' : hmOf(DateTime.parse('${w['end']}'))}\t${w['end'] == null ? 'açık' : _hours(workMinutes(w))}');
-      last = day;
-    }
-    if (d.work.isNotEmpty) lines.add('---');
+  final bought = pay ? _claimsOf(claims, employeeId, from, to) : const <Json>[];
+  final lines = ['NOHUT FALAFEL · $staffSlipTitle', '@${d.employee['name']}',
+    pay ? '~Mesai ve Maaş Fişi' : '~Mesai Fişi', '~*${_shortPeriod(from, to)}'];
+  // Kalan exists only for whole weeks, because payments belong to a week.
+  if (pay && d.remainingCents != null) {
+    lines.add('=ALACAĞI\t${formatTry(d.remainingCents! + _claimCents(bought))}');
+  } else if (pay && d.earnedCents != null) {
+    lines.add('=MAAŞ\t${formatTry(d.earnedCents!)}');
+  } else {
+    lines.add('=TOPLAM SÜRE\t${_hours(d.minutes)}');
   }
-  lines
-    ..add('Çalışılan gün\t${d.days}')
-    ..add('*Toplam süre\t${_hours(d.minutes)}');
-  if (d.open) lines.add('Bitişi yazılmayan mesai toplama dahil değildir.');
   if (pay) {
-    for (final (type, cents) in d.rates) {
-      lines.add('${type == 'Saatlik' ? 'Saatlik ücret' : 'Haftalık ücret'}\t${formatTry(cents)}');
-    }
-    lines.add(d.earnedCents == null ? 'Maaş hesaplanamadı: ${d.payNote}' : '=MAAŞ\t${formatTry(d.earnedCents!)}');
-    for (final p in d.payments) {
-      final cents = p['amountCents'] as int;
-      lines.add('${p['kind']} ${_dm('${p['paidOn']}')} · ${p['method'] == 'Havale/EFT' ? 'IBAN' : p['method']}\t'
-          '${cents < 0 ? '+' : '-'}${formatTry(cents.abs())}');
-    }
-    // Owner 2026-12-23: for every week, was it paid in full, partly or not.
-    for (final w in d.weeks) {
-      final left = w['remainingCents'] as int?, over = w['overpaidCents'] as int? ?? 0;
-      lines
-        ..add('---')
-        ..add('*Hafta ${_dm('${w['weekStart']}')}–${_dm('${w['weekEnd']}')}\t${w['financialStatus']}');
-      if (d.weeks.length > 1 && w['earnedCents'] is int) lines.add('Maaş\t${formatTry(w['earnedCents'] as int)}');
-      lines.add('Ödenen\t${formatTry(w['paidCents'] as int? ?? 0)}');
-      if (left != null) lines.add('Kalan\t${formatTry(left)}');
-      if (over > 0) lines.add('Fazla ödenen\t${formatTry(over)}');
-    }
-    // Owner 2026-12-23: money the person spent for the shop, next to the wage.
-    final bought = _claimsOf(claims, employeeId, from, to);
-    if (bought.isNotEmpty) {
-      lines..add('---')..add('Dükkan için aldıkları');
-      for (final c in bought) {
-        lines.add('${_dm('${c['date']}')} ${_claimText(c)}\t${formatTry(c['amountCents'] as int)}');
-      }
-      lines.add('*Dükkan alacağı\t${formatTry(_claimCents(bought))}');
-    }
-    if (d.remainingCents != null) lines.add('=BAKİYE\t${formatTry(d.remainingCents! + _claimCents(bought))}');
+    final kinds = {for (final p in d.payments) p['kind'] == 'Avans' ? 'avans' : 'ödeme'}.toList()..sort();
+    final rate = d.rates.length == 1 ? d.rates.single : null;
+    lines
+      ..add('[]Çalışma\t${_hours(d.minutes)}\t${d.days} gün')
+      ..add('[]Maaş\t${d.earnedCents == null ? '–' : _round(d.earnedCents!)}\t'
+          '${d.rates.isEmpty ? (d.payNote == null ? ' ' : 'ücret yok') : rate == null ? 'ücret değişti'
+            : rate.$1 == 'Saatlik' ? 'saati ${_round(rate.$2)}' : 'haftası ${_round(rate.$2)}'}')
+      ..add('[]Alınan\t${_round(d.paidCents)}\t${kinds.isEmpty ? 'ödeme yok' : kinds.join(' + ')}')
+      ..add('[]Dükkan için\t${_round(_claimCents(bought))}\t${bought.isEmpty ? 'alışveriş yok' : '${bought.length} alışveriş'}');
+    if (d.earnedCents == null) lines.add('Maaş hesaplanamadı: ${d.payNote}');
   }
-  if (d.sent != null && d.work.isNotEmpty) lines.add('Hafta bildirimi\t${d.sent == 'Taslak' ? 'Gönderilmedi' : d.sent}');
-  if (sign) lines..add('---')..add('İmza: ______________________');
-  return (lines..add('Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}')).join('\n');
+  if (d.work.isEmpty) lines.add('Bu dönemde mesai kaydı yok');
+  for (var week = weekStartOf(from); week.compareTo(to) <= 0; week = addDays(week, 7)) {
+    final sunday = addDays(week, 6), money = pay ? d.weeks.where((w) => w['weekStart'] == week).firstOrNull : null;
+    final byDay = <String, List<Json>>{};
+    for (final w in d.work) {
+      final day = istanbulDayOfInstant(DateTime.parse('${w['start']}'));
+      if (weekStartOf(day) == week) (byDay[day] ??= []).add(w);
+    }
+    if (byDay.isEmpty && money == null || !days && money == null) continue;
+    int minutes(List<Json> of) => of.fold(0, (n, w) => n + (w['end'] == null ? 0 : workMinutes(w)));
+    final total = _hours(byDay.values.fold(0, (n, l) => n + minutes(l))), status = money?['financialStatus'];
+    lines.add('##${_weekName(week.compareTo(from) < 0 ? from : week, sunday.compareTo(to) > 0 ? to : sunday)}\t'
+        '${status == null ? '' : '${_states[status] ?? status} · '}$total');
+    if (days && byDay.isNotEmpty) {
+      for (var i = 0; i < 7; i++) {
+        final work = byDay[addDays(week, i)] ?? const <Json>[];
+        lines.add(['||${_days[i]}', '${minutes(work)}', for (final w in work)
+          '${hmOf(DateTime.parse('${w['start']}'))}–${w['end'] == null ? '?' : hmOf(DateTime.parse('${w['end']}'))}'].join('\t'));
+      }
+    }
+    if (money != null) {
+      // Owner 2026-12-23: for every week, was it paid in full, partly or not.
+      final earned = money['earnedCents'] as int?, left = money['remainingCents'] as int?, over = money['overpaidCents'] as int? ?? 0;
+      lines.add('Maaş ${earned == null ? '–' : formatTry(earned)}\t*${over > 0 ? 'Fazla ${formatTry(over)}'
+          : 'Kalan ${left == null ? '–' : formatTry(left)}'}');
+    }
+  }
+  if (d.open) lines.add('Bitişi yazılmayan mesai toplama dahil değildir.');
+  if (pay && d.payments.isNotEmpty) {
+    lines.add('##Aldıkları');
+    for (final p in [...d.payments]..sort((a, b) => '${a['paidOn']}'.compareTo('${b['paidOn']}'))) {
+      lines.add('${_dm('${p['paidOn']}')} ${p['kind']} · ${p['method'] == 'Havale/EFT' ? 'IBAN' : p['method']}\t'
+          '${formatTry(p['amountCents'] as int)}');
+    }
+  }
+  // Owner 2026-12-23: money the person spent for the shop, next to the wage.
+  if (bought.isNotEmpty) {
+    lines.add('##Dükkan için aldıkları');
+    for (final c in bought) {
+      lines.add('${_dm('${c['date']}')} ${_claimText(c)}\t${formatTry(c['amountCents'] as int)}');
+    }
+  }
+  if (sign) lines.add('İmza: ______________________');
+  return (lines..add('^Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}')).join('\n');
 }
 
 String staffTeamSlipText(Json state, List<int> ids, String from, String to, {required DateTime now, bool pay = true, List<Json>? claims}) {
-  final lines = ['NOHUT FALAFEL · $staffTeamSlipTitle', _period(from, to), '${ids.length} kişi'];
-  var minutes = 0, earned = 0, left = 0, bought = 0, known = true, whole = true;
+  final people = <String>[];
+  var minutes = 0, earned = 0, left = 0, bought = 0, paid = 0, known = true, whole = true;
   for (final id in ids) {
     final d = StaffSlipData.of(state, id, from, to, today: istanbulDayOfInstant(now));
     minutes += d.minutes;
-    lines.add('*${d.employee['name']}\t${_hours(d.minutes)}');
-    if (pay) {
-      if (d.earnedCents == null) {
-        known = false;
-        lines.add('Maaş\t${d.payNote == 'Ücret belirlenmedi' ? 'ücret yok' : 'tam hafta seçin'}');
-      } else {
-        earned += d.earnedCents!;
-        lines.add('Maaş\t${formatTry(d.earnedCents!)}');
-      }
-      if (d.paidCents != 0) lines.add('Ödenen\t${formatTry(d.paidCents)}');
-      if (d.remainingCents == null) { whole = false; } else { left += d.remainingCents!; }
-      if (d.remainingCents != null && d.paidCents != 0) lines.add('Kalan\t${formatTry(d.remainingCents!)}');
-      final spent = _claimCents(_claimsOf(claims, id, from, to));
-      bought += spent;
-      if (spent > 0) lines.add('Dükkan alacağı\t${formatTry(spent)}');
-    }
-    lines.add('---');
+    people.add('##${d.employee['name']}\t${_hours(d.minutes)}');
+    if (!pay) continue;
+    if (d.earnedCents == null) { known = false; } else { earned += d.earnedCents!; }
+    if (d.remainingCents == null) { whole = false; } else { left += d.remainingCents!; }
+    paid += d.paidCents;
+    people.add('Maaş ${d.earnedCents != null ? formatTry(d.earnedCents!)
+        : d.payNote == 'Ücret belirlenmedi' ? 'ücret yok' : 'tam hafta seçin'}\t'
+        '${d.remainingCents == null ? ' ' : '*Kalan ${formatTry(d.remainingCents!)}'}');
+    if (d.paidCents != 0) people.add('Alınan\t${formatTry(d.paidCents)}');
+    final spent = _claimCents(_claimsOf(claims, id, from, to));
+    bought += spent;
+    if (spent > 0) people.add('Dükkan için\t${formatTry(spent)}');
   }
-  lines.add('*Toplam süre\t${_hours(minutes)}');
-  if (pay) {
-    lines.add('*Toplam maaş${known ? '' : ' (eksik)'}\t${formatTry(earned)}');
-    if (whole && bought > 0) lines.add('Dükkan alacakları\t${formatTry(bought)}');
-    if (whole) lines.add('=KALAN\t${formatTry(left + bought)}');
-  }
-  return (lines..add('Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}')).join('\n');
+  return ['NOHUT FALAFEL · $staffTeamSlipTitle', '@Ekip Özeti', '~${ids.length} kişi', '~*${_shortPeriod(from, to)}',
+    if (!pay) '=TOPLAM SÜRE\t${_hours(minutes)}'
+    else if (whole) '=KALAN\t${formatTry(left + bought)}'
+    else '=TOPLAM MAAŞ\t${formatTry(earned)}',
+    if (pay) ...[
+      '[]Çalışma\t${_hours(minutes)}\t${ids.length} kişi',
+      '[]Maaş\t${_round(earned)}\t${known ? 'toplam' : 'eksik'}',
+      '[]Alınan\t${_round(paid)}\tavans ve ödeme',
+      '[]Dükkan için\t${_round(bought)}\t${bought == 0 ? 'alışveriş yok' : 'alacaklar'}',
+    ],
+    ...people,
+    '^Yazdırma: ${_dmy(istanbulDayOfInstant(now))} ${hmOf(now)}'].join('\n');
 }
 
 /// People with something to print in the period: payroll staff with work or a

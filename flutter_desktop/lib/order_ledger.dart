@@ -8,6 +8,7 @@ import 'package:nohut_core/report_period.dart';
 import 'platform_net.dart';
 import 'pos_logic.dart';
 import 'trendyol_go_readonly.dart';
+import 'trendyol_returns.dart';
 
 const ledgerChannels = [
   'Masa', 'Gel-Al', 'Trendyol Go', 'Yemeksepeti', 'Migros Yemek',
@@ -179,6 +180,7 @@ List<LedgerOrder> orderLedger(Json state, ReportPeriod period) {
       deliveryDeductionPercent(state, source, day: when.$1)));
   }
 
+  final returned = tgoReturnedCents(state);
   for (final o in tgoOrders(state)) {
     if (o['testPackage'] == true) continue;
     final when = _wall(o['createdAt']);
@@ -187,12 +189,13 @@ List<LedgerOrder> orderLedger(Json state, ReportPeriod period) {
     final delivered = tgoCountsAsSale(o);
     final cancelled = const {'Cancelled', 'UnSupplied'}.contains(o['status']);
     if (!delivered && !cancelled) continue;
-    final total = o['totalCents'];
-    if (total is! int) continue;
+    final total = tgoSaleCents(o, returned), back = returned[tgoOrderKey(o)] ?? 0;
+    if (total == null) continue;
     out.add(_withFee(LedgerOrder(channel: 'Trendyol Go', number: '${o['orderNumber'] ?? ''}',
       day: when.$1, time: when.$2, grossCents: total,
       status: delivered ? 'Teslim edildi' : 'İptal', counted: delivered, source: 'Trendyol API',
-      note: '${o['cancelReason'] ?? ''}'.trim().isEmpty ? null : '${o['cancelReason']}',
+      note: back > 0 ? '${formatTry(back)} iade düşüldü'
+          : '${o['cancelReason'] ?? ''}'.trim().isEmpty ? null : '${o['cancelReason']}',
       items: [
         for (final l in asMaps(o['lines'])) '${l['qty'] ?? 1}× ${l['name'] ?? ''}'.trim(),
       ]), deliveryDeductionPercent(state, 'Trendyol Go', day: when.$1)));

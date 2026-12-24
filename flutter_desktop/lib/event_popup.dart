@@ -4,6 +4,7 @@ import 'brand.dart';
 import 'ledger_ui.dart';
 import 'notice.dart';
 import 'pos_logic.dart';
+import 'trendyol_returns.dart';
 
 /// Owner request (2026-12-18): website reservations, online platform orders
 /// and new reviews arrive as the same centred card the POS already shows for
@@ -37,6 +38,7 @@ class PosEvent {
   IconData get icon => switch (kind) {
         'reservation' => Icons.event_available_outlined,
         'online' => Icons.delivery_dining_outlined,
+        'return' => Icons.assignment_return_outlined,
         'review' || 'google' => Icons.rate_review_outlined,
         _ => Icons.notifications_active_outlined,
       };
@@ -118,12 +120,32 @@ PosEvent onlineOrderEvent(Json o, {String platform = 'Trendyol Go'}) {
   );
 }
 
+/// A Trendyol Go return the restaurant has to answer.
+PosEvent returnEvent(Json r, Json? order, DateTime now) => PosEvent(
+  kind: 'return',
+  kicker: 'TRENDYOL GO · İADE TALEBİ',
+  title: 'Sipariş #${r['orderNumber'] ?? ''}',
+  subtitle: ['İade ${formatTry(r['totalCents'] as int? ?? 0)}', tgoReturnTimeLeft(r, now)].join(' · '),
+  lines: tgoReturnLines(r, order),
+  details: [
+    if (tgoReturnReason(r).isNotEmpty) 'Neden: ${tgoReturnReason(r)}',
+    if (order?['totalCents'] is int) 'Sipariş tutarı: ${formatTry(order!['totalCents'] as int)}',
+    if (tgoReturnDeadline(r) case final d?) 'Son cevap: ${_hhmm(d, 180)}',
+  ].join('\n'),
+  note: tgoReturnNote(r).isEmpty ? '' : 'Müşteri notu: ${tgoReturnNote(r)}',
+  openLabel: 'İadeyi Aç',
+  urgent: true,
+);
+
 /// New reviews (already stored as durable notifications by ReviewSyncService).
 PosEvent reviewEvent(List<Json> events) {
+  // "Yeni Yorum · Yemeksepeti": the platform is in the notification's title.
+  final from = {for (final e in events) '${e['title'] ?? ''}'.split(' · ').last};
+  final where = trUpper(from.length == 1 && from.single.isNotEmpty && !from.single.startsWith('Yeni') ? from.single : 'Online');
   final high = events.any((e) => e['severity'] == 'high');
   return PosEvent(
     kind: 'review',
-    kicker: high ? 'DÜŞÜK PUANLI YORUM · TRENDYOL GO' : 'YENİ YORUM · TRENDYOL GO',
+    kicker: high ? 'DÜŞÜK PUANLI YORUM · $where' : 'YENİ YORUM · $where',
     title: events.length == 1 ? 'Yeni değerlendirme' : '${events.length} yeni değerlendirme',
     lines: [for (final e in events.take(4)) '${e['body'] ?? ''}'.trim()].where((l) => l.isNotEmpty).toList(),
     note: events.length > 4 ? '+${events.length - 4} yorum daha' : '',

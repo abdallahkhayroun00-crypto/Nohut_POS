@@ -101,10 +101,34 @@ void main() {
       expect(cuts.last.$2, height);
       for (var i = 0; i < cuts.length; i++) {
         if (i > 0) expect(cuts[i].$1, cuts[i - 1].$2);
-        final edges = cuts.length == 1 ? 0 : (i == 0 ? 112 : 32) + (i == cuts.length - 1 ? 0 : 32);
+        final edges = cuts.length == 1 ? 0 : 112 + (i == cuts.length - 1 ? 0 : 32);
         expect(cuts[i].$2 - cuts[i].$1 + edges, lessThanOrEqualTo(1600));
       }
     }
+  });
+
+  test('a slip is cut at the widest blank strip, not between two lines of one product', () {
+    // Lines every 30 rows (8 blank); one section break of 40 blank rows.
+    final art = striped(2400);
+    for (var y = 1020; y < 1052; y++) {
+      for (var i = y * 16 * 4; i < (y + 1) * 16 * 4; i++) {
+        art.rgba[i] = 255;
+      }
+    }
+    final cuts = receiptCuts(art, 1600, 32, leadDots: 112);
+    expect(cuts, hasLength(2));
+    expect(cuts.first.$2, inInclusiveRange(1012, 1052));
+    // A solid block (the review card with its QR) is not sliced: 500 rows of
+    // text, then 800 solid rows that do not fit under them.
+    final card = striped(1400);
+    for (var i = 500 * 16 * 4; i < 1300 * 16 * 4; i++) {
+      card.rgba[i] = i % 4 == 3 ? 255 : 0;
+    }
+    final parts = receiptCuts(card, 1100, 32, leadDots: 112);
+    expect(parts, hasLength(2));
+    expect(parts.first.$2, lessThanOrEqualTo(500));
+    // Not at the price of a third part: 2800 rows need the longer first part.
+    expect(receiptCuts(striped(2800), 1600, 32, leadDots: 112), hasLength(2));
   });
 
   testWidgets('long priced Trendyol GO ticket prints as 2+ parts; short one is untouched', (t) async {
@@ -136,7 +160,10 @@ void main() {
     const lead = 14 * 8;
     expect(parts.first.rgba.sublist(lead * art.width * 4, (lead + 400) * art.width * 4),
         art.rgba.sublist(0, 400 * art.width * 4));
+    // Every following part starts with the same blank paper (only the feed mark).
     for (final p in parts) {
+      final top = p.rgba.sublist(2 * p.width * 4, lead * p.width * 4);
+      expect(top.every((v) => v == 255), true, reason: 'no text where the printer loses rows');
       expect(p.width, art.width);
       expect(p.height, lessThanOrEqualTo(200 * 8));
       expect(p.rgba.length, p.width * p.height * 4);

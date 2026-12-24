@@ -139,5 +139,25 @@ begin
   if has_function_privilege('anon', 'public.nohut_staff_claim_edit(uuid,text,bigint,uuid,date,bigint,text,text,text)', 'execute')
     or has_function_privilege('anon', 'public.nohut_staff_claim_decide(uuid,text,bigint,uuid,text,text,bigint)', 'execute')
     or has_function_privilege('authenticated', 'nohut_private.staff_payments(uuid,bigint,date)', 'execute') then raise exception 'exposed'; end if;
+
+  -- A part of a purchase: the rest stays open, sent twice is one part.
+  declare
+    c9 uuid := gen_random_uuid(); p9 uuid := gen_random_uuid();
+  begin
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', staff, 'session_id', s2, 'aal', 'aal1')::text, true);
+    perform public.nohut_staff_claim_save(d2, 'personel', 1, c9, 'masraf', today, 22000, 'Yoğurt', 'A101');
+    assert public.nohut_staff_claim_part(d2, 'personel', 1, c9, p9, 'Nakit', 10000, 22000)->>'status' = 'ok';
+    assert public.nohut_staff_claim_part(d2, 'personel', 1, c9, p9, 'Nakit', 10000, 22000)->>'status' = 'ok';
+    assert (select amount_kurus = 12000 and state = 'open' from nohut_private.staff_claims where claim_id = c9), 'rest is open';
+    assert (select amount_kurus = 10000 and state = 'paid' and part_of = c9 and what = 'Yoğurt' from nohut_private.staff_claims where claim_id = p9), 'part is paid';
+    assert public.nohut_staff_claim_part(d2, 'personel', 1, c9, gen_random_uuid(), 'Nakit', 100, 22000)->>'status' = 'changed', 'old amount';
+    caught := false;
+    begin perform public.nohut_staff_claim_part(d2, 'personel', 1, c9, gen_random_uuid(), 'Nakit', 12000, 12000); exception when others then caught := true; end;
+    assert caught, 'all of it is not a part';
+    assert exists (select 1 from nohut_private.cloud_notifications where notification_id = 'claim:' || p9 || ':received' and body like '%Kalan 120 ₺'), 'Yönetici hears it';
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', other, 'session_id', s3, 'aal', 'aal1')::text, true);
+    assert public.nohut_staff_claim_part(d3, 'personel', 1, c9, gen_random_uuid(), 'Nakit', 100, 12000)->>'status' = 'not_found', 'not another person''s row';
+    assert not has_function_privilege('anon', 'public.nohut_staff_claim_part(uuid,text,bigint,uuid,uuid,text,bigint,bigint)', 'execute');
+  end;
 end $$;
 rollback;

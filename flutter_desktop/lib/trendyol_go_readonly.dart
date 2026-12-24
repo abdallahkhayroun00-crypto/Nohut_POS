@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as paths;
 
 import 'pos_logic.dart';
+import 'trendyol_admin.dart';
+import 'trendyol_returns.dart';
 import 'order_reporting.dart';
 import 'pos_store.dart';
 import 'trendyol_transport.dart';
@@ -429,12 +431,17 @@ const tgoCancelReasons = <int, String>{
 }
 
 class TrendyolGoReadonly extends ChangeNotifier {
-  TrendyolGoReadonly(this.store, {this.onNewOrders, this.onOrdersSynced})
-    : vault = TgoWindowsVault(store.filePath);
+  TrendyolGoReadonly(this.store, {this.onNewOrders, this.onOrdersSynced, this.onNewReturns, TgoMealAdmin Function(TgoCredentials)? claims})
+    : _claims = claims ?? TgoMealAdmin.new, vault = TgoWindowsVault(store.filePath);
 
   final void Function(List<Json>)? onNewOrders;
   /// Only invoked after the remote API succeeded and SQLite committed.
   final void Function(List<Json>)? onOrdersSynced;
+  /// Return requests seen waiting for the first time.
+  final void Function(List<Json>)? onNewReturns;
+  final TgoMealAdmin Function(TgoCredentials) _claims;
+  /// Why the returns could not be read; the orders go on without them.
+  String returnsError = '';
   static const liveSyncEnabled = bool.fromEnvironment(
     'NOHUT_TRENDYOL_LIVE_SYNC',
     defaultValue: true,
@@ -989,6 +996,7 @@ class TrendyolGoReadonly extends ChangeNotifier {
       status = 'Bağlı · Salt okunur';
       if (newOrders.isNotEmpty) onNewOrders?.call(newOrders);
       onOrdersSynced?.call(tgoOrders(store.read().data));
+      await syncReturns();
     } on FormatException catch (e) {
       error = e.message;
       status = 'Bağlantı hatası';
@@ -999,6 +1007,70 @@ class TrendyolGoReadonly extends ChangeNotifier {
       syncing = false;
       if (!_closed) notifyListeners();
     }
+  }
+
+  /// Reads the return requests (GET only) and keeps them beside the orders.
+  Future<void> syncReturns() async {
+    final c = credentials;
+    if (_closed || c?.valid != true || !localTransportAllowed) return;
+    try {
+      final now = DateTime.now().toUtc().add(_clockGap);
+      final fresh = await readTgoReturns(c!.supplierId, now, _claims(c).readClaims);
+      if (_closed) return;
+      var fine = false;
+      var added = <Json>[];
+      for (var i = 0; i < 4 && !fine; i++) {
+        final snapshot = store.read(), next = copyJson(snapshot.data);
+        final waited = {for (final r in tgoReturns(next)) if (r['waitingSeenAt'] != null) '${r['id']}'};
+        if (!mergeTgoReturns(next, fresh, now)) { fine = true; break; }
+        added = [for (final r in waitingTgoReturns(next)) if (!waited.contains('${r['id']}')) r];
+        fine = store.replace(next, snapshot.revision).ok;
+      }
+      if (!fine) throw const FormatException('İadeler kaydedilemedi, birazdan tekrar denenecek.');
+      returnsError = '';
+      if (added.isNotEmpty) onNewReturns?.call(added);
+    } on FormatException catch (e) {
+      returnsError = e.message;
+    } catch (_) {
+      returnsError = 'İadeler okunamadı, birazdan tekrar denenecek.';
+    }
+  }
+
+  /// The owner's own answer to a return, sent only after they confirmed it.
+  /// True when the platform already shows the new state.
+  Future<bool> answerReturn(Json row, List<String> itemIds, {int? contestReason, String note = ''}) async {
+    if (!canWrite || writing) throw const FormatException('Trendyol bağlantısı hazır değil. Birazdan tekrar deneyin.');
+    final account = credentials!, id = '${row['id']}', action = contestReason == null ? 'return_accept' : 'return_contest';
+    if ('${row['supplierId']}' != account.supplierId) throw const FormatException('Bu iade başka bir hesaba ait.');
+    final client = _claims(account);
+    writing = true;
+    notifyListeners();
+    try {
+      // The request may have been answered on the panel in the meantime.
+      final latest = await client.readClaims({'orderNumber': '${row['orderNumber']}', 'page': '0', 'size': '50'});
+      final now = asMaps(latest['content']).where((c) => '${c['id']}' == id).firstOrNull;
+      final open = {for (final i in asMaps(now?['claimItems'])) if (i['status'] == 'WaitingInAction') '${i['id']}'};
+      if (itemIds.isEmpty || !open.containsAll(itemIds)) {
+        throw const FormatException('Bu iade değişmiş veya cevaplanmış. Liste yenilendi.');
+      }
+      if (contestReason == null) {
+        await client.acceptClaim(id, itemIds);
+      } else {
+        await client.contestClaim(id, itemIds, contestReason, note);
+      }
+    } catch (_) {
+      try { _recordAction(row, action, 'HATA'); } catch (_) {}
+      rethrow;
+    } finally {
+      writing = false;
+      await syncReturns();
+      if (!_closed) notifyListeners();
+    }
+    final after = tgoReturns(store.read().data).where((r) => '${r['id']}' == id).firstOrNull;
+    final verified = after != null && asMaps(after['items']).where((i) => itemIds.contains(i['id']))
+        .every((i) => i['status'] != 'WaitingInAction');
+    _recordAction(row, action, verified ? 'DOĞRULANDI' : 'DOĞRULAMA BEKLENİYOR');
+    return verified;
   }
 
   @override

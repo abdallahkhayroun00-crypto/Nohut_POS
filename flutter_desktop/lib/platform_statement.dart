@@ -34,6 +34,12 @@ class PlatformStatement {
   /// Yemeksepeti rate for their day.
   int ownCourierWithoutRate = 0;
 
+  /// The file holds orders of the running day (owner 2026-12-23): its orders
+  /// that are not finished yet are left out, and the day is imported again
+  /// later. [todayTaken] are own-courier orders the panel keeps on "Alındı".
+  String? today;
+  int todayOpen = 0, todayTaken = 0;
+
   Iterable<Json> get rows => days.values.expand((day) => day);
   Iterable<Json> get delivered => rows.where((r) => r['status'] == 'delivered');
   int get grossCents =>
@@ -87,7 +93,7 @@ class PlatformStatement {
     }
     final hasNet = netCol >= 0;
     final deliveryCol = compact ? -1 : col(const ['teslimatturu', 'teslimattipi', 'deliverytype']);
-    var ownCourier = 0, ownCourierMissing = 0;
+    var ownCourier = 0, ownCourierMissing = 0, open = 0, taken = 0, sawToday = false;
     final ownRates = <double>{};
     final days = <String, List<Json>>{};
     final ids = <String>{};
@@ -119,13 +125,19 @@ class PlatformStatement {
       var status = compact ? cell(statusCol) : _status(cell(statusCol));
       // Yemeksepeti "Restoran Teslimatlı" orders stay "Alındı" in the panel
       // even after the restaurant delivered them. On a closed (past) day they
-      // are completed sales; today's may still be open, so they are refused.
-      if (!compact && status.isEmpty && _fold(cell(statusCol)) == 'alindi') {
-        if (when.$1.compareTo(today) >= 0) {
-          throw FormatException('Satır $line: bugünün "Alındı" siparişi henüz '
-              'kapanmadı. Bugünü yarın aktarın.');
+      // are completed sales. Today only our own courier's orders count, the
+      // panel never closes those; the others are still on their way.
+      final isToday = when.$1 == today;
+      sawToday |= isToday;
+      if (!compact && status.isEmpty) {
+        final received = _fold(cell(statusCol)) == 'alindi';
+        if (received && (!isToday || _fold(cell(deliveryCol)) == 'restoranteslimatli')) {
+          status = 'delivered';
+          if (isToday) taken++;
+        } else if (isToday && cell(statusCol).isNotEmpty) {
+          open++;
+          continue;
         }
-        status = 'delivered';
       }
       if (status != 'delivered' && status != 'cancelled') {
         throw FormatException(
@@ -170,12 +182,18 @@ class PlatformStatement {
         if (details.isNotEmpty) 'reportDetails': details,
       });
     }
+    if (days.isEmpty) {
+      throw FormatException('Bugünün $open siparişi henüz tamamlanmadı. Teslim edildikten sonra yeniden aktarın.');
+    }
     for (final day in days.values) {
       day.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
     }
     return PlatformStatement._(source, days, hasNet,
         ownCourierOrders: ownCourier, ownCourierRates: ownRates)
-      ..ownCourierWithoutRate = ownCourierMissing;
+      ..ownCourierWithoutRate = ownCourierMissing
+      ..today = sawToday ? today : null
+      ..todayOpen = open
+      ..todayTaken = taken;
   }
 
   /// Migros Yemek partner panel "Geçmiş Siparişler" list copied as text
@@ -236,7 +254,8 @@ class PlatformStatement {
     for (final day in days.values) {
       day.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
     }
-    return PlatformStatement._('Migros Yemek', days, false);
+    return PlatformStatement._('Migros Yemek', days, false)
+      ..today = days.containsKey(today) ? today : null;
   }
 
   String snapshot(Json state) => jsonEncode([
@@ -252,8 +271,20 @@ class PlatformStatement {
   int existingDays(Json state) => days.keys.where((day) {
         final existing = manualDailyPlatformSale(state, source, day);
         return existing != null && existing['voided'] != true &&
-            !_same(existing, day);
+            !_same(existing, day) && !_grows(existing, day);
       }).length;
+
+  /// A day imported while it was still running, now with all its earlier
+  /// orders and more: the usual second import, nothing to ask.
+  bool _grows(Json existing, String day) {
+    if (!importedDuringDay(existing) || existing['importedOrders'] is! List) return false;
+    final ids = {for (final r in days[day]!) r['id']};
+    final had = {for (final r in asMaps(existing['importedOrders'])) r['id']};
+    // An order the owner took out by hand must not come back unasked.
+    final removed = {for (final h in asMaps(existing['history']))
+      for (final r in asMaps(h['importedOrders'])) r['id']}.difference(had);
+    return ids.containsAll(had) && removed.isEmpty;
+  }
 
   /// Days that are already imported exactly like this (repeat import).
   int unchangedDays(Json state) => days.keys
@@ -296,6 +327,19 @@ class PlatformStatement {
     state['manualDailyPlatformSales'] = draft['manualDailyPlatformSales'];
   }
 }
+
+/// The report of [declaration]'s day was taken before that day was over.
+bool importedDuringDay(Json declaration) {
+  final at = DateTime.tryParse('${declaration['updatedAt']}');
+  return declaration['voided'] != true && declaration['importedOrders'] is List &&
+      at != null && istanbulDay(at) == declaration['day'];
+}
+
+/// Past days whose last import happened during the day, newest first.
+List<String> unfinishedImportDays(Json state, String source, String businessDay) => [
+  for (final d in asMaps(state['manualDailyPlatformSales']))
+    if (d['source'] == source && '${d['day']}'.compareTo(businessDay) < 0 && importedDuringDay(d)) '${d['day']}',
+]..sort((a, b) => b.compareTo(a));
 
 void _saveDay(Json state, String source, String day, List<Json> orders,
     {required bool hasNet, String? expectedUpdatedAt, DateTime? now}) {
