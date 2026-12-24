@@ -1,3 +1,10 @@
+24 Aralık 2026 · Gelecek haftalar, dünkü falafel, maaş fişinde € ve MAD
+Ana sayfadaki hafta kartını kaydırın: gelecek haftaların planı ve tahmini maaşı.
+Falafel ve dürüm kartını kaydırın: dün ve önceki günler.
+Maaş fişinde para birimini seçin: ₺, € veya MAD. PDF de aynı para birimiyle çıkar.
+Kısmi aldığınız alışveriş artık tek kartta: alınan tutarlar ve kalan birlikte.
+Bilgisayarda ve tablette ana sayfa kartları iki dengeli sütunda.
+
 24 Aralık 2026 · Tahmini maaş, € ve MAD
 Ana sayfadaki “Bu hafta” kartında tahmini maaşınız: çalıştığınız saatler ve kalan planınız birlikte.
 Aynı kartta tutarları € veya MAD olarak da görebilirsiniz. Kur yaklaşıktır, kayıtlar ₺ olarak kalır.

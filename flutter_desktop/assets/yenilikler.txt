@@ -1,3 +1,7 @@
+24 Aralık 2026, 12:30 · Falafel kartında önceki günler
+Genel Bakış: Falafel ve Dürüm kartında oklarla veya kaydırarak dün ve son 7 günün sayıları.
+Telefonlar da aynı günleri buradan alır.
+
 24 Aralık 2026, 03:00 · Falafel sayısı, platform yorumları
 Genel Bakış: yeni kartta bugün hazırlanan falafel ve dürüm sayısı, online siparişler dahil. Altında düne ve geçen haftanın aynı gününe göre yüzde.
 Masa, Gel-Al ve Online tek kartta, üçe bölünmüş; geçen hafta yüzdesi de eklendi. Kart ve Nakit için de.

@@ -16,6 +16,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import 'cloud_link.dart' hide Json;
+import 'currency.dart';
+import 'currency_switch.dart';
 import 'pay_slip.dart';
 import 'pos_api.dart' show Json, money;
 import 'save_file.dart';
@@ -29,7 +31,6 @@ String _dm(String day) => '${day.substring(8, 10)}.${day.substring(5, 7)}';
 String _dmy(String day) => '${_dm(day)}.${day.substring(0, 4)}';
 String _range(String a, String b) => a == b ? _dmy(a) : a.substring(0, 4) == b.substring(0, 4) ? '${_dm(a)} – ${_dmy(b)}' : '${_dmy(a)} – ${_dmy(b)}';
 int _i(Object? v) => v is num ? v.toInt() : 0;
-String _round(int cents) => money(cents).replaceFirst(',00', '');
 String _hours(int m) => m > 0 && m < 60 ? '$m dk' : WorkFormat.hours(m);
 
 const _months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -73,13 +74,17 @@ class _Text extends StatelessWidget {
 
 /// The slip, [width] wide, as blocks: one picture of the PDF each.
 class PaySlipPaper extends StatelessWidget {
-  const PaySlipPaper(this.slip, {super.key, required this.printed, this.lang, this.blockKeys = const []});
+  const PaySlipPaper(this.slip, {super.key, required this.printed, this.lang, this.currency, this.blockKeys = const []});
   final PaySlip slip;
   /// "24.12.2026 00:40"
   final String printed;
   /// The language of the app when null.
   final AppLang? lang;
+  /// Null, or while no rate is known: Turkish lira.
+  final CurrencyChoice? currency;
   final List<GlobalKey> blockKeys;
+  String _money(int cents) => currency?.text(cents) ?? money(cents);
+  String _round(int cents) => _money(cents).replaceFirst(',00', '');
   static const width = 420.0;
   AppLang get _lang => lang ?? appLang.value;
 
@@ -98,7 +103,7 @@ class PaySlipPaper extends StatelessWidget {
     ]));
 
   Widget _row(String a, int cents) => Padding(padding: const EdgeInsets.only(bottom: 5), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Expanded(child: _Text(a)), const SizedBox(width: 12), _Text(money(cents)),
+    Expanded(child: _Text(a)), const SizedBox(width: 12), _Text(_money(cents)),
   ]));
 
   Widget _tile(String label, String value, String note) => Expanded(child: Container(
@@ -131,9 +136,9 @@ class PaySlipPaper extends StatelessWidget {
           ],
         ])))]),
       if (pay != null) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
-        Expanded(child: _fit('Maaş ${earned is int ? money(earned) : '–'}', const TextStyle())),
+        Expanded(child: _fit('Maaş ${earned is int ? _money(earned) : '–'}', const TextStyle())),
         const SizedBox(width: 10),
-        _Text(over > 0 ? 'Fazla ödenen ${money(over)}' : 'Kalan ${left is int ? money(left) : '–'}', style: _bold),
+        _Text(over > 0 ? 'Fazla ödenen ${_money(over)}' : 'Kalan ${left is int ? _money(left) : '–'}', style: _bold),
       ])),
     ]);
   }
@@ -141,7 +146,8 @@ class PaySlipPaper extends StatelessWidget {
   /// One block for every part that stays together on a page.
   List<Widget> blocks() {
     final s = slip, balance = s.balance, rate = s.rate;
-    final (label, value) = balance != null ? ('Alacağı', money(balance)) : s.pays && s.earned != null ? ('Maaş', money(s.earned!)) : ('Toplam süre', _hours(s.minutes));
+    final rateUsed = s.pays && currency != null ? currency!.rates[currency!.shown] : null;
+    final (label, value) = balance != null ? ('Alacağı', _money(balance)) : s.pays && s.earned != null ? ('Maaş', _money(s.earned!)) : ('Toplam süre', _hours(s.minutes));
     final kinds = {for (final p in s.payments) p['kind'] == 'Avans' ? 'avans' : 'ödeme'}.toList()..sort();
     // Long lists continue on the next page.
     Iterable<Widget> list(String title, List<Json> of, Widget Function(Json) row) sync* {
@@ -166,7 +172,11 @@ class PaySlipPaper extends StatelessWidget {
           child: Column(children: [
             _Text(upperTr(tr(label, _lang)), style: _bold.copyWith(fontSize: 17, letterSpacing: _lang == AppLang.ar ? 0 : 3, color: const Color(0xffe2c47e))),
             FittedBox(fit: BoxFit.scaleDown, child: _Text(value, maxLines: 1, style: _bold.copyWith(fontSize: 46, height: 1.15, color: Colors.white))),
+            // The records are in lira, so the lira sum stays on the slip.
+            if (rateUsed != null && (balance ?? (s.pays ? s.earned : null)) is int) _Text(money((balance ?? s.earned)!), style: _bold.copyWith(fontSize: 18, color: Colors.white)),
           ])),
+        if (rateUsed != null) Padding(padding: const EdgeInsets.only(top: 8), child: _Text(_own([_lang == AppLang.ar ? '\u2066${rateText(rateUsed, currency!.shown)}\u2069' : rateText(rateUsed, currency!.shown), if (rateUsed.date.isNotEmpty) _dmy(rateUsed.date), tr('yaklaşık', _lang)].join(' · ')),
+            style: const TextStyle(fontSize: 15, color: _soft))),
         if (s.pays) ...[
           const SizedBox(height: 10),
           IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -292,8 +302,15 @@ class _PaySlipPageState extends State<PaySlipPage> {
     from = widget.week ?? WorkFormat.addDays(monday, -7);
     to = WorkFormat.addDays(from, 6);
     period = from == monday ? 'Bu hafta' : from == WorkFormat.addDays(monday, -7) ? 'Geçen hafta' : 'Tarih seç';
+    unawaited(appCurrency.load().then((_) => appCurrency.refresh()));
+    appCurrency.addListener(_rate);
     unawaited(_load());
   }
+
+  void _rate() { if (mounted) setState(() {}); }
+
+  @override
+  void dispose() { appCurrency.removeListener(_rate); super.dispose(); }
 
   Future<void> _load() async {
     final turn = ++_turn;
@@ -363,7 +380,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
     final slip = who == null ? null : PaySlip.of(who, from, to);
     final ready = slip != null && !slip.empty && !loading;
     final hm = _clock.toIso8601String().substring(11, 16);
-    final paper = slip == null ? null : PaySlipPaper(slip, lang: lang, printed: '${_dmy(today)} $hm', blockKeys: _keys);
+    final paper = slip == null ? null : PaySlipPaper(slip, lang: lang, currency: appCurrency, printed: '${_dmy(today)} $hm', blockKeys: _keys);
     if (paper != null) {
       final n = paper.blocks().length;
       while (_keys.length < n) { _keys.add(GlobalKey()); }
@@ -402,6 +419,10 @@ class _PaySlipPageState extends State<PaySlipPage> {
                   Text(_own(lang.label), style: TextStyle(fontWeight: FontWeight.w700, color: nc.ink)),
                   Icon(Icons.arrow_drop_down, color: nc.muted),
                 ]))),
+          ])),
+          if (who?.pays ?? false) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [
+            CurrencySwitch(keyPrefix: 'slip-currency-', onDark: false, enabled: !making), const SizedBox(width: 10),
+            if (appCurrency.picked != 'TRY') Expanded(child: Text(rateLine(), key: const ValueKey('slip-rate'), style: TextStyle(fontSize: 12.5, color: nc.muted))),
           ])),
           if (widget.team && all.length > 1) Padding(padding: const EdgeInsets.only(top: 4), child: chips([for (final p in all) ChoiceChip(
               key: ValueKey('slip-person-${p.id}'), showCheckmark: false, label: Text(_own(p.name)), selected: p.id == who?.id,

@@ -425,9 +425,14 @@ class _MoneyPageState extends State<MoneyPage> {
     });
   }
 
-  /// What was already received of an open purchase.
-  int _partsOf(Json c) => [for (final x in rows(data?['claims']).followedBy(rows(data?['team']))) if (x['partOf'] == c['id'] && x['state'] == 'paid') x]
-      .fold<Map<Object?, int>>({}, (m, x) => m..[x['id']] = _i(x['amountCents'])).values.fold(0, (a, b) => a + b);
+  /// One purchase is one card (owner 2026-12-24): the parts already received
+  /// are written on it. A part whose purchase is not in [list] stays a card.
+  static List<Json> _purchases(List<Json> list) {
+    final ids = {for (final c in list) c['id']};
+    return [for (final c in list) if (c['partOf'] == null || !ids.contains(c['partOf'])) c];
+  }
+  static List<Json> _partsOf(Json c, List<Json> list) => [for (final x in list)
+    if (x['partOf'] == c['id'] && (x['state'] == 'paid' || x['state'] == 'open')) x];
 
   /// "Ödendi" by the Yönetici.
   Future<void> _pay(Json c) async {
@@ -517,11 +522,13 @@ class _MoneyPageState extends State<MoneyPage> {
             icon: const Icon(Icons.account_balance_outlined), label: const Text('IBAN / Havale')),
       ]))));
 
-  Widget _claimCard(Json c, {required bool boss}) {
+  Widget _claimCard(Json c, {required bool boss, List<Json> of = const []}) {
     final nc = context.nohut;
     final open = c['state'] == 'open', id = '${c['id']}', edit = _editable(c, boss) && !busy;
     final advance = c['kind'] == 'avans', place = '${c['place'] ?? ''}';
-    final parts = open ? _partsOf(c) : 0;
+    final split = _partsOf(c, of), own = _i(c['amountCents']);
+    int sum(String state) => split.fold(0, (n, x) => n + (x['state'] == state ? _i(x['amountCents']) : 0));
+    final paid = sum('paid') + (c['state'] == 'paid' ? own : 0), left = sum('open') + (open ? own : 0);
     Widget fit(String text) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
     const tight = ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)));
     final (label, tone) = switch (c['state']) {
@@ -536,19 +543,20 @@ class _MoneyPageState extends State<MoneyPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(boss ? '${c['name']}' : advance ? 'Avans' : '${c['what']}',
+            Text(boss ? '${c['name']}¦' : advance ? 'Avans' : '${c['what']}¦',
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
             const SizedBox(height: 2),
-            Text([if (boss) advance ? 'Avans istiyor' : '${c['what']}', if (place.isNotEmpty) place].join(' · '),
+            // The person's own words are not translated ("Pazar" is also Sunday).
+            Text(boss && advance ? 'Avans istiyor' : '${[if (boss) c['what'], if (place.isNotEmpty) place].join(' · ')}¦',
                 style: TextStyle(color: boss ? nc.ink : nc.muted, fontSize: 13.5)),
-            if (parts > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
-              'Toplam ${money(parts + _i(c['amountCents']))} · Alınan ${money(parts)}', key: ValueKey('claim-parts-$id'),
+            if (split.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(
+              'Toplam ${money(paid + left)} · Alınan ${money(paid)}', key: ValueKey('claim-parts-$id'),
               style: TextStyle(color: nc.heading, fontSize: 13, fontWeight: FontWeight.w700))),
           ])),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (parts > 0) Text('Kalan', style: TextStyle(color: nc.muted, fontSize: 12.5)),
-            Text(money(_i(c['amountCents'])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            if (split.isNotEmpty && left > 0) Text('Kalan', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+            Text(money(split.isEmpty ? own : left > 0 ? left : paid), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             if (edit) Padding(padding: const EdgeInsets.only(top: 4), child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.edit_outlined, size: 15, color: nc.heading), const SizedBox(width: 4),
               Text('Düzenle', style: TextStyle(color: nc.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
@@ -556,7 +564,9 @@ class _MoneyPageState extends State<MoneyPage> {
           ]),
         ]),
         const SizedBox(height: 10),
-        if (!open) Row(children: [
+        for (final x in split) _partRow(x, boss),
+        if (!open && split.isNotEmpty) _partRow(c, boss)
+        else if (!open) Row(children: [
           NohutPill(label, tone: tone), const Spacer(),
           if (edit) TextButton.icon(key: ValueKey('claim-reopen-$id'), onPressed: () => _reopen(c),
               icon: const Icon(Icons.undo, size: 18), label: Text(c['state'] == 'paid' ? 'Ödenmedi yap' : 'Geri getir')),
@@ -583,6 +593,22 @@ class _MoneyPageState extends State<MoneyPage> {
             child: fit(boss ? 'Ödendi' : 'Aldım'))),
         ]),
       ]))));
+  }
+
+  /// One part of a purchase, inside its card.
+  Widget _partRow(Json x, bool boss) {
+    final nc = context.nohut, id = '${x['id']}', open = x['state'] == 'open', color = open ? nc.warning : nc.success;
+    return Padding(key: ValueKey('claim-part-row-$id'), padding: const EdgeInsets.only(bottom: 8), child: Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 2), constraints: const BoxConstraints(minHeight: 44),
+      decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        Icon(open ? Icons.schedule : Icons.check_circle_outline, size: 18, color: color), const SizedBox(width: 8),
+        Expanded(child: Text([money(_i(x['amountCents'])), if (open) 'Bekliyor' else if (x['state'] == 'paid') methodText(x['method']) else 'Reddedildi'].join(' · '),
+            maxLines: 2, style: TextStyle(color: nc.ink, fontSize: 13.5, fontWeight: FontWeight.w700))),
+        if (open) TextButton(key: ValueKey('claim-got-$id'), onPressed: busy ? null : () => boss ? _pay(x) : _received(x), child: Text(boss ? 'Ödendi' : 'Aldım'))
+        else if (_editable(x, boss) && !busy) TextButton(key: ValueKey('claim-reopen-$id'), onPressed: () => _reopen(x),
+            child: Text(x['state'] == 'paid' ? 'Ödenmedi yap' : 'Geri getir')),
+      ])));
   }
 
   Map<String, Json> _weeks = const {};
@@ -695,7 +721,7 @@ class _MoneyPageState extends State<MoneyPage> {
           Card(child: NohutEmpty(icon: Icons.cloud_off_outlined, message: error!, action: 'Tekrar dene', onAction: _load))
         else if (d != null && team) ...[
           if (all.isEmpty) empty('Bekleyen alacak yok.'),
-          ..._byDay(all, 'date', (c) => _claimCard(c, boss: true)),
+          ..._byDay(_purchases(all), 'date', (c) => _claimCard(c, boss: true, of: all)),
           if (teamGot.isNotEmpty) ...[
             const NohutSection('Ödenen maaş ve avanslar'),
             ..._byDay(teamGot, 'paidOn', (p) => _moneyRow(p, boss: true)),
@@ -712,7 +738,7 @@ class _MoneyPageState extends State<MoneyPage> {
           action('money-got', Icons.check_circle_outline, 'Maaşımı aldım', 'Tamamı veya bir kısmı', () => _gotPaid('Ödeme')),
           const NohutSection('Dükkandan alacağım'),
           if (mine.isEmpty) empty('Henüz kayıt yok.'),
-          ..._byDay(mine, 'date', (c) => _claimCard(c, boss: false)),
+          ..._byDay(_purchases(mine), 'date', (c) => _claimCard(c, boss: false, of: mine)),
           const NohutSection('Aldığım avanslar'),
           if (advances.isEmpty) empty('Avans kaydı yok.'),
           ..._byDay(advances, 'paidOn', _moneyRow),

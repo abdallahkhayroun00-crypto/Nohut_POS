@@ -115,6 +115,18 @@ void main() {
     expect(find.byKey(const ValueKey('channel-mix-row-Yemeksepeti')), findsOneWidget);
     expect(find.byKey(const ValueKey('channel-mix-row-Migros Yemek')), findsOneWidget);
     await _shot(t, 'overview-full');
+    // Falafel | Dürüm: the days before with the arrows or a swipe, no further than a week.
+    String day() => t.widget<Text>(find.byKey(const ValueKey('overview-kitchen-day'))).data!;
+    expect(day(), 'Bugün');
+    await t.tap(find.byKey(const ValueKey('overview-kitchen-prev')));
+    await t.pump();
+    expect(day(), 'Dün');
+    await t.fling(find.byKey(const ValueKey('overview-kitchen-card')), const Offset(150, 0), 1000);
+    await t.pump();
+    expect(day(), 'Cmt 19 Ara');
+    await _shot(t, 'overview-kitchen-back');
+    for (var i = 0; i < 7; i++) { await t.tap(find.byKey(const ValueKey('overview-kitchen-prev')), warnIfMissed: false); await t.pump(); }
+    expect(day(), 'Pzt 14 Ara');
     await t.tap(find.byKey(const ValueKey('channel-mix-week')));
     await t.pump();
     expect(find.byKey(const ValueKey('channel-mix-row-Yemeksepeti')), findsNothing);

@@ -224,6 +224,12 @@ void main() {
     await settle(t);
     expect(cloud.parts.single, allOf(containsPair('p_amount', 10000), containsPair('p_expected', 34500), containsPair('p_method', 'Nakit')));
     expect(find.text('Toplam 345,00 ₺ · Alınan 100,00 ₺'), findsOneWidget);
+    // Owner 2026-12-24: one purchase, one card; the part is a line on it.
+    final part = '${cloud.parts.single['p_part_id']}';
+    expect(find.byKey(ValueKey('claim-$part')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('claim-$id')), matching: find.text('100,00 ₺ · Nakit')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('claim-$id')), matching: find.text('245,00 ₺')), findsOneWidget);
+    expect(find.byKey(ValueKey('claim-reopen-$part')), findsOneWidget);
     await capture(t, 'dec23-part-done');
     expect(t.takeException(), isNull);
   });

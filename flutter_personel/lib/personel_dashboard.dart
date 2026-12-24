@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'tr.dart';
 import 'currency.dart';
+import 'currency_switch.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
 import 'heard_reviews.dart';
@@ -22,7 +23,7 @@ import 'pos_api.dart';
 import 'desk.dart';
 import 'style.dart';
 import 'team_week.dart';
-import 'week_look.dart' show ltrText, weekDeep, weekGold;
+import 'week_look.dart';
 import 'work_page.dart' show WorkFormat;
 
 class PersonelDashboard extends StatefulWidget {
@@ -60,6 +61,32 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
   String? error;
   bool loading = false;
 
+  /// The week card: 0 is this week, up to twelve weeks ahead (owner 2026-12-24).
+  int ahead = 0;
+  static const _weeksAhead = 12;
+  /// Coming weeks by Monday; null = could not be read.
+  final coming = <String, Json?>{};
+  String get _monday => WorkFormat.addDays('${week!['weekStart']}', 7 * ahead);
+
+  void _moveWeek(int by) {
+    final to = (ahead + by).clamp(0, _weeksAhead);
+    if (week == null || to == ahead) return;
+    setState(() => ahead = to);
+    if (ahead > 0) unawaited(_loadComing());
+  }
+
+  Future<void> _loadComing() async {
+    final monday = _monday;
+    if (coming[monday] != null) return;
+    setState(() => coming.remove(monday));
+    Json? got;
+    try {
+      final (status, body) = await widget.api.work('GET', 'week', query: {'weekStart': monday});
+      if (status == 200 && body['week'] is Map) got = Map<String, dynamic>.from(body['week'] as Map);
+    } catch (_) {}
+    if (mounted) setState(() => coming[monday] = got);
+  }
+
   bool get _canWork => widget.api.signedIn && widget.api.sessionEmployeeId != null;
 
   @override
@@ -85,7 +112,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       final (status, body) = await widget.api.work('GET', 'week');
       if (!mounted) return;
       if (status == 200 && body['week'] is Map) {
-        setState(() { week = Map<String, dynamic>.from(body['week'] as Map); today = '${body['today'] ?? ''}'; });
+        setState(() { week = Map<String, dynamic>.from(body['week'] as Map); today = '${body['today'] ?? ''}'; coming.clear(); });
+        if (ahead > 0) unawaited(_loadComing());
       } else {
         setState(() => error = 'Haftalık bilgiler alınamadı.');
       }
@@ -199,9 +227,9 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: _load,
     child: LayoutBuilder(builder: (context, c) {
-      // Tablets: a readable column, centred.
-      final side = isDesk(context) ? ((c.maxWidth - 1240) / 2).clamp(24.0, 400.0) : c.maxWidth > 720 ? (c.maxWidth - 680) / 2 : 16.0;
-      final children = _summary(context, c.maxWidth);
+      // Wide: two columns; a small tablet: one readable column, centred.
+      final side = isDesk(context) ? ((c.maxWidth - 1240) / 2).clamp(24.0, 400.0) : c.maxWidth >= 808 ? 24.0 : c.maxWidth > 720 ? (c.maxWidth - 680) / 2 : 16.0;
+      final children = _summary(context, c.maxWidth - 2 * side);
       return ListView(key: const ValueKey('home-summary'),
           padding: EdgeInsets.fromLTRB(side, 10, side, 24), children: children);
     }),
@@ -210,7 +238,12 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
   // ------------------------------------------------------- A: Özet kartı
   List<Widget> _summary(BuildContext context, double width) {
     final nc = context.nohut;
-    final name = _name;
+    final name = _name, cloud = _canWork && widget.api.cloudMode ? widget.api.cloud : null, two = width >= 760;
+    final quick = Column(key: const ValueKey('home-quick'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('HIZLI İŞLEMLER', style: _label(context)),
+      const SizedBox(height: 8),
+      _tiles(context, width, [..._service, if (_canWork) ..._work]),
+    ]);
     return [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -221,37 +254,90 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
         ])),
       ]),
       const SizedBox(height: 12),
-      DeskSplit(left: [
-      if (_canWork && widget.api.cloudMode) ...[
-        const HearReviewsCard(),
-        DutyCard(api: widget.api, onChanged: _load),
-        const SizedBox(height: 12),
+      BalancedCards(children: [
+        if (cloud != null) ...[const HearReviewsCard(), DutyCard(api: widget.api, onChanged: _load)],
         widget.liveOrders,
-        const SizedBox(height: 12),
+        // Beside each other the buttons stay near the top.
+        if (two) quick,
         // Owner 2026-12-23: Personel see each other.
-        TeamScope(link: widget.api.cloud!, builder: (context, weeks) => TeamDayCard(weeks: weeks,
-            onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: widget.api.cloud!)))),
-        const SizedBox(height: 12),
-        KitchenCard(link: widget.api.cloud!),
-        MoneyCard(link: widget.api.cloud!),
-        const SizedBox(height: 12),
-      ] else ...[widget.liveOrders, const SizedBox(height: 12)],
-      _weekCard(context),
-      ], right: [
-      if (!isDesk(context)) const SizedBox(height: 16),
-      Text('HIZLI İŞLEMLER', style: _label(context)),
-      const SizedBox(height: 8),
-      _tiles(context, width, [..._service, if (_canWork) ..._work]),
-      if (_canWork && week != null && today != null && today!.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(1)),
-      ],
-      if (_canWork) ...[const SizedBox(height: 12), _performanceCard(context)],
+        if (cloud != null) ...[
+          TeamScope(key: const ValueKey('home-team'), link: cloud, builder: (context, weeks) => TeamDayCard(weeks: weeks,
+              onOpen: () => DeskMenu.open(context, 'team', TeamPage(link: cloud)))),
+          KitchenCard(link: cloud),
+        ],
+        if (two) _weekCard(context),
+        if (cloud != null) MoneyCard(key: const ValueKey('home-money-slot'), link: cloud),
+        if (!two) ...[_weekCard(context), quick],
+        if (_canWork && week != null && today != null && today!.isNotEmpty)
+          MyWorkStatsCard(api: widget.api, today: today!, currentWeek: week, onOpen: () => widget.onWork(1)),
+        if (_canWork) _performanceCard(context),
       ]),
     ];
   }
 
-  Widget _weekCard(BuildContext context) => ListenableBuilder(listenable: appCurrency, builder: (context, _) => _weekBody(context));
+  Widget _weekCard(BuildContext context) => KeyedSubtree(key: const ValueKey('home-week-card'),
+    child: ListenableBuilder(listenable: appCurrency, builder: (context, _) => SideSwipe(key: const ValueKey('home-week-swipe'), onMove: _moveWeek,
+      child: ahead > 0 && week != null ? _comingBody(context) : _weekBody(context))));
+
+  Widget _arrows() => Row(mainAxisSize: MainAxisSize.min, children: [
+    for (final (key, tip, icon, by) in [('home-week-prev', 'Önceki hafta', Icons.chevron_left, -1), ('home-week-next', 'Sonraki hafta', Icons.chevron_right, 1)])
+      IconButton(key: ValueKey(key), tooltip: tip, visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+        disabledColor: Colors.white24, color: Colors.white, onPressed: (by < 0 ? ahead > 0 : ahead < _weeksAhead) ? () => _moveWeek(by) : null, icon: Icon(icon)),
+    const SizedBox(width: 4),
+  ]);
+
+  /// A coming week: its planned days and what they will bring.
+  Widget _comingBody(BuildContext context) {
+    final monday = _monday, name = weekName(monday, '${week!['weekStart']}'), data = coming[monday];
+    final plan = data == null ? null : plannedWork(data), pay = data == null ? null : expectedPay(data, today ?? '', wage: week);
+    const small = TextStyle(fontFamily: 'Barlow', fontSize: 13, color: weekSoft, fontWeight: FontWeight.w600);
+    Widget stat(String label, String value, String note, {Key? key}) => Expanded(key: key, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+      const SizedBox(height: 2),
+      FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(value,
+          style: const TextStyle(fontFamily: 'Barlow', fontSize: 26, color: Colors.white, fontWeight: FontWeight.w700))),
+      Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+    ]));
+    final plans = {for (final p in rows(data?['plans'])) if (planMinutes(p) > 0) '${p['date']}': p};
+    final off = {for (final p in rows(data?['plans'])) if (p['dayOff'] == true && p['cancelled'] != true) '${p['date']}'};
+    return Material(key: const ValueKey('home-week-coming'), color: context.nohut.brandPanel, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              fitText(name.isEmpty ? weekRange(monday) : name, const TextStyle(fontFamily: 'Barlow', fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
+              if (name.isNotEmpty) fitText(weekRange(monday), const TextStyle(fontFamily: 'Barlow', fontSize: 13, color: weekSoft)),
+            ])),
+            _arrows(),
+            if (_pay != null) const CurrencySwitch(),
+          ]),
+          const SizedBox(height: 12),
+          if (plan == null) coming.containsKey(monday)
+            ? Row(children: [const Expanded(child: Text('Haftalık bilgiler alınamadı.', style: small)),
+                TextButton(style: TextButton.styleFrom(foregroundColor: Colors.white), onPressed: _loadComing, child: const Text('Tekrar dene'))])
+            : const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: LinearProgressIndicator())
+          else ...[
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              stat('Plan', WorkFormat.hours(plan.minutes), plan.days == 0 ? 'Planlı vardiya yok' : '${plan.days} gün', key: const ValueKey('home-coming-plan')),
+              if (pay != null) stat('Tahmini maaş', _m(pay.cents), 'planın tamamı çalışılırsa', key: const ValueKey('home-coming-pay')),
+            ]),
+            const SizedBox(height: 10),
+            WeekBars(onDark: true, today: today ?? '', color: weekBright[0], onTap: (_) => widget.onWork(), days: [for (var i = 0; i < 7; i++) () {
+              final d = WorkFormat.addDays(monday, i), p = plans[d];
+              return WeekDay(d, planned: p == null ? 0 : planMinutes(p), from: p == null ? null : '${p['start']}', off: p == null && off.contains(d));
+            }()]),
+          ],
+          if (_pay != null && appCurrency.picked != 'TRY') Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(rateLine(), style: const TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: weekSoft))),
+        ])),
+        InkWell(key: const ValueKey('home-coming-add'), onTap: () => widget.onWork(0, 'plan'), child: Container(color: Colors.black.withValues(alpha: .18),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: const Row(children: [
+            Icon(Icons.edit_calendar_outlined, size: 19, color: weekSoft), SizedBox(width: 10),
+            Expanded(child: Text('Vardiya Ekle', style: TextStyle(fontFamily: 'Barlow', fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white))),
+            Icon(Icons.chevron_right, color: weekSoft),
+          ]))),
+      ]));
+  }
 
   Widget _weekBody(BuildContext context) {
     final placeholder = _weekPlaceholder(context);
@@ -284,7 +370,8 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
               if (_status['status'] is String) Text('${_status['status']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontFamily: 'Barlow', fontSize: 13, color: soft)),
             ])),
-            if (pay != null) _currency(),
+            _arrows(),
+            if (pay != null) const CurrencySwitch(),
           ]),
           const SizedBox(height: 10),
           LayoutBuilder(builder: (context, c) {
@@ -303,10 +390,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
             return Column(children: [for (final (i, l) in [hours, sums, paid].indexed) if (l.isNotEmpty) ...[if (i > 0) const SizedBox(height: 10), line(l)]]);
           }),
           if (pay != null && appCurrency.picked != 'TRY') Padding(padding: const EdgeInsets.only(top: 10), child: Align(alignment: AlignmentDirectional.centerStart,
-            child: Text(switch (appCurrency.rates[appCurrency.shown]) {
-              final r? => '${ltrText('1 ${appCurrency.shown == 'EUR' ? '€' : appCurrency.shown} = ${money((r.lira * 100).round())}')}${r.date.isEmpty ? '' : ' · ${WorkFormat.day(r.date)}'} · yaklaşık',
-              _ => appCurrency.failed ? 'Kur alınamadı.' : 'Kur alınıyor…',
-            }, key: const ValueKey('home-rate'), style: TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: soft)))),
+            child: Text(rateLine(), key: const ValueKey('home-rate'), style: TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: soft)))),
         ])),
         InkWell(
           key: const ValueKey('home-next-shift'),
@@ -331,16 +415,6 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       ]),
     );
   }
-
-  /// ₺ / € / MAD for the sums of the card.
-  Widget _currency() => Container(padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(color: Colors.black.withValues(alpha: .22), borderRadius: BorderRadius.circular(11)),
-    child: Row(mainAxisSize: MainAxisSize.min, children: [for (final c in CurrencyChoice.codes) Material(
-      color: c == appCurrency.picked ? weekGold : Colors.transparent, borderRadius: BorderRadius.circular(8), clipBehavior: Clip.antiAlias,
-      child: InkWell(key: ValueKey('home-currency-$c'), onTap: () => appCurrency.pick(c), child: Semantics(selected: c == appCurrency.picked, button: true,
-        child: Container(constraints: const BoxConstraints(minWidth: 38, minHeight: 34), alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 9),
-          child: Text(switch (c) { 'TRY' => '₺', 'EUR' => '€', _ => c }, style: TextStyle(fontFamily: 'Barlow', fontSize: 14, fontWeight: FontWeight.w800,
-              color: c == appCurrency.picked ? weekDeep : Colors.white))))))]));
 
   Widget _tiles(BuildContext context, double width, List<(IconData, String, VoidCallback, String?)> items) {
     final nc = context.nohut;

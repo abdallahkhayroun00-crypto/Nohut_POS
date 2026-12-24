@@ -960,12 +960,18 @@ class _OwnerHomeState extends State<OwnerHome> {
       case 'notifications':return notificationBody();
       case 'dashboard':
         final isToday=day==ReportPeriod.day(ReportPeriod.today());
+        // Two columns: the falafel and money cards fill the shorter side.
+        final width=MediaQuery.sizeOf(context).width,two=width-(isDesk(context)?menuWidth(width):0)>=800;
+        final kitchen=api.cloud!=null?KitchenCard(key:ValueKey('kitchen-of-$day'),link:api.cloud!,day:isToday?null:day):null;
+        final money=api.cloudMode&&api.cloud!=null?MoneyCard(key:const ValueKey('dash-money'),link:api.cloud!,team:true):null;
         final silent=api.cloudMode?posSilence(noticeFeed):null;
         return [
         if(silent!=null)KeyedSubtree(key:const ValueKey('pos-silent'),child:notice(silent)),
         // Owner 2026-12-23: the orders of this moment first, with their buttons.
+        // Side by side on a computer and a tablet (owner 2026-12-24).
+        BalancedCards(children:[
         const HearReviewsCard(),
-        if(isToday)...[ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
+        if(isToday)ListenableBuilder(listenable:widget.controller,builder:(context,_)=>LiveOrdersCard(
           orders:liveOrders(orders:widget.controller.orders,platforms:rows(widget.controller.state['trendyolGoOrders']),
             accounts:widget.controller.accounts,now:DateTime.now()),
           refused:refusedOrders(rows(widget.controller.state['waitingOrders'])),
@@ -973,22 +979,22 @@ class _OwnerHomeState extends State<OwnerHome> {
           onAct:(o,act){if(widget.controller.online)openPos((o,act));},
           onPlatform:(o)=>showPlatformOrder(context,o,cloud:api.cloudMode),
           onAll:()=>go('tables'))),
-          const SizedBox(height:12)],
         // Owner 2026-12-23: who works now, comes today, tomorrow, this week.
-        if(teamCloud)...[teamToday(),const SizedBox(height:12)],
+        if(teamCloud)teamToday(),
         // No Mesai card here: the manager does not clock in (owner 2026-12-22).
         // Quick actions (owner 2026-12-24): the recipes too, without a card.
-        Align(alignment:AlignmentDirectional.centerEnd,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:isDesk(context)?420:double.infinity),
-          child:Row(children:[
+        Row(children:[
             Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-menu-qr'),onPressed:()=>openMenuQr(context),
               icon:const Icon(Icons.qr_code_2),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('QR Menü',maxLines:1)))),
             if(api.cloud!=null)...[const SizedBox(width:10),
               Expanded(child:FilledButton.tonalIcon(key:const ValueKey('dash-recipes'),onPressed:()=>go('recipes'),
                 icon:const Icon(Icons.soup_kitchen_outlined),label:const FittedBox(fit:BoxFit.scaleDown,child:Text('Tarifler',maxLines:1))))],
-          ]))),
+          ]),
+        if(two)...[?kitchen,?money],
+        ]),
         const SizedBox(height:12),
         CloudOverview(
-          kitchen:isToday&&api.cloud!=null?KitchenCard(link:api.cloud!):null,
+          kitchen:two?null:kitchen,
           today:data,yesterday:dataYesterday,lastWeek:dataLastWeek,isToday:isToday,
           onNavigate:(id){if(id=='demand'){if(!offline)openDemand();}else{go(id);}},
           platformPanel:PlatformQuickCard(source:platforms,offline:offline,onOpen:()=>go('platform')),
@@ -998,13 +1004,11 @@ class _OwnerHomeState extends State<OwnerHome> {
           loadDay:(d) async {try{return await api.overview(d);}catch(_){return api.cachedOverview(d);}},
         ),
         const SizedBox(height:12),
-        DeskSplit(left:[
+        BalancedCards(children:[
           teamPlan(),
-          title('Haftalık Maaş Ödemeleri'),
-          payrollPanel(),
-        ],right:[
-          if(api.cloudMode&&api.cloud!=null)...[SizedBox(height:isDesk(context)?0:12),MoneyCard(link:api.cloud!,team:true)],
-          if(!teamCloud)...[title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()],
+          Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[title('Haftalık Maaş Ödemeleri'),payrollPanel()]),
+          if(!two)?money,
+          if(!teamCloud)Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[title(isToday?'Bugün ekip':'Ekip · ${dayLabel(day)}'),teamPanel()]),
         ]),
       ];
       case 'tables':

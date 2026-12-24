@@ -60,6 +60,15 @@ void main() {
     expect(k.yesterday(13 * 60), (falafel: 8, wraps: 2));
     expect(k.yesterday(24 * 60), (falafel: 28, wraps: 7));
     expect(k.weekAgo(13 * 60), (falafel: 4, wraps: 0));
+    // Whole days before, with last week next to them; two weeks are kept.
+    expect(k.on('2026-12-21'), (falafel: 28, wraps: 7, onlineFalafel: 0, onlineWraps: 0));
+    expect(k.on('2026-12-15')!.falafel, 4);
+    expect((k.on('2026-12-20')!.falafel, k.on('2026-12-08')!.falafel, k.on('2026-12-07')), (0, 0, null));
+    expect(k.on('2026-12-22')!.falafel, k.falafel);
+    // An older Nohut POS sends no history: yesterday is still known.
+    final old = KitchenDay.parse({...k.toJson()}..remove('history'))!;
+    expect(old.on('2026-12-21'), (falafel: 28, wraps: 7, onlineFalafel: null, onlineWraps: null));
+    expect((old.on('2026-12-15')!.falafel, old.on('2026-12-20')), (4, null));
     // The owner's link of the online name counts at once.
     saveProductLink(s, 'Trendyol Go', 'İkili Dürüm Menü', const ProductLink({0: 2}));
     k = kitchenDay(s, '2026-12-22');

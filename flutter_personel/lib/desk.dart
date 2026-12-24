@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/rendering.dart';
 
 import 'tr.dart';
 import 'style.dart';
@@ -273,4 +274,92 @@ class DeskCard extends StatelessWidget {
       decoration: BoxDecoration(color: context.nohut.background, borderRadius: BorderRadius.circular(26)),
       child: MediaQuery(data: media.copyWith(size: size), child: child))));
   }
+}
+
+/// Cards of different heights (owner 2026-12-24: "not fit with tablet and
+/// pc"): each goes into the column that is shorter so far, so no side stays
+/// empty. One column below [twoFrom]. Cards without content take no gap.
+class BalancedCards extends MultiChildRenderObjectWidget {
+  const BalancedCards({super.key, required super.children, this.gap = 12, this.columnGap = 20, this.twoFrom = 760});
+  final double gap, columnGap, twoFrom;
+  @override
+  RenderBalancedCards createRenderObject(BuildContext context) =>
+      RenderBalancedCards(gap, columnGap, twoFrom, Directionality.of(context) == TextDirection.rtl);
+  @override
+  void updateRenderObject(BuildContext context, RenderBalancedCards renderObject) =>
+      renderObject.set(gap, columnGap, twoFrom, Directionality.of(context) == TextDirection.rtl);
+}
+
+class BalancedCardsData extends ContainerBoxParentData<RenderBox> {}
+
+class RenderBalancedCards extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, BalancedCardsData>, RenderBoxContainerDefaultsMixin<RenderBox, BalancedCardsData> {
+  RenderBalancedCards(this._gap, this._columnGap, this._twoFrom, this._rtl);
+  double _gap, _columnGap, _twoFrom;
+  bool _rtl;
+  /// True = second column; kept while it still fits, so a new order does not
+  /// make the cards below it jump to the other side.
+  List<bool>? _second;
+
+  void set(double gap, double columnGap, double twoFrom, bool rtl) {
+    if ((gap, columnGap, twoFrom, rtl) == (_gap, _columnGap, _twoFrom, _rtl)) return;
+    _gap = gap;
+    _columnGap = columnGap;
+    _twoFrom = twoFrom;
+    _rtl = rtl;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! BalancedCardsData) child.parentData = BalancedCardsData();
+  }
+
+  /// The two column heights for [sides].
+  (double, double) _heights(List<double> h, List<bool> sides) {
+    var a = 0.0, b = 0.0;
+    for (var i = 0; i < h.length; i++) {
+      if (h[i] == 0) continue;
+      sides[i] ? b += h[i] + (b > 0 ? _gap : 0) : a += h[i] + (a > 0 ? _gap : 0);
+    }
+    return (a, b);
+  }
+
+  @override
+  void performLayout() {
+    final max = constraints.maxWidth, two = max >= _twoFrom, width = two ? (max - _columnGap) / 2 : max;
+    final cards = getChildrenAsList(), h = <double>[];
+    for (final c in cards) {
+      c.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+      h.add(c.size.height);
+    }
+    var sides = List.filled(cards.length, false);
+    if (two) {
+      var a = 0.0, b = 0.0;
+      for (var i = 0; i < h.length; i++) {
+        if (h[i] == 0) continue;
+        sides[i] = b < a;
+        sides[i] ? b += h[i] + (b > 0 ? _gap : 0) : a += h[i] + (a > 0 ? _gap : 0);
+      }
+      final old = _second;
+      if (old != null && old.length == h.length) {
+        double tall((double, double) x) => x.$1 > x.$2 ? x.$1 : x.$2;
+        if (tall(_heights(h, old)) <= tall((a, b)) + 60) sides = old;
+      }
+      _second = sides;
+    }
+    var a = 0.0, b = 0.0;
+    for (var i = 0; i < cards.length; i++) {
+      final at = cards[i].parentData! as BalancedCardsData, right = sides[i];
+      final top = (right ? b : a) + (h[i] > 0 && (right ? b : a) > 0 ? _gap : 0);
+      at.offset = Offset(right != (two && _rtl) ? width + _columnGap : 0, top);
+      if (h[i] > 0) right ? b = top + h[i] : a = top + h[i];
+    }
+    size = constraints.constrain(Size(max, a > b ? a : b));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => defaultHitTestChildren(result, position: position);
 }
