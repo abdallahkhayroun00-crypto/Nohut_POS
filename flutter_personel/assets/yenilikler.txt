@@ -1,3 +1,9 @@
+24 Aralık 2026 · Dükkan alışverişleri fişi
+Dükkan için aldıklarınız artık bir fişte: tarih, yer, alınan ve kalan tutar. PDF indirip paylaşabilirsiniz; tutarlar ₺.
+Maaş fişinde avansları ve dükkan alışverişlerini gösterip gizleyebilirsiniz.
+Maaş fişinde ₺ büyük, yanında küçük olarak € veya MAD. PDF de aynı.
+“Avans ve alacak” sayfası yenilendi: üstte toplam, altında Dükkan için, Avans ve Maaş ayrı ayrı, ay ay sıralı.
+
 24 Aralık 2026 · Gelecek haftalar, dünkü falafel, maaş fişinde € ve MAD
 Ana sayfadaki hafta kartını kaydırın: gelecek haftaların planı ve tahmini maaşı.
 Falafel ve dürüm kartını kaydırın: dün ve önceki günler.
