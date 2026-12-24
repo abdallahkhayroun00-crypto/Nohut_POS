@@ -105,16 +105,55 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('the slip in euro keeps the lira sum and names the rate', (t) async {
-    FlutterSecureStorage.setMockInitialValues({});
+  testWidgets('lira large, the second currency small; purchases only in lira', (t) async {
     final euro = CurrencyChoice(client: () => MockClient((r) async => http.Response('{"date":"2026-12-23","rate":50.0}', 200)));
     await t.runAsync(() => euro.pick('EUR'));
     final slip = PaySlip.of(sample(), first, sunday);
-    await renderScreen(t, 'pay-slip-eur', LangApp(theme: NohutStyle.theme, home: Scaffold(body: SingleChildScrollView(child: Padding(
-      padding: const EdgeInsets.all(16), child: PaySlipPaper(slip, currency: euro, printed: '21.12.2026 10:05'))))), size: const Size(452, 1500));
-    expect(find.text(money((slip.balance! / 50).round()).replaceFirst('₺', '€')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('slip-hero')), matching: find.text(money(slip.balance!))), findsOneWidget);
+    Future<void> show(String name, {bool advances = true, bool bought = true}) => renderScreen(t, name, LangApp(key: UniqueKey(), theme: NohutStyle.theme, home: Scaffold(
+      body: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(16), child: PaySlipPaper(slip, currency: euro, advances: advances, bought: bought,
+        printed: '21.12.2026 10:05'))))), size: const Size(452, 1500));
+    String eur(int cents) => money((cents / 50).round()).replaceFirst('₺', '€');
+    Finder hero(String text) => find.descendant(of: find.byKey(const ValueKey('slip-hero')), matching: find.text(text));
+    await show('pay-slip-eur');
+    expect(t.getSize(hero(money(slip.balance!))).height, greaterThan(t.getSize(hero(eur(slip.balance!))).height));
+    expect(find.text(money(53419)), findsOneWidget);
+    expect(find.text(eur(53419)), findsNothing, reason: 'purchases stay in lira');
+    // Without the purchases the balance is the wage only.
+    await show('pay-slip-hidden', advances: false, bought: false);
+    expect(hero(money(slip.remaining!)), findsOneWidget);
+    expect(find.text(money(53419)), findsNothing);
+    expect(find.textContaining('Avans'), findsNothing);
+    expect(find.textContaining('avans'), findsNothing);
+    expect(find.text('toplam'), findsOneWidget, reason: 'the sum still holds the advance');
     expect(t.takeException(), isNull);
+  });
+
+  group('purchases for the shop', () {
+    Map<String, dynamic> row(String id, String on, int cents, String what, {String state = 'open', String? of, String? method, String? at}) => {
+      ...bought(on, cents, what, 'A101', state: state), 'id': id, 'partOf': of, 'method': method, 'decidedAt': at};
+    final person = SlipPerson('2', 'Ayşe Örnek', weeks: const {}, claims: [
+      row('a', '2026-12-05', 24500, 'Yoğurt'), row('b', '2026-12-05', 10000, 'Yoğurt', state: 'paid', of: 'a', method: 'Nakit', at: '2026-12-06T22:30:00Z'),
+      row('c', '2026-12-16', 12000, 'Ekmek', state: 'paid', method: 'Havale/EFT', at: '2026-12-17T10:00:00Z'),
+      row('d', '2026-12-16', 9900, 'İptal', state: 'cancelled'), row('e', '2026-12-20', 53419, 'Malzeme'), row('f', '2026-11-20', 700, 'Eski'),
+      {...row('g', '2026-12-16', 100000, 'Avans'), 'kind': 'avans'}]);
+
+    test('parts are one purchase; period and unpaid only', () {
+      final s = ShopSlip.of(person, '2026-12-01', '2026-12-24');
+      expect([for (final b in s.buys) (b.what, b.total, b.received, b.left)],
+          [('Yoğurt', 34500, 10000, 24500), ('Ekmek', 12000, 12000, 0), ('Malzeme', 53419, 0, 53419)]);
+      expect((s.total, s.received, s.left), (99919, 22000, 77919));
+      expect(s.buys.first.got.single.day, '2026-12-07', reason: 'the day in Istanbul');
+      expect([for (final b in ShopSlip.of(person, null, '2026-12-24', openOnly: true).buys) b.what], ['Eski', 'Yoğurt', 'Malzeme']);
+      expect(ShopSlip.of(person, null, '2026-12-24').from, '2026-11-20');
+      expect(shopSlipFileName(s), 'Dukkan-Alisverisleri_Ayse-Ornek_2026-12-01_2026-12-24.pdf');
+    });
+
+    testWidgets('the paper', (t) async {
+      await renderScreen(t, 'shop-slip', LangApp(theme: NohutStyle.theme, home: Scaffold(body: SingleChildScrollView(child: Padding(padding: const EdgeInsets.all(16),
+        child: ShopSlipPaper(ShopSlip.of(person, '2026-12-01', '2026-12-24'), printed: '24.12.2026 15:05'))))), size: const Size(452, 900));
+      expect(find.descendant(of: find.byKey(const ValueKey('slip-hero')), matching: find.text(money(77919))), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
   });
 
   for (final role in ['personel', 'yonetici']) {
@@ -160,6 +199,24 @@ void main() {
       expect(find.text('PDF indirildi ✓'), findsOneWidget);
       await press('slip-share');
       expect(shared.single, endsWith('.pdf'));
+      // The options are kept, and the purchases have a slip of their own.
+      Future<void> tap(String key) async {
+        await t.ensureVisible(find.byKey(ValueKey(key)));
+        await t.tap(find.byKey(ValueKey(key)));
+        await settle(t);
+      }
+      await tap('slip-show-bought');
+      await shot(t, 'pay-slip-page-$role-options');
+      await tap('slip-side');
+      await t.tap(find.descendant(of: find.byKey(const ValueKey('slip-side')), matching: find.text('Dükkan alışverişleri')));
+      await settle(t);
+      await tap('slip-period-Tümü');
+      expect(find.textContaining('Domates ve limon'), findsOneWidget);
+      expect(find.byKey(const ValueKey('slip-currency-EUR')), findsNothing, reason: 'purchases are in lira');
+      await shot(t, 'shop-slip-page-$role');
+      await t.tap(find.byKey(const ValueKey('slip-pdf')));
+      for (var i = 0; i < 40 && saved.length < 2; i++) { await settle(t); }
+      expect(saved.last, startsWith('Dukkan-Alisverisleri_Test-Personel_'));
       expect(cloud.commands, isEmpty, reason: 'a slip writes nothing');
       expect(cloud.unknown, isEmpty);
       await t.pump(const Duration(seconds: 5));

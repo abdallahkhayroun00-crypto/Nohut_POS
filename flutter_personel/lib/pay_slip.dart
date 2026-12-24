@@ -134,6 +134,55 @@ class PaySlip {
   }
 }
 
+/// One purchase for the shop: what was paid, what came back and what is left.
+class ShopBuy {
+  ShopBuy(this.day, this.what, this.place, this.got, this.left);
+  final String day, what, place;
+  /// Money that came back, oldest first. [day] is empty when unknown.
+  final List<({String day, String method, int cents})> got;
+  final int left;
+  int get received => got.fold(0, (n, g) => n + g.cents);
+  int get total => received + left;
+}
+
+/// What a person bought for the shop in a period (owner 2026-12-24), always
+/// in lira. As on the page "Avans ve alacak", the parts of one purchase are
+/// one purchase; taken back or refused ones are left out.
+class ShopSlip {
+  ShopSlip._(this.name, this.from, this.to, this.buys);
+  final String name, from, to;
+  /// Oldest first.
+  final List<ShopBuy> buys;
+  int get total => buys.fold(0, (n, b) => n + b.total);
+  int get received => buys.fold(0, (n, b) => n + b.received);
+  int get left => buys.fold(0, (n, b) => n + b.left);
+  bool get empty => buys.isEmpty;
+
+  /// [openOnly]: only what the shop still owes. No [from]: since the first one.
+  factory ShopSlip.of(SlipPerson p, String? from, String to, {bool openOnly = false}) {
+    final list = [for (final c in p.claims) if (c['kind'] == 'masraf' && (c['state'] == 'open' || c['state'] == 'paid')) c];
+    final ids = {for (final c in list) c['id']}, buys = <ShopBuy>[];
+    for (final c in list) {
+      if (c['partOf'] != null && ids.contains(c['partOf'])) continue;
+      final day = '${c['date']}';
+      if (from != null && day.compareTo(from) < 0 || day.compareTo(to) > 0) continue;
+      final rows = [c, for (final x in list) if (c['id'] != null && x['partOf'] == c['id']) x];
+      final buy = ShopBuy(day, '${c['what'] ?? ''}'.trim(), '${c['place'] ?? ''}'.trim(), [
+        for (final x in rows) if (x['state'] == 'paid') (day: _dayOf(x['decidedAt']), method: '${x['method'] ?? ''}', cents: _i(x['amountCents'])),
+      ]..sort((a, b) => a.day.compareTo(b.day)), rows.fold(0, (n, x) => x['state'] == 'open' ? n + _i(x['amountCents']) : n));
+      if (!openOnly || buy.left > 0) buys.add(buy);
+    }
+    buys.sort((a, b) => a.day.compareTo(b.day));
+    return ShopSlip._(p.name, from ?? buys.firstOrNull?.day ?? to, to, buys);
+  }
+}
+
+/// The day in Istanbul of a moment of the database.
+String _dayOf(Object? at) {
+  final t = DateTime.tryParse('$at');
+  return t == null ? '' : WorkFormat.iso(t.toUtc().add(const Duration(hours: 3)));
+}
+
 /// The Mondays a period touches.
 List<String> slipWeeks(String from, String to) => [
   for (var w = WorkFormat.mondayOf(from); w.compareTo(to) <= 0; w = WorkFormat.addDays(w, 7)) w];
@@ -153,6 +202,17 @@ class SlipStore {
   final _hours = <String, Map<String, ({String name, List<SlipWork> work})>>{};
 
   void forget() { _money = null; _own.clear(); _payroll.clear(); _hours.clear(); }
+
+  /// Who bought something for the shop, with all of it; no weeks are read.
+  Future<List<SlipPerson>> loadShop() async {
+    final d = _money ??= await loadMoney(link);
+    final by = <String, List<Json>>{};
+    for (final c in rows(d[team ? 'team' : 'claims'])) {
+      if (c['kind'] == 'masraf' && (c['state'] == 'open' || c['state'] == 'paid')) by.putIfAbsent('${c['employeeId']}', () => []).add(c);
+    }
+    return [for (final e in by.entries) SlipPerson(e.key, '${e.value.first['name'] ?? ''}', weeks: const {}, claims: e.value)]
+      ..sort((a, b) => a.name.compareTo(b.name));
+  }
 
   Future<List<SlipPerson>> load(String from, String to) async {
     final weeks = slipWeeks(from, to);
