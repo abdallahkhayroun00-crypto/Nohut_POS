@@ -201,7 +201,7 @@ class SyntheticCloud {
         parts.add(b);
         final rest = (b['p_expected'] as int) - (b['p_amount'] as int);
         edits['${b['p_id']}'] = {...?edits['${b['p_id']}'], 'amountCents': rest};
-        claims.add({..._claim('${b['p_part_id']}', 'masraf', b['p_amount'] as int, 'Domates ve limon', place: 'Pazar', state: 'paid', method: '${b['p_method']}'), 'partOf': b['p_id']});
+        claims.add({..._claim('${b['p_part_id']}', 'masraf', b['p_amount'] as int, 'Domates ve limon', place: 'Pazar', state: 'paid', method: '${b['p_method']}'), 'partOf': b['p_id'], 'byPerson': role != 'yonetici'});
         return {'status': 'ok'};
       case 'nohut_staff_received_cancel': cancelled.add('${b['p_request_id']}'); return {'status': 'ok'};
       case 'nohut_staff_claim_decide':
