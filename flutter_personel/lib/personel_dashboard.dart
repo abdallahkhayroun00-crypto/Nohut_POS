@@ -9,6 +9,7 @@ import 'dart:async';
 
 
 import 'tr.dart';
+import 'currency.dart';
 import 'duty_card.dart';
 import 'menu_qr_page.dart';
 import 'heard_reviews.dart';
@@ -21,6 +22,7 @@ import 'pos_api.dart';
 import 'desk.dart';
 import 'style.dart';
 import 'team_week.dart';
+import 'week_look.dart' show ltrText, weekDeep, weekGold;
 import 'work_page.dart' show WorkFormat;
 
 class PersonelDashboard extends StatefulWidget {
@@ -64,10 +66,18 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
   void initState() {
     super.initState();
     _load();
+    unawaited(appCurrency.load());
+    _rates = Timer.periodic(const Duration(minutes: 15), (_) => unawaited(appCurrency.refresh()));
   }
+
+  late final Timer _rates;
+
+  @override
+  void dispose() { _rates.cancel(); super.dispose(); }
 
   Future<void> _load() async {
     if (!_canWork) return;
+    unawaited(appCurrency.refresh());
     setState(() { loading = true; error = null; });
     try {
       // Own performance for today; a failure only hides the numbers.
@@ -145,7 +155,7 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     final emp = week?['employee'] is Map ? week!['employee'] as Map : const {};
     return emp['name'] is String ? '${emp['name']}' : widget.name;
   }
-  String _m(Object? v) => v is int ? money(v) : '—';
+  String _m(Object? v) => v is int ? appCurrency.text(v) : '—';
   String get _dateLabel => today == null ? 'Ana Sayfa' : WorkFormat.day(today!);
   String? get _nextLabel {
     final n = _nextPlan;
@@ -241,20 +251,25 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
     ];
   }
 
-  Widget _weekCard(BuildContext context) {
+  Widget _weekCard(BuildContext context) => ListenableBuilder(listenable: appCurrency, builder: (context, _) => _weekBody(context));
+
+  Widget _weekBody(BuildContext context) {
     final placeholder = _weekPlaceholder(context);
     if (placeholder != null) return Card(child: placeholder);
     const on = Colors.white;
     final soft = Colors.white.withValues(alpha: .72);
     final pay = _pay;
     final next = _nextLabel;
-    Widget stat(String label, String value) => Expanded(child: Column(
+    final expected = week == null || pay == null ? null : expectedPay(week!, today ?? '');
+    Widget stat(String label, String value, {String? note, Key? key}) => Expanded(key: key, child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontFamily: 'Barlow', fontSize: 13, color: soft, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
         FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(value,
             style: const TextStyle(fontFamily: 'Barlow', fontSize: 22, color: on, fontWeight: FontWeight.w700))),
+        if (note != null) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: soft)),
       ]));
     return Material(
       key: const ValueKey('home-week'),
@@ -264,22 +279,34 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       child: Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 12), child: Column(children: [
           Row(children: [
-            const Expanded(child: Text('Bu hafta', style: TextStyle(fontFamily: 'Barlow', fontSize: 16,
-                fontWeight: FontWeight.w700, color: on))),
-            if (_status['status'] is String)
-              Flexible(child: Text('${_status['status']}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontFamily: 'Barlow', fontSize: 13, color: soft))),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Bu hafta', style: TextStyle(fontFamily: 'Barlow', fontSize: 16, fontWeight: FontWeight.w700, color: on)),
+              if (_status['status'] is String) Text('${_status['status']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontFamily: 'Barlow', fontSize: 13, color: soft)),
+            ])),
+            if (pay != null) _currency(),
           ]),
           const SizedBox(height: 10),
           LayoutBuilder(builder: (context, c) {
             final hours = [stat('Çalışılan', WorkFormat.hours(_status['minutes'])),
               stat('Plan', WorkFormat.hours(week?['plannedMinutes']))];
-            final money = pay == null ? <Widget>[]
-                : [stat('Kazanılan', _m(pay['earnedCents'])), stat('Kalan', _m(pay['remainingCents']))];
+            // Each sum under its hours: earned under worked, expected under planned.
+            final sums = pay == null ? <Widget>[] : [stat('Kazanılan', _m(pay['earnedCents'])),
+              if (expected != null) stat('Tahmini maaş', _m(expected.cents), key: const ValueKey('home-expected-pay'),
+                  note: expected.minutes > 0 ? '+ ${WorkFormat.hours(expected.minutes)} plan' : null)
+              else stat('Kalan', _m(pay['remainingCents']))];
+            final paid = pay == null || expected == null ? <Widget>[]
+                : [stat('Alınan', _m(pay['paidCents'])), stat('Kalan', _m(pay['remainingCents']))];
+            Widget line(List<Widget> l) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: l);
             // Two money values side by side only when they fit at full size.
-            if (money.isEmpty || c.maxWidth >= 520) return Row(children: [...hours, ...money]);
-            return Column(children: [Row(children: hours), const SizedBox(height: 10), Row(children: money)]);
+            if (c.maxWidth >= 520) return Column(children: [line([...hours, ...sums]), if (paid.isNotEmpty) ...[const SizedBox(height: 10), line(paid)]]);
+            return Column(children: [for (final (i, l) in [hours, sums, paid].indexed) if (l.isNotEmpty) ...[if (i > 0) const SizedBox(height: 10), line(l)]]);
           }),
+          if (pay != null && appCurrency.picked != 'TRY') Padding(padding: const EdgeInsets.only(top: 10), child: Align(alignment: AlignmentDirectional.centerStart,
+            child: Text(switch (appCurrency.rates[appCurrency.shown]) {
+              final r? => '${ltrText('1 ${appCurrency.shown == 'EUR' ? '€' : appCurrency.shown} = ${money((r.lira * 100).round())}')}${r.date.isEmpty ? '' : ' · ${WorkFormat.day(r.date)}'} · yaklaşık',
+              _ => appCurrency.failed ? 'Kur alınamadı.' : 'Kur alınıyor…',
+            }, key: const ValueKey('home-rate'), style: TextStyle(fontFamily: 'Barlow', fontSize: 12.5, color: soft)))),
         ])),
         InkWell(
           key: const ValueKey('home-next-shift'),
@@ -304,6 +331,16 @@ class _PersonelDashboardState extends State<PersonelDashboard> {
       ]),
     );
   }
+
+  /// ₺ / € / MAD for the sums of the card.
+  Widget _currency() => Container(padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(color: Colors.black.withValues(alpha: .22), borderRadius: BorderRadius.circular(11)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [for (final c in CurrencyChoice.codes) Material(
+      color: c == appCurrency.picked ? weekGold : Colors.transparent, borderRadius: BorderRadius.circular(8), clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey('home-currency-$c'), onTap: () => appCurrency.pick(c), child: Semantics(selected: c == appCurrency.picked, button: true,
+        child: Container(constraints: const BoxConstraints(minWidth: 38, minHeight: 34), alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 9),
+          child: Text(switch (c) { 'TRY' => '₺', 'EUR' => '€', _ => c }, style: TextStyle(fontFamily: 'Barlow', fontSize: 14, fontWeight: FontWeight.w800,
+              color: c == appCurrency.picked ? weekDeep : Colors.white))))))]));
 
   Widget _tiles(BuildContext context, double width, List<(IconData, String, VoidCallback, String?)> items) {
     final nc = context.nohut;
