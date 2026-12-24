@@ -24,6 +24,18 @@ test('an order keeps what the kitchen needs and of the customer the name only', 
   assert.equal(projectOrder(pkg('1', { testPackage: true })), null);
 });
 
+test('phone, address and place only while we bring an open order ourselves', () => {
+  const address = { phone: '05550000000', address1: 'Örnek Cad. 3', district: 'Serdivan', city: 'Sakarya', latitude: '40.78', longitude: '30.37' };
+  const o = projectOrder(pkg('1', { deliveryType: 'STORE', address }));
+  assert.deepEqual([o.customerPhone, o.deliveryAddress, o.customerLat, o.customerLng], ['05550000000', 'Örnek Cad. 3 · Serdivan · Sakarya', 40.78, 30.37]);
+  for (const over of [{ deliveryType: 'GO' }, {}, { deliveryType: 'STORE', packageStatus: 'Delivered' }, { deliveryType: 'STORE', packageStatus: 'Cancelled' },
+    { deliveryType: 'STORE', storePickupSelected: true }]) {
+    assert.doesNotMatch(JSON.stringify(projectOrder(pkg('1', { ...over, address }))), /Örnek|0555|40\.78/);
+  }
+  const hidden = projectOrder(pkg('1', { deliveryType: 'STORE', address: { phone: '0555***', address1: 'Örn*** Cad', latitude: 0, longitude: null } }));
+  assert.ok(!('customerPhone' in hidden) && !('deliveryAddress' in hidden) && !('customerLat' in hidden));
+});
+
 test('a note cut inside an emoji is still valid text', () => {
   const note = projectOrder(pkg('1', { customerNote: 'a'.repeat(299) + '😀\0' })).customerNote;
   assert.ok(note.isWellFormed() && !note.includes('\0'));

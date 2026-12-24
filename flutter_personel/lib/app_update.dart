@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 
 import 'tr.dart';
 import 'app_prefs.dart' show appTheme;
+import 'news_popup.dart' show NewsPopup;
 import 'style.dart';
 
 /// Set by CI (the run number, also Android's versionCode). Zero elsewhere:
@@ -430,15 +431,15 @@ class _WithAppUpdateState extends State<WithAppUpdate> with WidgetsBindingObserv
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: Column(children: [
+  Widget build(BuildContext context) => Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: Stack(fit: StackFit.expand, children: [Column(children: [
     Expanded(key: const ValueKey('update-app'), child: ListenableBuilder(listenable: u, child: widget.child,
       builder: (context, child) => MediaQuery.removePadding(context: context, removeBottom: u.offers, child: child!))),
     ListenableBuilder(listenable: u, builder: (context, _) => u.offers
-      ? Theme(data: appTheme.value == ThemeMode.dark || appTheme.value == ThemeMode.system &&
-            MediaQuery.platformBrightnessOf(context) == Brightness.dark ? NohutStyle.darkTheme : NohutStyle.theme,
-          child: AppUpdateCard(updater: u))
-      : const SizedBox.shrink()),
-  ]));
+      ? Theme(data: _theme(context), child: AppUpdateCard(updater: u)) : const SizedBox.shrink()),
+  ]), Theme(data: _theme(context), child: const NewsPopup())]));
+
+  static ThemeData _theme(BuildContext context) => appTheme.value == ThemeMode.dark || appTheme.value == ThemeMode.system &&
+      MediaQuery.platformBrightnessOf(context) == Brightness.dark ? NohutStyle.darkTheme : NohutStyle.theme;
 }
 
 class AppUpdateCard extends StatefulWidget {

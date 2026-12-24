@@ -17,6 +17,8 @@ import 'order_reporting.dart' show istanbulDay;
 import 'personal_performance.dart';
 import 'market_prices.dart' show trackedMarketProducts;
 import 'review_repository.dart';
+import 'review_customers.dart';
+import 'package:nohut_core/rating_trend.dart' show RatingSums;
 import 'review_sync_service.dart' show reviewRowsStateKey;
 import 'campaign_menu.dart';
 import 'customer_accounts.dart';
@@ -103,27 +105,21 @@ Map<String, Object?> marketPricesPayload(Json state, int revision, DateTime now)
 };
 
 /// Geri Bildirimler (Trendyol GO etc.) for the cloud Yönetici: the same rows
-/// and numbers as the Windows page. No customer identity is in the rows.
+/// and numbers as the Windows page, with the customer's name (owner
+/// 2026-12-24) but no phone number or address.
 Map<String, Object?> platformReviewsPayload(Json state, int revision, DateTime now) {
   final rows = asReviewRows(state[reviewRowsStateKey]);
-  final stats = reviewStats(rows);
+  final stats = reviewStats(rows), customers = ReviewCustomers(state);
   return {
     'calculatedAt': now.toUtc().toIso8601String(), 'sourceRevision': revision,
     'total': stats.total, 'average10': stats.average10,
     'unread': stats.unread, 'waiting': stats.waiting, 'answered': stats.answered,
     'distribution': {for (final e in stats.distribution.entries) '${e.key}': e.value},
+    // Totals of every review: the rows below are only the newest.
+    'sums': RatingSums.all(rows.map(flatRating)).toJson(),
     'reviews': [
       for (final r in queryReviews(rows, const ReviewQuery()).take(100))
-        {
-          'platform': r['platform'], 'reviewId': r['reviewId'], 'createdAt': r['createdAt'],
-          'average': reviewStars10(r),
-          'flavor': (r['rating'] as Map?)?['flavor'],
-          'service': (r['rating'] as Map?)?['service'],
-          'delivery': (r['rating'] as Map?)?['delivery'],
-          'comment': r['comment'], 'products': r['products'],
-          'replyStatus': replyStatusOf(r),
-          'replyText': (r['reply'] as Map?)?['text'],
-        },
+        reviewPhoneRow(r, customers),
     ],
   };
 }

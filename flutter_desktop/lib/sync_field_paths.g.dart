@@ -1003,6 +1003,8 @@ const knownStateFieldPaths = <String>{
   'trendyolGoOrders[].courierTimeline',
   'trendyolGoOrders[].createdAt',
   'trendyolGoOrders[].customerEmail',
+  'trendyolGoOrders[].customerLat',
+  'trendyolGoOrders[].customerLng',
   'trendyolGoOrders[].customerName',
   'trendyolGoOrders[].customerNote',
   'trendyolGoOrders[].customerPhone',

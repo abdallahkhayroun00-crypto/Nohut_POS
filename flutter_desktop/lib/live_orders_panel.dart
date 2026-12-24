@@ -5,6 +5,7 @@ import 'campaign_menu.dart' show campaignComponentDetails;
 import 'order_reporting.dart' show istanbulDay;
 import 'pos_logic.dart';
 import 'service_stats.dart' show minutesText;
+import 'delivery_map_window.dart' show deliveryMapButton;
 import 'trendyol_go_readonly.dart' show tgoOrders;
 
 /// Every order the restaurant is working on now, oldest first: open Masa and
@@ -285,7 +286,7 @@ Future<String?> showQuickOrder(BuildContext context, Json o, DateTime now) => sh
                 Expanded(child: Text(partly ? 'Kalan · Toplam ${formatTry(total)}' : 'Toplam', style: const TextStyle(fontSize: 15, color: NohutBrand.muted))),
                 Text(formatTry(partly ? due : total), key: const ValueKey('quick-total'), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: NohutBrand.green)),
               ]),
-              if (online) pair([button('online', Icons.open_in_new, 'Siparişe Git', main: true)])
+              if (online) pair([if (deliveryMapButton(ctx, o) case final map?) Expanded(child: map), button('online', Icons.open_in_new, 'Siparişe Git', main: true)])
               else ...[
                 pair([if (!delivered) button('deliver', Icons.room_service_outlined, 'Teslim Edildi', ink: NohutBrand.success), button('add', Icons.add, 'Ürün Ekle')]),
                 if (due > 0) pair([button('cash', Icons.payments_outlined, 'Nakit'), button('pay', Icons.point_of_sale_outlined, 'Ödeme Al', main: true)])

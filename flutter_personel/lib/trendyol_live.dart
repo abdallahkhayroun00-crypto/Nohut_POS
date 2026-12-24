@@ -3,6 +3,8 @@
 /// POS is closed. Display only: the POS keeps the books.
 library;
 
+import 'package:nohut_core/rating_trend.dart';
+
 import 'cloud_link.dart' show CloudLink;
 
 typedef Json = Map<String, dynamic>;
@@ -56,6 +58,7 @@ Json mergeLiveReviews(Json? pos, List<Json> live, String? updatedAt) {
   var unread = (pos?['unread'] as num?)?.toInt() ?? 0;
   var rated = dist.values.fold<int>(0, (a, b) => a + b);
   var sum = ((pos?['average10'] as num?) ?? 0) * rated;
+  var sums = _sumsOf(pos) ?? const RatingSums();
   void count(Object? status, int by) {
     if (status == 'waiting') waiting += by;
     if (status == 'answered') answered += by;
@@ -75,6 +78,7 @@ Json mergeLiveReviews(Json? pos, List<Json> live, String? updatedAt) {
     rows.add(l);
     total++;
     unread++;
+    sums += RatingSums.of(l);
     count(l['replyStatus'], 1);
     if (l['average'] is num) {
       final v = (l['average'] as num).toInt();
@@ -87,10 +91,22 @@ Json mergeLiveReviews(Json? pos, List<Json> live, String? updatedAt) {
   rows.sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
   return {
     ...?pos, 'ok': true, 'connected': true, 'empty': false, 'reviews': rows, 'total': total, 'waiting': waiting,
-    'answered': answered, 'unread': unread, 'distribution': dist,
+    'answered': answered, 'unread': unread, 'distribution': dist, 'sums': sums.toJson(),
     'average10': rated == 0 ? null : (sum / rated).round(), 'updatedAt': updatedAt ?? pos?['updatedAt'],
   };
 }
+
+/// An older Nohut POS sends no totals: its rounded average has to do.
+RatingSums? _sumsOf(Json? page) {
+  if (RatingSums.parse(page?['sums']) case final sums?) return sums;
+  final rated = ((page?['distribution'] as Map?)?.values ?? const []).fold<int>(0, (n, v) => n + (v is num ? v.toInt() : 0));
+  final average = page?['average10'];
+  return rated == 0 || average is! num ? null : RatingSums(n: rated, overall: (average * 3).round() * rated);
+}
+
+/// Our stars from what [cloudPlatformReviews] returned.
+RatingTrend? ratingTrendOf(Json? reviews, DateTime now) => reviews == null ? null
+    : RatingTrend.of(_rows(reviews['reviews']), now, sums: _sumsOf(reviews));
 
 String reviewPlatformName(Object? id) =>
     const {'trendyol_go': 'Trendyol Go', 'yemeksepeti': 'Yemeksepeti', 'migros_yemek': 'Migros Yemek'}[id] ?? '${id ?? ''}';

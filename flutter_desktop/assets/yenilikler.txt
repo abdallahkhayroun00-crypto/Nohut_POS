@@ -1,3 +1,10 @@
+24 Aralık 2026, 19:10 · Harita, yorumlarda isim ve üç puan
+Kendi kuryemizle giden Trendyol siparişinde “Harita”: müşterinin yeri, dükkanla arasındaki çizgi, mesafe ve Yol Tarifi.
+Geri Bildirimler: her Trendyol yorumunda müşterinin adı ve Teslimat, Paketleme, Lezzet yıldızları ayrı ayrı.
+Genel Bakış: genel puanımız, 30 günde ne kadar çıktığı ya da indiği ve son altı ay.
+Uzun fişte bölümler arasındaki boşluk küçüldü.
+Güncelleme: kasa ancak kurulum gerçekten başlayınca kapanır. Antivirüs durdurursa açık kalır ve kendiliğinden tekrar tekrar denemez.
+
 24 Aralık 2026, 16:40 · Şu Anki Siparişler’de isim
 Her kartta siparişi alanın adı, Trendyol’da müşterinin adı yazar.
 Bir siparişe basınca küçük bir pencere açılır: ürünler, çıkarılacaklar, not, toplam ve düğmeler bir arada.

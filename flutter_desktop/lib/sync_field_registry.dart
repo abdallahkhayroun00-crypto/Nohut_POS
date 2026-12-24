@@ -330,6 +330,8 @@ const neverProjectedFieldPaths = <String>{
   'trendyolGoOrders[].customerPhone',
   'trendyolGoOrders[].customerEmail',
   'trendyolGoOrders[].deliveryAddress',
+  'trendyolGoOrders[].customerLat',
+  'trendyolGoOrders[].customerLng',
   'printJobs[].snapshot.order.customer.name',
   'printJobs[].text',
   'mobileDevices',

@@ -249,7 +249,7 @@ const syncEntityRegistry = <String, SyncEntity>{
     },
     cloudTarget: 'orders (channel=trendyol), platform_order_records',
     policy: 'Business facts durable; customerName/Phone/Email/'
-        'deliveryAddress are TRANSIENT_API (see platform-data-policy.md)',
+        'Lat/Lng/deliveryAddress are TRANSIENT_API (see platform-data-policy.md)',
   ),
   'trendyolGoReturns': SyncEntity(
     classes: {DataClass.financial, DataClass.internal, DataClass.transientApi},

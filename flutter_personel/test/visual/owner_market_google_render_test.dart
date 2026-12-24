@@ -85,7 +85,9 @@ void main() {
             await t.pumpAndSettle();
           });
       expect(find.text('4.3'), findsOneWidget, reason: '43 tenths = 4.3 of 5');
-      expect(find.text('Lezzet 4.0 · Servis 3.0 · Teslimat 2.0'), findsOneWidget);
+      for (final (key, stars) in const [('delivery', '2'), ('service', '3'), ('flavor', '4')]) {
+        expect(find.descendant(of: find.byKey(ValueKey('score-$key')), matching: find.text(stars, findRichText: true)), findsOneWidget, reason: key);
+      }
       expect(find.text('Yanıtınız: Afiyet olsun!'), findsOneWidget);
       expect(find.text('Yanıt bekliyor'), findsOneWidget);
       expect(t.takeException(), isNull);

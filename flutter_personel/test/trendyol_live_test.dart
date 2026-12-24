@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:nohut_core/rating_trend.dart' show starText;
 import 'package:nohut_personel/cloud_link.dart';
 import 'package:nohut_personel/cloud_session.dart';
 import 'package:nohut_personel/trendyol_live.dart' hide Json;
@@ -62,6 +63,17 @@ void main() {
     expect((out['distribution'] as Map)['5'], 1);
     final alone = mergeLiveReviews(null, [{'reviewId': 'b', 'createdAt': '2026-12-21T10:00:00.000Z', 'average': 45, 'replyStatus': 'waiting'}], null);
     expect([alone['total'], alone['average10']], [1, 45]);
+    // Our stars: exact with the totals of the POS, close without them.
+    final now = DateTime.utc(2026, 12, 21, 12);
+    expect(starText(ratingTrendOf(out, now)!.now.stars), '4,09');
+    final exact = mergeLiveReviews({...pos, 'sums': {'n': 10, 'overall': 1210, 'parts': 10, 'flavor': 400, 'service': 400, 'delivery': 410},
+      'reviews': [{'reviewId': 'a', 'customerName': 'Ayşe W', 'createdAt': '2026-12-20T10:00:00.000Z', 'average': 40, 'replyStatus': 'waiting'}]},
+      [{'reviewId': 'a', 'createdAt': '2026-12-20T10:00:00.000Z', 'average': 40, 'replyStatus': 'answered'},
+       {'reviewId': 'b', 'createdAt': '2026-12-21T10:00:00.000Z', 'average': 47, 'flavor': 50, 'service': 50, 'delivery': 40, 'replyStatus': 'waiting'}], null);
+    expect(starText(ratingTrendOf(exact, now)!.now.stars), '4,09');
+    expect(starText(ratingTrendOf(exact, now)!.now.deliveryStars), '4,09');
+    expect((exact['reviews'] as List).last, containsPair('customerName', 'Ayşe W'));
+    expect(ratingTrendOf(null, now), isNull);
   });
 
   test('Personel state gets the live orders; without them the screen still loads', () async {

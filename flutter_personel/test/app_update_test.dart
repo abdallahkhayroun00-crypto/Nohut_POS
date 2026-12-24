@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nohut_personel/app_update.dart';
+import 'package:nohut_personel/news_popup.dart';
 import 'package:nohut_personel/style.dart';
 import 'package:nohut_personel/tr.dart' show rtl;
 
@@ -243,6 +244,13 @@ void main() {
     u.dispose();
   });
 
+  test('news: what is above the part seen last, the newest at the first start', () {
+    final all = [for (final d in ['f', 'e', 'd', 'c', 'b', 'a']) (date: d, items: const ['x'])];
+    String seen(String? last) => unseenNews(all, last).map((n) => n.date).join();
+    expect([seen('f'), seen('e'), seen('d'), seen('a'), seen(null), seen('gone')], ['', 'f', 'fe', 'fedc', 'f', 'f']);
+    expect(unseenNews(const [], null), isEmpty);
+  });
+
   testWidgets('card and settings', (t) async {
     phone.onWifi = false;
     final u = updater([release(12)]);
@@ -250,6 +258,16 @@ void main() {
     Widget page() => MaterialApp(debugShowCheckedModeBanner: false, theme: NohutStyle.theme, home: WithAppUpdate(updater: u,
       child: Scaffold(appBar: AppBar(title: const Text('Ayarlar')), body: ListView(padding: const EdgeInsets.all(16),
         children: [AppUpdateSettings(updater: u)]))));
+    // The news of this version come first, once; "Tamam" gives the app free.
+    await renderScreen(t, 'apk-news', page(), before: (t) async {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await t.pump();
+    });
+    expect(find.byKey(const ValueKey('news-popup')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('news-ok')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('news-popup')), findsNothing);
+    expect(await const FlutterSecureStorage().read(key: 'seen_news'), parseAppNews(File('assets/yenilikler.txt').readAsStringSync()).first.date);
     await renderScreen(t, 'apk-update-offer', page());
     expect(find.text('Yeni sürüm var'), findsOneWidget);
     expect(find.text('İndir (1 MB)'), findsOneWidget);
