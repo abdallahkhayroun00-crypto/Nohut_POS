@@ -89,6 +89,28 @@ void main() {
     expect(find.byKey(const ValueKey('unit-all')), findsNothing, reason: 'one piece: no tabs');
   });
 
+  testWidgets('the cart opens the page of all dürüm', (t) async {
+    final c = _controller();
+    await _open(t, c);
+    await t.tap(find.text('Sipariş Al'));
+    await t.pumpAndSettle();
+    final add = find.byTooltip('Sepete Ekle').first;
+    await t.tap(add);
+    await t.pump();
+    await t.tap(add);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('go-cart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('cart-wraps')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('board-1-Domates')));
+    await t.tap(find.byKey(const ValueKey('board-save')));
+    await t.pumpAndSettle();
+    expect(find.text('1 × 140,00 ₺'), findsNWidgets(2));
+    expect(find.text('Çıkar: Domates'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cart-wraps')), findsOneWidget);
+  });
+
   testWidgets('Ek Sipariş repeats an account item with one tap', (t) async {
     final c = _controller();
     await _open(t, c);

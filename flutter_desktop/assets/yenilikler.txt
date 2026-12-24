@@ -1,3 +1,15 @@
+24 Aralık 2026, 16:40 · Şu Anki Siparişler’de isim
+Her kartta siparişi alanın adı, Trendyol’da müşterinin adı yazar.
+Bir siparişe basınca küçük bir pencere açılır: ürünler, çıkarılacaklar, not, toplam ve düğmeler bir arada.
+
+24 Aralık 2026, 16:10 · Uzun fişte satır artık kesilmiyor
+İki parça basılan fişte ikinci parçanın ilk satırı yarım çıkıyordu. Artık her parça boş kağıtla başlar ve bölümler arasından kesilir.
+Boşluk az ya da çok gelirse: Ayarlar › Yazıcı › Boş başlangıç.
+
+24 Aralık 2026, 15:30 · Dürümler tek pencerede
+Sepette birkaç dürüm varsa “malzeme çıkar”a basın: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
+“Hepsi” satırı bütün dürümlere birden uygular; “Üstteki gibi” bir üstteki dürümü kopyalar.
+
 24 Aralık 2026, 12:30 · Falafel kartında önceki günler
 Genel Bakış: Falafel ve Dürüm kartında oklarla veya kaydırarak dün ve son 7 günün sayıları.
 Telefonlar da aynı günleri buradan alır.

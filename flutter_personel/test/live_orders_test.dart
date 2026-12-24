@@ -58,8 +58,11 @@ void main() {
     await tap('live-pay-1');
     await tap('live-pay-3');
     await tap('live-close-2');
-    await t.tap(find.text('Masa 3')); // the card itself, above its buttons
-    await t.pump();
+    await t.tap(find.text('Masa 3')); // the card itself: the quick window
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-order')), findsOneWidget);
+    await tap('quick-open');
+    await t.pumpAndSettle();
     await tap('live-order-900');
     expect(acts, [(1, LiveAct.add), (1, LiveAct.pay), (3, LiveAct.pay), (2, LiveAct.close), (1, LiveAct.open)]);
     expect(seen, ['900']);
@@ -192,6 +195,8 @@ void main() {
       // with the amounts Nohut POS has at that moment.
       final edits = await open();
       await t.tapAt(t.getTopLeft(find.byKey(const ValueKey('live-order-41'))) + const Offset(120, 24));
+      await settle();
+      await t.tap(find.byKey(const ValueKey('quick-open')));
       await settle();
       await t.tap(find.byKey(const ValueKey('qty-more-l1')));
       await t.tap(find.byKey(const ValueKey('qty-more-l1')));

@@ -1,3 +1,10 @@
+24 Aralık 2026 · Sipariş ayrıntıları yenilendi
+Siparişi alan kişinin adı artık “Şu Anki Siparişler” listesinde ve sipariş açılınca yazıyor.
+Bir siparişe dokununca küçük bir pencere açılır: ürünler, çıkarılacaklar, not ve butonlar bir arada.
+
+24 Aralık 2026 · Dürümler tek sayfada
+Sepette birkaç dürüm varsa “malzeme çıkar”a dokunun: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
+
 24 Aralık 2026 · Dükkan alışverişleri fişi
 Dükkan için aldıklarınız artık bir fişte: tarih, yer, alınan ve kalan tutar. PDF indirip paylaşabilirsiniz; tutarlar ₺.
 Maaş fişinde avansları ve dükkan alışverişlerini gösterip gizleyebilirsiniz.

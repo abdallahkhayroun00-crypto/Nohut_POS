@@ -128,7 +128,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('#TG-1'));
     await tester.pumpAndSettle();
-    expect(find.text('2 × Falafel'), findsOneWidget);
+    expect(find.text('2×'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tgo-accept')));
     await tester.pumpAndSettle();
     expect(api.platform.single['action'], 'accept');

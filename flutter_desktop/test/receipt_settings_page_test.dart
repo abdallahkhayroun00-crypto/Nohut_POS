@@ -122,7 +122,7 @@ void main() {
     await tap(t, 'receiptTopLeadMm-plus');
     expect(saved('receiptTopLeadMm'), 15);
     await drawn(t, 'uzun');
-    expect(key('receipt-lead'), findsOneWidget);
+    expect(key('receipt-lead'), findsNWidgets(2), reason: 'every part of the long slip starts blank');
     expect(find.textContaining('1. parça'), findsOneWidget);
     expect(find.textContaining('2. parça'), findsOneWidget);
     await tap(t, 'receipt-split-long');

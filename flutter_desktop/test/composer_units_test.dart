@@ -29,6 +29,27 @@ void main() {
     await shot(t, 'units-1-two-durum-split');
   });
 
+  testWidgets('all Dürüm of the cart in one window (owner 2026-12-24)', (t) async {
+    await mount(t, const Size(1536, 864));
+    await click(t, find.text('Masalar & Siparişler').last);
+    await click(t, onPlan('Masa 2'));
+    final ekle = find.widgetWithText(FilledButton, 'Ekle');
+    await click(t, ekle.at(0));
+    expect(find.byKey(const ValueKey('composer-wraps')), findsNothing, reason: 'one is edited on its own line');
+    await click(t, ekle.at(0));
+    await click(t, ekle.at(0));
+    await click(t, find.byKey(const ValueKey('composer-wraps')));
+    for (final k in ['all-Turşu', '0-Nane', '1-Domates', '1-heat', 'copy-2']) { await click(t, find.byKey(ValueKey('board-$k'))); }
+    await shot(t, 'units-3-dürümler');
+    await click(t, find.byKey(const ValueKey('board-save')));
+    expect(t.takeException(), isNull);
+    // One without mint, two the same: without tomato, not hot.
+    expect(find.byTooltip('Satır notunu düzenle'), findsNWidgets(2));
+    expect(find.textContaining('Acısız'), findsWidgets);
+    expect(find.byKey(const ValueKey('composer-wraps')), findsOneWidget);
+    await shot(t, 'units-4-dürümler-sepet');
+  });
+
   testWidgets('cancelling the one-unit edit leaves the line unchanged', (t) async {
     await mount(t, const Size(1536, 864));
     await click(t, find.text('Masalar & Siparişler').last);

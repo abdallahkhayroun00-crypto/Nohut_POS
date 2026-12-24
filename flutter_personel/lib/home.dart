@@ -15,6 +15,7 @@ import 'staff_expense_page.dart';
 import 'custom_product.dart';
 import 'customer_pages.dart';
 import 'dish_options_view.dart';
+import 'wrap_board.dart';
 import 'event_alert.dart';
 import 'floor_plan_view.dart';
 import 'live_orders.dart';
@@ -31,6 +32,7 @@ import 'style.dart';
 import 'team_week.dart' show TeamPage;
 import 'tables_board.dart';
 import 'online_board.dart';
+import 'order_sheet.dart';
 import 'order_payments.dart';
 import 'menu_admin_page.dart';
 import 'work_page.dart';
@@ -342,6 +344,16 @@ class _StaffHomeState extends State<StaffHome> {
     }
     // Not disposed here: the sheet is still animating out and would read them.
     // A plain controller with no listeners is released with its widgets.
+  }
+
+  /// All Dürüm of the cart on one page.
+  Future<void> _wraps() async {
+    final lines = await openWrapBoard(context, [...cart]);
+    if (lines == null || !mounted) return;
+    setState(() {
+      _dirty();
+      cart..clear()..addAll(lines);
+    });
   }
 
   /// Items already on the open account, one tap each (Ek Sipariş).
@@ -745,7 +757,6 @@ class _StaffHomeState extends State<StaffHome> {
     final local = order['id'] is int && const {'Masa', 'Gel-Al'}.contains(order['source']);
     final masa = order['source'] == 'Masa' && order['id'] is int;
     final settled = local && total > 0 && due == 0;
-    final opened = DateTime.tryParse('${order['createdAt'] ?? ''}');
     Future<void> act(BuildContext ctx, Json payload, String ok) async {
       Navigator.pop(ctx);
       final error = await c.orderAction({
@@ -797,14 +808,7 @@ class _StaffHomeState extends State<StaffHome> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(children: [
-                Icon(order['source'] == 'Masa' ? Icons.table_restaurant : Icons.shopping_bag_outlined, color: NohutStyle.gold),
-                const SizedBox(width: 10),
-                Expanded(child: Text(orderLabel(order), overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: 'Bree', fontFamilyFallback: ['Marhey'], fontSize: 22))),
-                if (opened != null) Text(boardDuration(DateTime.now().difference(opened).inMinutes.clamp(0, 1 << 30)),
-                  style: TextStyle(color: nc.muted, fontWeight: FontWeight.w700)),
-              ]),
+              localOrderHead(order, title: orderLabel(order), total: total, due: due, late: boardLate(order, DateTime.now()), now: DateTime.now()),
               const SizedBox(height: 12),
               if (order['waitingOrder'] == true || order['waitingItems'] is int) Padding(
                 key: const ValueKey('order-waits'), padding: const EdgeInsets.only(bottom: 10),
@@ -836,7 +840,7 @@ class _StaffHomeState extends State<StaffHome> {
                         if (line.parts.isEmpty && _dishOf(line.name).isNotEmpty)
                           Text(_dishOf(line.name), style: TextStyle(color: nc.muted, fontSize: 12.5)),
                         if (line.removed.isNotEmpty)
-                          Text('Çıkarılan: ${line.removed.join(', ')}', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+                          Text('Çıkarılan: ${line.removed.join(', ')}', style: TextStyle(color: nc.danger, fontSize: 13, fontWeight: FontWeight.w700)),
                         if (line.note.trim().isNotEmpty)
                           Text(line.note, style: TextStyle(color: nc.muted, fontSize: 12.5)),
                       ])),
@@ -1522,6 +1526,8 @@ class _StaffHomeState extends State<StaffHome> {
       if (cart.isEmpty && source != 'Rezervasyon') Card(child: NohutEmpty(
         icon: Icons.shopping_basket_outlined, message: 'Sepet henüz boş',
         action: isDesk(context) ? null : 'Ürün Ekle', onAction: isDesk(context) ? null : () => setState(() => tab = 1))),
+      if (wrapsIn(cart) > 1) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.tonalIcon(key: const ValueKey('cart-wraps'),
+        onPressed: _wraps, icon: const Icon(Icons.checklist_rtl), label: Text('${wrapsIn(cart)} dürüm · malzeme çıkar'))),
       for (final line in cart) _cartLine(line),
       ])),
       DecoratedBox(
