@@ -224,7 +224,7 @@ class _ReceiptSettingsState extends State<ReceiptSettings> {
             onChanged: (v) => _set((cfg) => cfg['receiptSplitLong'] = v))),
         if (split) KeyedSubtree(key: const ValueKey('receipt-part-length'),
           child: _stepper(_part, note: 'Bir parça en fazla bu kadar uzun olur.', rule: !escpos)),
-        if (split && !escpos) _stepper(_lead, note: 'Logo üstten kesilirse artırın, fazla boşluk çıkarsa azaltın.', rule: false),
+        if (split && !escpos) _stepper(_lead, note: 'Her parçanın başında. Logo ya da bir satır kesilirse artırın, fazla boşluk çıkarsa azaltın.', rule: false),
       ]),
       const SizedBox(height: 14),
       sheet([

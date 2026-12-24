@@ -1,3 +1,7 @@
+24 Aralık 2026, 16:10 · Uzun fişte satır artık kesilmiyor
+İki parça basılan fişte ikinci parçanın ilk satırı yarım çıkıyordu. Artık her parça boş kağıtla başlar ve bölümler arasından kesilir.
+Boşluk az ya da çok gelirse: Ayarlar › Yazıcı › Boş başlangıç.
+
 24 Aralık 2026, 15:30 · Dürümler tek pencerede
 Sepette birkaç dürüm varsa “malzeme çıkar”a basın: hepsi alt alta, her birinden ne çıkacaksa tek dokunuş.
 “Hepsi” satırı bütün dürümlere birden uygular; “Üstteki gibi” bir üstteki dürümü kopyalar.

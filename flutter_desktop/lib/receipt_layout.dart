@@ -576,7 +576,8 @@ class ReceiptSplit {
   /// The first [topLeadMm] of a split slip never reach the paper: on the
   /// owner's photo of 2026-12-22 (XP-237B, Windows driver) the 4 mm margin and
   /// about 10 mm of the logo are missing while short slips are whole. That much
-  /// blank paper goes before the logo of a split slip, and only there.
+  /// blank paper goes before every part of a split slip: on 2026-12-24 the
+  /// second part lost its first line the same way (two Trendyol slips).
   static const double defaultTopLeadMm = 14, maxTopLeadMm = 30;
   final bool enabled;
   final double maxPartMm, topLeadMm;
@@ -596,28 +597,43 @@ bool _blankRow(ReceiptArtwork art, int y) {
 }
 
 /// Row ranges `[start, end)` of [art] for each part. Pure, for tests.
-/// [leadDots] is the blank start of the first part when there is more than one.
+/// [leadDots] is the blank start of every part when there is more than one.
+/// The cut goes to the widest blank strip (between two sections, not between
+/// two lines of one product) unless that would need one more part.
 List<(int, int)> receiptCuts(ReceiptArtwork art, int maxDots, int gapDots, {int leadDots = 0}) {
-  final cuts = <(int, int)>[];
   if (art.height <= maxDots) return [(0, art.height)];
-  final edge = gapDots;
+  final lowest = _cuts(art, maxDots, gapDots, leadDots, widest: false);
+  final widest = _cuts(art, maxDots, gapDots, leadDots, widest: true);
+  return widest.length > lowest.length ? lowest : widest;
+}
+
+/// Blank rows above part [index] of a split slip.
+int _partTop(int index, int gapDots, int leadDots) =>
+    index == 0 || leadDots > gapDots ? leadDots : gapDots;
+
+List<(int, int)> _cuts(ReceiptArtwork art, int maxDots, int gapDots, int leadDots, {required bool widest}) {
+  final cuts = <(int, int)>[];
   var start = 0;
   while (true) {
-    final header = start == 0 ? leadDots : edge;
+    final header = _partTop(cuts.length, gapDots, leadDots);
     if (start > 0 && art.height - start + header <= maxDots) {
       cuts.add((start, art.height));
       return cuts;
     }
-    final limit = start + maxDots - header - edge;
+    final limit = start + maxDots - header - gapDots;
     if (limit - start < 64) throw const FormatException('Fiş bölünemedi');
-    // Cut in the middle of the lowest blank run (≥ 1 mm) above the limit,
-    // but never in the top half of the part, so no text line is sliced.
-    var end = limit, run = 0;
-    for (var y = limit - 1; y > start + (limit - start) ~/ 2; y--) {
+    // Cut in the middle of a blank run (≥ 1 mm) in the lower half of the part,
+    // so no text line is sliced. Only when that half is one solid block (the
+    // review card) the cut goes above it, so its QR stays whole.
+    final half = start + (limit - start) ~/ 2;
+    var end = limit, best = 7, run = 0;
+    for (var y = math.min(limit, art.height) - 1; y > start + 64; y--) {
+      if (y <= half && end != limit && run == 0) break;
       run = _blankRow(art, y) ? run + 1 : 0;
-      if (run >= 8) {
+      if (run > best) {
         end = y + run ~/ 2;
-        break;
+        if (!widest || y <= half) break;
+        best = run;
       }
     }
     cuts.add((start, end));
@@ -642,10 +658,11 @@ Future<List<ReceiptArtwork>> splitReceipt(
   try {
     for (var i = 0; i < cuts.length; i++) {
       final (top, bottom) = cuts[i];
-      final first = i == 0, last = i == cuts.length - 1;
+      final last = i == cuts.length - 1;
+      final lead = _partTop(i, gap, split.topLeadDots);
       final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
       final height =
-          (first ? split.topLeadDots : gap) +
+          lead +
           (bottom - top) +
           (last ? 0 : gap);
       canvas.drawRect(
@@ -653,10 +670,10 @@ Future<List<ReceiptArtwork>> splitReceipt(
         Paint()..color = Colors.white,
       );
       // No "Devam 1/2" lines (owner 2026-12-22): the parts follow each other.
-      final y = (first ? split.topLeadDots : gap).toDouble();
+      final y = lead.toDouble();
       // A tiny mark on the first row, so a driver that skips blank rows at the
       // top of a page still feeds the lead.
-      if (first && split.topLeadDots > 0) {
+      if (split.topLeadDots > 0) {
         canvas.drawRect(Rect.fromLTWH(art.width / 2 - 4, 0, 8, 2), Paint()..color = Colors.black);
       }
       canvas.drawImageRect(
