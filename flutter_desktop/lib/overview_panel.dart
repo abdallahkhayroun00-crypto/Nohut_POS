@@ -395,7 +395,7 @@ class _Kpi extends StatelessWidget {
     valueKey: ValueKey('overview-kpi-$label'),
     footer: Wrap(spacing: 12, children: [
       Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', yesterday)),
-      Tooltip(message: today ? 'Geçen hafta aynı gün, aynı saate kadar' : 'Geçen hafta aynı gün', child: _Delta('Geçen hafta', lastWeek)),
+      Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar', child: _Delta('Geçen hafta', lastWeek)),
     ]));
 }
 
@@ -1239,7 +1239,7 @@ class _TotalTile extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (change != null) Tooltip(message: 'Dün aynı saate kadar', child: _Delta('Dün', change, onDark: true)),
                   if (change != null && weekChange != null) const SizedBox(width: 10),
-                  if (weekChange != null) Tooltip(message: today ? 'Geçen hafta aynı gün, aynı saate kadar' : 'Geçen hafta aynı gün',
+                  if (weekChange != null) Tooltip(message: 'Geçen hafta aynı gün, aynı saate kadar',
                     child: _Delta('Geçen hafta', weekChange, onDark: true)),
                 ]))),
           ],
