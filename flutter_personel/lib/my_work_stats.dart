@@ -35,6 +35,31 @@ List<WorkEntry> myWorkEntries(Iterable<Json> weeks) {
   return out;
 }
 
+/// What this week will bring (owner 2026-12-24): earned so far plus the plan
+/// that is still ahead. Of today only what the plan has over the hours worked.
+/// Null without a wage; [minutes] = planned time still ahead.
+({int cents, int minutes})? expectedPay(Json week, String today) {
+  final pay = week['pay'] is Map ? week['pay'] as Map : const {};
+  final type = pay['payType'] ?? (week['employee'] as Map?)?['payType'], rate = pay['rateCents'] ?? (week['employee'] as Map?)?['payRateCents'];
+  final earned = pay['earnedCents'];
+  if (pay['payrollEligible'] == false || pay['rateComplete'] == false || rate is! int || earned is! int) return null;
+  int at(Object? hm) => switch ('$hm'.split(':')) { [final h, final m, ...] => (int.tryParse(h) ?? 0) * 60 + (int.tryParse(m) ?? 0), _ => 0 };
+  var ahead = 0, planned = 0;
+  for (final p in rows(week['plans'])) {
+    if (p['dayOff'] == true || p['cancelled'] == true || '${p['date']}'.compareTo(today) < 0) continue;
+    final a = at(p['start']), b = at(p['end']), rest = p['breakMinutes'];
+    final m = (b <= a ? b + 1440 : b) - a - (rest is int ? rest : 0);
+    if (m > 0) p['date'] == today ? planned += m : ahead += m;
+  }
+  // An open Mesai is not earned yet, so it stays part of the plan.
+  for (final x in rows(week['work'])) {
+    if (x['voided'] != true && x['open'] != true && x['end'] != null && x['date'] == today && x['minutes'] is int) planned -= x['minutes'] as int;
+  }
+  if (planned > 0) ahead += planned;
+  if (type == 'Haftalık Sabit') return (cents: ahead > 0 && earned < rate ? rate : earned, minutes: ahead);
+  return type == 'Saatlik' ? (cents: earned + (ahead * rate / 60).round(), minutes: ahead) : null;
+}
+
 /// Mondays from the week of last month's 1st up to this week.
 List<String> myStatsWeeks(String today) {
   final (_, prevFirst, _) = statsMonths(today);
