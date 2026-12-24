@@ -205,6 +205,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Gel-Al · Ayşe'));
     await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('quick-open')));
+    await t.pumpAndSettle();
     expect(find.text('Hesap ve Sipariş'), findsOneWidget);
     await t.tap(find.byTooltip('Kapat').last);
     await t.pumpAndSettle();

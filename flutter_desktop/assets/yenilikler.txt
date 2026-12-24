@@ -1,6 +1,6 @@
 24 Aralık 2026, 16:40 · Şu Anki Siparişler’de isim
 Her kartta siparişi alanın adı, Trendyol’da müşterinin adı yazar.
-Online siparişe basınca ayrıntılar yeni pencerede açılır: ürünler, çıkarılacaklar, not ve toplam.
+Bir siparişe basınca küçük bir pencere açılır: ürünler, çıkarılacaklar, not, toplam ve düğmeler bir arada.
 
 24 Aralık 2026, 16:10 · Uzun fişte satır artık kesilmiyor
 İki parça basılan fişte ikinci parçanın ilk satırı yarım çıkıyordu. Artık her parça boş kağıtla başlar ve bölümler arasından kesilir.

@@ -41,11 +41,12 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     var went = 0;
+    final did = <String>[];
+    ValueChanged<Json> say(String w) => (o) => did.add('$w ${o['id']}');
     final key = GlobalKey();
-    void none(Json _) {}
     await t.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData(fontFamily: NohutBrand.bodyFont),
       home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: LiveOrdersPanel(orders: [masa, online], now: now,
-        onOpen: none, onAdd: none, onPay: none, onCash: none, onDeliver: none, onClose: none, onOnline: () => went++, onAll: () {}))))));
+        onOpen: say('open'), onAdd: say('add'), onPay: say('pay'), onCash: say('cash'), onDeliver: say('deliver'), onClose: say('close'), onOnline: () => went++, onAll: () {}))))));
     await t.pumpAndSettle();
     Future<void> save(String name) async {
       final dir = Platform.environment['NOHUT_RENDER_DIR'];
@@ -61,14 +62,30 @@ void main() {
     await t.tap(find.byKey(const ValueKey('live-order-900112')));
     await t.pumpAndSettle();
     await save('pos-online-order');
-    expect(find.byKey(const ValueKey('online-order')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-order')), findsOneWidget);
     expect(find.text('Çıkar: Soğan'), findsOneWidget);
     expect(find.text('Not: Servis istiyorum'), findsOneWidget);
     expect(went, 0);
-    await t.tap(find.byKey(const ValueKey('online-order-go')));
+    await t.tap(find.byKey(const ValueKey('quick-online')));
     await t.pumpAndSettle();
     expect(went, 1);
-    expect(find.byKey(const ValueKey('online-order')), findsNothing);
+    expect(find.byKey(const ValueKey('quick-order')), findsNothing);
+    // Masa: the same window, every button for that bill.
+    for (final act in ['deliver', 'add', 'cash', 'pay', 'open']) {
+      await t.tap(find.text('Masa 3'));
+      await t.pumpAndSettle();
+      if (act == 'deliver') await save('pos-quick-masa');
+      expect(t.widget<Text>(find.byKey(const ValueKey('quick-person'))).data, 'Deniz');
+      expect(t.widget<Text>(find.byKey(const ValueKey('quick-total'))).data, contains('175,00'));
+      await t.tap(find.byKey(ValueKey('quick-$act')));
+      await t.pumpAndSettle();
+    }
+    expect(did, ['deliver 1', 'add 1', 'cash 1', 'pay 1', 'open 1']);
+    await t.tap(find.text('Masa 3'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('quick-x')));
+    await t.pumpAndSettle();
+    expect(did.length, 5);
     expect(t.takeException(), isNull);
   });
 }
