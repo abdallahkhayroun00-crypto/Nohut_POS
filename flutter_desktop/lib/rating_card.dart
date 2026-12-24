@@ -78,7 +78,8 @@ class RatingCard extends StatelessWidget {
       ]));
     }
     final head = Container(color: NohutBrand.green, padding: const EdgeInsets.fromLTRB(20, 14, 20, 14), child: Row(children: [
-      Text(starText(t.now.stars), key: const ValueKey('rating-now'), style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 42, height: 1.1, color: Colors.white)),
+      ConstrainedBox(constraints: const BoxConstraints(maxWidth: 110), child: FittedBox(fit: BoxFit.scaleDown, child:
+        Text(starText(t.now.stars), key: const ValueKey('rating-now'), style: const TextStyle(fontFamily: NohutBrand.headingFont, fontSize: 42, height: 1.1, color: Colors.white)))),
       const SizedBox(width: 14),
       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('GENEL PUAN', style: TextStyle(fontSize: 12, letterSpacing: 1.3, fontWeight: FontWeight.w800, color: Color(0xffE2C47E))),
