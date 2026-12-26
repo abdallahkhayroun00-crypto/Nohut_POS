@@ -156,6 +156,56 @@ void main() {
     expect(k('colleagues'), findsNothing);
   });
 
+  testWidgets('Two people change places on a day with one tap, and back (owner 2026-12-26)', (t) async {
+    final (cloud, _) = await open(t, 'personel', (l) => TeamPage(link: l));
+    final today = cloud.day(), day = WorkFormat.addDays(WorkFormat.mondayOf(today), 7);
+    // People who already work today keep their hours.
+    expect(find.byIcon(Icons.swap_vert), findsNothing);
+    for (var d = today; d != day; d = WorkFormat.addDays(d, 1)) {
+      await t.tap(k('team-day-next'));
+      await settle(t, 2);
+    }
+    await settle(t);
+    await shot(t, 'team-swap');
+    await t.tap(k('team-swap-3-2'));
+    await settle(t, 14);
+    List<Map> sent() => [for (final c in cloud.commands) if (c['p_action'] == 'staff_plan_save') c['p_payload'] as Map];
+    expect(sent().map((p) => (p['employeeId'], p['id'], p['date'], p['start'], p['end'])).toList(),
+        [(3, 'a0', day, '18:00', '01:00'), (2, 'b0', day, '10:00', '18:00')]);
+    // No question was asked, and it can be put back.
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('✓ Vardiyalar yer değiştirdi.'), findsOneWidget);
+    expect(find.text('Geri al'), findsOneWidget);
+    // The hours of each are now those of the other.
+    expect(find.descendant(of: k('team-day-person-2'), matching: find.textContaining('10:00–18:00')), findsOneWidget);
+    expect(k('team-swap-2-3'), findsOneWidget);
+    await shot(t, 'team-swapped');
+    await t.tap(find.text('Geri al'));
+    await settle(t, 14);
+    expect(sent().skip(2).map((p) => (p['employeeId'], p['id'], p['start'], p['end'])).toList(),
+        [(3, 'a0', '10:00', '18:00'), (2, 'b0', '18:00', '01:00')]);
+    expect(sent()[2]['expectedUpdatedAt'], isNot(sent()[0]['expectedUpdatedAt']));
+    expect(k('team-swap-3-2'), findsOneWidget);
+    // The third day: one of them is off, nothing to swap.
+    await t.tap(k('team-day-${WorkFormat.addDays(day, 2)}'));
+    await settle(t);
+    expect(find.byIcon(Icons.swap_vert), findsNothing);
+  });
+
+  test('a swap moves only the hours; put back gives the old ones; a started or copied day stays', () {
+    TeamPerson who(int id, String from, String to, {bool locked = false, List work = const []}) => TeamPerson({'id': id, 'name': 'P$id', 'work': work, 'plans': [
+      {'id': 'p$id', 'updatedAt': 'u$id', 'date': '2027-01-11', 'start': from, 'end': to, 'endsNextDay': false, 'dayOff': false, 'note': 'n$id', if (locked) 'locked': true}]});
+    bool can(TeamPerson a, TeamPerson b, [String today = '2027-01-11']) => canSwapShifts(TeamWeek('2027-01-11', today, [a, b]), a, b, '2027-01-11');
+    final a = who(1, '10:30', '16:30'), b = who(2, '16:30', '21:30');
+    expect(can(a, b), isTrue);
+    expect(swapShiftCommands(a, b, '2027-01-11').map((c) => (c['employeeId'], c['id'], c['expectedUpdatedAt'], c['start'], c['end'], c['note'])).toList(),
+        [(1, 'p1', 'u1', '16:30', '21:30', 'n1'), (2, 'p2', 'u2', '10:30', '16:30', 'n2')]);
+    expect(can(a, b, '2027-01-12'), isFalse);
+    expect(can(a, who(2, '10:30', '16:30')), isFalse);
+    expect(can(a, who(2, '16:30', '21:30', locked: true)), isFalse);
+    expect(can(a, who(2, '16:30', '21:30', work: [{'start': '2027-01-11T07:30:00Z', 'end': null}])), isFalse);
+  });
+
   testWidgets('Personel plans for a colleague too', (t) async {
     await open(t, 'personel', (l) => Scaffold(body: TeamScope(link: l, builder: (_, w) => ListView(children: [TeamPlanCard(weeks: w)]))));
     await t.tap(k('team-pick-2'));

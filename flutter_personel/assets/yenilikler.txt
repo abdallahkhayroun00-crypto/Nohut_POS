@@ -1,3 +1,6 @@
+26 Aralık 2026 · Vardiyaları tek dokunuşla değiştirin
+Ekip kartında aynı gün çalışan iki kişinin arasındaki ⇅ düğmesine dokunun: saatleri hemen yer değiştirir. “Geri al” eski hâline getirir.
+
 24 Aralık 2026 · Harita, yorumlarda isim ve üç puan
 Geri Bildirimler: her yorumda müşterinin adı ve Teslimat, Paketleme, Lezzet yıldızları ayrı ayrı.
 Yönetici › Genel Bakış: genel puanımız, 30 günde ne kadar çıktığı ya da indiği ve son altı ay.
