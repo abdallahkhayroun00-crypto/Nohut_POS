@@ -896,6 +896,7 @@ const l10n = <String, (String, String, String)>{
   'KAPI': ('DOOR', 'PORTE', 'الباب'),
   'Kabul Et': ('Accept', 'Accepter', 'قبول'),
   'Kabul Et / Hazır Nohut POS’tan veya Trendyol ekranından yapılır.': ('Accept / Ready is done on Nohut POS or the Trendyol screen.', 'Accepter / Prête se fait sur Nohut POS ou l’écran Trendyol.', 'قبول / جاهز من الكاشير أو شاشة ترينديول.'),
+  'Kabul Et / Hazır platformun kendi ekranından yapılır.': ('Accept / Ready is done on the platform’s own screen.', 'Accepter / Prête se fait sur l’écran de la plateforme.', 'قبول / جاهز من شاشة المنصة نفسها.'),
   'Kabul Et / Hazır işlemleri Masalar & Siparişler › Siparişler ekranından yapılır; platform ayarları Nohut POS’tadır.': ('Accept / Ready is done on Tables & Orders › Orders; platform settings are on Nohut POS.', 'Accepter / Prête se fait dans Tables & Commandes › Commandes ; les réglages des plateformes sont sur Nohut POS.', 'قبول / جاهز من شاشة الطاولات والطلبات › الطلبات؛ إعدادات المنصات في الكاشير.'),
   'Kabul Et / Hazır şu an laptopta kapalı.': ('Accept / Ready is switched off on the computer now.', 'Accepter / Prête est désactivé sur l’ordinateur.', 'قبول / جاهز متوقف الآن على الكمبيوتر.'),
   'Kabul edildi ✓ Sipariş fişi yazdırılacak.': ('Accepted ✓ The order slip will be printed.', 'Acceptée ✓ Le ticket de commande sera imprimé.', 'تم القبول ✓ ستُطبع فاتورة الطلب.'),
