@@ -64,7 +64,7 @@ void main() {
     await t.tap(key('calendar-leave-yes'));
     await settle(t);
     expect(cloud.calendar, 'off');
-    expect(find.text('Bağla'), findsOneWidget);
+    expect(key('calendar-connect'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
