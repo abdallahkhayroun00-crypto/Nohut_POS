@@ -116,6 +116,16 @@ class CloudCommandChannel {
     }
   }
 
+  /// Like [enqueue], but a lost connection is thrown: the phone keeps the
+  /// command and sends the same UUID again. True: the server has it.
+  Future<bool> deliver(String requestId, String action, Map<String, dynamic> payload) async {
+    if (!_uuidPattern.hasMatch(requestId)) throw const CloudCommandException('invalid_request');
+    final result = await _rpc('nohut_enqueue_command', {
+      'p_request_id': requestId, 'p_action': action, 'p_payload': payload,
+    });
+    return {'accepted', 'duplicate'}.contains(result['status']);
+  }
+
   Future<CloudCommandResult> status(String requestId) async {
     final result = await _rpc('nohut_command_status', {'p_request_id': requestId});
     if (result['request_id'] != requestId) throw const CloudCommandException('invalid_response');

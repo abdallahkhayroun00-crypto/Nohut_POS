@@ -12,6 +12,8 @@ import 'cloud_link.dart';
 import 'cloud_session.dart' show authMessage, lastCloudFailure;
 import 'main.dart' show NohutPersonelApp;
 import 'manager_main.dart' show NohutOwnerApp;
+import 'offline.dart' show OfflineCopies;
+import 'offline_bar.dart' show WithOffline, fillCopies;
 import 'phone_alerts.dart';
 import 'pin_pad.dart';
 import 'pos_api.dart' show StaffNotifications;
@@ -95,7 +97,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       _links.putIfAbsent(r, () => (widget.links ?? _defaultLink)(r));
   static CloudLink? _defaultLink(String r) {
     final config = CloudConfig.fromEnvironment(r);
-    return config == null ? null : CloudLink(config: config, client: r);
+    return config == null ? null : CloudLink(config: config, client: r, copies: OfflineCopies.forPhone(r));
   }
 
   CloudLink? get link => linkFor(role);
@@ -105,7 +107,19 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_start());
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_checkAge()));
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(_checkAge()); unawaited(_fill()); });
+  }
+
+  DateTime? _filled;
+  /// Every half hour with internet: the pages are read before they are needed.
+  Future<void> _fill() async {
+    final l = link;
+    if (gate != CloudGate.home || l == null || l.offline.value || !l.signedIn) return;
+    if (_filled != null && DateTime.now().difference(_filled!) < const Duration(minutes: 30)) return;
+    _filled = DateTime.now();
+    await fillCopies(l, role);
+    // The connection went away meanwhile: again as soon as it is back.
+    if (l.offline.value) _filled = null;
   }
 
   @override
@@ -118,7 +132,10 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _awayAt ??= DateTime.now();
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _awayAt ??= DateTime.now();
+      unawaited(link?.copies?.flush());
+    }
     if (state != AppLifecycleState.resumed) return;
     final away = _awayAt;
     _awayAt = null;
@@ -184,7 +201,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     await l.restore();
     if (!mounted) return;
     quick = await l.quickOn();
-    if (l.info != null && (l.session.resumePage() || !quick && await l.autoUnlock() == AutoUnlock.ok)) {
+    if (l.info != null && (l.session.resumePage() || !quick && await _reopen(l))) {
       try {
         await _enter(l);
         return;
@@ -195,6 +212,15 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     }
     if (!mounted) return;
     setState(() => gate = l.info != null ? CloudGate.unlock : CloudGate.signIn);
+  }
+
+  /// Signs in again by itself. No answer within some seconds: the copies on
+  /// this phone open meanwhile (APK), and the sign-in goes on behind them.
+  Future<bool> _reopen(CloudLink l) async {
+    final unlock = l.autoUnlock();
+    final r = l.copies == null ? await unlock
+        : await unlock.timeout(const Duration(seconds: 6), onTimeout: () => AutoUnlock.offline);
+    return r == AutoUnlock.ok || r == AutoUnlock.offline && await l.openOffline();
   }
 
   void _pickRole(String next, String username) {
@@ -222,6 +248,9 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     await _storage.write(role);
     unawaited(l.loadCard());
     if (mounted) setState(() { gate = CloudGate.home; covered = false; });
+    _filled = null;
+    // After the first screen, which asks for its own things first.
+    if (l.copies != null) Timer(const Duration(seconds: 5), () => unawaited(_fill()));
   }
 
   /// Owner 2026-12-19: say whether the username is right before the PIN.
@@ -339,6 +368,7 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
     try {
       await l.unlock(pin);
     } on FormatException catch (e) {
+      if (e.message == authMessage('unavailable') && await l.openOffline(pin)) return _enter(l);
       if (pin != _facePin || e.message != authMessage('invalid_pin')) rethrow;
       // The PIN was changed on another phone.
       await l.disableQuick();
@@ -379,13 +409,13 @@ class NohutCloudAppState extends State<NohutCloudApp> with WidgetsBindingObserve
       final home = widget.home;
       if (home != null) return home(role, l, signedOut);
       return Stack(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, children: [
-        WithAppUpdate(child: WithPhoneAlerts(
+        WithAppUpdate(child: WithOffline(link: l, child: WithPhoneAlerts(
           key: ValueKey('alerts-$role'),
           link: l,
           always: role == 'yonetici',
           child: role == 'yonetici'
               ? WithApprovals(link: l, child: NohutOwnerApp(key: const ValueKey('cloud-yonetim'), cloud: l, onSignOut: signedOut))
-              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut))),
+              : NohutPersonelApp(key: const ValueKey('cloud-personel'), cloud: l, onSignOut: signedOut)))),
         if (covered)
           Positioned.fill(child: NohutMaterialApp(title: 'Nohut', home: UnlockPage(key: const ValueKey('cover'),
               username: l.info?.username ?? '', role: role, unlock: unlock, onOtherUser: otherUser,

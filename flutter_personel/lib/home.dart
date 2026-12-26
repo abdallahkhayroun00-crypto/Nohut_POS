@@ -1975,7 +1975,7 @@ class _StaffHomeState extends State<StaffHome> {
                 ],
               ),
             Expanded(child: Column(children: [
-              if (!c.online && tab != 5)
+              if (!c.online && tab != 5 && !(_cloud && c.api.cloud!.copies != null && cart.isEmpty))
                 MaterialBanner(
                   content: Text(_cloud ? 'İnternet yok · Sepet korunuyor' : 'Laptop çevrimdışı · Sepet korunuyor',
                     style: TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700)),

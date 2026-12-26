@@ -42,6 +42,8 @@ Json overlayWork(Json week, List<Json> writes, {List<Json> previous = const []})
       continue;
     }
     final mark = {'updatedAt': w['issuedAt'], if (state != 'confirmed') 'waiting': true,
+      // Not sent yet: no internet.
+      if (w['local'] == true) 'local': true,
       // Counted here, whatever the last weekly summary says.
       'live': true};
     // Already in the cloud copy: nothing to add.

@@ -384,6 +384,11 @@ class _OwnerHomeState extends State<OwnerHome> {
       Future<void>.delayed(const Duration(milliseconds:300),_checkPopups);
     });
   }
+  /// APK without internet: the copy on this phone, reading only.
+  bool get copyOnly=>api.cloudMode&&api.cloud?.offline.value==true;
+  /// Pages that only read open without internet too.
+  bool _olderDay=false;
+  bool get cannotRead=>offline&&!(api.cloudMode&&api.cloud?.copies!=null);
   int _overviewGeneration=0;
   /// The stars on Genel Bakış; Trendyol is read every five minutes.
   DateTime? _reviewsAt;
@@ -391,6 +396,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       mounted && generation==_overviewGeneration && day==selected;
   Future<void> refresh({bool replace=false}) async {
     if(!mounted || (loading && !replace))return;
+    if(_olderDay&&!copyOnly){day=ReportPeriod.day(ReportPeriod.today());_olderDay=false;}
     final generation=++_overviewGeneration;
     final selected=day;
     setState((){loading=true;error=null;});
@@ -400,11 +406,14 @@ class _OwnerHomeState extends State<OwnerHome> {
       setState((){data=cached??data;offline=true;});
       final fresh=await api.overview(selected);
       if(!_overviewCurrent(generation,selected))return;
-      setState((){data=fresh;offline=false;});
+      setState((){data=fresh;offline=copyOnly;});
       unawaited(loadPayroll());
       if(_reviewsAt==null||DateTime.now().difference(_reviewsAt!).inMinutes>=5){_reviewsAt=DateTime.now();unawaited(loadPlatformReviews());}
       unawaited(loadComparisons(selected,generation));
     } catch(_){
+      // A new day without internet: the last day that is on this phone.
+      final kept=copyOnly&&data==null?await api.cloud!.keptOverviewDay(selected):null;
+      if(kept!=null&&kept!=selected&&_overviewCurrent(generation,selected)){day=kept;_olderDay=true;return unawaited(refresh(replace:true));}
       if(_overviewCurrent(generation,selected))setState((){offline=true;error='Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin; varsa son kopya gösterilir.';});
     } finally {if(_overviewCurrent(generation,selected))setState(()=>loading=false);}
   }
@@ -554,6 +563,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     if(d==null||!mounted)return;
     final selected=ReportPeriod.day(d);
     if(selected==day)return;
+    _olderDay=false;
     setState((){day=selected;data=null;dataYesterday=null;dataLastWeek=null;});
     // A timer refresh may have started while the date picker was open.
     await refresh(replace:true);
@@ -1014,12 +1024,12 @@ class _OwnerHomeState extends State<OwnerHome> {
         FilledButton.icon(key:const ValueKey('staff-payroll'),onPressed:openPayroll,
           icon:const Icon(Icons.payments_outlined),label:const Text('Haftalık Maaş Ödemeleri')),
         OutlinedButton.icon(key:const ValueKey('staff-team-performance'),
-          onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+          onPressed:cannotRead?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>TeamPerformancePage(request:api.request))),
           icon:const Icon(Icons.insights_outlined),label:const Text('Ekip Performansı')),
         if(api.cloudMode&&api.cloud!=null)
           OutlinedButton.icon(key:const ValueKey('staff-profiles'),
-            onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+            onPressed:cannotRead?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
               builder:(_)=>TeamProfilesPage(link:api.cloud!))),
             icon:const Icon(Icons.contact_page_outlined),label:const Text('Personel Bilgileri · IBAN')),
         ]),
@@ -1151,11 +1161,11 @@ class _OwnerHomeState extends State<OwnerHome> {
           builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Raporlar · PDF')),body:ManagerFinancePage(store:finance)))),
           icon:const Icon(Icons.picture_as_pdf),label:const Text('Tam Yönetim Raporu · Tek PDF')),
         OutlinedButton.icon(key:const ValueKey('reports-sales'),
-          onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+          onPressed:cannotRead?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>SalesPage(request:api.request))),
           icon:const Icon(Icons.bar_chart_outlined),label:const Text('Satış Analizi · En Çok Satanlar')),
         OutlinedButton.icon(key:const ValueKey('reports-demand'),
-          onPressed:offline?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+          onPressed:cannotRead?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>DemandPage(request:api.request))),
           icon:const Icon(Icons.grid_on_outlined),label:const Text('Yoğunluk · Gün ve Saat')),
         ]),
