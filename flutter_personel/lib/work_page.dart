@@ -11,6 +11,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import 'tr.dart';
+import 'calendar_link.dart';
 import 'desk.dart';
 import 'money_page.dart' show MoneyPage;
 import 'pay_slip_page.dart';
@@ -479,6 +480,7 @@ class _MesaiTab extends StatelessWidget {
               Icon(Icons.chevron_right, color: weekSoft),
             ])))),
         const SizedBox(height: 14),
+        if (state.widget.api.cloud case final cloud?) CalendarStrip(link: cloud),
         // On a phone right under the panel, so it is seen without scrolling.
         if (!isDesk(context)) ...[...send, const SizedBox(height: 14)],
         ...failedWrites(context, w, plans: false, onFix: (f) => WorkForm.open(context, state,

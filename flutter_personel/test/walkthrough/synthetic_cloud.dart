@@ -22,6 +22,8 @@ class SyntheticCloud {
   bool staffEdits = false;
   final commands = <Map<String, dynamic>>[];
   /// What was planned for somebody, as the week view gives it back.
+  /// Google Takvim of the signed-in person: off, on, reconnect, calendar_gone.
+  String calendar = 'off';
   final staffPlans = <Map<String, dynamic>>[];
   final unknown = <String>{};
   final decided = <String, String>{};
@@ -232,6 +234,12 @@ class SyntheticCloud {
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
       case 'nohut_team_week_view': return teamWeek('${b['p_week_start'] ?? day(-_wd)}', boss);
+      case 'nohut_gcal_view': return {'status': 'ok', 'state': calendar, 'syncedAt': calendar == 'on' ? '2026-12-26T06:41:00Z' : null, 'late': false,
+        'count': calendar == 'on' ? 12 : 0, 'next': [if (calendar == 'on') ...['2026-12-28|10:30|16:30|0', '2026-12-29|18:00|02:00|0', '2026-12-30|00:00|00:00|1']],
+        'problems': [if (calendar == 'on') {'why': 'days', 'date': '2027-01-11', 'title': 'Suriye'}]};
+      case 'nohut_gcal_start': return {'status': 'ok', 'url': 'https://example.invalid/go?s=1'};
+      case 'nohut_gcal_leave': calendar = 'off'; return {'status': 'ok'};
+      case 'nohut_gcal_now': return {'status': 'ok'};
       case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
       case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':

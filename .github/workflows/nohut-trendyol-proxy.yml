@@ -5,6 +5,7 @@ on:
     paths:
       - 'supabase/functions/trendyol-proxy/**'
       - 'supabase/functions/trendyol-live/**'
+      - 'supabase/functions/google-calendar/**'
       - 'supabase/functions/_shared/**'
       - 'docs/contracts/v1/trendyol-cloud-proxy.md'
       - '.github/workflows/nohut-trendyol-proxy.yml'
@@ -20,4 +21,4 @@ jobs:
         with:
           node-version: 22
       - name: Run Trendyol Cloud Proxy synthetic tests
-        run: node --test supabase/functions/trendyol-proxy/*.test.mjs supabase/functions/trendyol-live/*.test.mjs supabase/functions/_shared/*.test.mjs
+        run: node --test supabase/functions/trendyol-proxy/*.test.mjs supabase/functions/trendyol-live/*.test.mjs supabase/functions/google-calendar/*.test.mjs supabase/functions/_shared/*.test.mjs
