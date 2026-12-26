@@ -94,6 +94,11 @@ void main() {
     await expectLater(api.request({'operation': 'ownerPlatform', 'data': {}}), throwsA(isA<FormatException>()));
     await expectLater(api.request({'operation': 'ownerDemand'}), throwsA(isA<FormatException>()
         .having((e) => e.message, 'message', contains('Bulut verisi'))));
+    await expectLater(api.request({'operation': 'ownerMenuWrite', 'data': {}}), throwsA(isA<FormatException>()
+        .having((e) => e.message, 'message', contains('Wi-Fi'))));
+    enqueued.clear();
+    await api.submitOrder({'requestId': '00000000-0000-4000-8000-000000000001', 'source': 'Gel-Al', 'lines': []});
+    expect(enqueued.single['p_action'], 'create_order', reason: 'owner orders use the Windows-acknowledged cloud command');
   });
 
   test('an authenticated owner uses cloud even with a remembered LAN pairing', () async {
