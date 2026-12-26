@@ -4,6 +4,8 @@
 /// planned them.
 library;
 
+import 'dart:async';
+
 import 'cloud_link.dart' hide Json;
 import 'pos_api.dart' show Json;
 import 'style.dart';
@@ -35,6 +37,64 @@ List<Json> staffPlanCommands({required int employeeId, required List<String> day
     }
   }
   return out;
+}
+
+/// Two people whose hours of [day] can change places: one plan each, not the
+/// same hours, and nobody has started.
+bool canSwapShifts(TeamWeek week, TeamPerson a, TeamPerson b, String day) {
+  if (day.compareTo(week.today) < 0 || a.shiftsOn(day).isNotEmpty || b.shiftsOn(day).isNotEmpty) return false;
+  final x = a.plansOn(day), y = b.plansOn(day);
+  bool ready(TeamPerson p, List<Json> plans) => plans.length == 1 && plans.single['locked'] != true && plans.single['updatedAt'] != null && int.tryParse(p.id) != null;
+  return ready(a, x) && ready(b, y) && (x.single['start'] != y.single['start'] || x.single['end'] != y.single['end']);
+}
+
+List<Json> swapShiftCommands(TeamPerson a, TeamPerson b, String day) {
+  final x = a.plansOn(day).single, y = b.plansOn(day).single;
+  Json give(TeamPerson to, Json own, Json hours) => {'action': 'plan_save', 'employeeId': int.parse(to.id), 'date': day, 'dayOff': false,
+    'start': '${hours['start']}', 'end': '${hours['end']}', 'confirmOverlap': true, 'id': '${own['id']}', 'expectedUpdatedAt': '${own['updatedAt']}',
+    if (own['note'] case final String note when note.isNotEmpty) 'note': note};
+  return [give(a, x, y), give(b, y, x)];
+}
+
+/// One tap and it is done, no question first (owner 2026-12-26); "Geri al"
+/// puts it back. After a lost connection "Tekrar dene" sends the very same
+/// two requests, so nothing is changed twice and no half stays behind.
+Future<void> swapShifts(BuildContext context, TeamWeeks weeks, String a, String b, String day, {List<Json>? again}) async {
+  final link = weeks.link, monday = WorkFormat.mondayOf(day), messenger = ScaffoldMessenger.of(context);
+  void say(String text, [String? label, VoidCallback? run]) {
+    if (!messenger.mounted) return;
+    messenger..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: label == null ? 4 : 8), persist: false,
+        action: label == null ? null : SnackBarAction(label: tr(label), onPressed: run!)));
+  }
+  var commands = again;
+  try {
+    if (commands == null) {
+      final week = await loadTeamWeek(link, monday);
+      TeamPerson? of(String id) => week.people.where((p) => p.id == id).firstOrNull;
+      final x = of(a), y = of(b);
+      if (x == null || y == null || !canSwapShifts(week, x, y, day)) {
+        await weeks.load(weekStart: monday, quiet: true);
+        return say('Bu vardiyalar az önce değişti. Tekrar bakın.');
+      }
+      commands = swapShiftCommands(x, y, day);
+    }
+    final ids = <String>[];
+    for (final c in commands) {
+      final id = link.requestIdFor('staff:staff_plan_save:$c');
+      await link.enqueue('staff_plan_save', {...c, 'requestId': id});
+      ids.add(id);
+    }
+    String? refused;
+    for (final id in ids) {
+      final (state, why) = await link.waitCommand(id, attempts: 1);
+      if (state == 'rejected') refused = 'Nohut POS kaydetmedi: ${why ?? 'işlem reddedildi.'}';
+    }
+    await weeks.load(weekStart: monday, quiet: true);
+    if (refused != null) return say(refused);
+    say('✓ Vardiyalar yer değiştirdi.', 'Geri al', () { if (context.mounted) unawaited(swapShifts(context, weeks, a, b, day)); });
+  } catch (_) {
+    say('Bağlantı yok. Tekrar deneyin.', 'Tekrar dene', () { if (context.mounted) unawaited(swapShifts(context, weeks, a, b, day, again: commands)); });
+  }
 }
 
 Future<void> planStaff(BuildContext context, TeamWeeks weeks, TeamWeek week, TeamPerson person, {String? day}) async {

@@ -21,6 +21,8 @@ class SyntheticCloud {
   /// Personel may change amounts too (the owner decides it per role).
   bool staffEdits = false;
   final commands = <Map<String, dynamic>>[];
+  /// What was planned for somebody, as the week view gives it back.
+  final staffPlans = <Map<String, dynamic>>[];
   final unknown = <String>{};
   final decided = <String, String>{};
   final edits = <String, Map<String, dynamic>>{};
@@ -137,7 +139,7 @@ class SyntheticCloud {
     final here = start == day(-_wd), past = start.compareTo(day(-_wd)) < 0;
     bool done(int i) => past || here && i < _wd;
     Map<String, dynamic> person(int id, String name, List<Map<String, dynamic>> plans, List<Map<String, dynamic>> work, {List<Object> writes = const []}) => {
-      'id': id, 'name': name, 'photoUrl': null, 'me': !boss && id == 3, 'plans': plans, 'work': work, 'writes': writes,
+      'id': id, 'name': name, 'photoUrl': null, 'me': !boss && id == 3, 'plans': plans, 'work': work, 'writes': [...writes, ...staffPlans.where((w) => (w['payload'] as Map)['employeeId'] == id)],
       if (boss) ...{'payType': 'Saatlik', 'rateCents': 12000}};
     return {'status': 'ok', 'today': day(), 'weekStart': start, 'people': [
       person(2, 'İkinci Personel', [for (final i in [0, 1, 3, 4, 5, 6]) plan('b$i', i, '18:00', '01:00'), plan('b2', 2, '', '', off: true)],
@@ -292,6 +294,10 @@ class SyntheticCloud {
           _ => {'status': 'empty'},
         };
       case 'nohut_enqueue_command':
+        // The same request again is the same command.
+        if (b['p_action'] == 'staff_plan_save' && !commands.any((c) => c['p_request_id'] == b['p_request_id'])) {
+          staffPlans.add({'requestId': b['p_request_id'], 'issuedAt': DateTime.now().toUtc().toIso8601String(), 'state': 'confirmed', 'payload': b['p_payload']});
+        }
         commands.add(b);
         return {'status': 'accepted', 'request_id': b['p_request_id']};
       case 'nohut_command_status':

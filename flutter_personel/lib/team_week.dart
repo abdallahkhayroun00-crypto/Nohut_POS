@@ -9,7 +9,7 @@ import 'dart:async';
 import 'cloud_link.dart' hide Json;
 import 'pos_api.dart' show Json, money, rows;
 import 'profile_pages.dart' show StaffPhoto;
-import 'staff_plan_form.dart' show canPlanStaff, planStaff;
+import 'staff_plan_form.dart' show canPlanStaff, canSwapShifts, planStaff, swapShifts;
 import 'style.dart';
 import 'tr.dart';
 import 'week_look.dart';
@@ -211,6 +211,7 @@ class TeamDayCard extends StatefulWidget {
 class _TeamDayCardState extends State<TeamDayCard> {
   /// Null is today, also after midnight.
   String? picked;
+  bool swapping = false;
 
   void _pick(String day) {
     final today = widget.weeks.today;
@@ -331,7 +332,10 @@ class _TeamDayCardState extends State<TeamDayCard> {
           // Behind the names and bars, so it never crosses a word.
           if (showNow)
             Positioned(left: face + x(at) - 1, top: 18, bottom: 6, child: Container(key: const ValueKey('team-now-line'), width: 2, color: Colors.white)),
-          Padding(padding: const EdgeInsets.only(top: 24), child: Column(children: [for (final p in list) _bar(p, plans(p), work(p), x, face, day, now, showNow ? at : null)])),
+          Padding(padding: const EdgeInsets.only(top: 24), child: Column(children: [for (final (i, p) in list.indexed) ...[
+            _bar(p, plans(p), work(p), x, face, day, now, showNow ? at : null),
+            if (i + 1 < list.length && canPlanStaff(widget.weeks.link) && canSwapShifts(week, p, list[i + 1], day)) _swap(p, list[i + 1], day, face),
+          ]])),
           if (showNow) ...[
             Positioned(left: (face + x(at) - 21).clamp(0, c.maxWidth - 42).toDouble(), top: 0, width: 42, child: Container(padding: const EdgeInsets.symmetric(vertical: 1.5),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(7)),
@@ -351,6 +355,19 @@ class _TeamDayCardState extends State<TeamDayCard> {
       const SizedBox(height: 6),
     ];
   }
+
+  /// Between two faces: their hours of this day change places at once.
+  Widget _swap(TeamPerson a, TeamPerson b, String day, double face) => Align(alignment: Alignment.centerLeft, child: Transform.translate(offset: const Offset(-5, -5),
+    child: SizedBox(width: face - 2, height: 40, child: IconButton(key: ValueKey('team-swap-${a.id}-${b.id}'), tooltip: 'Vardiyaları değiştir', padding: EdgeInsets.zero,
+      onPressed: swapping ? null : () async {
+        setState(() => swapping = true);
+        await swapShifts(context, widget.weeks, a.id, b.id, day);
+        if (mounted) setState(() => swapping = false);
+      },
+      icon: Container(width: 30, height: 30, alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: _deep, border: Border.all(color: _gold, width: 1.5)),
+        child: swapping ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _gold))
+            : const Icon(Icons.swap_vert, size: 20, color: _gold))))));
 
   Widget _bar(TeamPerson p, List<(double, double, String)> plans, List<(double, double, String)> work, double Function(double) x, double face, String day, DateTime now, double? line) {
     final color = _color(widget.weeks, p, _bright), open = p.shiftsOn(day).any((s) => s.open);
