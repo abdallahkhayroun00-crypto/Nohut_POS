@@ -9,6 +9,7 @@
 library;
 
 import 'cloud_link.dart';
+import 'offline.dart' show OutItem, heldText, istanbulToday;
 import 'team_week.dart' show loadTeamWeek;
 import 'trendyol_live.dart' show cloudPlatformReviews;
 import 'work_overlay.dart' show clashIn, overlapIn, overlayPay, overlayWork;
@@ -59,6 +60,7 @@ Json cloudWeekToLan(Json r, {String? employeeName, Json? money}) {
       'editable': x['source'] == 'manual' && !voided,
       if (end == null && !voided) 'open': true,
       if (x['waiting'] == true) 'waiting': true,
+      if (x['local'] == true) 'local': true,
       if (x['live'] == true) 'live': true,
     });
   }
@@ -130,10 +132,38 @@ Json? cloudWorkCommand(Json body) {
   return null;
 }
 
+/// The week from the server; without internet its copy, and an empty week when
+/// this one was never read (a new Monday), so Giriş still has its place.
+Future<Json> _readWeek(CloudLink cloud, String? weekStart) async {
+  Future<Json> ask(String? w) => cloud.read('nohut_workforce_own_week', {'p_week_start': w});
+  Json? r;
+  try {
+    r = await ask(weekStart);
+  } catch (_) {
+    if (!cloud.offline.value) rethrow;
+  }
+  if (!cloud.offline.value) return r!;
+  final want = weekStart ?? _mondayOf(istanbulToday());
+  bool fits(Json? x) => x != null && (x['week'] is! Map || (x['week'] as Map)['weekStart'] == want);
+  if (fits(r)) return r!;
+  Json? other;
+  for (final w in [if (weekStart == null) want else null, _mondayOf(istanbulToday())]) {
+    try {
+      final x = await ask(w);
+      if (fits(x)) return x;
+      other ??= x;
+    } catch (_) {}
+  }
+  final known = r ?? other;
+  if (known == null) throw const FormatException('Bu hafta bu telefonda henüz yok. İnternet gelince açılır.');
+  return {'status': 'ok', 'today': istanbulToday(), 'employee': known['employee'],
+    'week': {'weekStart': want, 'plans': const [], 'work': const [], 'status': const {'submission': 'Taslak'}}};
+}
+
 /// The own week with the writes Nohut POS has not taken yet.
 Future<Json> _ownWeek(CloudLink cloud, String? weekStart) async {
   final reads = await Future.wait<Json?>([
-    cloud.read('nohut_workforce_own_week', {'p_week_start': weekStart}),
+    _readWeek(cloud, weekStart),
     // Optional: a missing answer only hides what still waits.
     cloud.read('nohut_work_writes', const {}).then<Json?>((v) => v, onError: (_) => null),
   ]);
@@ -244,7 +274,18 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
                   if (existing?['source'] == 'manual') 'existing': existing});
         }
       }
-      final queued = await cloud.enqueue(command['action'] as String, {...command, 'requestId': cloud.requestIdFor('work:$id')});
+      final rid = cloud.requestIdFor('work:$id');
+      // APK: kept on the phone first, so it is not lost without internet.
+      final ({bool held, String? id})? posted;
+      try {
+        posted = await cloud.post(OutItem.command, command['action'] as String, command, rid);
+      } on FormatException catch (e) {
+        return (422, {'error': 'rejected', 'message': e.message});
+      }
+      if (posted != null && posted.id == null) return (200, {'ok': true});
+      if (posted?.held == true) return (200, {'ok': true, 'queued': true, 'held': true, 'message': heldText});
+      final queued = posted != null ? {'requestId': posted.id}
+          : await cloud.enqueue(command['action'] as String, {...command, 'requestId': rid});
       // Owner 2026-12-21: a refusal must show, not vanish.
       final (state, why) = await cloud.waitCommand('${queued['requestId']}', attempts: 4);
       if (state == 'rejected') {

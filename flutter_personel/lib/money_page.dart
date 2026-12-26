@@ -12,6 +12,7 @@ import 'tr.dart';
 import 'cloud_link.dart';
 import 'owner_payroll.dart' show parseTl;
 import 'pay_slip_page.dart' show PaySlipPage, slipMonths;
+import 'offline.dart' show OutItem, heldText;
 import 'pos_api.dart' show money, rows;
 import 'style.dart';
 import 'week_look.dart';
@@ -342,8 +343,10 @@ class _MoneyPageState extends State<MoneyPage> {
     side = _Side.shop;
     final id = widget.link.requestIdFor('claim:${DateTime.now().microsecondsSinceEpoch}');
     await _run(() async {
-      final r = await widget.link.read('nohut_staff_claim_save', {'p_id': id, 'p_kind': 'masraf', 'p_day': v['day'],
-        'p_amount': v['amount'], 'p_what': v['what'], 'p_place': v['place']});
+      final row = <String, dynamic>{'p_kind': 'masraf', 'p_day': v['day'], 'p_amount': v['amount'], 'p_what': v['what'], 'p_place': v['place']};
+      final kept = await widget.link.post(OutItem.claim, 'claim', row, id);
+      if (kept != null) return kept.held ? heldText : 'Kaydedildi; Yönetici’ye gönderildi ✓';
+      final r = await widget.link.read('nohut_staff_claim_save', {'p_id': id, ...row});
       return switch (r['status']) {
         'ok' => 'Kaydedildi; Yönetici’ye gönderildi ✓',
         'not_linked' => 'Hesabınız bir personel kaydına bağlı değil. Yönetici’ye söyleyin.',
@@ -359,7 +362,7 @@ class _MoneyPageState extends State<MoneyPage> {
   bool get canEdit => data?['canEdit'] == true;
 
   /// Who may correct this row; the database checks the same.
-  bool _editable(Json c, bool boss) => canEdit && (c['state'] != 'paid' || (c['kind'] != 'avans' && (boss || c['byPerson'] == true)));
+  bool _editable(Json c, bool boss) => canEdit && c['local'] != true && (c['state'] != 'paid' || (c['kind'] != 'avans' && (boss || c['byPerson'] == true)));
 
   /// Every field of a row, also of one that was taken back or marked paid.
   Future<void> _edit(Json c) async {
@@ -514,7 +517,9 @@ class _MoneyPageState extends State<MoneyPage> {
         }
         if (delete && replaces == null) return 'Kayıt silindi ✓';
       }
-      await widget.link.enqueue('pay_received', {
+      final kept = old == null ? await widget.link.post(OutItem.command, 'pay_received', {...v}, id) : null;
+      if (kept?.held == true) return heldText;
+      if (kept == null) await widget.link.enqueue('pay_received', {
         if (delete) ...{for (final k in const ['weekStart', 'paidOn', 'method', 'kind', 'amountCents']) k: old![k], 'void': true} else ...v,
         'replaces': ?replaces, 'requestId': id});
       final (state, why) = await widget.link.waitCommand(id, attempts: 5);

@@ -1,3 +1,7 @@
+26 Aralık 2026 · İnternet yokken de açılır
+İnternet yokken uygulama son bilgilerle açılır; üstteki sarı şerit bilgilerin saatini gösterir.
+Giriş, Çıkış, Mesai, Vardiya, dükkan alışverişi ve “Aldım” internetsiz de yazılır; internet gelince kendiliğinden gönderilir. Kabul edilmezse kırmızı uyarı çıkar.
+
 26 Aralık 2026 · Vardiyaları tek dokunuşla değiştirin
 Ekip kartında aynı gün çalışan iki kişinin arasındaki ⇅ düğmesine dokunun: saatleri hemen yer değiştirir. “Geri al” eski hâline getirir.
 

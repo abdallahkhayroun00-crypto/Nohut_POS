@@ -1,11 +1,13 @@
 // A small synthetic restaurant behind the real cloud app: every read the app
 // makes is answered, every command is accepted and confirmed "by the POS".
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nohut_personel/cloud_link.dart';
 import 'package:nohut_personel/cloud_session.dart';
+import 'package:nohut_personel/offline.dart' show CopyStore, OfflineCopies;
 
 class MemStore implements SessionStore {
   final m = <String, String>{};
@@ -13,6 +15,18 @@ class MemStore implements SessionStore {
   Future<String?> read(String key) async => m[key];
   @override
   Future<void> write(String key, String? value) async => value == null ? m.remove(key) : m[key] = value;
+}
+
+class MemCopies implements CopyStore {
+  final m = <String, (String, DateTime)>{};
+  @override
+  Future<(String, DateTime)?> get(String name) async => m[name];
+  @override
+  Future<void> put(String name, String text) async => m[name] = (text, DateTime.now());
+  @override
+  Future<void> touch(String name) async { if (m[name] case final x?) m[name] = (x.$1, DateTime.now()); }
+  @override
+  Future<void> clear() async => m.clear();
 }
 
 String _two(int v) => v.toString().padLeft(2, '0');
@@ -232,7 +246,8 @@ class SyntheticCloud {
           'monthCents': 2450000, 'monthOrders': 180, 'openAccountCents': 259500, 'openAccountOrders': 9}};
       case 'nohut_workforce_own_week': return ownWeek('${b['p_week_start'] ?? day(-_wd)}');
       case 'nohut_team_week_view': return teamWeek('${b['p_week_start'] ?? day(-_wd)}', boss);
-      case 'nohut_work_writes': return {'status': 'ok', 'writes': []};
+      case 'nohut_work_writes': return {'status': 'ok', 'items': [for (final c in commands) if (posOff && c['p_action'] != 'pay_received')
+        {'requestId': c['p_request_id'], 'issuedAt': '2026-01-01T10:00:00.123456+00:00', 'state': 'pending', 'payload': c['p_payload']}]};
       case 'nohut_app_language': return {'status': 'ok', 'lang': appLanguage = b['p_lang'] as String? ?? appLanguage};
       case 'nohut_staff_presence':
         if (b['p_on'] is bool) varim = b['p_on'] as bool;
@@ -302,6 +317,7 @@ class SyntheticCloud {
         return {'status': 'accepted', 'request_id': b['p_request_id']};
       case 'nohut_command_status':
         if (!commands.any((c) => c['p_request_id'] == b['p_request_id'])) return {'state': 'not_found'};
+        if (refuse != null) return {'request_id': b['p_request_id'], 'state': 'rejected', 'result': {'message': refuse}};
         if (posOff) return {'request_id': b['p_request_id'], 'state': 'pending'};
         return {'request_id': b['p_request_id'], 'state': 'confirmed', 'result': {'ok': true, 'orderNumber': 44, 'orderId': 44}};
       case 'nohut_app_push_key': return {'status': 'ok', 'key': 'synthetic'};
@@ -309,14 +325,28 @@ class SyntheticCloud {
     return null;
   }
 
-  CloudLink link(String role) => CloudLink(
+  /// The phone has no connection / the answer of the next command is lost.
+  bool cut = false, loseAnswer = false;
+  /// The account was closed by the Yönetici.
+  bool closed = false;
+  /// What Nohut POS says no to.
+  String? refuse;
+
+  CloudLink link(String role, {SessionStore? store, OfflineCopies? copies}) => CloudLink(
+        copies: copies,
         config: CloudConfig(base: Uri.parse('https://nohut-$role.pages.dev'),
             supabase: Uri.parse('https://synthetic.supabase.co'), publishableKey: 'sb_publishable_${'x' * 24}'),
-        client: role, store: MemStore(),
+        client: role, store: store ?? MemStore(),
         http: MockClient((r) async {
           final name = r.url.pathSegments.last;
           final body = r.body.isEmpty ? <String, dynamic>{} : (jsonDecode(r.body) as Map).cast<String, dynamic>();
+          if (cut) throw const SocketException('Failed host lookup: synthetic.supabase.co');
+          if (closed && name == 'unlock') return http.Response(jsonEncode({'error': 'inactive'}), 403);
           final a = _answer(name, body, role);
+          if (loseAnswer && name == 'nohut_enqueue_command') {
+            loseAnswer = false;
+            throw http.ClientException('Connection closed before full header was received');
+          }
           if (a == null) unknown.add(name);
           return http.Response.bytes(utf8.encode(jsonEncode(a ?? {'message': 'not found'})), a == null ? 404 : 200,
               headers: {'content-type': 'application/json; charset=utf-8'});

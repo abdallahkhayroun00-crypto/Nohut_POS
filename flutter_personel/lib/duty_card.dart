@@ -48,6 +48,7 @@ class _DutyCardState extends State<DutyCard> {
   void initState() {
     super.initState();
     cloud.presence.addListener(_changed);
+    cloud.outboxChanged.addListener(_sent);
     _tick = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_load()));
     unawaited(_load());
   }
@@ -55,9 +56,18 @@ class _DutyCardState extends State<DutyCard> {
   @override
   void dispose() {
     cloud.presence.removeListener(_changed);
+    cloud.outboxChanged.removeListener(_sent);
     _tick?.cancel();
     _follow?.cancel();
     super.dispose();
+  }
+
+  /// Something left the phone, or was refused: the line below says it.
+  int _unsent = 0;
+  void _sent() {
+    final n = cloud.outbox.waitingCount, less = n < _unsent;
+    _unsent = n;
+    if (less && !busy) unawaited(_load());
   }
 
   void _changed() { if (mounted) setState(() {}); }
@@ -238,6 +248,8 @@ class _DutyCardState extends State<DutyCard> {
     final (String, Color)? line = note != null ? (note!, nc.danger)
         : failed != null
             ? ('${WorkFormat.failedTitle(failed!)} kaydedilmedi. ${WorkFormat.failedWhy(failed!)} Mesai sayfasından tekrar girin.', nc.danger)
+            : waiting?['local'] == true
+                ? ('${waiting!['from']}–${waiting!['to'] ?? '…'} bu telefonda bekliyor. İnternet gelince kendiliğinden gönderilir.', nc.warning)
             : waiting != null
                 ? ('${waiting!['from']}–${waiting!['to'] ?? '…'} alındı. '
                     '${_fast > 0 ? 'Nohut POS’a yazılıyor…' : 'Nohut POS açılınca kendiliğinden yazılır.'}', nc.warning)

@@ -153,7 +153,7 @@ class _WorkPageState extends State<WorkPage> {
     } on FormatException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) setState(() => error = 'Laptop bağlantısı kurulamadı. Restoran Wi-Fi ağında olduğunuzu kontrol edin.');
+      if (mounted) setState(() => error = widget.api.cloudMode ? 'İnternet yok. Bu sayfa bu telefonda henüz yok.' : 'Laptop bağlantısı kurulamadı. Restoran Wi-Fi ağında olduğunuzu kontrol edin.');
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -581,7 +581,7 @@ class _WorkTile extends StatelessWidget {
       if ((x['breakMinutes'] ?? 0) != 0) 'Geçmiş kayıt kesintisi ${x['breakMinutes']} dk',
       if (plan.isNotEmpty) 'Plan $plan',
       if (open) 'devam ediyor',
-      if (x['waiting'] == true) 'Nohut POS bekleniyor',
+      if (x['local'] == true) 'İnternet bekleniyor' else if (x['waiting'] == true) 'Nohut POS bekleniyor',
       if ('${x['note'] ?? ''}'.isNotEmpty) '${x['note']}',
       if (voided) 'iptal: ${x['voidReason']}',
       if (rows(x['corrections']).isNotEmpty) '${rows(x['corrections']).length} değişiklik',
@@ -622,7 +622,7 @@ class _WorkTile extends StatelessWidget {
             if ((x['breakMinutes'] ?? 0) != 0) line(Icons.free_breakfast_outlined, 'Kesinti', '${x['breakMinutes']} dk'),
             if ('${x['note'] ?? ''}'.isNotEmpty) line(Icons.notes, 'Not', '${x['note']}'),
             line(Icons.sync, 'Durum', x['voided'] == true ? 'İptal edildi: ${x['voidReason'] ?? ''}'
-                : x['waiting'] == true ? 'Alındı, Nohut POS açılınca yazılır' : 'Kaydedildi'),
+                : x['local'] == true ? 'Bu telefonda bekliyor, internet gelince gönderilir' : x['waiting'] == true ? 'Alındı, Nohut POS açılınca yazılır' : 'Kaydedildi'),
             if (can) ...[
               const SizedBox(height: 12),
               FilledButton.icon(key: const ValueKey('work-edit'), onPressed: () => Navigator.pop(sheet, 'edit'),
@@ -780,7 +780,7 @@ class _PlanTile extends StatelessWidget {
     return WeekRow(key: ValueKey('plan-row-${p['id']}'), date: '${p['date']}', today: p['date'] == state.today, first: first,
       title: off ? 'İzinli' : 'Plan ${_planLabel(p)}', quiet: off, edge: off ? null : weekSolid[0].withValues(alpha: .4),
       value: off ? null : WorkFormat.hours(_planMinutes(p)), soft: true,
-      sub: [if (p['waiting'] == true) 'Nohut POS bekleniyor', if ('${p['note'] ?? ''}'.isNotEmpty) '${p['note']}'].join(' · '),
+      sub: [if (p['local'] == true) 'İnternet bekleniyor' else if (p['waiting'] == true) 'Nohut POS bekleniyor', if ('${p['note'] ?? ''}'.isNotEmpty) '${p['note']}'].join(' · '),
       onTap: can ? () => PlanForm.open(context, state, existing: p) : null,
       trailing: can ? PopupMenuButton<String>(
         tooltip: tr('İşlemler'),
@@ -948,7 +948,7 @@ class _MaasTab extends StatelessWidget {
           ListTile(contentPadding: EdgeInsets.zero,
             leading: Icon(p['reverses'] != null ? Icons.undo : Icons.payments_outlined, color: context.nohut.heading),
             title: Text('${p['kind']} · ${p['method']}'),
-            subtitle: Text([WorkFormat.day('${p['paidOn']}'), if (p['waiting'] == true) 'POS bekleniyor'].join(' · ')),
+            subtitle: Text([WorkFormat.day('${p['paidOn']}'), if (p['local'] == true) 'İnternet bekleniyor' else if (p['waiting'] == true) 'POS bekleniyor'].join(' · ')),
             trailing: Text(p['amountCents'] is int ? money(p['amountCents'] as int) : '—',
                 style: const TextStyle(fontWeight: FontWeight.w700))),
         const SizedBox(height: 12),

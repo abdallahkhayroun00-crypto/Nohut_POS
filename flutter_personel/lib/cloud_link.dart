@@ -6,6 +6,7 @@
 /// they may do: the database does.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:nohut_core/kitchen_count.dart' show KitchenDay;
@@ -17,6 +18,7 @@ import 'package:nohut_core/nohut_core.dart' show bestSellersFirst;
 
 import 'cloud_command_channel.dart';
 import 'cloud_session.dart';
+import 'offline.dart' hide Json;
 import 'quick_lock.dart';
 import 'trendyol_live.dart';
 import 'waiting_orders.dart';
@@ -91,10 +93,16 @@ class SecureSessionStore implements SessionStore {
 
 String _uuid() => newCloudRequestId();
 
+/// The server answered, but not with the data.
+class CloudHttpException extends FormatException {
+  const CloudHttpException(this.status, super.message);
+  final int status;
+}
+
 enum AutoUnlock { ok, offline, refused, none }
 
 class CloudLink {
-  CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http})
+  CloudLink({required this.config, required this.client, SessionStore? store, http.Client? http, this.copies})
       : _http = http ?? _newClient(),
         session = CloudSession(
           base: config.base, client: client, newDeviceId: _uuid,
@@ -108,6 +116,248 @@ class CloudLink {
   final http.Client _http;
   final SessionStore _storeRef;
   CloudSessionInfo? info;
+
+  // ---- Without internet (owner 2026-12-26), see offline.dart ----
+
+  /// The last answers, kept on the phone. Null in a browser: nothing changes.
+  final OfflineCopies? copies;
+  /// The server cannot be reached now; copies are shown.
+  final offline = ValueNotifier<bool>(false);
+  /// How old the shown copy is; the oldest one of the page.
+  final copyAt = ValueNotifier<DateTime?>(null);
+  final outbox = Outbox();
+  /// Changes with everything in [outbox].
+  final outboxChanged = ValueNotifier<int>(0);
+  /// Opened with the kept sign-in, no token from the server yet.
+  bool _opened = false;
+  String get _user => info?.username.toLowerCase() ?? '';
+
+  /// Read by themselves every few seconds; they say nothing about the page.
+  static const _polled = {'nohut_staff_state', 'nohut_notifications_list', 'nohut_staff_presence', 'nohut_work_writes',
+    'nohut_trendyol_live_view', 'nohut_heard_reviews_view'};
+  DateTime? _pageRead;
+  void _shown(String fn, Json args, DateTime at) {
+    final before = copyAt.value, now = DateTime.now();
+    if (_polled.contains(fn) || const {'ordering_menu', 'open_accounts'}.contains(args['p_kind'])) {
+      copyAt.value ??= at;
+      return;
+    }
+    final same = _pageRead != null && now.difference(_pageRead!) < const Duration(seconds: 2);
+    _pageRead = now;
+    copyAt.value = same && before != null && before.isBefore(at) ? before : at;
+  }
+
+  void _reached() {
+    if (copies == null) return;
+    if (session.accessToken.isNotEmpty) _opened = false;
+    offline.value = false;
+    copyAt.value = null;
+    unawaited(sendWaiting());
+    unawaited(_watchSent());
+  }
+
+  void _lost() { if (copies != null) offline.value = true; }
+
+  /// Opens the app with the copies on this phone. [pin]: what the person
+  /// typed; it must be the kept one, five wrong ones need the server.
+  Future<bool> openOffline([String? pin]) async {
+    if (copies == null || info == null) return false;
+    if (pin != null) {
+      final tries = int.tryParse(await _storeRef.read(_triesKey) ?? '') ?? 0;
+      if (tries >= 5) return false;
+      if (pin.trim() != await _storeRef.read(_pinKey)) {
+        await _storeRef.write(_triesKey, '${tries + 1}');
+        throw FormatException(authMessage('invalid_pin'));
+      }
+    } else if ((await _storeRef.read(_pinKey) ?? '').isEmpty) {
+      return false;
+    }
+    if (await copies!.read(_user, 'nohut_staff_state', const {}) == null) return false;
+    await _storeRef.write(_triesKey, null);
+    _opened = true;
+    _lost();
+    return true;
+  }
+  static const _triesKey = 'offline_tries';
+
+  Future<bool>? _asking;
+  DateTime? _asked;
+  /// One short question to the server: is it there again?
+  Future<bool> reach() => _asking ??= () async {
+    _asked = DateTime.now();
+    try {
+      if (session.accessToken.isEmpty) return await autoUnlock() == AutoUnlock.ok;
+      await _ask('nohut_sync_watermark', const {}, const Duration(seconds: 6));
+      _reached();
+      return true;
+    } on CloudHttpException catch (e) {
+      // The hourly token ran out meanwhile.
+      return e.status < 500 && await autoUnlock() == AutoUnlock.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      _asking = null;
+    }
+  }();
+  void _reachSoon() {
+    if (_asked == null || DateTime.now().difference(_asked!) >= const Duration(seconds: 8)) unawaited(reach());
+  }
+
+  Future<void> _openOutbox() async {
+    if (copies == null || _outboxUser == _user) return;
+    _outboxUser = _user;
+    outbox.items.clear();
+    try {
+      final raw = await _storeRef.read('outbox.$_user');
+      if (raw != null) outbox.items.addAll([for (final x in jsonDecode(raw) as List) OutItem.fromJson(Map<String, dynamic>.from(x as Map))]);
+    } catch (_) {}
+    outboxChanged.value++;
+  }
+  String? _outboxUser;
+
+  Future<void> _saveTail = Future.value();
+  Future<void> _saveOutbox() {
+    final key = 'outbox.$_outboxUser', text = outbox.items.isEmpty ? null : jsonEncode([for (final x in outbox.items) x.toJson()]);
+    outboxChanged.value++;
+    return _saveTail = _saveTail.catchError((_) {}).then((_) => _storeRef.write(key, text));
+  }
+
+  /// Keeps what the person wrote and sends it now if it can. Returns null in
+  /// the browser (the caller sends as before). `held`: it waits on the phone.
+  /// A refusal is thrown with its reason.
+  Future<({bool held, String? id})?> post(String kind, String action, Json payload, String id) async {
+    if (copies == null || info == null) return null;
+    final item = outbox.put(OutItem(id: id, kind: kind, action: action, payload: payload, at: DateTime.now().toUtc().toIso8601String()));
+    await _saveOutbox();
+    if (item == null) return (held: false, id: null);
+    for (var n = 0; n < 2 && !offline.value && item.state == OutItem.waiting && !(n > 0 && item.tried); n++) { await sendWaiting(); }
+    if (item.state == OutItem.failed) {
+      outbox.items.remove(item);
+      await _saveOutbox();
+      throw FormatException(item.message ?? 'Kaydedilemedi.');
+    }
+    if (item.state == OutItem.waiting) _reachSoon();
+    return (held: item.state == OutItem.waiting, id: item.id);
+  }
+
+  /// Takes a refused or not yet sent record off the phone.
+  Future<void> dropOut(OutItem x) async {
+    outbox.items.remove(x);
+    await _saveOutbox();
+  }
+
+  Future<void>? _sending;
+  /// Everything that waits, oldest first, each with its own request id.
+  Future<void> sendWaiting() {
+    if (copies == null || session.accessToken.isEmpty || info == null || outbox.waiting.isEmpty) return Future.value();
+    return _sending ??= _sendAll().whenComplete(() => _sending = null);
+  }
+
+  Future<void> _sendAll() async {
+    final user = _user;
+    for (final x in outbox.waiting.toList()) {
+      if (_user != user || !outbox.items.contains(x)) return;
+      final before = x.tried;
+      try {
+        final payload = {...x.payload};
+        if (x.base != null) payload['expectedUpdatedAt'] = await _versionOf(x);
+        x.tried = true;
+        await _saveOutbox();
+        await _sendOne(x, payload);
+      } on _Refused catch (e) {
+        x..state = OutItem.failed..message = e.why;
+      } catch (e) {
+        if (isTransport(e)) {
+          if (surelyNotSent(e)) x.tried = before;
+          _lost();
+        } else if (e is CloudCommandException && e.code == 'authorization_denied' || e is CloudHttpException && e.status < 500) {
+          // Perhaps only an old token: asked again after it is renewed.
+          if (++x.denied >= 5) x..state = OutItem.failed..message = 'Bu bölüm için yetkiniz yok.';
+        }
+        await _saveOutbox();
+        return;
+      }
+      await _saveOutbox();
+    }
+  }
+
+  Future<void> _sendOne(OutItem x, Json payload) async {
+    switch (x.kind) {
+      case OutItem.command:
+        try {
+          if (!await _commands.deliver(x.id, x.action, payload)) throw const _Refused('Kayıt bu arada değişmiş.');
+        } on CloudCommandException catch (e) {
+          if (e.code == 'invalid_request') throw const _Refused('Bilgileri kontrol edin.');
+          rethrow;
+        }
+        x..state = OutItem.sent..at = DateTime.now().toUtc().toIso8601String();
+      case OutItem.claim:
+        final Json r;
+        try {
+          r = await _ask('nohut_staff_claim_save', {...payload, 'p_permission_version': info?.permissionVersion ?? 0, 'p_id': x.id});
+        } on CloudHttpException catch (e) {
+          if (e.status == 400) throw const _Refused('Bilgileri kontrol edin.');
+          rethrow;
+        }
+        if (r['status'] != 'ok') {
+          throw _Refused(switch (r['status']) {
+            'not_linked' => 'Hesabınız bir personel kaydına bağlı değil. Yönetici’ye söyleyin.',
+            'too_many' => 'Çok fazla bekleyen kayıt var. Önce eskiler sonuçlansın.',
+            _ => 'Bilgileri kontrol edin.',
+          });
+        }
+        outbox.items.remove(x);
+      default:
+        await _ask('nohut_staff_presence', {...payload, 'p_permission_version': info?.permissionVersion ?? 0});
+        outbox.items.remove(x);
+    }
+  }
+
+  /// The version the server gave the record [x] corrects.
+  Future<String> _versionOf(OutItem x) async {
+    final v = {'p_permission_version': info?.permissionVersion ?? 0};
+    final writes = await _ask('nohut_work_writes', v);
+    for (final w in (writes['items'] as List? ?? const [])) {
+      if (w is Map && w['requestId'] == x.base) return '${w['issuedAt']}';
+    }
+    final day = DateTime.tryParse('${x.payload['date']}T00:00:00Z');
+    final week = await _ask('nohut_workforce_own_week', {...v,
+      if (day != null) 'p_week_start': day.subtract(Duration(days: day.weekday - 1)).toIso8601String().substring(0, 10)});
+    if (week['week'] case final Map w) {
+      for (final k in ['work', 'plans']) {
+        for (final row in (w[k] as List? ?? const [])) {
+          if (row is Map && row['id'] == x.payload['id']) return '${row['updatedAt']}';
+        }
+      }
+    }
+    throw const _Refused('Kayıt bu arada değişmiş.');
+  }
+
+  DateTime? _watched;
+  /// Nohut POS answers later; a refusal must reach the person then.
+  Future<void> _watchSent() async {
+    final list = [for (final x in outbox.items) if (x.state == OutItem.sent) x], now = DateTime.now();
+    if (list.isEmpty || session.accessToken.isEmpty || _watched != null && now.difference(_watched!) < const Duration(seconds: 30)) return;
+    _watched = now;
+    for (final x in list) {
+      try {
+        final r = await _commands.status(x.id);
+        switch (r.state) {
+          case CloudCommandState.confirmed:
+            outbox.items.remove(x);
+          case CloudCommandState.rejected || CloudCommandState.reconciliationRequired:
+            final why = r.result?['message'];
+            x..state = OutItem.failed..message = why is String && why.isNotEmpty ? why : null;
+          default:
+            if (now.difference(DateTime.parse(x.at)).inDays < 8) continue;
+            outbox.items.remove(x);
+        }
+        await _saveOutbox();
+      } catch (_) {
+        return;
+      }
+    }
+  }
 
   static const _infoKey = 'info', _pinKey = 'quick_pin';
 
@@ -140,8 +390,13 @@ class CloudLink {
   /// New PIN / username. Returns false when the face / fingerprint could not
   /// follow the change and was switched off.
   Future<bool> changeLogin(String currentPin, {String? pin, String? username}) async {
-    final old = info!.username.toLowerCase(), quick = await quickOn();
+    final old = info!.username.toLowerCase(), quick = await quickOn(), unsent = outbox.items.toList();
     await _apply(session.account(currentPin, pin: pin, username: username), pin ?? currentPin);
+    if (_user != old && unsent.isNotEmpty) {
+      outbox.items.addAll(unsent);
+      await _saveOutbox();
+      await _storeRef.write('outbox.$old', null);
+    }
     if (!quick) return true;
     return lock.follow(old, info!.username.toLowerCase(), (pin ?? currentPin).trim());
   }
@@ -154,7 +409,23 @@ class CloudLink {
   /// Reopens the session with the kept PIN, without a screen.
   /// [AutoUnlock.offline] keeps the PIN for the next try; a refused PIN is
   /// forgotten so the person types it once.
-  Future<AutoUnlock> autoUnlock() async {
+  Future<AutoUnlock> autoUnlock() => _unlocking ??= () async {
+    try {
+      final r = await _autoUnlock();
+      if (r == AutoUnlock.ok) _reached();
+      if (r == AutoUnlock.offline) _lost();
+      if (r == AutoUnlock.refused) {
+        // The account or the PIN changed: nothing stays readable here.
+        _opened = false;
+        await copies?.clear();
+      }
+      return r;
+    } finally {
+      _unlocking = null;
+    }
+  }();
+  Future<AutoUnlock>? _unlocking;
+  Future<AutoUnlock> _autoUnlock() async {
     if (info == null) return AutoUnlock.none;
     // An open browser page renews itself without the PIN.
     if (session.browserCookie && session.accessToken.isNotEmpty) {
@@ -175,13 +446,14 @@ class CloudLink {
     }
   }
 
-  bool get signedIn => info != null && session.accessToken.isNotEmpty;
+  bool get signedIn => info != null && (session.accessToken.isNotEmpty || _opened);
 
   Future<void> _remember(CloudSessionInfo i) async {
     info = i;
     await _storeRef.write(_infoKey, jsonEncode({
       'username': i.username, 'role': i.role, 'is_owner': i.isOwner, 'has_pin': i.hasPin,
       'grants': i.grants, 'employee_id': i.employeeId, 'permission_version': i.permissionVersion}));
+    await _openOutbox();
   }
 
   /// Restores a remembered cloud session after an app restart: the refresh
@@ -192,6 +464,7 @@ class CloudLink {
     try {
       info = CloudSessionInfo.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
       session.deviceUser = info!.username.toLowerCase();
+      await _openOutbox();
       final card = await _storeRef.read(_cardKey);
       if (card != null) await rememberCard(jsonDecode(card));
     } catch (_) {
@@ -294,7 +567,15 @@ class CloudLink {
     if (info != null) await disableQuick();
     await _storeRef.write(_pinKey, null);
     await session.logout();
+    // The copies go; what was not sent yet waits for the same person.
+    _opened = false;
+    offline.value = false;
+    copyAt.value = null;
+    await copies?.clear();
     info = null;
+    outbox.items.clear();
+    _outboxUser = null;
+    outboxChanged.value++;
     shownName = '';
     photo = null;
     card.value++;
@@ -333,18 +614,50 @@ class CloudLink {
 
   Future<Json> _rpc(String fn, Json args) async {
     if (!signedIn) throw const FormatException('Giriş gerekli. Kullanıcı adınızla giriş yapın.');
+    final kept = copies != null && OfflineCopies.keeps(fn, args);
+    Future<Json?> copy() async {
+      final c = kept ? await copies!.read(_user, fn, args) : null;
+      if (c == null) return null;
+      _shown(fn, args, c.$2);
+      // The days of a copy are those of its time; today is today.
+      return {...c.$1, if (c.$1['today'] is String) 'today': istanbulToday()};
+    }
+    if (copies != null && offline.value) {
+      _reachSoon();
+      if (await copy() case final c?) return c;
+      if (session.accessToken.isEmpty) throw const FormatException(noInternet);
+    }
+    try {
+      final r = await _ask(fn, args);
+      _reached();
+      return r;
+    } catch (e) {
+      if (copies == null || !isTransport(e) && !(e is CloudHttpException && e.status >= 500)) rethrow;
+      _lost();
+      if (await copy() case final c?) return c;
+      rethrow;
+    }
+  }
+
+  Future<Json> _ask(String fn, Json args, [Duration wait = const Duration(seconds: 15)]) async {
+    final user = _user;
     final device = await session.deviceId();
     final res = await _http.post(
       config.supabase.replace(path: '/rest/v1/rpc/$fn'),
       headers: {'apikey': config.publishableKey, 'Authorization': 'Bearer ${session.accessToken}', 'Content-Type': 'application/json'},
       body: jsonEncode({'p_device_id': device, 'p_client': client, ...args}),
-    ).timeout(const Duration(seconds: 15));
+    ).timeout(wait);
     if (res.statusCode == 401 || res.statusCode == 403) {
-      throw const FormatException('Giriş gerekli. Kullanıcı adınızla giriş yapın.');
+      throw CloudHttpException(res.statusCode, 'Giriş gerekli. Kullanıcı adınızla giriş yapın.');
     }
-    if (res.statusCode != 200) throw const FormatException('Bulut verisi alınamadı.');
-    final data = jsonDecode(utf8.decode(res.bodyBytes));
+    if (res.statusCode != 200) throw CloudHttpException(res.statusCode, 'Bulut verisi alınamadı.');
+    final text = utf8.decode(res.bodyBytes), data = jsonDecode(text);
     if (data is! Map) throw const FormatException('Geçersiz sunucu yanıtı');
+    // "Nothing new" of the Trendyol list is not a list.
+    if (copies != null && user == _user && user.isNotEmpty && OfflineCopies.keeps(fn, args) &&
+        !(fn == 'nohut_trendyol_live_view' && data['orders'] is! List && data['reviews'] is! List)) {
+      unawaited(copies!.save(user, fn, args, text));
+    }
     return Map<String, dynamic>.from(data);
   }
 
@@ -433,9 +746,32 @@ class CloudLink {
   }
 
   /// Read RPCs that check a permission version (payroll, sales, performance).
-  Future<Json> read(String fn, Json args) {
+  Future<Json> read(String fn, Json args) async {
     final v = info?.permissionVersion ?? 0;
-    return _rpc(fn, {'p_permission_version': v, ...args});
+    Json r;
+    try {
+      r = await _rpc(fn, {'p_permission_version': v, ...args});
+    } catch (_) {
+      if (fn != 'nohut_work_writes' || !offline.value) rethrow;
+      r = {'status': 'ok', 'items': const []};
+    }
+    if (outbox.items.isEmpty) return r;
+    // What still waits on this phone belongs to the page too.
+    if (fn == 'nohut_staff_money_view') return outbox.money(r);
+    if (fn == 'nohut_work_writes') {
+      final items = r['items'] is List ? r['items'] as List : const [];
+      return {...r, 'items': [...items, ...outbox.workWrites({for (final x in items) if (x is Map) '${x['requestId']}'}, DateTime.now())]};
+    }
+    return r;
+  }
+
+  /// The newest day before [day] whose Genel Bakış is on this phone.
+  Future<String?> keptOverviewDay(String day) async {
+    for (var n = 0; n < 14; n++) {
+      final d = DateTime.parse('${day}T00:00:00Z').subtract(Duration(days: n)).toIso8601String().substring(0, 10);
+      if (await copies?.read(_user, 'nohut_owner_overview', {'p_day': d}) != null) return d;
+    }
+    return null;
   }
 
   /// Varım (owner 2026-12-21): `always` = management, alerted all the time;
@@ -444,9 +780,16 @@ class CloudLink {
 
   /// Reads Varım, or sets it when [on] is given.
   Future<void> syncPresence([bool? on]) async {
+    if (on != null && copies != null && (offline.value || outbox.waitingCount > 0)) {
+      await post(OutItem.presence, 'presence', {'p_on': on}, _uuid());
+      presence.value = (always: presence.value?.always ?? false, on: on);
+      return;
+    }
     final r = await read('nohut_staff_presence', {'p_on': on});
     if (r['status'] != 'ok') throw const FormatException('Varım kaydedilemedi.');
-    presence.value = (always: r['always'] == true, on: r['on'] == true);
+    // Switched without internet: the switch stays as the person left it.
+    final mine = on == null ? outbox.waiting.where((x) => x.kind == OutItem.presence).lastOrNull : null;
+    presence.value = (always: r['always'] == true, on: mine == null ? r['on'] == true : mine.payload['p_on'] == true);
   }
 
   /// The language of this person's notifications; [lang] saves it.
@@ -582,6 +925,8 @@ class CloudLink {
 
   /// Queues a command for Windows. Never means "done": the POS confirms later.
   Future<Json> enqueue(String action, Json payload) async {
+    // Never "sent" while nothing can be sent.
+    if (offline.value && !await reach()) throw const FormatException(noInternet);
     final requestId = '${payload['requestId'] ?? _uuid()}';
     final body = {...payload}..remove('requestId')..remove('staffId');
     if (action == 'create_order' || action == 'add_order_items') {
@@ -646,5 +991,11 @@ class CloudLink {
   }
 
   void close() { _http.close(); }
+}
+
+/// The server will never take it as it is.
+class _Refused implements Exception {
+  const _Refused(this.why);
+  final String why;
 }
 

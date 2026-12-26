@@ -15,6 +15,7 @@ import 'cloud_command_channel.dart';
 import 'cloud_work.dart' show cloudWork;
 import 'event_alert.dart' show AlertBody;
 import 'expense_drafts.dart';
+import 'offline.dart' show noInternet;
 import 'open_accounts.dart';
 import 'tr.dart' show tr;
 
@@ -590,6 +591,10 @@ class PersonelController extends ChangeNotifier {
   List<OpenAccount> get accounts => openAccountsOf(state);
   List<Json> get notices => rows(state['staffNotices']);
 
+  /// The screens show the copy on this phone: reading only.
+  bool get _copy => api.cloudMode && api.cloud?.offline.value == true;
+  String get _noLink => api.cloudMode ? noInternet : 'Laptop bağlantısı gerekli.';
+
   Future<void> start() async {
     await api.restore();
     await notifications.init();
@@ -633,7 +638,7 @@ class PersonelController extends ChangeNotifier {
       firstLoad = false;
       revision = result['revision'] as int;
       state = next;
-      online = true;
+      online = !_copy;
       error = null;
       final restaurant = api.serverId;
       if (restaurant != null && api.host != null) {
@@ -705,7 +710,7 @@ class PersonelController extends ChangeNotifier {
 
   /// The order number, or '' when the order waits for Nohut POS ([waited]).
   Future<String> sendOrder(Json order) async {
-    if (_disposed || !online || busy) throw const FormatException('Laptop bağlantısı gerekli.');
+    if (_disposed || !online || busy) throw FormatException(_noLink);
     waited = false;
     busy = true;
     ++_refreshGeneration;
@@ -741,7 +746,7 @@ class PersonelController extends ChangeNotifier {
   bool waited = false;
 
   Future<String?> _write(Future<Json> Function() send) async {
-    if (_disposed || !online || busy) return 'Laptop bağlantısı gerekli.';
+    if (_disposed || !online || busy) return _noLink;
     waited = false;
     busy = true;
     ++_refreshGeneration;
@@ -781,7 +786,7 @@ class PersonelController extends ChangeNotifier {
       state = Map<String, dynamic>.from(result['state'] as Map);
       revision = result['revision'] as int;
       seen.addAll(rows(state['staffNotices']).map((e) => '${e['id']}'));
-      online = true;
+      online = !_copy;
       error = null;
       final restaurant = api.serverId;
       if (restaurant != null && api.host != null) {
