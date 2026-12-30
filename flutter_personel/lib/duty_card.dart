@@ -244,7 +244,7 @@ class _DutyCardState extends State<DutyCard> {
     final p = cloud.presence.value;
     final since = _since;
     final open = _fresh && since != null;
-    final minutes = open ? DateTime.now().difference(since!).inMinutes : 0;
+    final minutes = open ? DateTime.now().difference(since).inMinutes : 0;
     // One line under the buttons: a problem first, then what still waits.
     final (String, Color)? line = note != null ? (note!, nc.danger)
         : failed != null
@@ -270,7 +270,7 @@ class _DutyCardState extends State<DutyCard> {
             Text(!_fresh ? 'Mesai durumu doğrulanamadı.' : open ? 'Mesaidesiniz' : 'Mesai başlamadı',
                 style: text(16, FontWeight.w700, open ? nc.success : nc.heading)),
             const SizedBox(height: 2),
-            Text(!_fresh ? 'Önce yenileyin.' : open ? '${WorkFormat.hours(minutes)} · ${_hm(since!)}’den beri' : 'Giriş ile saatiniz yazılır',
+            Text(!_fresh ? 'Önce yenileyin.' : open ? '${WorkFormat.hours(minutes)} · ${_hm(since)}’den beri' : 'Giriş ile saatiniz yazılır',
                 key: const ValueKey('duty-since'), style: text(13.5, FontWeight.w500, nc.muted)),
           ])),
           const SizedBox(width: 10),
