@@ -748,3 +748,7 @@ Coordination: comment on #124 (split: ChatGPT keeps #124 slice A; Claude = real-
 - Windows `remote_commands.dart`: route `finance_write` with per-sub-action permission (`operationFor`), executed by the same `FinanceSyncServer.managerWrite` (version checks, conflict → `conflict`, never a silent overwrite); 3 new tests (once + retry same receipt; permission by sub-action and client; unknown sub-action/bad data refused without writing).
 - Android: `OwnerApi` managerWrite now queues `finance_write`; result is `pending/queued` — never "saved" before Windows ACKs. Test added (stable request id, no duplicate, unknown action refused).
 - NOT done in this slice: PWA Yönetici finance forms (the PWA still has no Finans write UI), Android screens beyond the existing Finans page. Migration not applied to production. No physical test.
+
+## Paid order delete — 2026-12-31 validation follow-up (#221)
+- Prior exact-head disposable Postgres, HTTP, Windows and PWA runs passed. Android failed on missing delete UI localization and an overnight active-shift swap assertion. Added localized strings and protection for work overlapping the Turkish day, with deterministic regression cases. Re-run exact-head CI; no production changes.
+- CLI generated `20261230210419_paid_order_delete.sql` in run 52808495407; the source matches the generated artifact SHA-256 f49545e76945cece7746bde444357c93090812314f3be5be296f2c4bff7a61e2. Commit the generated migration and replay it once through standard migrations, then test; do not run the review SQL twice.
