@@ -20,18 +20,24 @@ void main() {
     expect(shown('kitchen-fatte'), '—');
     cloud.kitchen.value = KitchenDay.parse({...old.toJson(), 'dishes': {
       'totals': [12, 4, 2, 1],
-      'before': [[600, 3, 2]], 'lastWeek': [],
-      'history': {'2026-12-21': [3, 2, 0, 0]},
+      'before': [[600, 3, 2], [1000, 30, 20]],
+      'lastWeek': [[600, 6, 8], [1000, 60, 80]],
+      'history': {'2026-12-21': [33, 22, 0, 0], '2026-12-15': [66, 88, 0, 0]},
     }});
     await t.pump();
     expect(shown('kitchen-falafel'), '25');
     expect(shown('kitchen-wraps'), '8');
     expect(shown('kitchen-portions'), '12');
     expect(shown('kitchen-fatte'), '4');
+    // Istanbul 14:00: 16:40 rows must not affect today's comparisons.
+    // Porsiyon 12 vs 3 (+300%) and 6 (+100%); Fatte 4 vs 2 (+100%) and 8 (-50%).
+    expect(find.text('%300'), findsOneWidget);
+    expect(find.text('%100'), findsNWidgets(2));
+    expect(find.text('%50'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('kitchen-prev')));
     await t.pump();
-    expect(shown('kitchen-portions'), '3');
-    expect(shown('kitchen-fatte'), '2');
+    expect(shown('kitchen-portions'), '33');
+    expect(shown('kitchen-fatte'), '22');
     expect(t.takeException(), isNull);
   });
 }
