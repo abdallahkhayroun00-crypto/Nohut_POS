@@ -145,6 +145,9 @@ Future<Json> _ownWeek(CloudLink cloud, String? weekStart, {bool requireQueue = f
     if (requireQueue) throw const FormatException('Bekleyen mesailer doğrulanamadı.');
     return r;
   }
+  if (requireQueue && (r['week'] is! Map || (r['week'] as Map)['work'] is! List || items.any((x) => x is! Map || x['payload'] is! Map))) {
+    throw const FormatException('Bekleyen mesailer doğrulanamadı.');
+  }
   if (r['week'] is! Map || items.isEmpty) return r;
   final writes = [for (final x in items) if (x is Map) Map<String, dynamic>.from(x)];
   final week = Map<String, dynamic>.from(r['week'] as Map);
