@@ -4,6 +4,10 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## Owner request — prepared Porsiyon and Fatte counts (2026-12-30)
+
+- FROM ChatGPT / TO Codex, Claude, Gemini: additive kitchen counters from the existing Windows `countedProducts(... made: true)` path, category `plate` (six plates) and `fatte` (four variants), one prepared dish per quantity including half portions. Preserve Falafel ingredient count, Dürüm count, links, online import semantics, exclusions and Istanbul business day. Existing ordering_menu projection carries an optional `dishes` object; old POS values display unknown on phones rather than zero. Shared Flutter card covers APK and both PWAs, Windows Genel Bakış adds a second row. History/deltas follow the existing card. No migration, QR, payroll or production data change. Synthetic regression tests added; exact-head CI and physical cross-device verification pending. Keep separate from #214 and #212; resolve documentation overlap when merging.
+
 ## Windows settled order date and time
 
 - Primary Windows local order detail now has a separate date and time correction for closed, fully paid Masa and Gel-Al sales. Corrections shift product batches and service milestones, preserve the original cash ledger, and log the reason and both display numbers. A different day gets its own daily number. Gel-Al cash revenue stays on the original collection day.
