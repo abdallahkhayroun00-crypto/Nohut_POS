@@ -34,6 +34,8 @@ class _DutyCardState extends State<DutyCard> {
   /// The newest Mesai write still waiting, or refused, in this week.
   Json? waiting, failed;
   bool loaded = false, busy = false, pushBusy = false;
+  bool _fresh = false;
+  int _readGeneration = 0;
   String? note;
   late String pushState = widget.pushState();
   Timer? _tick;
@@ -63,13 +65,14 @@ class _DutyCardState extends State<DutyCard> {
   void _changed() { if (mounted) setState(() {}); }
 
   Future<Json> _week([String? weekStart]) async {
-    final (status, body) = await widget.api.work('GET', 'week', query: {'weekStart': ?weekStart});
+    final (status, body) = await widget.api.work('GET', 'week', query: {'weekStart': ?weekStart, 'requireQueue': 'true'});
     if (status != 200 || body['week'] is! Map) throw const FormatException('Mesai alınamadı.');
     return {...Map<String, dynamic>.from(body['week'] as Map), 'today': body['today']};
   }
   static Json? _openIn(Json week) => rows(week['work']).where((x) => x['open'] == true).lastOrNull;
 
   Future<void> _load() async {
+    final generation = ++_readGeneration;
     try {
       await cloud.syncPresence();
     } catch (_) {}
@@ -82,14 +85,19 @@ class _DutyCardState extends State<DutyCard> {
       if (open == null && monday != null && week['today'] == week['weekStart']) {
         open = _openIn(await _week(DateTime.utc(monday.year, monday.month, monday.day - 7).toIso8601String().substring(0, 10)));
       }
-      if (!mounted) return;
+      if (!mounted || generation != _readGeneration) return;
       setState(() {
+        _fresh = true;
         row = open;
         waiting = rows(week['work']).where((x) => x['waiting'] == true).lastOrNull;
         failed = rows(week['failed']).where((x) => x['action'] == 'work_save').lastOrNull;
         loaded = true;
       });
-    } catch (_) {/* the last known state stays; the next tick tries again */}
+    } catch (_) {
+      // Do not continue a stale timer or allow another write when the latest
+      // pending-command overlay could not be read. The next tick reconciles.
+      if (mounted && generation == _readGeneration) setState(() => _fresh = false);
+    }
   }
 
   DateTime? get _since => row == null ? null : DateTime.tryParse('${row!['start']}');
@@ -131,13 +139,13 @@ class _DutyCardState extends State<DutyCard> {
   }
 
   Future<void> _clock(bool entering) async {
-    if (busy) return;
+    if (busy || !_fresh) return;
     final open = row, since = _since;
     if (!entering && (open == null || since == null)) return;
     // The permission question must come straight from this tap (iPhone).
     if (entering && pushState == 'default') unawaited(_enablePush());
     final now = await _when(entering);
-    if (now == null || !mounted) return;
+    if (now == null || !mounted || !_fresh || busy || row?['id'] != open?['id'] || row?['updatedAt'] != open?['updatedAt']) return;
     final hm = _hm(now);
     if (!entering) {
       final minutes = now.difference(since!).inMinutes;
@@ -150,9 +158,10 @@ class _DutyCardState extends State<DutyCard> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
           FilledButton(key: const ValueKey('duty-out-yes'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Çıkış')),
         ]));
-      if (yes != true || !mounted) return;
+      if (yes != true || !mounted || !_fresh || busy || row?['id'] != open?['id'] || row?['updatedAt'] != open?['updatedAt']) return;
       if (minutes >= 24 * 60) return _say('24 saati geçen mesaiyi Mesai sayfasından düzeltin.');
     }
+    ++_readGeneration; // discard a poll begun before this write
     setState(() { busy = true; note = null; });
     try {
       if (!entering && open!['source'] != 'manual') {
@@ -180,7 +189,9 @@ class _DutyCardState extends State<DutyCard> {
     } on FormatException catch (e) {
       _say(e.message);
     } catch (_) {
-      _say('Bağlantı yok. İnternetinizi kontrol edip tekrar deneyin.');
+      if (mounted) setState(() => _fresh = false);
+      _say('Mesai durumu doğrulanamadı. Önce yenileyin.');
+      unawaited(_load());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -232,15 +243,15 @@ class _DutyCardState extends State<DutyCard> {
     final nc = context.nohut;
     final p = cloud.presence.value;
     final since = _since;
-    final open = since != null;
-    final minutes = open ? DateTime.now().difference(since).inMinutes : 0;
+    final open = _fresh && since != null;
+    final minutes = open ? DateTime.now().difference(since!).inMinutes : 0;
     // One line under the buttons: a problem first, then what still waits.
     final (String, Color)? line = note != null ? (note!, nc.danger)
         : failed != null
             ? ('${WorkFormat.failedTitle(failed!)} kaydedilmedi. ${WorkFormat.failedWhy(failed!)} Mesai sayfasından tekrar girin.', nc.danger)
             : waiting != null
                 ? ('${waiting!['from']}–${waiting!['to'] ?? '…'} alındı. '
-                    '${_fast > 0 ? 'Nohut POS’a yazılıyor…' : 'Nohut POS açılınca kendiliğinden yazılır.'}', nc.warning)
+                    'Nohut POS kaydı bekleniyor; tekrar göndermeyin.', nc.warning)
                 : null;
     TextStyle text(double size, FontWeight w, Color c) =>
         TextStyle(fontFamily: 'Barlow', fontSize: size, fontWeight: w, color: c, height: 1.2);
@@ -256,19 +267,20 @@ class _DutyCardState extends State<DutyCard> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_hasShift) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12), child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(!loaded ? 'Mesai' : open ? 'Mesaidesiniz' : 'Mesai başlamadı',
+            Text(!_fresh ? 'Mesai durumu doğrulanamadı.' : open ? 'Mesaidesiniz' : 'Mesai başlamadı',
                 style: text(16, FontWeight.w700, open ? nc.success : nc.heading)),
             const SizedBox(height: 2),
-            Text(open ? '${WorkFormat.hours(minutes)} · ${_hm(since)}’den beri' : 'Giriş ile saatiniz yazılır',
+            Text(!_fresh ? 'Önce yenileyin.' : open ? '${WorkFormat.hours(minutes)} · ${_hm(since!)}’den beri' : 'Giriş ile saatiniz yazılır',
                 key: const ValueKey('duty-since'), style: text(13.5, FontWeight.w500, nc.muted)),
           ])),
           const SizedBox(width: 10),
           SizedBox(height: 48, child: open
-              ? OutlinedButton.icon(key: const ValueKey('duty-out'), onPressed: busy ? null : () => _clock(false),
+              ? OutlinedButton.icon(key: const ValueKey('duty-out'), onPressed: busy || !_fresh ? null : () => _clock(false),
                   icon: _icon(Icons.logout), label: const Text('Çıkış'))
-              : FilledButton.icon(key: const ValueKey('duty-in'), onPressed: busy || !loaded ? null : () => _clock(true),
+              : FilledButton.icon(key: const ValueKey('duty-in'), onPressed: busy || !loaded || !_fresh ? null : () => _clock(true),
                   icon: _icon(Icons.login), label: const Text('Giriş'))),
         ])),
+        if (!_fresh) TextButton(onPressed: busy ? null : _load, child: const Text('Yenile')),
         if (_hasShift && line != null) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             child: Text(line.$1, key: const ValueKey('duty-note'), style: text(13.5, FontWeight.w600, line.$2))),
         if (_hasShift && p != null && !p.always) ...[
