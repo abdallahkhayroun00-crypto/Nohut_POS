@@ -4,6 +4,14 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'Bulut bağlantısı doğrulanamadı · Sepet korunuyor': ('Cloud connection not verified · Cart preserved', 'Connexion au cloud non vérifiée · Panier conservé', 'تعذر التحقق من الاتصال بالسحابة · السلة محفوظة'),
+  'Mesai durumu doğrulanamadı.': ('Shift status not verified.', 'État du service non vérifié.', 'تعذر التحقق من حالة الدوام.'),
+  'Mesai durumu doğrulanamadı. Önce yenileyin.': ('Shift status not verified. Refresh first.', 'État du service non vérifié. Actualisez d’abord.', 'تعذر التحقق من حالة الدوام. حدّث أولاً.'),
+  'Önce yenileyin.': ('Refresh first.', 'Actualisez d’abord.', 'حدّث أولاً.'),
+  'Bekleyen mesailer doğrulanamadı.': ('Pending shifts could not be verified.', 'Services en attente non vérifiés.', 'تعذر التحقق من الدوام المعلق.'),
+  'Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('Waiting for Nohut POS to save; do not resend.', 'En attente de l’enregistrement par Nohut POS ; ne renvoyez pas.', 'في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
+  'Kaydınız alındı. Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('Record received. Waiting for Nohut POS to save; do not resend.', 'Enregistrement reçu. En attente de Nohut POS ; ne renvoyez pas.', 'تم استلام السجل. في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
+  '{0} alındı. Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('{0} received. Waiting for Nohut POS to save; do not resend.', '{0} reçu. En attente de Nohut POS ; ne renvoyez pas.', 'تم استلام {0}. في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
   'Marul': ('Lettuce', 'Laitue', 'خس'),
   '{0} dürüm': ('{0} wraps', '{0} dürüms', '{0} درم'),
   'Çıkarmak için dokunun': ('Tap to leave out', 'Touchez pour retirer', 'اضغط للإزالة'),
