@@ -588,6 +588,19 @@ void main() {
   });
 
   group('worker', () {
+    test('failed claim validation stops the batch and exposes the diagnostic stage', () async {
+      final t = _FakeTransport([envelope('create_order', newOrder())]);
+      t.allowValidation = false;
+      final w = RemoteCommandWorker(store, t, clock: () => t0.add(const Duration(seconds: 1)));
+      expect(await w.runOnce(), 0);
+      expect(w.failureStage, 'validation');
+      expect(asMaps(store.read().data['orders']), isEmpty);
+      expect(t.completed, isEmpty);
+      t.allowValidation = true;
+      expect(await w.runOnce(), 1);
+      expect(w.failureStage, isNull);
+      expect(asMaps(store.read().data['orders']), hasLength(1));
+    });
     test('reports only after commit; a lost acknowledgement is safe', () async {
       final t = _FakeTransport([envelope('create_order', newOrder())]);
       final w = RemoteCommandWorker(store, t, clock: () => t0.add(const Duration(seconds: 1)));
@@ -607,14 +620,14 @@ class _FakeTransport implements CommandTransport {
   _FakeTransport(this.queue);
   final List<Map<String, dynamic>> queue;
   final completed = <Map<String, dynamic>>[];
-  bool failComplete = false;
+  bool failComplete = false, allowValidation = true;
 
   @override
   Future<List<CommandClaim>> claim({required int max}) async => queue.take(max).map((e) => CommandClaim(
       envelope: e, generation: 1, leaseUntil: t0.add(const Duration(minutes: 1)))).toList();
 
   @override
-  Future<bool> validate(CommandClaim claim) async => true;
+  Future<bool> validate(CommandClaim claim) async => allowValidation;
 
   @override
   Future<void> complete(CommandClaim claim, Map<String, dynamic> result) =>
