@@ -204,6 +204,10 @@ void main() {
     expect(can(a, who(2, '10:30', '16:30')), isFalse);
     expect(can(a, who(2, '16:30', '21:30', locked: true)), isFalse);
     expect(can(a, who(2, '16:30', '21:30', work: [{'start': '2027-01-11T07:30:00Z', 'end': null}])), isFalse);
+    // In Türkiye this shift began yesterday and continues after midnight.
+    expect(can(a, who(2, '16:30', '21:30', work: [{'start': '2027-01-10T20:00:00Z', 'end': null}])), isFalse);
+    expect(can(a, who(2, '16:30', '21:30', work: [{'start': '2027-01-10T20:00:00Z', 'end': '2027-01-10T22:00:00Z'}])), isFalse);
+    expect(can(a, who(2, '16:30', '21:30', work: [{'start': '2027-01-10T19:00:00Z', 'end': '2027-01-10T20:00:00Z'}])), isTrue);
   });
 
   testWidgets('Personel plans for a colleague too', (t) async {
