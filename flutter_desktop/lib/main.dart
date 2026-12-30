@@ -682,6 +682,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
   }
 
+  String? _phoneCommandProblem;
+  DateTime? _phoneCommandOkAt;
+
   Future<void> _cloudPhoneTick(File vault) async {
     if (_cloudPhoneBusy || !mounted) return;
     _cloudPhoneBusy = true;
@@ -690,11 +693,29 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (credentials == null) return;
       final transport = SupabaseAgentTransport(credentials);
       try {
-        await RemoteCommandWorker(store, transport,
+        final worker = RemoteCommandWorker(store, transport,
             google: google.connected ? (id, comment) async {
               await google.reply(id, comment);
               _reporter?.refreshGoogleSoon();
-            } : null).runOnce();
+            } : null);
+        await worker.runOnce();
+        final err = worker.lastError;
+        final stage = worker.failureStage;
+        final code = err is AgentTransportException && const {
+          'clock_skew', 'authority_mismatch', 'invalid_claim', 'invalid_response',
+          'authentication_denied', 'rpc_refused', 'stale_claim', 'conflict',
+        }.contains(err.code) ? err.code : 'unknown';
+        if (stage != null || err != null) {
+          final problem = code == 'clock_skew'
+              ? 'clock_skew: Windows tarih/saat ayarını otomatik eşitleyin.'
+              : 'Telefon komutları durdu: ${stage ?? 'unknown'} / $code';
+          if (_phoneCommandProblem != problem) debugPrint(problem);
+          _phoneCommandProblem = problem;
+          _phoneCommandOkAt = null;
+        } else {
+          _phoneCommandProblem = null;
+          _phoneCommandOkAt = DateTime.now();
+        }
         // After the commands: an order just sent from a phone alerts the others.
         try {
           recordOperationalNotifications(store);
@@ -851,6 +872,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       PosCheck('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, open: () => _openSettings('Bulut'), () async {
         await _incrementalSync?.tick();
         return _cloudStatus;
+      }),
+      PosCheck('phone-commands', 'Telefon komutları', Icons.sync_problem, () async {
+        if (_phoneCommandProblem case final problem?) return (ok: false, text: problem);
+        final at = _phoneCommandOkAt;
+        final age = at == null ? null : DateTime.now().difference(at);
+        return age != null && !age.isNegative && age < const Duration(seconds: 30)
+            ? (ok: true, text: 'Son komut kontrolü başarılı')
+            : (ok: null, text: 'Güncel komut kontrolü bekleniyor');
       }),
       PosCheck('backup', 'Yedek', Icons.backup_outlined, open: () => _openSettings('Yedekleme'),
         () async => backupStatus(cfg(), DateTime.now())),
