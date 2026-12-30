@@ -156,6 +156,10 @@ class ReviewTile extends StatelessWidget {
       if (r['flavor'] != null || r['service'] != null || r['delivery'] != null) Container(margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9), decoration: BoxDecoration(color: nc.background, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [part('delivery', 'Teslimat'), const SizedBox(width: 8), part('service', 'Paketleme'), const SizedBox(width: 8), part('flavor', 'Lezzet')])),
+      if (r['platform'] == 'trendyol_go') Padding(padding: const EdgeInsets.only(top: 7),
+        child: Text(r['deliveryMinutesEstimate'] is int
+            ? 'Tahmini teslimat süresi: ${r['deliveryMinutesEstimate']} dk' : 'Teslimat süresi: —',
+          key: const ValueKey('review-delivery-duration'), style: TextStyle(fontSize: 12.5, color: nc.muted))),
       if (comment.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 9), child: Text('$comment¦', style: const TextStyle(fontSize: 15, height: 1.3))),
       if (r['products'] is List && (r['products'] as List).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 7),
         child: Text((r['products'] as List).join(' · '), style: TextStyle(color: nc.muted, fontSize: 12.5))),

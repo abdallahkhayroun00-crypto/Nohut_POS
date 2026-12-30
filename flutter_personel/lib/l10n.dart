@@ -59,6 +59,8 @@ const l10n = <String, (String, String, String)>{
   'Dükkan alışverişleri fişi': ('Shop purchases slip', 'Fiche des achats du restaurant', 'ورقة مشتريات المحل'),
   'Dükkan için aldıklarınız artık bir fişte: tarih, yer, alınan ve kalan tutar. PDF indirip paylaşabilirsiniz; tutarlar ₺.': ('What you bought for the shop is now on one slip: date, place, received and remaining. Download it as PDF or share it; amounts in ₺.', 'Vos achats pour le restaurant tiennent sur une fiche : date, lieu, reçu et reste. Téléchargez-la en PDF ou partagez-la ; montants en ₺.', 'مشترياتك للمحل أصبحت في ورقة واحدة: التاريخ والمكان والمستلم والباقي. نزّلها PDF أو شاركها، والمبالغ بالليرة.'),
   'Maaş fişinde avansları ve dükkan alışverişlerini gösterip gizleyebilirsiniz.': ('On the pay slip you can show or hide the advances and the shop purchases.', 'Sur la fiche de paie, vous pouvez afficher ou masquer les avances et les achats du restaurant.', 'في قسيمة الراتب يمكنك إظهار أو إخفاء السلف ومشتريات المحل.'),
+  'Tahmini teslimat süresi: {0} dk': ('Estimated delivery time: {0} min', 'Livraison estimée : {0} min', 'مدة التوصيل التقديرية: {0} دقيقة'),
+  'Teslimat süresi: —': ('Delivery time: —', 'Durée de livraison : —', 'مدة التوصيل: —'),
   'Falafel¦kart': ('Falafel', 'Falafels', 'فلافل'),
   'Dürüm¦kart': ('Wraps', 'Dürüms', 'درم'),
   'Bugün hazırlanan · online dahil': ('Made today · online included', 'Préparés aujourd’hui · en ligne compris', 'المحضّر اليوم · مع الأونلاين'),

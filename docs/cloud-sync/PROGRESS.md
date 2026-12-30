@@ -4,6 +4,10 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## Owner request — feedback delivery duration (2026-12-30)
+
+- Read-only candidate: unique Trendyol review/order match by supplier, store and exact parent/order number; only delivered, non-test, non-pickup orders with valid timestamps. Existing GET payload's modification timestamp is NOT proof of delivery, so display explicitly as estimated (Tahmini teslimat süresi), or unavailable (—). Do not infer delivery from review time or ETA. Additive projected minutes to APK/PWA shared feedback tile. Exact timestamp requires delivered-event integration (official provider webhook documentation). No production changes. Regression added; CI and device verification pending. Bahşiş separate issue #216.
+
 ## Windows settled order date and time
 
 - Primary Windows local order detail now has a separate date and time correction for closed, fully paid Masa and Gel-Al sales. Corrections shift product batches and service milestones, preserve the original cash ledger, and log the reason and both display numbers. A different day gets its own daily number. Gel-Al cash revenue stays on the original collection day.
