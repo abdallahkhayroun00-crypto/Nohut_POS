@@ -73,6 +73,34 @@ void main() {
     expect(rows.first.day.compareTo(rows.last.day) >= 0, isTrue);
   });
 
+  testWidgets('paid local ledger row offers deletion by immutable ID; platform row does not', (t) async {
+    t.view.physicalSize = const Size(1440, 1400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final state = seeded();
+    final paid = asMaps(state['orders']).singleWhere((o) => orderPaidCents(o) > 0);
+    closeLocalTable(paid);
+    expect(paid['closed'], true);
+    int? selected;
+    await t.pumpWidget(MaterialApp(theme: NohutBrand.theme(), home: Scaffold(
+      body: SingleChildScrollView(child: OrderLedgerPage(state: state, now: now,
+        onDeleteOrder: (id) => selected = id)))));
+    await t.tap(find.byKey(const ValueKey('ledger-channel-Masa')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('ledger-row-0')));
+    await t.pumpAndSettle();
+    expect(find.text('Ödendi'), findsWidgets);
+    await t.tap(find.byKey(const ValueKey('ledger-delete-order')));
+    await t.pumpAndSettle();
+    expect(selected, paid['id']);
+    await t.tap(find.byKey(const ValueKey('ledger-channel-Yemeksepeti')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('ledger-row-0')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ledger-delete-order')), findsNothing);
+  });
+
   testWidgets('page filters by channel and builds a PDF', (t) async {
     final render = Platform.environment['NOHUT_RENDER_DIR'];
     if (render != null) {

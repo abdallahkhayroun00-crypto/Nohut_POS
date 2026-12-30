@@ -34,6 +34,7 @@ class LedgerOrder {
     this.source = 'POS',
     this.note,
     this.orderCount = 1,
+    this.localOrderId,
   });
 
   final String channel, number, day, time, status, source;
@@ -45,6 +46,8 @@ class LedgerOrder {
   final String? staff, table, reservation, note;
   /// Usually 1; a manual whole-day total without its orders keeps its count.
   final int orderCount;
+  /// Immutable POS ID, only for local orders (never a daily receipt number).
+  final int? localOrderId;
 
   String get sortKey => '$day $time $channel $number';
 }
@@ -163,6 +166,7 @@ List<LedgerOrder> orderLedger(Json state, ReportPeriod period) {
       final customer = o['customer'] is Map ? '${(o['customer'] as Map)['name'] ?? ''}'.trim() : '';
       out.add(LedgerOrder(channel: source, number: number, day: when.$1, time: when.$2,
         grossCents: total, paidCents: paid, counted: !cancelled,
+        localOrderId: o['id'] is int ? o['id'] as int : null,
         status: cancelled ? 'İptal' : due <= 0 ? 'Ödendi' : paid > 0 ? 'Kısmen ödendi' : 'Ödenmedi',
         feePercent: 0, feeCents: 0, netCents: cancelled ? 0 : total,
         items: _localItems(o), staff: orderOwnerName(o),

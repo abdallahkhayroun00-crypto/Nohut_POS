@@ -2915,7 +2915,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           },
         );
       case 'all-orders':
-        return OrderLedgerPage(state: db);
+        return OrderLedgerPage(state: db,
+          onDeleteOrder: _authoritative ? (id) => _deleteOrder(id, closeOrderModal: false) : null);
       case 'finance':
         return FinancePanel(
           key: ValueKey('finance-$_financeTab'), initialTab: _financeTab,
@@ -3638,7 +3639,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           OrderDangerZone(
             order: o,
             onCancel: () => _cancelOrder(o),
-            onDelete: () => _deleteOrder(o, total, paid),
+            onDelete: () => _deleteOrder(id),
           ),
         ],
       ],
@@ -3652,13 +3653,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _edit((s) => cancelLocalOrder(s, o['id'] as int, v[0]));
   }
 
-  Future<void> _deleteOrder(Json o, int total, int paid) async {
+  Future<void> _deleteOrder(int id, {bool closeOrderModal = true}) async {
+    if (!_authoritative) return;
+    final snapshot = store.read();
+    final o = mutableOrder(snapshot.data, id);
+    if (o == null || isPlatform(o)) {
+      _notify('Yerel sipariş bulunamadı.', error: true);
+      return;
+    }
+    final total = orderTotalCents(o), paid = orderPaidCents(o);
     final v = await askFields(
       context,
       'Siparişi sil (arşive taşı)',
       [('Silme nedeni', '')],
       validate: (v) => v[0].trim().isEmpty
-          ? 'Silme nedeni gerekli' : null,
+          ? 'Silme nedeni gerekli' : v[0].trim().length > 500 ? 'Neden çok uzun' : null,
     );
     if (v == null || !mounted) return;
     if (await confirmAction(
@@ -3666,22 +3675,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       'Sipariş silinsin mi?',
       'Sipariş: #${displayOrderNumber(o)}${o['table'] == null ? '' : ' · Masa ${o['table']}'}\n'
           'Toplam: ${formatTry(total)}\nTahsilat: ${formatTry(paid)}\nNeden: ${v[0].trim()}\n'
-          'Sipariş raporlardan ve listelerden çıkar, ancak tüm '
-          'kaydı (ürünler, ödemeler, fişler) kimin, ne zaman ve '
-          'neden sildiği ile birlikte arşivde saklanır. Son günlük '
-          'numara yeniden kullanılabilir.',
+          'Sipariş, ciro, Nakit/Kart tahsilatları ve ürün adetleri raporlardan çıkar. '
+          'Bu işlem gerçek bir ödemenin iadesi değildir. Tüm kayıt '
+          '(ürünler, ödemeler, fişler) kimin, ne zaman ve neden sildiği ile '
+          'birlikte arşivde saklanır. Son günlük numara yeniden kullanılabilir.',
       confirm: 'Sil (Arşive Taşı)',
       tone: NoticeTone.warning,
       items: orderItemLines(o),
     )) {
       try {
         store.deleteOrder(
-          o['id'] as int,
-          store.read().revision,
+          id,
+          snapshot.revision,
           'delete_${DateTime.now().microsecondsSinceEpoch}',
           reason: v[0],
         );
-        if (mounted) Navigator.of(context).pop();
+        if (mounted) {
+          if (closeOrderModal) Navigator.of(context).pop();
+          _notify('Sipariş silindi; raporlar güncellendi.');
+        }
       } catch (e) {
         _notify('$e', error: true);
       }

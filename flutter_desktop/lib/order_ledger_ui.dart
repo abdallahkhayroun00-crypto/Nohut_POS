@@ -33,9 +33,11 @@ const _channelIcons = <String, IconData>{
 String _pct(double? v) => v == null ? '—' : '%${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1)}';
 
 class OrderLedgerPage extends StatefulWidget {
-  const OrderLedgerPage({super.key, required this.state, this.now, this.savePdf});
+  const OrderLedgerPage({super.key, required this.state, this.now, this.savePdf, this.onDeleteOrder});
   final Json state;
   final DateTime? now;
+  /// Authoritative Windows POS only; handles confirmation and audited deletion.
+  final ValueChanged<int>? onDeleteOrder;
   /// Test seam: receives the PDF bytes instead of the save dialog.
   final Future<void> Function(List<int> bytes, String name)? savePdf;
 
@@ -95,7 +97,8 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
     }
   }
 
-  void _details(LedgerOrder r) => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+  Future<void> _details(LedgerOrder r) async {
+    final remove = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
     title: Row(children: [
       _ChannelBadge(r.channel),
       const SizedBox(width: 10),
@@ -127,8 +130,19 @@ class _OrderLedgerPageState extends State<OrderLedgerPage> {
           for (final i in r.items) Text('• $i'),
         ],
       ])),
-    actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
+    actions: [
+      if (r.localOrderId != null && widget.onDeleteOrder != null)
+        TextButton.icon(key: const ValueKey('ledger-delete-order'),
+          style: TextButton.styleFrom(foregroundColor: NohutBrand.danger),
+          onPressed: () => Navigator.pop(ctx, true),
+          icon: const Icon(Icons.delete_outline), label: const Text('Siparişi Sil')),
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat')),
+    ],
   ));
+    if (remove == true && mounted && r.localOrderId != null) {
+      widget.onDeleteOrder?.call(r.localOrderId!);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
