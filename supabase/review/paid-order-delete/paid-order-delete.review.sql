@@ -59,3 +59,20 @@ begin
   if f = before then raise exception 'delete command shape drift'; end if;
   execute f;
 end $patch$;
+
+-- Day summary notification uses the payment rows themselves; archived order
+-- payments remain as audit evidence and must not contribute to today's cash/card.
+do $patch$
+declare
+  f text := pg_get_functiondef('nohut_private.day_summary(uuid,date)'::regprocedure);
+  old_def text := f;
+begin
+  f := replace(f, $old$from nohut_private.payments
+     where restaurant_id = p_restaurant and deleted_at is null and not reversed$old$,
+    $new$from nohut_private.payments p
+     where p.restaurant_id = p_restaurant and p.deleted_at is null and not p.reversed
+       and exists(select 1 from nohut_private.orders o
+         where o.restaurant_id=p.restaurant_id and o.order_id=p.order_id and o.deleted_at is null)$new$);
+  if f = old_def then raise exception 'day summary payment filter drift'; end if;
+  execute f;
+end $patch$;
