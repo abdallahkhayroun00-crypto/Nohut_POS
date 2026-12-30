@@ -4,6 +4,11 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## 2026-12-30 — P0 Personel command incident (#213)
+- Production read-only: Dec 29 14:00–15:00 TRT: 719 successful agent claim RPCs, no validate or complete calls, 103 successful staff state reads, 483 successful watermark reads and one 401; one ingest 500 and one 200. Four authorized `shifts.self/work_save` commands still processing; two create→close pairs, none with a terminal receipt. Latest checkpoint Dec 29 19:17:58 TRT. Claim-to-validation gap proven, local failure reason (clock skew, claim shape, lease or other) not proven. Do not clear, manually complete, recreate or replay under a different request ID; inspect Windows durable receipts first.
+- Candidate: expose allowlisted command-worker failure stages in the Windows check panel, keep receipt-first execution and stop a batch at a failed lease/validation rather than execute a dependent later command. Flutter DutyCard requires current queued-write overlay, discards older reloads, hides stale timer and disables writes until a successful reread; queued wording is independent of POS on/off; cloud read failure is not called Internet failure. No server grant, schema, shift or payroll write changes. Current PWA workflow builds Flutter web, not only TypeScript. Service-worker cache not proven causal; no cache purge or deployment.
+- Added synthetic worker validation/recovery and Flutter queued-close/read-failure tests. CI and physical acceptance pending; local Flutter SDK unavailable. Coordination messages posted to #103 and #212; no claims of agent response. Existing APK-only offline work is separate. Acceptance requires exact-head tests, Windows diagnostic and physical iPhone test, original two pairs reconciled once and payroll verified locally.
+
 ## Windows settled order date and time
 
 - Primary Windows local order detail now has a separate date and time correction for closed, fully paid Masa and Gel-Al sales. Corrections shift product batches and service milestones, preserve the original cash ledger, and log the reason and both display numbers. A different day gets its own daily number. Gel-Al cash revenue stays on the original collection day.
