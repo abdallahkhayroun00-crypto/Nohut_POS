@@ -42,7 +42,13 @@ List<Json> staffPlanCommands({required int employeeId, required List<String> day
 /// Two people whose hours of [day] can change places: one plan each, not the
 /// same hours, and nobody has started.
 bool canSwapShifts(TeamWeek week, TeamPerson a, TeamPerson b, String day) {
-  if (day.compareTo(week.today) < 0 || a.shiftsOn(day).isNotEmpty || b.shiftsOn(day).isNotEmpty) return false;
+  // A shift started yesterday can still overlap today in Türkiye.
+  // Do not modify a day where actual work has already taken place.
+  final midnight = DateTime.parse('${day}T00:00:00+03:00').toUtc();
+  bool worked(TeamPerson p) => p.shifts.any((s) => s.day == day ||
+      (s.day.compareTo(day) < 0 &&
+          (s.end == null ? day == week.today : s.end!.isAfter(midnight))));
+  if (day.compareTo(week.today) < 0 || worked(a) || worked(b)) return false;
   final x = a.plansOn(day), y = b.plansOn(day);
   bool ready(TeamPerson p, List<Json> plans) => plans.length == 1 && plans.single['locked'] != true && plans.single['updatedAt'] != null && int.tryParse(p.id) != null;
   return ready(a, x) && ready(b, y) && (x.single['start'] != y.single['start'] || x.single['end'] != y.single['end']);
