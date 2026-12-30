@@ -1277,6 +1277,7 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
     final canReply = !heard && reply == null && text.trim().isNotEmpty &&
         (draft == null || draftState == 'failed') && !busy.contains(key);
     final unread = review['read'] != true;
+    final deliveryMinutes = _customers?.deliveryMinutesEstimate(review);
     final card = CompactReviewCard(
       key: ValueKey('tgo-review-$key'),
       platform: reviewPlatforms[review['platform']] ?? 'Trendyol Go',
@@ -1287,6 +1288,8 @@ class _TgoReviewsPanelState extends State<TgoReviewsPanel> {
       scores: rating is Map && rating.keys.any(const {'flavor', 'service', 'delivery'}.contains)
           ? ReviewScores(delivery: tenths(rating['delivery']), packaging: tenths(rating['service']), taste: tenths(rating['flavor'])) : null,
       orderNumber: review['orderNumber'] == null ? null : '${review['orderNumber']}',
+      deliveryDuration: heard ? null : deliveryMinutes == null
+          ? 'Teslimat süresi: —' : 'Tahmini teslimat süresi: $deliveryMinutes dk',
       orderDate: review['orderCreatedAt'] == null ? null : reviewDateText(review['orderCreatedAt']),
       products: [for (final p in (review['products'] as List? ?? const [])) '$p'],
       answerText: reply?['text'] is String ? reply!['text'] as String

@@ -129,6 +129,9 @@ void main() {
     final b = newLocalOrder(state: s, source: 'Gel-Al',
         productLines: [{...line(), 'name': 'Falafel', 'price': 140}]);
     recordPayment(b, 14000, 'Kart');
+    markPickupDelivered(b);
+    expect(b['closed'], true);
+    expect(b['serviceStatus'], 'Teslim Edildi');
     final c = newLocalOrder(state: s, source: 'Masa', table: 4,
         productLines: [{...line(), 'name': 'Falafel', 'price': 140}]);
     cancelLocalOrder(s, c['id'] as int, 'Müşteri vazgeçti');
@@ -136,12 +139,19 @@ void main() {
     final day = istanbulDay(DateTime.now().toUtc());
     final before = daySales(store.read().data, day);
     expect(before.orders, 2, reason: 'cancelled order is not a sale');
-    store.deleteOrder(b['id'] as int, store.read().revision,
+    final revision = store.read().revision;
+    expect(() => store.deleteOrder(b['id'] as int, revision - 1,
+        'delete_sd_stale', reason: 'Çift kayıt'), throwsFormatException);
+    expect(mutableOrder(store.read().data, b['id'] as int), isNotNull);
+    store.deleteOrder(b['id'] as int, revision,
         'delete_sd_0002', reason: 'Çift kayıt');
     final data = store.read().data;
     final after = daySales(data, day);
     expect(after.orders, 1);
     expect(after.revenueCents, before.revenueCents - 14000);
+    expect(dayCollections(data, day).cardCents, 0);
+    expect(dayCollections(data, day).cashCents, 14000);
+    expect(topProducts(data, day).single.quantity, 1);
     // The cancelled order is still a cancelled order, not deleted.
     expect(mutableOrder(data, c['id'] as int)!['cancelled'], true);
     expect(asMaps(data['deletedOrders']).single['orderId'], b['id']);

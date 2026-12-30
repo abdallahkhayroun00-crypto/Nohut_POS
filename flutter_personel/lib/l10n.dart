@@ -4,6 +4,14 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'Bulut bağlantısı doğrulanamadı · Sepet korunuyor': ('Cloud connection not verified · Cart preserved', 'Connexion au cloud non vérifiée · Panier conservé', 'تعذر التحقق من الاتصال بالسحابة · السلة محفوظة'),
+  'Mesai durumu doğrulanamadı.': ('Shift status not verified.', 'État du service non vérifié.', 'تعذر التحقق من حالة الدوام.'),
+  'Mesai durumu doğrulanamadı. Önce yenileyin.': ('Shift status not verified. Refresh first.', 'État du service non vérifié. Actualisez d’abord.', 'تعذر التحقق من حالة الدوام. حدّث أولاً.'),
+  'Önce yenileyin.': ('Refresh first.', 'Actualisez d’abord.', 'حدّث أولاً.'),
+  'Bekleyen mesailer doğrulanamadı.': ('Pending shifts could not be verified.', 'Services en attente non vérifiés.', 'تعذر التحقق من الدوام المعلق.'),
+  'Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('Waiting for Nohut POS to save; do not resend.', 'En attente de l’enregistrement par Nohut POS ; ne renvoyez pas.', 'في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
+  'Kaydınız alındı. Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('Record received. Waiting for Nohut POS to save; do not resend.', 'Enregistrement reçu. En attente de Nohut POS ; ne renvoyez pas.', 'تم استلام السجل. في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
+  '{0} alındı. Nohut POS kaydı bekleniyor; tekrar göndermeyin.': ('{0} received. Waiting for Nohut POS to save; do not resend.', '{0} reçu. En attente de Nohut POS ; ne renvoyez pas.', 'تم استلام {0}. في انتظار حفظ Nohut POS؛ لا تعد الإرسال.'),
   'Marul': ('Lettuce', 'Laitue', 'خس'),
   '{0} dürüm': ('{0} wraps', '{0} dürüms', '{0} درم'),
   'Çıkarmak için dokunun': ('Tap to leave out', 'Touchez pour retirer', 'اضغط للإزالة'),
@@ -59,6 +67,10 @@ const l10n = <String, (String, String, String)>{
   'Dükkan alışverişleri fişi': ('Shop purchases slip', 'Fiche des achats du restaurant', 'ورقة مشتريات المحل'),
   'Dükkan için aldıklarınız artık bir fişte: tarih, yer, alınan ve kalan tutar. PDF indirip paylaşabilirsiniz; tutarlar ₺.': ('What you bought for the shop is now on one slip: date, place, received and remaining. Download it as PDF or share it; amounts in ₺.', 'Vos achats pour le restaurant tiennent sur une fiche : date, lieu, reçu et reste. Téléchargez-la en PDF ou partagez-la ; montants en ₺.', 'مشترياتك للمحل أصبحت في ورقة واحدة: التاريخ والمكان والمستلم والباقي. نزّلها PDF أو شاركها، والمبالغ بالليرة.'),
   'Maaş fişinde avansları ve dükkan alışverişlerini gösterip gizleyebilirsiniz.': ('On the pay slip you can show or hide the advances and the shop purchases.', 'Sur la fiche de paie, vous pouvez afficher ou masquer les avances et les achats du restaurant.', 'في قسيمة الراتب يمكنك إظهار أو إخفاء السلف ومشتريات المحل.'),
+  'Porsiyon¦kart': ('Plates', 'Assiettes', 'الأطباق'),
+  'Online: {0} porsiyon, {1} fatte': ('Online: {0} plates, {1} fatteh', 'En ligne : {0} assiettes, {1} fattés', 'أونلاين: {0} أطباق، {1} فتّة'),
+  'Tahmini teslimat süresi: {0} dk': ('Estimated delivery time: {0} min', 'Livraison estimée : {0} min', 'مدة التوصيل التقديرية: {0} دقيقة'),
+  'Teslimat süresi: —': ('Delivery time: —', 'Durée de livraison : —', 'مدة التوصيل: —'),
   'Falafel¦kart': ('Falafel', 'Falafels', 'فلافل'),
   'Dürüm¦kart': ('Wraps', 'Dürüms', 'درم'),
   'Bugün hazırlanan · online dahil': ('Made today · online included', 'Préparés aujourd’hui · en ligne compris', 'المحضّر اليوم · مع الأونلاين'),

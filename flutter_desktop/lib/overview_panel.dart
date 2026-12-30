@@ -1066,12 +1066,13 @@ class _Half {
 
 /// Two numbers of today in one card: Kart | Nakit, Falafel | Dürüm.
 class _HalvesCard extends StatelessWidget {
-  const _HalvesCard({required this.keyName, required this.left, required this.right, required this.note, required this.onTap, this.head, this.today = true});
+  const _HalvesCard({required this.keyName, required this.left, required this.right, required this.note, required this.onTap, this.head, this.today = true, this.extraLeft, this.extraRight});
   final bool today;
   final String keyName, note;
   /// Above the two halves.
   final Widget? head;
   final _Half left, right;
+  final _Half? extraLeft, extraRight;
   final VoidCallback onTap;
 
   @override
@@ -1111,6 +1112,14 @@ class _HalvesCard extends StatelessWidget {
               Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
               half(right),
             ])),
+            if (extraLeft != null && extraRight != null) ...[
+              const Divider(height: 14, color: _border),
+              IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                half(extraLeft!),
+                Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
+                half(extraRight!),
+              ])),
+            ],
             const SizedBox(height: 8),
             Tooltip(message: note, child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted))),
@@ -1142,6 +1151,12 @@ class _KitchenCardState extends State<_KitchenCard> {
     final (bf, bw) = _other(back == 0 ? k.yesterday(widget.minute) : null, k, shiftDay(day, -1));
     final (wf, ww) = _other(back == 0 ? k.weekAgo(widget.minute) : null, k, shiftDay(day, -7));
     final falafel = at?.falafel ?? 0, wraps = at?.wraps ?? 0, of = at?.onlineFalafel ?? 0, ow = at?.onlineWraps ?? 0;
+    final dishes = k.dishes, dn = dishes?.on(day);
+    final dy = dishes?.on(shiftDay(day, -1)), dw = dishes?.on(shiftDay(day, -7));
+    final db = back == 0 ? dishes?.yesterday(widget.minute) : null;
+    final dl = back == 0 ? dishes?.weekAgo(widget.minute) : null;
+    double? change(int? n, int? b) => n == null || b == null ? null : percentChange(n, b);
+    final op = dn?.onlinePortions ?? 0, ot = dn?.onlineFatte ?? 0;
     Widget arrow(String key, String tip, IconData icon, VoidCallback? go) => SizedBox(width: 30, height: 30, child: IconButton(
       key: ValueKey(key), tooltip: tip, padding: EdgeInsets.zero, iconSize: 20, onPressed: go, icon: Icon(icon)));
     return GestureDetector(
@@ -1154,14 +1169,18 @@ class _KitchenCardState extends State<_KitchenCard> {
           arrow('overview-kitchen-next', 'Sonraki gün', Icons.chevron_right, back > 0 ? () => _move(-1) : null),
         ]),
         note: [
-          of + ow == 0 ? '${back == 0 ? 'Bugün hazırlanan' : 'Hazırlanan'} · online dahil' : 'Online: $of falafel, $ow dürüm',
+          of + ow + op + ot == 0 ? '${back == 0 ? 'Bugün hazırlanan' : 'Hazırlanan'} · online dahil' : 'Online: $of falafel, $ow dürüm, $op porsiyon, $ot fatte',
           if (back == 0 && k.unlinked > 0) '${k.unlinked} online ürün eşleşmedi',
           if (back == 0 && k.unknown.isNotEmpty) 'sayısı bilinmiyor: ${k.unknown.join(', ')}',
         ].join(' · '),
         left: _Half('Falafel', Icons.bubble_chart_outlined, '$falafel', NohutBrand.green, unit: 'adet',
           change: percentChange(falafel, bf), week: percentChange(falafel, wf)),
         right: _Half('Dürüm', Icons.kebab_dining_outlined, '$wraps', const Color(0xff9B6F24), unit: 'adet',
-          change: percentChange(wraps, bw), week: percentChange(wraps, ww))));
+          change: percentChange(wraps, bw), week: percentChange(wraps, ww)),
+        extraLeft: _Half('Porsiyon', Icons.restaurant_outlined, dn == null ? '—' : '${dn.portions}', NohutBrand.green, unit: 'adet',
+          change: change(dn?.portions, db?.portions ?? dy?.portions), week: change(dn?.portions, dl?.portions ?? dw?.portions)),
+        extraRight: _Half('Fatte', Icons.rice_bowl_outlined, dn == null ? '—' : '${dn.fatte}', const Color(0xff9B6F24), unit: 'adet',
+          change: change(dn?.fatte, db?.fatte ?? dy?.fatte), week: change(dn?.fatte, dl?.fatte ?? dw?.fatte))));
   }
 
   static (int, int) _other(({int falafel, int wraps})? until, KitchenDay k, String day) {

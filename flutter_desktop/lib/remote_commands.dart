@@ -700,34 +700,48 @@ class RemoteCommandWorker {
 
   /// Last error from the transport (shown as "Bekleyen işlemler" status).
   Object? lastError;
+  /// Allowlisted diagnostic stage; never contains an envelope or credential.
+  String? failureStage;
 
   Future<int> runOnce({int max = 20}) => _running ??= _run(max).whenComplete(() => _running = null);
 
   Future<int> _run(int max) async {
-    if (!store.remoteExecutionAllowed) return 0;
+    lastError = null;
+    failureStage = null;
+    if (!store.remoteExecutionAllowed) {
+      failureStage = 'execution_blocked';
+      return 0;
+    }
     var done = 0;
     try {
+      failureStage = 'receipt';
       for (final report in store.pendingRemoteReports()) {
         await transport.reportReceipt(report['request_id'] as String,
             report['envelope_sha256'] as String, report['result'] as Map<String, dynamic>);
         store.acknowledgeRemoteReport(report['request_id'] as String, report['envelope_sha256'] as String);
         done++;
       }
+      failureStage = 'claim';
       final batch = await transport.claim(max: max);
       for (final claim in batch) {
-        if (claim.generation < 1 || !_clock().toUtc().isBefore(claim.leaseUntil) || !await transport.validate(claim)) {
-          continue;
-        }
-        // The validation request can itself use the remainder of a lease.
-        if (!_clock().toUtc().isBefore(claim.leaseUntil)) continue;
+        failureStage = 'lease';
+        if (claim.generation < 1 || !_clock().toUtc().isBefore(claim.leaseUntil)) return done;
+        failureStage = 'validation';
+        if (!await transport.validate(claim)) return done;
+        // Stop this batch rather than executing a later dependent Mesai first.
+        failureStage = 'lease';
+        if (!_clock().toUtc().isBefore(claim.leaseUntil)) return done;
+        failureStage = 'execution';
         final envelope = claim.envelope;
         final result = await executeRemoteCommandAsync(store, envelope, platform: platform, google: google, now: _clock(),
             executionGuard: () => _clock().toUtc().isBefore(claim.leaseUntil));
         // Local state is committed (or nothing changed) before reporting.
+        failureStage = 'completion';
         await transport.complete(claim, result.toJson());
         store.acknowledgeRemoteReport(claim.requestId, envelopeSha256(envelope));
         done++;
       }
+      failureStage = null;
       lastError = null;
     } catch (e) {
       lastError = e;

@@ -27,6 +27,7 @@ class _Mem implements SessionStore {
 final calls = <String, Map<String, dynamic>>{};
 final enqueued = <Map<String, dynamic>>[];
 var commandState = 'pending';
+List<Map<String, dynamic>>? workWrites;
 var pending = <Map<String, dynamic>>[
   {'requestId': '11111111-1111-4111-8111-111111111111', 'username': 'selma', 'client': 'personel',
    'role': 'Personel', 'label': 'Android', 'requestedAt': '2026-12-20T08:00:00Z'},
@@ -66,6 +67,8 @@ CloudLink link() => CloudLink(
         return _j({'accessToken': 'jwt', 'session': {
           'status': 'ok', 'username': 'deneme', 'role': 'Yönetici', 'is_owner': false, 'employee_id': 3,
           'has_pin': true, 'grants': ['shifts.self', 'staff.manage'], 'permission_version': 4}});
+      case 'nohut_work_writes':
+        return workWrites == null ? _j({'error': 'unavailable'}, 503) : _j({'status': 'ok', 'items': workWrites});
       case 'nohut_workforce_own_week':
         return _j(week);
       case 'nohut_personal_performance_view':
@@ -94,10 +97,27 @@ Future<NohutApi> signedIn() async {
   await l.login('deneme', '47302');
   l.pollEvery = Duration.zero;
   commandState = 'pending';
+  workWrites = null;
   return api;
 }
 
 void main() {
+  test('duty read requires queue; pending close ends timer without a second shift', () async {
+    final api = await signedIn();
+    const query = {'requireQueue': 'true'};
+    await expectLater(api.work('GET', 'week', query: query), throwsA(isA<FormatException>()));
+    workWrites = [{'requestId': 'synthetic-close', 'state': 'processing', 'issuedAt': '2026-12-20T11:37:52Z',
+      'payload': {'action': 'work_save', 'id': 's2', 'date': '2026-12-20', 'start': '10:00', 'end': '14:37'}}];
+    final (st, b) = await api.work('GET', 'week', query: query);
+    expect(st, 200);
+    final work = ((b['week'] as Map)['work'] as List).cast<Map>();
+    expect(work, hasLength(2));
+    expect(work.where((r) => r['open'] == true), isEmpty);
+    expect(work.last['to'], '14:37');
+    expect(work.last['waiting'], true);
+    workWrites = null;
+    await expectLater(api.work('GET', 'week', query: query), throwsA(isA<FormatException>()));
+  });
   test('week, schedule and performance come from the cloud in the screens\' shape', () async {
     final api = await signedIn();
     expect(api.cloudMode, true);

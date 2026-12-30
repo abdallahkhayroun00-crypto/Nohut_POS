@@ -77,4 +77,49 @@ void main() {
     expect(kitchenDay(s, '2026-12-22').unknown, ['Falafel Kasesi']);
     expect(KitchenDay.parse(k.toJson())!.toJson(), k.toJson());
   });
+
+  test('all six plates and four fatte: servings, history, linked online, campaigns and legacy payload', () {
+    final state = kitchenState();
+    final menu = asMaps(state['localMenu']);
+    const names = {6: 'Vegan Özel Tabağı', 7: 'Nohut Özel Tabağı', 8: 'Beyrut Tabağı',
+      9: 'Bakla Tabağı', 10: 'Yoğurtlu Bakla Tabağı', 11: 'Tereyağlı Fatte',
+      12: 'Patlıcanlı Fatte', 13: 'Tereyağında Kuruyemişli Fatte', 14: 'Kavurmalı Fatte'};
+    state['localMenu'] = [...menu, for (final e in names.entries)
+      {'id': e.key, 'name': e.value, 'category': e.key <= 10 ? 'plate' : 'fatte', 'price': 100}];
+    final orders = asMaps(state['orders']);
+    state['orders'] = [...orders,
+      _order(101, 'Masa', '2026-12-22T10:00:00Z', [
+        for (final e in names.entries) _line(e.key, e.value, 2),
+        _line(6, names[6]!, 99, voided: true),
+        _line(-6, 'Menü', 2, parts: [{'productId': 9, 'name': names[9], 'price': 100, 'qty': 1},
+          {'productId': 11, 'name': names[11], 'price': 100, 'qty': 2}]),
+      ]),
+      _order(102, 'Masa', '2026-12-22T10:00:00Z', [_line(12, names[12]!, 99)], cancelled: true),
+      _order(103, 'Gel-Al', '2026-12-21T09:00:00Z', [_line(9, names[9]!, 3), _line(11, names[11]!, 2)]),
+      _order(104, 'Masa', '2026-12-21T20:00:00Z', [_line(14, names[14]!, 4)]),
+      _order(105, 'Masa', '2026-12-15T09:00:00Z', [_line(10, names[10]!, 1)]),
+    ];
+    state['trendyolGoOrders'] = [...asMaps(state['trendyolGoOrders']),
+      _tgo('p1', 'Picking', [{'name': 'Online tabak ve fatte', 'qty': 2}]),
+      _tgo('p2', 'Created', [{'name': 'Online tabak ve fatte', 'qty': 10}]),
+      _tgo('p3', 'Cancelled', [{'name': 'Online tabak ve fatte', 'qty': 10}]),
+    ];
+    saveProductLink(state, 'Trendyol Go', 'Online tabak ve fatte', const ProductLink({9: 1, 12: 2}));
+    final k = kitchenDay(state, '2026-12-22'), d = k.dishes!;
+    // Original half portion = one plate; 5 others × 2, campaign 2,
+    // online 2; 4 fatte × 2, campaign 4, online 4.
+    expect(d.totals, (portions: 15, fatte: 16, onlinePortions: 2, onlineFatte: 4));
+    expect(d.yesterday(13 * 60), (portions: 3, fatte: 2));
+    expect(d.yesterday(1440), (portions: 3, fatte: 6));
+    expect(d.weekAgo(13 * 60), (portions: 1, fatte: 0));
+    expect(d.on('2026-12-21')!.fatte, 6);
+    expect(d.on('2026-12-20')!.portions, 0);
+    expect(d.on('2026-12-07'), isNull);
+    expect(KitchenDay.parse(k.toJson())!.dishes!.toJson(), d.toJson());
+    final legacy = KitchenDay.parse({...k.toJson()}..remove('dishes'))!;
+    expect(legacy.dishes, isNull);
+    expect(legacy.falafel, k.falafel);
+    expect(legacy.wraps, k.wraps);
+    expect(legacy.yesterday(13 * 60), k.yesterday(13 * 60));
+  });
 }

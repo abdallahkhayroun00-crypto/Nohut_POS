@@ -15,6 +15,7 @@ class CompactReviewCard extends StatefulWidget {
     this.orderNumber,
     this.orderCustomer,
     this.orderDate,
+    this.deliveryDuration,
     this.products = const [],
     this.answerText,
     this.answerStatus,
@@ -30,6 +31,7 @@ class CompactReviewCard extends StatefulWidget {
   final String platform, dateLabel;
   final num? score;
   final String? customerName, comment, orderNumber, orderCustomer, orderDate;
+  final String? deliveryDuration;
   final List<String> products;
   final String? answerText, answerStatus, rejectedReason;
   final bool awaitingVerification, replyBusy;
@@ -137,6 +139,8 @@ class _CompactReviewCardState extends State<CompactReviewCard> {
               ),
               const SizedBox(height: 6),
               if (widget.scores != null) Padding(padding: const EdgeInsets.only(bottom: 7), child: widget.scores),
+              if (widget.deliveryDuration != null) Padding(padding: const EdgeInsets.only(bottom: 7),
+                child: Text(widget.deliveryDuration!, key: const ValueKey('review-delivery-duration'), style: Ledger.small)),
               if (hasComment)
                 Text(comment,
                   maxLines: expanded ? null : 2,

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'brand.dart';
 import 'campaign_menu.dart' show campaignComponentDetails;
-import 'order_reporting.dart' show istanbulDay;
+import 'order_reporting.dart' show istanbulDay, displayOrderNumber;
 import 'pos_logic.dart';
 import 'service_stats.dart' show minutesText;
 import 'delivery_map_window.dart' show deliveryMapButton;
@@ -157,7 +157,7 @@ class _LiveOrdersPanelState extends State<LiveOrdersPanel> {
               Text(formatTry(due > 0 ? due : total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
             ]),
             const SizedBox(height: 3),
-            Text([if (minutes != null) minutesText(minutes), if (late) 'Gecikti' else status].join(' · '),
+            Text([if (!online && o['dailyNumber'] is int && (o['dailyNumber'] as int) > 0) '#${displayOrderNumber(o)}', if (minutes != null) minutesText(minutes), if (late) 'Gecikti' else status].join(' · '),
               style: TextStyle(fontSize: 12.5, color: late ? NohutBrand.danger : NohutBrand.muted, fontWeight: late ? FontWeight.w800 : null)),
             Text(items.isEmpty ? 'Ürün yok' : items.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: NohutBrand.ink)),

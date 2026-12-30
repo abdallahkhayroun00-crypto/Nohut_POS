@@ -10,6 +10,7 @@ import 'trendyol_go_readonly.dart' show tgoOrders;
 class ReviewCustomers {
   ReviewCustomers(Json state) {
     for (final o in tgoOrders(state)) {
+      _orders.add(o);
       final name = '${o['customerName'] ?? ''}'.trim();
       if (name.isEmpty) continue;
       for (final id in {'${o['orderNumber'] ?? ''}', '${o['orderId'] ?? ''}'}) {
@@ -18,8 +19,30 @@ class ReviewCustomers {
       if (DateTime.tryParse('${o['createdAt']}') case final DateTime at) (_byMinute[at.millisecondsSinceEpoch ~/ 60000] ??= []).add((at, o, name));
     }
   }
+  final _orders = <Json>[];
   final _byNumber = <String, String>{};
   final _byMinute = <int, List<(DateTime, Json, String)>>{};
+
+  /// Legacy GET payloads expose package modification time, not the exact
+  /// delivered event time. Never confuse a review date with delivery time.
+  /// Require a unique order identity within the same supplier/store.
+  int? deliveryMinutesEstimate(Json review) {
+    if (review['platform'] != tgoPlatform) return null;
+    final id = '${review['orderNumber'] ?? ''}'.trim();
+    final supplier = '${review['supplierId'] ?? ''}', store = '${review['storeId'] ?? ''}';
+    if (id.isEmpty || supplier.isEmpty || store.isEmpty) return null;
+    final matches = _orders.where((o) => '${o['supplierId'] ?? ''}' == supplier &&
+      '${o['storeId'] ?? ''}' == store &&
+      {'${o['orderNumber'] ?? ''}', '${o['orderId'] ?? ''}'}.contains(id)).toList();
+    if (matches.length != 1) return null;
+    final order = matches.single;
+    if (order['status'] != 'Delivered' || order['testPackage'] == true || order['pickup'] == true) return null;
+    final start = DateTime.tryParse('${review['orderCreatedAt'] ?? order['createdAt'] ?? ''}');
+    final end = DateTime.tryParse('${order['modifiedAt'] ?? ''}');
+    final rated = DateTime.tryParse('${review['createdAt'] ?? ''}');
+    if (start == null || end == null || rated == null || !end.isAfter(start) || end.isAfter(rated)) return null;
+    return end.difference(start).inMinutes;
+  }
 
   String? of(Json review) {
     final direct = _byNumber['${review['orderNumber'] ?? ''}'];
@@ -48,6 +71,7 @@ RatingTrend ratingTrendOf(Json state, DateTime now) =>
 Json reviewPhoneRow(Json r, ReviewCustomers customers) => {
   'platform': r['platform'], 'reviewId': r['reviewId'], ...flatRating(r),
   'customerName': ?customers.of(r), 'orderNumber': ?r['orderNumber'],
+  'deliveryMinutesEstimate': ?customers.deliveryMinutesEstimate(r),
   'comment': r['comment'], 'products': r['products'],
   'replyStatus': replyStatusOf(r), 'replyText': (r['reply'] as Map?)?['text'],
 };

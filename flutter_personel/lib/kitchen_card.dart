@@ -31,7 +31,7 @@ class _KitchenCardState extends State<KitchenCard> {
   /// Days before the chosen one (owner 2026-12-24: "swipe and see dün").
   int back = 0;
 
-  static double? _change(int now, int before) => before <= 0 ? null : (now - before) * 100 / before;
+  static double? _change(int now, int? before) => before == null || before <= 0 ? null : (now - before) * 100 / before;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(valueListenable: widget.link.kitchen, builder: (context, k, _) {
@@ -49,7 +49,7 @@ class _KitchenCardState extends State<KitchenCard> {
     void move(int by) { if (by < 0 ? canBack : back > 0) setState(() => back -= by); }
     Widget arrow(String key, String tip, IconData icon, VoidCallback? go) => IconButton(key: ValueKey(key), tooltip: tip, visualDensity: VisualDensity.compact,
         color: nc.heading, onPressed: go, icon: Icon(icon));
-    Widget half(IconData icon, String label, int? n, Color color, String key, int day, int week) => Expanded(child: Padding(
+    Widget half(IconData icon, String label, int? n, Color color, String key, int? day, int? week) => Expanded(child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [Icon(icon, size: 20, color: color), const SizedBox(width: 8),
           Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: nc.muted)))]),
@@ -58,9 +58,15 @@ class _KitchenCardState extends State<KitchenCard> {
         const SizedBox(height: 4),
         if (n != null) DayDeltas(_change(n, day), _change(n, week), before: live ? 'Dün' : 'Önceki gün'),
       ])));
-    final online = (n?.onlineFalafel ?? 0) + (n?.onlineWraps ?? 0);
+    final dishes = k.dishes, dn = dishes?.on(day);
+    final dy = dishes?.on(before), dw = dishes?.on(week);
+    final db = live ? dishes?.yesterday(minute) : null, dl = live ? dishes?.weekAgo(minute) : null;
+    final op = dn?.onlinePortions ?? 0, ot = dn?.onlineFatte ?? 0;
+    final online = (n?.onlineFalafel ?? 0) + (n?.onlineWraps ?? 0) + op + ot;
+    final gold = Theme.of(context).brightness == Brightness.dark ? NohutStyle.gold : const Color(0xff9B6F24);
     final note = n == null ? 'Nohut POS açılınca güncellenir.' : [
       online == 0 ? '${live ? 'Bugün hazırlanan' : 'Hazırlanan'} · online dahil' : 'Online: ${n.onlineFalafel} falafel, ${n.onlineWraps} dürüm',
+      if (dn != null && op + ot > 0) 'Online: $op porsiyon, $ot fatte',
       if (live && k.unlinked > 0) '${k.unlinked} online ürün eşleşmedi',
     ].join(' · ');
     return SideSwipe(key: const ValueKey('kitchen-swipe'), onMove: move, child: Container(key: const ValueKey('kitchen-card'),
@@ -76,6 +82,12 @@ class _KitchenCardState extends State<KitchenCard> {
           half(Icons.bubble_chart_outlined, 'Falafel¦kart', n?.falafel, nc.heading, 'kitchen-falafel', yf, wf),
           VerticalDivider(width: 1, color: nc.outline, indent: 14),
           half(Icons.kebab_dining_outlined, 'Dürüm¦kart', n?.wraps, Theme.of(context).brightness == Brightness.dark ? NohutStyle.gold : const Color(0xff9B6F24), 'kitchen-wraps', yw, ww),
+        ])),
+        Divider(height: 14, color: nc.outline, indent: 16, endIndent: 16),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          half(Icons.restaurant_outlined, 'Porsiyon¦kart', dn?.portions, nc.heading, 'kitchen-portions', db?.portions ?? dy?.portions, dl?.portions ?? dw?.portions),
+          VerticalDivider(width: 1, color: nc.outline, indent: 14),
+          half(Icons.rice_bowl_outlined, 'Fatte', dn?.fatte, gold, 'kitchen-fatte', db?.fatte ?? dy?.fatte, dl?.fatte ?? dw?.fatte),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: Text(note, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12.5, color: nc.muted))),
