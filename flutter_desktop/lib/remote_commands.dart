@@ -259,6 +259,13 @@ Object _check(PosStore store, Map<String, dynamic> envelope, DateTime? now) {
   final body = Map<String, dynamic>.from(payload)
     ..['requestId'] = requestId
     ..['staffId'] = employeeId;
+  if (type == 'delete_order' && body.containsKey('expectedAuthorityEpoch')) {
+    final epoch = body.remove('expectedAuthorityEpoch');
+    if (epoch is! String || epoch.isEmpty || epoch != envelope['authority_epoch'] ||
+        body['expectedRevision'] is! int || (body['expectedRevision'] as int) <= 0) {
+      return reject('conflict', 'Kasa kaydı değişti; listeyi yenileyin');
+    }
+  }
   // PostgreSQL may render UTC with an offset and six fractional digits.
   // Normalize only after hash verification; never round away microseconds.
   if ((route.kind == 'manualWork' || plans) && body['id'] != null) {

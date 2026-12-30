@@ -1,0 +1,36 @@
+name: Generate paid order deletion migration candidate
+on:
+  pull_request:
+    paths:
+      - 'supabase/review/paid-order-delete/**'
+      - '.github/workflows/nohut-paid-delete-migration-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Generate migration filename (local only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase migration new --help
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/supabase/migrations"
+          (cd "$tmp" && supabase migration new paid_order_delete)
+          f="$(find "$tmp/supabase/migrations" -maxdepth 1 -name '*_paid_order_delete.sql')"
+          test -n "$f"
+          cp supabase/review/paid-order-delete/paid-order-delete.review.sql "$f"
+          mkdir -p "$RUNNER_TEMP/nohut-candidate"
+          cp "$f" "$RUNNER_TEMP/nohut-candidate/"
+          sha256sum "$f"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paid-order-delete-migration-candidate
+          path: ${{ runner.temp }}/nohut-candidate/
+          if-no-files-found: error

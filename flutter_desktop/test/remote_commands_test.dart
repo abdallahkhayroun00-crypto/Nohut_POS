@@ -358,6 +358,30 @@ void main() {
     expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
+  test('paid cloud delete requires the reviewed revision and authority epoch', () {
+    expect(run(envelope('create_order', newOrder(), id: 'cmd_del_create')).outcome, CommandOutcome.confirmed);
+    final snap = store.read();
+    final id = asMaps(snap.data['orders']).single['id'] as int;
+    final order = mutableOrder(snap.data, id)!;
+    recordPayment(order, orderDueCents(order), 'Kart');
+    closeLocalTable(order);
+    expect(store.replace(snap.data, snap.revision).ok, true);
+    final revision = store.read().revision;
+    const epoch = '12345678-1234-1234-1234-123456789abc';
+    Map<String, dynamic> del(String request, String expected, int rev) => {
+      ...envelope('delete_order', {'action': 'delete', 'orderId': id, 'confirmed': true,
+        'reason': 'Test', 'expectedRevision': rev, 'expectedAuthorityEpoch': expected},
+        id: request, grants: const ['orders.edit']),
+      'authority_epoch': epoch,
+    };
+    expect(run(del('cmd_del_epoch', 'other', revision)).outcome, isNot(CommandOutcome.confirmed));
+    expect(run(del('cmd_del_stale', epoch, revision - 1)).outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+    expect(run(del('cmd_del_ok', epoch, revision)).outcome, CommandOutcome.confirmed);
+    expect(asMaps(store.read().data['orders']), isEmpty);
+    expect(asMaps(store.read().data['deletedOrders']), hasLength(1));
+  });
+
   test('a payment taken while this computer was off keeps its time and prints no late slip', () {
     // Owner 2026-12-23: phones work without waiting for the kasa.
     final issued = DateTime.now().toUtc().subtract(const Duration(hours: 10));
