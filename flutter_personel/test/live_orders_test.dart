@@ -58,6 +58,8 @@ void main() {
     await tap('live-pay-1');
     await tap('live-pay-3');
     await tap('live-close-2');
+    expect(find.textContaining('#0001 ·'), findsOneWidget);
+    expect(find.textContaining('#0003 ·'), findsOneWidget);
     await t.tap(find.text('Masa 3')); // the card itself: the quick window
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('quick-order')), findsOneWidget);

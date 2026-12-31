@@ -134,8 +134,11 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
     final due = online ? 0 : boardDue(o), total = online && o['totalCents'] is num ? (o['totalCents'] as num).toInt() : orderTotal(o);
     final who = '${o['customerName'] ?? o['guestName'] ?? ''}'.trim();
     final number = '${o['dailyNumber'] ?? o['orderNumber'] ?? o['id'] ?? ''}';
+    final daily = o['dailyNumber'];
+    final receipt = !online && o['waitingOrder'] != true && daily is int && daily > 0
+        ? '#${daily.toString().padLeft(4, '0')}' : null;
     final title = masa ? 'Masa ${o['table'] ?? '—'}' : online ? '${o['source']} #$number'
-        : 'Gel-Al${o['waitingOrder'] == true ? '' : ' #$number'}${who.isEmpty ? '' : ' · $who'}';
+        : 'Gel-Al${who.isEmpty ? '' : ' · $who'}';
     final items = boardItems(online ? {'batches': [{'lines': o['lines']}]} : o);
     final local = !online && o['id'] is int, settled = local && total > 0 && due == 0;
     final waiting = rows(o['waitingPayments']).isNotEmpty;
@@ -158,7 +161,7 @@ class _LiveOrdersCardState extends State<LiveOrdersCard> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: nc.ink)),
-            Text('${boardDuration(mins)} · ${late ? 'Gecikti' : state}${o['waitingItems'] is int ? ' · +${o['waitingItems']} kasayı bekliyor' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+            Text('${receipt == null ? '' : '$receipt · '}${boardDuration(mins)} · ${late ? 'Gecikti' : state}${o['waitingItems'] is int ? ' · +${o['waitingItems']} kasayı bekliyor' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: late ? nc.danger : nc.muted, fontWeight: late ? FontWeight.w700 : null)),
             if (items.isNotEmpty) Text(items, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: nc.muted)),

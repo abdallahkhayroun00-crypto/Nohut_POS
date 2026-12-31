@@ -131,15 +131,24 @@ Json? cloudWorkCommand(Json body) {
 }
 
 /// The own week with the writes Nohut POS has not taken yet.
-Future<Json> _ownWeek(CloudLink cloud, String? weekStart) async {
+Future<Json> _ownWeek(CloudLink cloud, String? weekStart, {bool requireQueue = false}) async {
   final reads = await Future.wait<Json?>([
     cloud.read('nohut_workforce_own_week', {'p_week_start': weekStart}),
-    // Optional: a missing answer only hides what still waits.
+    // The pending edits are part of the current own week: without them a
+    // queued Çıkış could appear as an open shift and accrue phantom time.
     cloud.read('nohut_work_writes', const {}).then<Json?>((v) => v, onError: (_) => null),
   ]);
   final r = reads[0]!;
-  final items = reads[1]?['items'];
-  if (r['week'] is! Map || items is! List || items.isEmpty) return r;
+  final queued = reads[1];
+  final items = queued?['items'];
+  if (queued?['status'] != 'ok' || items is! List) {
+    if (requireQueue) throw const FormatException('Bekleyen mesailer doğrulanamadı.');
+    return r;
+  }
+  if (requireQueue && (r['week'] is! Map || (r['week'] as Map)['work'] is! List || items.any((x) => x is! Map || x['payload'] is! Map))) {
+    throw const FormatException('Bekleyen mesailer doğrulanamadı.');
+  }
+  if (r['week'] is! Map || items.isEmpty) return r;
   final writes = [for (final x in items) if (x is Map) Map<String, dynamic>.from(x)];
   final week = Map<String, dynamic>.from(r['week'] as Map);
   var previous = <Json>[];
@@ -170,7 +179,8 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
     case ('GET', 'week'):
     case ('GET', 'schedule'):
       final ws = query?['weekStart'];
-      final both = await Future.wait<Json?>([_ownWeek(cloud, (ws == null || ws.isEmpty) ? null : ws),
+      final both = await Future.wait<Json?>([_ownWeek(cloud, (ws == null || ws.isEmpty) ? null : ws,
+        requireQueue: query?['requireQueue'] == 'true'),
         // Optional: without it the salary shows what Nohut POS last sent.
         if (path == 'week') cloud.read('nohut_staff_money_view', const {}).then<Json?>((v) => v, onError: (_) => null)]);
       final r = both.first!;
@@ -252,7 +262,7 @@ Future<(int, Json)> cloudWork(CloudLink cloud, String method, String path,
       }
       if (state == 'confirmed') return (200, {'ok': true});
       return (200, {'ok': true, 'queued': true,
-        'message': 'Kaydınız alındı. Nohut POS kapalıysa, açılınca kendiliğinden yazılır.'});
+        'message': 'Kaydınız alındı. Nohut POS kaydı bekleniyor; tekrar göndermeyin.'});
     default:
       return (404, {'message': 'Bu bölüm bulutta henüz yok.'});
   }

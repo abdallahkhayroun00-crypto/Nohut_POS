@@ -130,4 +130,25 @@ void main() {
     expect('$p', isNot(anyOf(contains('customerPhone'), contains('Örnek Sokak'))));
     expect(p['sums'], containsPair('n', 1));
   });
+
+  test('review duration uses only unique delivered matching order, clearly an estimate', () {
+    final review = {'platform': 'trendyol_go', 'reviewId': 't-1', 'orderNumber': '123',
+      'supplierId': 's', 'storeId': 'a', 'orderCreatedAt': '2026-12-21T09:00:00Z',
+      'createdAt': '2026-12-21T10:00:00Z'};
+    final order = {'orderId': '123', 'supplierId': 's', 'storeId': 'a',
+      'createdAt': '2026-12-21T09:01:00Z', 'modifiedAt': '2026-12-21T09:35:00Z',
+      'status': 'Delivered'};
+    Object? duration(List<Map<String, Object?>> orders, {Map<String, Object?>? row}) {
+      final p = platformReviewsPayload({'platformReviews': [row ?? review], 'trendyolGoOrders': orders}, 4, now);
+      return ((p['reviews'] as List).single as Map)['deliveryMinutesEstimate'];
+    }
+    expect(duration([order]), 35);
+    expect(duration([{...order, 'storeId': 'other'}]), isNull);
+    expect(duration([{...order, 'status': 'Cancelled'}]), isNull);
+    expect(duration([{...order, 'pickup': true}]), isNull);
+    expect(duration([{...order, 'modifiedAt': '2026-12-21T11:00:00Z'}]), isNull);
+    expect(duration([{...order}..remove('modifiedAt')]), isNull);
+    expect(duration([order, {...order, 'packageId': 'different'}]), isNull);
+    expect(duration([order], row: {...review, 'platform': 'migros_yemek'}), isNull);
+  });
 }

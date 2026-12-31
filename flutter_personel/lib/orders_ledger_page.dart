@@ -6,7 +6,7 @@ library;
 import 'tr.dart';
 import 'cloud_link.dart';
 import 'cloud_overview.dart' show CloudOverview;
-import 'pos_api.dart' show money, rows;
+import 'pos_api.dart' show money, rows, requestId;
 import 'style.dart';
 import 'work_page.dart' show WorkFormat;
 
@@ -19,11 +19,17 @@ class LedgerRow {
       : id = '${o['id']}', channel = _channels['${o['channel']}'] ?? '${o['channel']}', day = '${o['day']}',
         time = '${o['time'] ?? ''}', number = o['number'], table = o['table'], items = '${o['items'] ?? ''}',
         cancelled = o['cancelled'] == true, gross = _n(o['grossCents']) ?? 0, paid = _n(o['paidCents']),
-        cut = o['cut'] is num ? (o['cut'] as num).toDouble() : null;
+        cut = o['cut'] is num ? (o['cut'] as num).toDouble() : null,
+        localOrderId = _n(o['localOrderId']), deleteRevision = _n(o['deleteRevision']),
+        deleteEpoch = o['deleteEpoch'] is String ? o['deleteEpoch'] as String : null;
   static int? _n(Object? v) => v is num ? v.toInt() : null;
   final String id, channel, day, time, items;
   final Object? number, table;
   final bool cancelled;
+  final int? localOrderId, deleteRevision;
+  final String? deleteEpoch;
+  bool get canDelete => local && localOrderId != null && localOrderId! > 0 &&
+      deleteRevision != null && deleteRevision! > 0 && deleteEpoch != null;
   final int gross;
   final int? paid;
   final double? cut;
@@ -48,6 +54,10 @@ class _OrdersLedgerState extends State<OrdersLedger> {
   List<LedgerRow>? orders;
   String? error, channel;
   int shown = 60;
+  // Pending/acknowledged requests stay non-repeatable even while the mirror is stale.
+  final _deletes = <String, String>{};
+  final _deleted = <String>{};
+  final _checking = <String>{};
 
   @override
   void initState() { super.initState(); _load(); }
@@ -69,6 +79,71 @@ class _OrdersLedgerState extends State<OrdersLedger> {
     } catch (_) {
       if (mounted && asked == month) setState(() => error = 'Siparişler alınamadı. Bağlantınızı kontrol edin.');
     }
+  }
+
+  void _notice(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _checkDelete(LedgerRow o, String id) async {
+    final link = widget.link;
+    if (link == null || _checking.contains(o.id)) return;
+    setState(() => _checking.add(o.id));
+    try {
+      final (status, message) = await link.waitCommand(id);
+      if (!mounted) return;
+      if (status == 'confirmed') {
+        setState(() { _deletes.remove(o.id); _deleted.add(o.id); });
+        _notice('Sipariş silindi. Raporlar eşitleniyor.');
+        await _load();
+      } else if (status == 'rejected') {
+        setState(() => _deletes.remove(o.id));
+        _notice(message ?? 'Sipariş silinemedi. Listeyi yenileyin.');
+        await _load();
+      } else {
+        _notice('Nohut POS onayı bekleniyor. Tekrar silmeyin.');
+      }
+    } catch (_) {
+      _notice('İşlem sonucu alınamadı. Durumu yeniden kontrol edin.');
+    } finally {
+      if (mounted) setState(() => _checking.remove(o.id));
+    }
+  }
+
+  Future<void> _delete(LedgerRow o) async {
+    if (!o.canDelete || _deleted.contains(o.id) || _deletes.containsKey(o.id)) return;
+    final link = widget.link;
+    if (link == null) return;
+    String reason = '';
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) => AlertDialog(
+        title: Text('Sipariş #${o.number ?? ''} silinsin mi?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Toplam: ${money(o.gross)} · Tahsilat: ${money(o.paid ?? 0)}'),
+          const SizedBox(height: 8),
+          const Text('Sipariş raporlardan çıkar, kayıt arşivde kalır. Gerçek ödeme iadesi yapılmaz.'),
+          const SizedBox(height: 12),
+          TextField(maxLength: 500, decoration: const InputDecoration(labelText: 'Silme nedeni'),
+            onChanged: (v) => update(() => reason = v)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          TextButton(onPressed: reason.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+            child: const Text('Sil (Arşive Taşı)')),
+        ],
+      )));
+    if (!mounted || accepted != true || _deletes.containsKey(o.id)) return;
+    final id = requestId();
+    setState(() => _deletes[o.id] = id);
+    try {
+      await link.enqueue('delete_order', {'requestId': id, 'action': 'delete',
+        'orderId': o.localOrderId, 'expectedRevision': o.deleteRevision,
+        'expectedAuthorityEpoch': o.deleteEpoch, 'confirmed': true, 'reason': reason.trim()});
+    } catch (_) {
+      // The reply may have been lost. Check the original request, never enqueue another.
+      _notice('Gönderim sonucu belirsiz. İşlem durumunu kontrol edin.');
+    }
+    if (mounted) await _checkDelete(o, id);
   }
 
   void _go(int n) { month = DateTime.utc(month.year, month.month + n); _load(); }
@@ -96,6 +171,8 @@ class _OrdersLedgerState extends State<OrdersLedger> {
             textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
         IconButton(key: const ValueKey('ledger-next'), tooltip: 'Sonraki ay', onPressed: _current ? null : () => _go(1), icon: const Icon(Icons.chevron_right)),
       ])),
+      Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(
+        onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Yenile'))),
       const SizedBox(height: 10),
       if (error != null) Card(child: NohutEmpty(icon: Icons.receipt_long_outlined, message: error!, action: 'Tekrar dene', onAction: _load))
       else if (orders == null) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
@@ -160,6 +237,11 @@ class _OrdersLedgerState extends State<OrdersLedger> {
                 decoration: o.cancelled ? TextDecoration.lineThrough : null)),
             if (!o.local && !o.cancelled) Text(o.cut == null ? 'kesinti —' : '−%${(o.cut! * 100).toStringAsFixed(1).replaceAll('.', ',')} · Net ${money(o.net!)}',
                 style: TextStyle(color: nc.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            if (_deleted.contains(o.id)) const Text('Eşitleniyor…')
+            else if (_deletes.containsKey(o.id)) TextButton(onPressed: _checking.contains(o.id) ? null : () => _checkDelete(o, _deletes[o.id]!), child: const Text('Silme durumu'))
+            else if (o.canDelete) TextButton.icon(key: ValueKey('ledger-delete-${o.id}'),
+              onPressed: () => _delete(o), icon: const Icon(Icons.delete_outline, size: 15), label: const Text('Sil'),
+              style: TextButton.styleFrom(foregroundColor: nc.danger)),
           ]),
         ]))),
       ])));

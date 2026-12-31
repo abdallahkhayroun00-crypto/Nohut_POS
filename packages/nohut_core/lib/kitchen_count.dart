@@ -19,9 +19,11 @@ int? falafelIn({Object? id, String name = '', String text = ''}) {
 /// last week were at each minute.
 class KitchenDay {
   const KitchenDay({required this.day, this.falafel = 0, this.wraps = 0, this.onlineFalafel = 0, this.onlineWraps = 0,
-    this.unknown = const [], this.unlinked = 0, this.before = const [], this.lastWeek = const [], this.history = const {}});
+    this.dishes, this.unknown = const [], this.unlinked = 0, this.before = const [], this.lastWeek = const [], this.history = const {}});
   final String day;
   final int falafel, wraps, onlineFalafel, onlineWraps;
+  /// Null when the Windows POS predates the additional counters.
+  final KitchenDishDay? dishes;
   /// Falafel dishes sold today whose number is not known.
   final List<String> unknown;
   /// Online products sold today that wait for their menu product.
@@ -60,17 +62,76 @@ class KitchenDay {
   Map<String, Object?> toJson() => {'day': day, 'falafel': falafel, 'wraps': wraps, 'onlineFalafel': onlineFalafel,
     'onlineWraps': onlineWraps, 'unknown': unknown, 'unlinked': unlinked, 'before': [for (final b in before) [b.$1, b.$2, b.$3]],
     'lastWeek': [for (final b in lastWeek) [b.$1, b.$2, b.$3]],
+    if (dishes != null) 'dishes': dishes!.toJson(),
     if (history.isNotEmpty) 'history': {for (final MapEntry(:key, value: v) in history.entries) key: [v.$1, v.$2, v.$3, v.$4]}};
 
   static KitchenDay? parse(Object? raw) {
     if (raw is! Map || raw['day'] is! String) return null;
     int i(Object? v) => v is int ? v : 0;
     List<(int, int, int)> times(Object? v) => [if (v is List) for (final b in v) if (b is List && b.length == 3) (i(b[0]), i(b[1]), i(b[2]))];
-    return KitchenDay(day: raw['day'] as String, falafel: i(raw['falafel']), wraps: i(raw['wraps']),
+    return KitchenDay(day: raw['day'] as String, dishes: KitchenDishDay.parse(raw['day'] as String, raw['dishes']), falafel: i(raw['falafel']), wraps: i(raw['wraps']),
       onlineFalafel: i(raw['onlineFalafel']), onlineWraps: i(raw['onlineWraps']), unlinked: i(raw['unlinked']),
       unknown: [if (raw['unknown'] is List) for (final n in raw['unknown'] as List) '$n'],
       before: times(raw['before']), lastWeek: times(raw['lastWeek']), history: {
         if (raw['history'] is Map) for (final MapEntry(:key, value: v) in (raw['history'] as Map).entries)
           if (v is List && v.length == 4 && DateTime.tryParse('$key') != null) '$key': (i(v[0]), i(v[1]), i(v[2]), i(v[3]))});
+  }
+}
+
+typedef DishTotals = ({int portions, int fatte, int onlinePortions, int onlineFatte});
+typedef DishPair = ({int portions, int fatte});
+
+/// Additional prepared dish counts, kept separate from the v1 falafel/wrap
+/// wire arrays so older phones keep their history and comparison behavior.
+class KitchenDishDay {
+  const KitchenDishDay({required this.day, required this.totals,
+    this.before = const [], this.lastWeek = const [], this.history = const {}});
+  final String day;
+  final DishTotals totals;
+  final List<(int, int, int)> before, lastWeek;
+  final Map<String, DishTotals> history;
+
+  DishTotals? on(String date) => date == day ? totals : history[date];
+
+  static DishPair _until(List<(int, int, int)> rows, int minute) => (
+    portions: rows.where((b) => b.$1 < minute).fold(0, (n, b) => n + b.$2),
+    fatte: rows.where((b) => b.$1 < minute).fold(0, (n, b) => n + b.$3));
+  DishPair yesterday(int minute) => _until(before, minute);
+  DishPair weekAgo(int minute) => _until(lastWeek, minute);
+
+  static List<int> _values(DishTotals n) =>
+    [n.portions, n.fatte, n.onlinePortions, n.onlineFatte];
+
+  Map<String, Object?> toJson() => {
+    'totals': _values(totals),
+    'before': [for (final b in before) [b.$1, b.$2, b.$3]],
+    'lastWeek': [for (final b in lastWeek) [b.$1, b.$2, b.$3]],
+    'history': {for (final e in history.entries) e.key: _values(e.value)},
+  };
+
+  static KitchenDishDay? parse(String day, Object? raw) {
+    if (raw is! Map) return null;
+    DishTotals? counts(Object? v) {
+      if (v is! List || v.length != 4 || v.any((n) => n is! int || n < 0)) return null;
+      return (portions: v[0] as int, fatte: v[1] as int,
+        onlinePortions: v[2] as int, onlineFatte: v[3] as int);
+    }
+    List<(int, int, int)> times(Object? v) => [
+      if (v is List) for (final b in v)
+        if (b is List && b.length == 3 && b.every((n) => n is int && n >= 0))
+          (b[0] as int, b[1] as int, b[2] as int)];
+    final totals = counts(raw['totals']);
+    if (totals == null) return null;
+    final history = <String, DishTotals>{};
+    if (raw['history'] is Map) {
+      for (final e in (raw['history'] as Map).entries) {
+        final n = counts(e.value);
+        if (e.key is String && DateTime.tryParse(e.key as String) != null && n != null) {
+          history[e.key as String] = n;
+        }
+      }
+    }
+    return KitchenDishDay(day: day, totals: totals, before: times(raw['before']),
+      lastWeek: times(raw['lastWeek']), history: history);
   }
 }

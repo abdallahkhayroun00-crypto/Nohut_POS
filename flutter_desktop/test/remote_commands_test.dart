@@ -358,6 +358,30 @@ void main() {
     expect(asMaps(store.read().data['orders']), hasLength(1));
   });
 
+  test('paid cloud delete requires the reviewed revision and authority epoch', () {
+    expect(run(envelope('create_order', newOrder(), id: 'cmd_del_create')).outcome, CommandOutcome.confirmed);
+    final snap = store.read();
+    final id = asMaps(snap.data['orders']).single['id'] as int;
+    final order = mutableOrder(snap.data, id)!;
+    recordPayment(order, orderDueCents(order), 'Kart');
+    closeLocalTable(order);
+    expect(store.replace(snap.data, snap.revision).ok, true);
+    final revision = store.read().revision;
+    const epoch = '12345678-1234-1234-1234-123456789abc';
+    Map<String, dynamic> del(String request, String expected, int rev) => {
+      ...envelope('delete_order', {'action': 'delete', 'orderId': id, 'confirmed': true,
+        'reason': 'Test', 'expectedRevision': rev, 'expectedAuthorityEpoch': expected},
+        id: request, grants: const ['orders.edit']),
+      'authority_epoch': epoch,
+    };
+    expect(run(del('cmd_del_epoch', 'other', revision)).outcome, isNot(CommandOutcome.confirmed));
+    expect(run(del('cmd_del_stale', epoch, revision - 1)).outcome, isNot(CommandOutcome.confirmed));
+    expect(asMaps(store.read().data['orders']), hasLength(1));
+    expect(run(del('cmd_del_ok', epoch, revision)).outcome, CommandOutcome.confirmed);
+    expect(asMaps(store.read().data['orders']), isEmpty);
+    expect(asMaps(store.read().data['deletedOrders']), hasLength(1));
+  });
+
   test('a payment taken while this computer was off keeps its time and prints no late slip', () {
     // Owner 2026-12-23: phones work without waiting for the kasa.
     final issued = DateTime.now().toUtc().subtract(const Duration(hours: 10));
@@ -588,6 +612,19 @@ void main() {
   });
 
   group('worker', () {
+    test('failed claim validation stops the batch and exposes the diagnostic stage', () async {
+      final t = _FakeTransport([envelope('create_order', newOrder())]);
+      t.allowValidation = false;
+      final w = RemoteCommandWorker(store, t, clock: () => t0.add(const Duration(seconds: 1)));
+      expect(await w.runOnce(), 0);
+      expect(w.failureStage, 'validation');
+      expect(asMaps(store.read().data['orders']), isEmpty);
+      expect(t.completed, isEmpty);
+      t.allowValidation = true;
+      expect(await w.runOnce(), 1);
+      expect(w.failureStage, isNull);
+      expect(asMaps(store.read().data['orders']), hasLength(1));
+    });
     test('reports only after commit; a lost acknowledgement is safe', () async {
       final t = _FakeTransport([envelope('create_order', newOrder())]);
       final w = RemoteCommandWorker(store, t, clock: () => t0.add(const Duration(seconds: 1)));
@@ -607,14 +644,14 @@ class _FakeTransport implements CommandTransport {
   _FakeTransport(this.queue);
   final List<Map<String, dynamic>> queue;
   final completed = <Map<String, dynamic>>[];
-  bool failComplete = false;
+  bool failComplete = false, allowValidation = true;
 
   @override
   Future<List<CommandClaim>> claim({required int max}) async => queue.take(max).map((e) => CommandClaim(
       envelope: e, generation: 1, leaseUntil: t0.add(const Duration(minutes: 1)))).toList();
 
   @override
-  Future<bool> validate(CommandClaim claim) async => true;
+  Future<bool> validate(CommandClaim claim) async => allowValidation;
 
   @override
   Future<void> complete(CommandClaim claim, Map<String, dynamic> result) =>

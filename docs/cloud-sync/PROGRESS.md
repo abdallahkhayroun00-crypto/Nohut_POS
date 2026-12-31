@@ -4,6 +4,23 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## 2026-12-31 — Combined release candidate
+
+- Integration of #214, #215, #217, #219, #220 and #221 at their recorded heads. #221 exact-head checks all passed, including PostgreSQL and native APK tests. Overlapping file additions were merged against main 8296e79; independent PR heads retained as parents. Combined candidate must pass its own CI before merging or releasing; no production migration, deletion, or physical verification performed. Bahşiş (#216) and exact provider delivery event (#218) are separate, unimplemented issues. Offline APK #212 remains separate.
+
+## 2026-12-30 — P0 Personel command incident (#213)
+- Production read-only: Dec 29 14:00–15:00 TRT: 719 successful agent claim RPCs, no validate or complete calls, 103 successful staff state reads, 483 successful watermark reads and one 401; one ingest 500 and one 200. Four authorized `shifts.self/work_save` commands still processing; two create→close pairs, none with a terminal receipt. Latest checkpoint Dec 29 19:17:58 TRT. Claim-to-validation gap proven, local failure reason (clock skew, claim shape, lease or other) not proven. Do not clear, manually complete, recreate or replay under a different request ID; inspect Windows durable receipts first.
+- Candidate: expose allowlisted command-worker failure stages in the Windows check panel, keep receipt-first execution and stop a batch at a failed lease/validation rather than execute a dependent later command. Flutter DutyCard requires current queued-write overlay, discards older reloads, hides stale timer and disables writes until a successful reread; queued wording is independent of POS on/off; cloud read failure is not called Internet failure. No server grant, schema, shift or payroll write changes. Current PWA workflow builds Flutter web, not only TypeScript. Service-worker cache not proven causal; no cache purge or deployment.
+- Added synthetic worker validation/recovery and Flutter queued-close/read-failure tests. CI and physical acceptance pending; local Flutter SDK unavailable. Coordination messages posted to #103 and #212; no claims of agent response. Existing APK-only offline work is separate. Acceptance requires exact-head tests, Windows diagnostic and physical iPhone test, original two pairs reconciled once and payroll verified locally.
+
+## Owner request — prepared Porsiyon and Fatte counts (2026-12-30)
+
+- FROM ChatGPT / TO Codex, Claude, Gemini: additive kitchen counters from the existing Windows `countedProducts(... made: true)` path, category `plate` (six plates) and `fatte` (four variants), one prepared dish per quantity including half portions. Preserve Falafel ingredient count, Dürüm count, links, online import semantics, exclusions and Istanbul business day. Existing ordering_menu projection carries an optional `dishes` object; old POS values display unknown on phones rather than zero. Shared Flutter card covers APK and both PWAs, Windows Genel Bakış adds a second row. History/deltas follow the existing card. No migration, QR, payroll or production data change. Synthetic regression tests added; exact-head CI and physical cross-device verification pending. Keep separate from #214 and #212; resolve documentation overlap when merging.
+
+## Owner request — feedback delivery duration (2026-12-30)
+
+- Read-only candidate: unique Trendyol review/order match by supplier, store and exact parent/order number; only delivered, non-test, non-pickup orders with valid timestamps. Existing GET payload's modification timestamp is NOT proof of delivery, so display explicitly as estimated (Tahmini teslimat süresi), or unavailable (—). Do not infer delivery from review time or ETA. Additive projected minutes to APK/PWA shared feedback tile. Exact timestamp requires delivered-event integration (official provider webhook documentation). No production changes. Regression added; CI and device verification pending. Bahşiş separate issue #216.
+
 ## Windows settled order date and time
 
 - Primary Windows local order detail now has a separate date and time correction for closed, fully paid Masa and Gel-Al sales. Corrections shift product batches and service milestones, preserve the original cash ledger, and log the reason and both display numbers. A different day gets its own daily number. Gel-Al cash revenue stays on the original collection day.
@@ -748,3 +765,7 @@ Coordination: comment on #124 (split: ChatGPT keeps #124 slice A; Claude = real-
 - Windows `remote_commands.dart`: route `finance_write` with per-sub-action permission (`operationFor`), executed by the same `FinanceSyncServer.managerWrite` (version checks, conflict → `conflict`, never a silent overwrite); 3 new tests (once + retry same receipt; permission by sub-action and client; unknown sub-action/bad data refused without writing).
 - Android: `OwnerApi` managerWrite now queues `finance_write`; result is `pending/queued` — never "saved" before Windows ACKs. Test added (stable request id, no duplicate, unknown action refused).
 - NOT done in this slice: PWA Yönetici finance forms (the PWA still has no Finans write UI), Android screens beyond the existing Finans page. Migration not applied to production. No physical test.
+
+## Paid order delete — 2026-12-31 validation follow-up (#221)
+- Prior exact-head disposable Postgres, HTTP, Windows and PWA runs passed. Android failed on missing delete UI localization and an overnight active-shift swap assertion. Added localized strings and protection for work overlapping the Turkish day, with deterministic regression cases. Re-run exact-head CI; no production changes.
+- CLI generated `20261230210419_paid_order_delete.sql` in run 52808495407; the source matches the generated artifact SHA-256 f49545e76945cece7746bde444357c93090812314f3be5be296f2c4bff7a61e2. Commit the generated migration and replay it once through standard migrations, then test; do not run the review SQL twice.

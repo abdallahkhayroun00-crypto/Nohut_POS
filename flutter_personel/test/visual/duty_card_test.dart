@@ -178,7 +178,7 @@ void main() {
     await settle(t);
     expect(find.text('Mesai başlamadı'), findsOneWidget, reason: 'done for this person, POS or not');
     for (var i = 0; i < 12; i++) { await later(t); }
-    expect(note(t), endsWith('Nohut POS açılınca kendiliğinden yazılır.'));
+    expect(note(t), endsWith('Nohut POS kaydı bekleniyor; tekrar göndermeyin.'));
     await renderScreen(t, 'duty-4-waiting', page(api));
     expect(pos.sent, hasLength(1));
     pos.posOpen = true;

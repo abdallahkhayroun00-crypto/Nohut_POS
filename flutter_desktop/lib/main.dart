@@ -682,6 +682,9 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     try { setStaffClaims(await transport.staffClaims()); } catch (e) { debugPrint('Staff claims: $e'); }
   }
 
+  String? _phoneCommandProblem;
+  DateTime? _phoneCommandOkAt;
+
   Future<void> _cloudPhoneTick(File vault) async {
     if (_cloudPhoneBusy || !mounted) return;
     _cloudPhoneBusy = true;
@@ -690,11 +693,29 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       if (credentials == null) return;
       final transport = SupabaseAgentTransport(credentials);
       try {
-        await RemoteCommandWorker(store, transport,
+        final worker = RemoteCommandWorker(store, transport,
             google: google.connected ? (id, comment) async {
               await google.reply(id, comment);
               _reporter?.refreshGoogleSoon();
-            } : null).runOnce();
+            } : null);
+        await worker.runOnce();
+        final err = worker.lastError;
+        final stage = worker.failureStage;
+        final code = err is AgentTransportException && const {
+          'clock_skew', 'authority_mismatch', 'invalid_claim', 'invalid_response',
+          'authentication_denied', 'rpc_refused', 'stale_claim', 'conflict',
+        }.contains(err.code) ? err.code : 'unknown';
+        if (stage != null || err != null) {
+          final problem = code == 'clock_skew'
+              ? 'clock_skew: Windows tarih/saat ayarını otomatik eşitleyin.'
+              : 'Telefon komutları durdu: ${stage ?? 'unknown'} / $code';
+          if (_phoneCommandProblem != problem) debugPrint(problem);
+          _phoneCommandProblem = problem;
+          _phoneCommandOkAt = null;
+        } else {
+          _phoneCommandProblem = null;
+          _phoneCommandOkAt = DateTime.now();
+        }
         // After the commands: an order just sent from a phone alerts the others.
         try {
           recordOperationalNotifications(store);
@@ -851,6 +872,14 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       PosCheck('cloud', 'Bulut ve telefonlar', Icons.cloud_sync_outlined, open: () => _openSettings('Bulut'), () async {
         await _incrementalSync?.tick();
         return _cloudStatus;
+      }),
+      PosCheck('phone-commands', 'Telefon komutları', Icons.sync_problem, () async {
+        if (_phoneCommandProblem case final problem?) return (ok: false, text: problem);
+        final at = _phoneCommandOkAt;
+        final age = at == null ? null : DateTime.now().difference(at);
+        return age != null && !age.isNegative && age < const Duration(seconds: 30)
+            ? (ok: true, text: 'Son komut kontrolü başarılı')
+            : (ok: null, text: 'Güncel komut kontrolü bekleniyor');
       }),
       PosCheck('backup', 'Yedek', Icons.backup_outlined, open: () => _openSettings('Yedekleme'),
         () async => backupStatus(cfg(), DateTime.now())),
@@ -2915,7 +2944,8 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           },
         );
       case 'all-orders':
-        return OrderLedgerPage(state: db);
+        return OrderLedgerPage(state: db,
+          onDeleteOrder: _authoritative ? (id) => _deleteOrder(id, closeOrderModal: false) : null);
       case 'finance':
         return FinancePanel(
           key: ValueKey('finance-$_financeTab'), initialTab: _financeTab,
@@ -3638,7 +3668,7 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
           OrderDangerZone(
             order: o,
             onCancel: () => _cancelOrder(o),
-            onDelete: () => _deleteOrder(o, total, paid),
+            onDelete: () => _deleteOrder(id),
           ),
         ],
       ],
@@ -3652,13 +3682,21 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
     _edit((s) => cancelLocalOrder(s, o['id'] as int, v[0]));
   }
 
-  Future<void> _deleteOrder(Json o, int total, int paid) async {
+  Future<void> _deleteOrder(int id, {bool closeOrderModal = true}) async {
+    if (!_authoritative) return;
+    final snapshot = store.read();
+    final o = mutableOrder(snapshot.data, id);
+    if (o == null || isPlatform(o)) {
+      _notify('Yerel sipariş bulunamadı.', error: true);
+      return;
+    }
+    final total = orderTotalCents(o), paid = orderPaidCents(o);
     final v = await askFields(
       context,
       'Siparişi sil (arşive taşı)',
       [('Silme nedeni', '')],
       validate: (v) => v[0].trim().isEmpty
-          ? 'Silme nedeni gerekli' : null,
+          ? 'Silme nedeni gerekli' : v[0].trim().length > 500 ? 'Neden çok uzun' : null,
     );
     if (v == null || !mounted) return;
     if (await confirmAction(
@@ -3666,22 +3704,25 @@ class _ManagerDesktopState extends State<ManagerDesktop> {
       'Sipariş silinsin mi?',
       'Sipariş: #${displayOrderNumber(o)}${o['table'] == null ? '' : ' · Masa ${o['table']}'}\n'
           'Toplam: ${formatTry(total)}\nTahsilat: ${formatTry(paid)}\nNeden: ${v[0].trim()}\n'
-          'Sipariş raporlardan ve listelerden çıkar, ancak tüm '
-          'kaydı (ürünler, ödemeler, fişler) kimin, ne zaman ve '
-          'neden sildiği ile birlikte arşivde saklanır. Son günlük '
-          'numara yeniden kullanılabilir.',
+          'Sipariş, ciro, Nakit/Kart tahsilatları ve ürün adetleri raporlardan çıkar. '
+          'Bu işlem gerçek bir ödemenin iadesi değildir. Tüm kayıt '
+          '(ürünler, ödemeler, fişler) kimin, ne zaman ve neden sildiği ile '
+          'birlikte arşivde saklanır. Son günlük numara yeniden kullanılabilir.',
       confirm: 'Sil (Arşive Taşı)',
       tone: NoticeTone.warning,
       items: orderItemLines(o),
     )) {
       try {
         store.deleteOrder(
-          o['id'] as int,
-          store.read().revision,
+          id,
+          snapshot.revision,
           'delete_${DateTime.now().microsecondsSinceEpoch}',
           reason: v[0],
         );
-        if (mounted) Navigator.of(context).pop();
+        if (mounted) {
+          if (closeOrderModal) Navigator.of(context).pop();
+          _notify('Sipariş silindi; raporlar güncellendi.');
+        }
       } catch (e) {
         _notify('$e', error: true);
       }

@@ -1977,7 +1977,7 @@ class _StaffHomeState extends State<StaffHome> {
             Expanded(child: Column(children: [
               if (!c.online && tab != 5)
                 MaterialBanner(
-                  content: Text(_cloud ? 'İnternet yok · Sepet korunuyor' : 'Laptop çevrimdışı · Sepet korunuyor',
+                  content: Text(_cloud ? 'Bulut bağlantısı doğrulanamadı · Sepet korunuyor' : 'Laptop çevrimdışı · Sepet korunuyor',
                     style: TextStyle(fontFamily: 'Barlow', fontWeight: FontWeight.w700)),
                   actions: [TextButton(
                     onPressed: c.refresh, child: const Text('Yenile'))],
