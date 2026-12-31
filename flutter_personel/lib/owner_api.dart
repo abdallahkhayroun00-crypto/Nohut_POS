@@ -342,6 +342,21 @@ class OwnerApi extends NohutApi {
       case 'ownerTeamPerformance':
         fn = 'nohut_team_performance_view';
         args = {if (range() != null) 'p_range': range()};
+      case 'ownerPlatform':
+        // Windows does not yet execute platform_store_status_* commands; queuing
+        // one would hold the provider's pending lock without any provider call.
+        throw const FormatException('Aç / Kapat buluttan yapılmaz: Nohut POS › Platform Yönetimi’nden yapın.');
+      case 'ownerMenu':
+        final r = await c.read('nohut_qr_menu_view', {});
+        if (r['status'] == 'forbidden') throw const FormatException('Menü için yetkiniz yok.');
+        return {'ok': true, 'menu': r};
+      case 'ownerMenuWrite':
+      case 'ownerMenuPublish':
+      case 'ownerMenuReconcile':
+      case 'ownerMenuSync':
+      case 'ownerMenuImage':
+        // Read works from anywhere; edits wait for the Windows qr_menu_* executor.
+        throw const FormatException('Menü düzenleme şimdilik restoran Wi-Fi’sinde Windows ile yapılır.');
       default:
         throw const FormatException('Bu bölüm bulutta henüz yok; restoran Wi-Fi’sinde Windows ile kullanın.');
     }
