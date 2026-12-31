@@ -350,7 +350,7 @@ class CloudLink {
 
   /// Same shape as the LAN bootstrap: {revision, state}.
   Future<Json> staffBootstrap() async {
-    final results = await Future.wait([_rpc('nohut_staff_state', {}), liveTrendyolOrders(),
+    final results = await Future.wait([_rpc('nohut_staff_state', {}), livePlatformOrders(),
       _posList('ordering_menu', 'products', const Duration(minutes: 1)),
       _posList('open_accounts', 'accounts', const Duration(seconds: 8))]);
     final data = results[0] as Json;
@@ -507,6 +507,42 @@ class CloudLink {
     }();
   }
 
+  List<Json> _inbox = const [];
+  String? _inboxRev;
+  DateTime? _inboxNext;
+
+  /// Yemeksepeti and Migros Yemek orders from our own server's inbox. Empty
+  /// until a restaurant is linked there; then asked again only now and then.
+  Future<List<Json>> _inboxOrders() async {
+    final now = DateTime.now();
+    if (_inboxNext != null && now.isBefore(_inboxNext!)) return _inbox;
+    _inboxNext = now.add(const Duration(seconds: 15));
+    try {
+      final r = await read('nohut_platform_inbox_view', {'p_rev': _inboxRev});
+      if (r['status'] != 'ok') {
+        _inbox = const [];
+        _inboxRev = null;
+        _inboxNext = now.add(const Duration(minutes: 5));
+      } else {
+        _inboxRev = r['rev'] as String?;
+        if (r['orders'] is List) {
+          _inbox = [for (final o in r['orders'] as List) if (o is Map) Map<String, dynamic>.from(o)];
+        }
+      }
+    } catch (_) {
+      // Offline keeps the last rows; an older server never breaks the screen.
+      if (_inbox.isEmpty) _inboxNext = now.add(const Duration(minutes: 5));
+    }
+    return _inbox;
+  }
+
+  /// Every platform order our server knows without Nohut POS, newest first.
+  Future<List<Json>> livePlatformOrders() async {
+    final parts = await Future.wait([liveTrendyolOrders(), _inboxOrders()]);
+    return parts[1].isEmpty ? parts[0]
+        : ([...parts[0], ...parts[1]]..sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}')));
+  }
+
   Future<Json?> liveTrendyolReviews() async {
     try {
       final r = await read('nohut_trendyol_live_view', {'p_part': 'reviews'});
@@ -539,7 +575,7 @@ class CloudLink {
       _rpc('nohut_owner_overview', {'p_day': day}),
       // Bu Ay + Açık Hesaplar cards; optional so an older database still works.
       _rpc('nohut_owner_overview_totals', {'p_day': day}).then<Json?>((v) => v, onError: (_) => null),
-      liveTrendyolOrders().then<Json?>((v) => {'orders': v}),
+      livePlatformOrders().then<Json?>((v) => {'orders': v}),
     ]);
     final data = results[0]!;
     if (data['status'] != 'ok' || data['overview'] is! Map) return null;

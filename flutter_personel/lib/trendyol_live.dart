@@ -1,5 +1,5 @@
-/// Trendyol GO read by our server straight from its API (owner 2026-12-21),
-/// laid over what Nohut POS last reported, so the phones are current while the
+/// Platform orders our server gets itself (Trendyol GO from its API, owner
+/// 2026-12-21; Yemeksepeti and Migros from its inbox, once linked), laid over what Nohut POS last reported, so the phones are current while the
 /// POS is closed. Display only: the POS keeps the books.
 library;
 
@@ -26,8 +26,7 @@ List<Json> mergeLiveOrders(List<Json> mirror, List<Json> live, String day, {bool
   ];
   final out = <Json>[];
   for (final m in mirror) {
-    final i = m['source'] != 'Trendyol Go' ? -1
-        : left.indexWhere((l) => _ms(l['createdAt']) == _ms(m['createdAt']) && l['totalCents'] == m['totalCents']);
+    final i = left.indexWhere((l) => l['source'] == m['source'] && _ms(l['createdAt']) == _ms(m['createdAt']) && l['totalCents'] == m['totalCents']);
     if (i < 0) {
       out.add(m);
       continue;
@@ -35,7 +34,8 @@ List<Json> mergeLiveOrders(List<Json> mirror, List<Json> live, String day, {bool
     out.add({...m, ..._closed(left.removeAt(i))});
   }
   out.addAll(left.map(_closed));
-  if (!keepCancelled) out.removeWhere((o) => o['source'] == 'Trendyol Go' && _cancelled(o));
+  // Live rows (they have a packageId) and Trendyol: a cancelled one is no sale.
+  if (!keepCancelled) out.removeWhere((o) => (o['source'] == 'Trendyol Go' || o['packageId'] != null) && _cancelled(o));
   out.sort((a, b) => (_ms(a['createdAt']) ?? 0).compareTo(_ms(b['createdAt']) ?? 0));
   return out;
 }

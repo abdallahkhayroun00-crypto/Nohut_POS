@@ -250,7 +250,8 @@ Future<LiveAct?> showQuickOrder(BuildContext context, Json o, {required DateTime
 /// allows it.
 Future<void> showPlatformOrder(BuildContext context, Json order, {bool canWrite = false, bool cloud = false, void Function(String action)? onAct}) {
   final status = '${order['status'] ?? ''}'.trim().toLowerCase(), source = '${order['source'] ?? 'Trendyol Go'}';
-  final act = canWrite && onAct != null && '${order['packageId'] ?? ''}'.isNotEmpty;
+  final trendyol = source.startsWith('Trendyol');
+  final act = trendyol && canWrite && onAct != null && '${order['packageId'] ?? ''}'.isNotEmpty;
   final lane = onlineLane(order), open = lane < 3, mins = boardMinutes(order, DateTime.now());
   final daily = order['dailyNumber'], number = order['orderNumber'];
   String join(Object? v) => v is List ? v.join(', ') : '';
@@ -272,8 +273,8 @@ Future<void> showPlatformOrder(BuildContext context, Json order, {bool canWrite 
         // Our own courier only: the server sends the place for no other order.
         if (open && hasDeliveryMap(order)) Padding(padding: const EdgeInsets.only(top: 11), child: OutlinedButton.icon(key: const ValueKey('quick-map'),
           onPressed: () => showDeliveryMap(ctx, order), icon: const Icon(Icons.map_outlined), label: const Text('Harita'))),
-        if (!act && !cloud && const {'created', 'picking'}.contains(status)) Padding(padding: const EdgeInsets.only(top: 8),
-          child: Text('Kabul Et / Hazır şu an laptopta kapalı.', style: TextStyle(fontSize: 13, color: ctx.nohut.muted))),
+        if (!act && (!cloud || !trendyol) && const {'created', 'picking'}.contains(status)) Padding(padding: const EdgeInsets.only(top: 8),
+          child: Text(trendyol ? 'Kabul Et / Hazır şu an laptopta kapalı.' : 'Kabul Et / Hazır platformun kendi ekranından yapılır.', style: TextStyle(fontSize: 13, color: ctx.nohut.muted))),
         if (act && status == 'created') button('tgo-accept', Icons.check, 'Kabul Et', 'accept'),
         if (act && status == 'picking') button('tgo-ready', Icons.done_all, 'Hazır', 'ready'),
       ]);

@@ -415,7 +415,7 @@ Json createStaffReservation(
   final customerId = cleanPhone == null ? null : savePickupCustomer(state, name: cleanName, phone: cleanPhone);
   final reservations = state.putIfAbsent('reservations', () => <dynamic>[]) as List;
   final r = <String, dynamic>{
-    'id': 'R${now.microsecondsSinceEpoch}${Random.secure().nextInt(1000)}',
+    'id': 'R${now.microsecondsSinceEpoch}${Random.secure().nextInt(1 << 32)}',
     'ref': _newRef(state),
     'status': ReservationStatus.confirmed.name,
     'start': decision.interval.start.toIso8601String(),

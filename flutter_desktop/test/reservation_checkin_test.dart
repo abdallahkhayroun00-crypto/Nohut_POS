@@ -253,6 +253,17 @@ void staffCreateTests() {
     expect(r['contact'], '@nohut.misafir');
   });
 
+  test('bookings made at the same instant never share an id', () {
+    final s = state()..['reservations'] = <dynamic>[];
+    final ids = {
+      for (var i = 0; i < 200; i++)
+        createStaffReservation(s,
+            localStart: '2027-03-02T19:30', party: 16, tables: const [], name: 'Test Misafir', phone: '05320000055',
+            staffId: 'emp-1', now: created)['id'],
+    };
+    expect(ids, hasLength(200));
+  });
+
   test('Sil removes a booking; a seated one cannot be deleted; Instagram number can be cleared', () {
     final s = state()..['reservations'] = <dynamic>[];
     final a = createStaffReservation(s,
