@@ -50,9 +50,9 @@ jobs:
           }
           psql_ci -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role nohut_qr_runtime nologin nosuperuser nobypassrls nocreatedb nocreaterole noreplication;'
           psql_ci < supabase/ci/supabase_auth_stub.sql
+          for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
           # Synthetic stand-in for the decrypted Vault view only; no real Vault data or encryption claims.
           psql_ci -c 'create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); revoke all on schema vault from public, anon, authenticated; revoke all on vault.decrypted_secrets from public, anon, authenticated;'
-          for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
           psql_ci < supabase/review/personel_employer_pdf_header.sql
           psql_ci < supabase/review/personel_employer_pdf_header.test.sql
       - uses: actions/upload-artifact@v4
