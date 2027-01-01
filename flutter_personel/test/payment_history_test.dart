@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nohut_personel/payment_history.dart';
 import 'package:nohut_personel/pos_api.dart' show Json;
@@ -40,5 +41,21 @@ void main() {
       business: 'Örnek İşletme', issuer: 'Örnek Kişi', address: 'Örnek Mahallesi',
       taxOffice: 'Örnek', taxId: '', employeeIdentity: '');
     expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    final raw = String.fromCharCodes(bytes);
+    final media = RegExp(r'/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)').firstMatch(raw)!;
+    expect(double.parse(media[1]!), closeTo(595.28, .1));
+    expect(double.parse(media[2]!), closeTo(841.89, .1));
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(raw).length, 1);
+    final out = Platform.environment['NOHUT_RENDER_DIR'];
+    if (out != null) File('$out/payment-history.pdf').writeAsBytesSync(bytes);
+  });
+  test('branded layout supports many recorded payments and long employer details', () async {
+    final report = buildReport([for (var i = 0; i < 80; i++) row('2026-12-07', 100000, id: 'test-$i')]);
+    final bytes = await paymentHistoryPdf(report,
+      employee: 'Ayşe Örnek', from: '2026-12-01', to: '2026-12-31', prepared: '2027-01-01',
+      business: 'Örnek İşletme', issuer: 'Örnek Kişi', address: List.filled(10, 'Örnek Mahallesi').join(' '),
+      taxOffice: 'Örnek', taxId: '00000000000', employeeIdentity: '00000000000', centralHeader: true);
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(String.fromCharCodes(bytes)).length, greaterThan(1));
+    expect(report.total, 8000000);
   });
 }
