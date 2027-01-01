@@ -27,7 +27,8 @@ class SyntheticCloud {
   final decided = <String, String>{};
   final edits = <String, Map<String, dynamic>>{};
   final cancelled = <String>[];
-  final now = DateTime.now().toUtc();
+  SyntheticCloud({DateTime? clock}) : now = (clock ?? DateTime.now()).toUtc();
+  final DateTime now;
   bool varim = true;
   String? appLanguage;
   final claims = <Map<String, dynamic>>[], parts = <Map<String, dynamic>>[];
