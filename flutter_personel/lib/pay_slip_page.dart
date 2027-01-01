@@ -21,6 +21,8 @@ import 'cloud_link.dart' hide Json;
 import 'currency.dart';
 import 'currency_switch.dart';
 import 'pay_slip.dart';
+import 'payment_history.dart';
+import 'money_page.dart' show loadMoney;
 import 'pos_api.dart' show Json, money;
 import 'save_file.dart';
 import 'style.dart';
@@ -480,13 +482,13 @@ class _PaySlipPageState extends State<PaySlipPage> {
     await _load();
   }
 
-  Future<void> _pdf(String name, String title, {required bool share}) async {
+  Future<void> _pdf(String name, String title, {required bool share, Future<Uint8List> Function()? makeBytes}) async {
     if (making) return;
     setState(() => making = true);
     final box = context.findRenderObject() as RenderBox?, page = ScaffoldMessenger.of(context);
     void say(String text, [SnackBarAction? action]) => page..clearSnackBars()..showSnackBar(SnackBar(content: Text(text), action: action));
     try {
-      final bytes = await slipPdf(_keys, title: title);
+      final bytes = await (makeBytes?.call() ?? slipPdf(_keys, title: title));
       final saved = share ? null : await widget.save(name, bytes, 'application/pdf');
       if (saved == null) {
         await (widget.share ?? (String name, Uint8List bytes) => SharePlus.instance.share(ShareParams(
@@ -497,11 +499,260 @@ class _PaySlipPageState extends State<PaySlipPage> {
           if (!await openSaved(saved, 'application/pdf')) say('Bu telefonda PDF açan bir uygulama yok. “Paylaş” ile gönderebilirsiniz.');
         }));
       }
+    } on FormatException catch (e) {
+      if (mounted) say(e.message);
     } catch (_) {
       if (mounted) say('PDF hazırlanamadı. Tekrar deneyin.');
     } finally {
       if (mounted) setState(() => making = false);
     }
+  }
+
+  // Only the employee's own report. No identity data saved to cloud or device;
+  // header fields are supplied for this single export and labelled as such.
+  Future<void> _history(SlipPerson who) async {
+    if (widget.team || shop || making || loading) return;
+    final a = from, b = to;
+    if (b.compareTo(today) > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bugün veya daha eski bir bitiş tarihi seçin.')));
+      return;
+    }
+    final fields = [
+      TextEditingController(text: 'Nohut Falafel'),
+      TextEditingController(),
+      TextEditingController(text: 'Kemalpaşa Mah. Yeni Cd. No: 4/B, Serdivan/Sakarya'),
+      TextEditingController(text: 'Gümrükönü'),
+      TextEditingController(),
+      TextEditingController(),
+    ];
+    const labels = ['İşletme / Employeur', 'İşveren adı', 'Adres', 'Vergi dairesi', 'Vergi no (isteğe bağlı)', 'TC/YKN (isteğe bağlı)'];
+    final formKey = GlobalKey<FormState>();
+    List<String>? values;
+    try {
+      values = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Ödeme Geçmişi · A4'),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Bu bilgiler yalnızca bu PDF için kullanılır. POS kayıt özeti resmi bordro veya banka dekontu değildir.'),
+          const SizedBox(height: 12),
+          for (var i = 0; i < fields.length; i++)
+            TextFormField(controller: fields[i], maxLength: i == 4 || i == 5 ? 11 : 160,
+              keyboardType: i >= 4 ? TextInputType.number : TextInputType.text,
+              decoration: InputDecoration(labelText: labels[i]),
+              validator: (v) {
+                final value = (v ?? '').trim();
+                if (i == 0 && value.isEmpty) return 'İşletme adı gerekli.';
+                if (i == 4 && value.isNotEmpty && !RegExp(r'^\d{10,11} ?? const <SlipPerson>[];
+    final who = all.where((p) => p.id == person).firstOrNull ?? (widget.team && person != null && all.isNotEmpty ? all.first : all.firstOrNull);
+    final slip = who == null || shop ? null : PaySlip.of(who, from, to);
+    final buys = who == null || !shop ? null : ShopSlip.of(who, from == _always ? null : from, to, openOnly: shows.openOnly);
+    final empty = slip?.empty ?? buys?.empty ?? true, ready = !empty && !loading;
+    final hm = _clock.toIso8601String().substring(11, 16);
+    final printed = '${_dmy(today)} $hm';
+    final SlipPaper? paper = slip != null ? PaySlipPaper(slip, lang: lang, currency: appCurrency, advances: shows.advances, bought: shows.bought, printed: printed, blockKeys: _keys)
+        : buys != null ? ShopSlipPaper(buys, lang: lang, printed: printed, blockKeys: _keys) : null;
+    void make({required bool share}) => _pdf(slip != null ? slipFileName(slip) : shopSlipFileName(buys!),
+        '${who!.name} ${slip?.from ?? buys!.from} – ${slip?.to ?? buys!.to}', share: share);
+    final start = buys?.from ?? (from == _always ? to : from);
+    if (paper != null) {
+      final n = paper.blocks().length;
+      while (_keys.length < n) { _keys.add(GlobalKey()); }
+      _keys.length = n;
+    }
+    final line = Divider(height: 1, color: nc.outline);
+    Widget option(IconData icon, String title, Widget control, [String? note]) => ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(children: [
+      Icon(icon, size: 20, color: nc.heading), const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        if (note != null) Text(note, key: const ValueKey('slip-rate'), style: TextStyle(fontSize: 12.5, color: nc.muted)),
+      ])),
+      const SizedBox(width: 8), control,
+    ]));
+    Widget toggle(String key, IconData icon, String title, bool on, void Function(bool) change) =>
+        option(icon, title, Switch(key: ValueKey('slip-show-$key'), value: on, onChanged: making ? null : (v) => _show(() => change(v))));
+    Widget chips(List<Widget> of) => Wrap(spacing: 8, runSpacing: 8, children: of);
+    return Scaffold(
+      appBar: AppBar(title: Text(shop ? 'Dükkan alışverişleri' : 'Maaş Fişi'), actions: [
+        IconButton(tooltip: 'Yenile', onPressed: loading ? null : () { store.forget(); _load(); }, icon: const Icon(Icons.sync)),
+      ]),
+      bottomNavigationBar: DecoratedBox(decoration: BoxDecoration(color: nc.card, border: Border(top: BorderSide(color: nc.outline))),
+        child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: SizedBox(height: 50, child: Row(children: [
+          Expanded(child: OutlinedButton.icon(key: const ValueKey('slip-share'), onPressed: !ready || making ? null : () => make(share: true),
+              icon: const Icon(Icons.ios_share), label: _oneLine('Paylaş'))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton.icon(key: const ValueKey('slip-pdf'), onPressed: !ready || making ? null : () => make(share: false),
+              icon: making ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded),
+              label: _oneLine('PDF indir'))),
+        ]))))),
+      body: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SegmentedButton<bool>(key: const ValueKey('slip-side'), showSelectedIcon: false, segments: [
+            ButtonSegment(value: false, icon: const Icon(Icons.receipt_long_outlined, size: 19), label: _oneLine('Maaş')),
+            ButtonSegment(value: true, icon: const Icon(Icons.shopping_basket_outlined, size: 19), label: _oneLine('Dükkan alışverişleri')),
+          ], selected: {shop}, onSelectionChanged: making ? null : (v) => _side(v.first)),
+          const SizedBox(height: 10),
+          chips([for (final p in shop ? _shopPeriods : _periods) ChoiceChip(key: ValueKey('slip-period-$p'), showCheckmark: false, label: Text(p), selected: period == p,
+              onSelected: making ? null : (_) => _pick(p))]),
+          Padding(padding: const EdgeInsets.only(top: 10, bottom: 10), child: Row(children: [
+            Icon(Icons.date_range_outlined, size: 18, color: nc.muted), const SizedBox(width: 6),
+            Expanded(child: Text('${WorkFormat.day(start)}${start == to ? '' : ' – ${WorkFormat.day(to)}'}', key: const ValueKey('slip-range'),
+                style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600))),
+          ])),
+          if (!widget.team && !shop && who != null)
+            OutlinedButton.icon(key: const ValueKey('payment-history-a4'),
+              onPressed: loading || making ? null : () => _history(who),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Ödeme Geçmişi · A4 PDF')),
+          // Everything about the look of the slip in one place (owner 2026-12-24).
+          Card(key: const ValueKey('slip-options'), margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 4), child: Column(children: [
+            option(Icons.translate, 'Fişin dili', PopupMenuButton<AppLang>(key: const ValueKey('slip-lang'), enabled: !making, initialValue: lang, tooltip: tr('Fişin dili'),
+              onSelected: (l) => setState(() => lang = l),
+              itemBuilder: (_) => [for (final l in AppLang.values) PopupMenuItem(key: ValueKey('slip-lang-${l.name}'), value: l, child: Text(_own(l.label)))],
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_own(lang.label), style: TextStyle(fontWeight: FontWeight.w700, color: nc.ink)),
+                Icon(Icons.arrow_drop_down, color: nc.muted),
+              ])))),
+            if (!shop && (who?.pays ?? false)) ...[
+              line,
+              option(Icons.currency_exchange, 'Para birimi', CurrencySwitch(keyPrefix: 'slip-currency-', onDark: false, enabled: !making, second: true),
+                  appCurrency.picked == 'TRY' ? null : rateLine()),
+              line, toggle('advances', Icons.payments_outlined, 'Avanslar', shows.advances, (v) => shows.advances = v),
+              line, toggle('bought', Icons.shopping_basket_outlined, 'Dükkan alışverişleri', shows.bought, (v) => shows.bought = v),
+            ],
+            if (shop) ...[line, toggle('open', Icons.schedule, 'Yalnız ödenmeyenler', shows.openOnly, (v) => shows.openOnly = v)],
+          ]))),
+          if (shop && widget.team && start.compareTo(WorkFormat.addDays(today, -45)) < 0) Padding(padding: const EdgeInsets.only(top: 8),
+              child: Text('Ödenmiş alışverişler yalnız son 45 gün için görünür.', style: TextStyle(fontSize: 12.5, color: nc.muted))),
+          if (widget.team && all.length > 1) Padding(padding: const EdgeInsets.only(top: 4), child: chips([for (final p in all) ChoiceChip(
+              key: ValueKey('slip-person-${p.id}'), showCheckmark: false, label: Text(_own(p.name)), selected: p.id == who?.id,
+              onSelected: making ? null : (_) => setState(() => person = p.id))])),
+          const SizedBox(height: 12),
+          if (loading) const LinearProgressIndicator(),
+          if (error != null) Card(child: NohutEmpty(icon: Icons.cloud_off_outlined, message: error!, action: 'Tekrar dene', onAction: _load)),
+          if (!loading && error == null && empty) Card(child: NohutEmpty(icon: shop ? Icons.shopping_basket_outlined : Icons.receipt_long_outlined,
+              message: shop ? 'Bu dönemde dükkan için alışveriş yok.' : 'Bu dönemde mesai veya ödeme kaydı yok.')),
+          if (paper != null && !empty) Container(key: const ValueKey('slip-paper'), padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: nc.outline)),
+            child: FittedBox(fit: BoxFit.fitWidth, child: paper)),
+        ])))),
+    );
+  }
+}
+).hasMatch(value)) return '10 veya 11 rakam girin.';
+                if (i == 5 && value.isNotEmpty && !RegExp(r'^\d{11} ?? const <SlipPerson>[];
+    final who = all.where((p) => p.id == person).firstOrNull ?? (widget.team && person != null && all.isNotEmpty ? all.first : all.firstOrNull);
+    final slip = who == null || shop ? null : PaySlip.of(who, from, to);
+    final buys = who == null || !shop ? null : ShopSlip.of(who, from == _always ? null : from, to, openOnly: shows.openOnly);
+    final empty = slip?.empty ?? buys?.empty ?? true, ready = !empty && !loading;
+    final hm = _clock.toIso8601String().substring(11, 16);
+    final printed = '${_dmy(today)} $hm';
+    final SlipPaper? paper = slip != null ? PaySlipPaper(slip, lang: lang, currency: appCurrency, advances: shows.advances, bought: shows.bought, printed: printed, blockKeys: _keys)
+        : buys != null ? ShopSlipPaper(buys, lang: lang, printed: printed, blockKeys: _keys) : null;
+    void make({required bool share}) => _pdf(slip != null ? slipFileName(slip) : shopSlipFileName(buys!),
+        '${who!.name} ${slip?.from ?? buys!.from} – ${slip?.to ?? buys!.to}', share: share);
+    final start = buys?.from ?? (from == _always ? to : from);
+    if (paper != null) {
+      final n = paper.blocks().length;
+      while (_keys.length < n) { _keys.add(GlobalKey()); }
+      _keys.length = n;
+    }
+    final line = Divider(height: 1, color: nc.outline);
+    Widget option(IconData icon, String title, Widget control, [String? note]) => ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(children: [
+      Icon(icon, size: 20, color: nc.heading), const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        if (note != null) Text(note, key: const ValueKey('slip-rate'), style: TextStyle(fontSize: 12.5, color: nc.muted)),
+      ])),
+      const SizedBox(width: 8), control,
+    ]));
+    Widget toggle(String key, IconData icon, String title, bool on, void Function(bool) change) =>
+        option(icon, title, Switch(key: ValueKey('slip-show-$key'), value: on, onChanged: making ? null : (v) => _show(() => change(v))));
+    Widget chips(List<Widget> of) => Wrap(spacing: 8, runSpacing: 8, children: of);
+    return Scaffold(
+      appBar: AppBar(title: Text(shop ? 'Dükkan alışverişleri' : 'Maaş Fişi'), actions: [
+        IconButton(tooltip: 'Yenile', onPressed: loading ? null : () { store.forget(); _load(); }, icon: const Icon(Icons.sync)),
+      ]),
+      bottomNavigationBar: DecoratedBox(decoration: BoxDecoration(color: nc.card, border: Border(top: BorderSide(color: nc.outline))),
+        child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: SizedBox(height: 50, child: Row(children: [
+          Expanded(child: OutlinedButton.icon(key: const ValueKey('slip-share'), onPressed: !ready || making ? null : () => make(share: true),
+              icon: const Icon(Icons.ios_share), label: _oneLine('Paylaş'))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton.icon(key: const ValueKey('slip-pdf'), onPressed: !ready || making ? null : () => make(share: false),
+              icon: making ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded),
+              label: _oneLine('PDF indir'))),
+        ]))))),
+      body: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SegmentedButton<bool>(key: const ValueKey('slip-side'), showSelectedIcon: false, segments: [
+            ButtonSegment(value: false, icon: const Icon(Icons.receipt_long_outlined, size: 19), label: _oneLine('Maaş')),
+            ButtonSegment(value: true, icon: const Icon(Icons.shopping_basket_outlined, size: 19), label: _oneLine('Dükkan alışverişleri')),
+          ], selected: {shop}, onSelectionChanged: making ? null : (v) => _side(v.first)),
+          const SizedBox(height: 10),
+          chips([for (final p in shop ? _shopPeriods : _periods) ChoiceChip(key: ValueKey('slip-period-$p'), showCheckmark: false, label: Text(p), selected: period == p,
+              onSelected: making ? null : (_) => _pick(p))]),
+          Padding(padding: const EdgeInsets.only(top: 10, bottom: 10), child: Row(children: [
+            Icon(Icons.date_range_outlined, size: 18, color: nc.muted), const SizedBox(width: 6),
+            Expanded(child: Text('${WorkFormat.day(start)}${start == to ? '' : ' – ${WorkFormat.day(to)}'}', key: const ValueKey('slip-range'),
+                style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600))),
+          ])),
+          // Everything about the look of the slip in one place (owner 2026-12-24).
+          Card(key: const ValueKey('slip-options'), margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 4), child: Column(children: [
+            option(Icons.translate, 'Fişin dili', PopupMenuButton<AppLang>(key: const ValueKey('slip-lang'), enabled: !making, initialValue: lang, tooltip: tr('Fişin dili'),
+              onSelected: (l) => setState(() => lang = l),
+              itemBuilder: (_) => [for (final l in AppLang.values) PopupMenuItem(key: ValueKey('slip-lang-${l.name}'), value: l, child: Text(_own(l.label)))],
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_own(lang.label), style: TextStyle(fontWeight: FontWeight.w700, color: nc.ink)),
+                Icon(Icons.arrow_drop_down, color: nc.muted),
+              ])))),
+            if (!shop && (who?.pays ?? false)) ...[
+              line,
+              option(Icons.currency_exchange, 'Para birimi', CurrencySwitch(keyPrefix: 'slip-currency-', onDark: false, enabled: !making, second: true),
+                  appCurrency.picked == 'TRY' ? null : rateLine()),
+              line, toggle('advances', Icons.payments_outlined, 'Avanslar', shows.advances, (v) => shows.advances = v),
+              line, toggle('bought', Icons.shopping_basket_outlined, 'Dükkan alışverişleri', shows.bought, (v) => shows.bought = v),
+            ],
+            if (shop) ...[line, toggle('open', Icons.schedule, 'Yalnız ödenmeyenler', shows.openOnly, (v) => shows.openOnly = v)],
+          ]))),
+          if (shop && widget.team && start.compareTo(WorkFormat.addDays(today, -45)) < 0) Padding(padding: const EdgeInsets.only(top: 8),
+              child: Text('Ödenmiş alışverişler yalnız son 45 gün için görünür.', style: TextStyle(fontSize: 12.5, color: nc.muted))),
+          if (widget.team && all.length > 1) Padding(padding: const EdgeInsets.only(top: 4), child: chips([for (final p in all) ChoiceChip(
+              key: ValueKey('slip-person-${p.id}'), showCheckmark: false, label: Text(_own(p.name)), selected: p.id == who?.id,
+              onSelected: making ? null : (_) => setState(() => person = p.id))])),
+          const SizedBox(height: 12),
+          if (loading) const LinearProgressIndicator(),
+          if (error != null) Card(child: NohutEmpty(icon: Icons.cloud_off_outlined, message: error!, action: 'Tekrar dene', onAction: _load)),
+          if (!loading && error == null && empty) Card(child: NohutEmpty(icon: shop ? Icons.shopping_basket_outlined : Icons.receipt_long_outlined,
+              message: shop ? 'Bu dönemde dükkan için alışveriş yok.' : 'Bu dönemde mesai veya ödeme kaydı yok.')),
+          if (paper != null && !empty) Container(key: const ValueKey('slip-paper'), padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: nc.outline)),
+            child: FittedBox(fit: BoxFit.fitWidth, child: paper)),
+        ])))),
+    );
+  }
+}
+).hasMatch(value)) return '11 rakam girin.';
+                return null;
+              }),
+        ])))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () {
+            if (formKey.currentState?.validate() == true) Navigator.pop(ctx, fields.map((f) => f.text.trim()).toList());
+          }, child: const Text('PDF indir')),
+        ],
+      ));
+    } finally {
+      for (final field in fields) { field.dispose(); }
+    }
+    if (!mounted || values == null) return;
+    final header = values;
+    await _pdf('Odeme-Gecmisi_${a}_${b}.pdf', 'Ödeme Geçmişi', share: false, makeBytes: () async {
+      final money = await loadMoney(widget.link);
+      final report = PaymentHistory.fromMoney(money, team: false, employeeId: who.id, from: a, to: b, today: today);
+      if (report.records.isEmpty) throw const FormatException('Bu dönemde kayıtlı ödeme bulunamadı.');
+      return paymentHistoryPdf(report, employee: who.name, from: a, to: b, prepared: today,
+        business: header[0], issuer: header[1], address: header[2],
+        taxOffice: header[3], taxId: header[4], employeeIdentity: header[5]);
+    });
   }
 
   @override
