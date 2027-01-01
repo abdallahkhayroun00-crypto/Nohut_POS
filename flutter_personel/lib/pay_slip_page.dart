@@ -536,17 +536,30 @@ class _PaySlipPageState extends State<PaySlipPage> {
     }
     if (!mounted || widget.link.info?.username != username) return;
     if (saved != null && saved.length == 5) fields.setRange(0, 5, saved);
+    var central = false;
+    try {
+      final header = await widget.link.read('nohut_personel_employer_pdf_header', const {});
+      const keys = ['business', 'employer', 'address', 'tax_office', 'tax_number'];
+      final data = keys.map((k) => header[k]).toList();
+      if (header['status'] == 'ok' &&
+          data.every((v) => v is String && v.trim().isNotEmpty && v.length <= 160) &&
+          RegExp(r'^\d{10,11}$').hasMatch(data[4] as String)) {
+        fields.setRange(0, 5, data.cast<String>());
+        central = true;
+      }
+    } catch (_) { /* Older server or unavailable connection: manual, unverified header. */ }
+    if (!mounted || widget.link.info?.username != username) return;
     const labels = ['İşletme / Employeur', 'İşveren adı', 'Adres', 'Vergi dairesi', 'Vergi no (isteğe bağlı)', 'TC/YKN (isteğe bağlı)'];
     final formKey = GlobalKey<FormState>();
     final values = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Ödeme Geçmişi · A4'),
       content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(kIsWeb
-          ? 'İşveren bilgileri bu sayfada hatırlanır; kimlik numarası kaydedilmez.'
-          : 'İşveren bilgileri bu hesap için cihazda güvenli şekilde hatırlanır; personel TC/YKN saklanmaz.'),
+        Text(central
+          ? 'İşveren bilgileri merkezi kayıttan alındı. TC/YKN isteğe bağlıdır ve kaydedilmez.'
+          : 'Merkezi işveren kaydı alınamadı. Elle girilen bilgiler doğrulanmamıştır; TC/YKN kaydedilmez.'),
         const Text('POS kayıt özeti resmi bordro veya banka dekontu değildir.'),
         for (var i = 0; i < fields.length; i++)
-          TextFormField(initialValue: fields[i], maxLength: i >= 4 ? 11 : 160,
+          TextFormField(initialValue: fields[i], readOnly: central && i < 5, maxLength: i >= 4 ? 11 : 160,
             keyboardType: i >= 4 ? TextInputType.number : TextInputType.text,
             decoration: InputDecoration(labelText: labels[i]),
             onSaved: (v) => fields[i] = (v ?? '').trim(),
@@ -559,7 +572,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
             }),
       ])))),
       actions: [
-        TextButton(onPressed: () async {
+        if (!central) TextButton(onPressed: () async {
           _recentEmployerHeader = null;
           _recentEmployerScope = null;
           if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
@@ -575,10 +588,17 @@ class _PaySlipPageState extends State<PaySlipPage> {
       ],
     ));
     if (!mounted || values == null || widget.link.info?.username != username) return;
-    _recentEmployerHeader = values.take(5).toList();
-    _recentEmployerScope = storageKey;
-    if (!kIsWeb) {
-      try { await storage.write(key: storageKey, value: jsonEncode(_recentEmployerHeader)); } catch (_) {}
+    if (!central) {
+      _recentEmployerHeader = values.take(5).toList();
+      _recentEmployerScope = storageKey;
+      if (!kIsWeb) {
+        try { await storage.write(key: storageKey, value: jsonEncode(_recentEmployerHeader)); } catch (_) {}
+      }
+    } else {
+      // Never cache the central tax identifier; remove any previous manual cache.
+      _recentEmployerHeader = null;
+      _recentEmployerScope = null;
+      if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
     }
     if (!mounted || widget.link.info?.username != username) return;
     await _pdf('Odeme-Gecmisi_${a}_${b}.pdf', 'Ödeme Geçmişi', share: false, makeBytes: () async {
