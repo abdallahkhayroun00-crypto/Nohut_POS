@@ -72,7 +72,7 @@ String paymentTry(int cents) {
 Future<Uint8List> paymentHistoryPdf(PaymentHistory data, {required String employee,
     required String from, required String to, required String prepared,
     required String business, required String issuer, required String address,
-    required String taxOffice, required String taxId}) async {
+    required String taxOffice, required String taxId, String employeeIdentity = ''}) async {
   final base = pw.Font.ttf(await rootBundle.load('assets/Barlow-Regular.ttf'));
   final bold = pw.Font.ttf(await rootBundle.load('assets/Barlow-Bold.ttf'));
   final doc = pw.Document(title: 'Ödeme Geçmişi / Relevé des paiements', author: 'Nohut Falafel');
@@ -102,6 +102,8 @@ Future<Uint8List> paymentHistoryPdf(PaymentHistory data, {required String employ
       if (taxOffice.isNotEmpty) pw.Text('Vergi dairesi / Bureau fiscal : $taxOffice'),
       if (taxId.isNotEmpty) pw.Text('Vergi no / Identifiant fiscal : $taxId'),
       pw.Text('Personel / Salarié : $employee'),
+      if (employeeIdentity.isNotEmpty) pw.Text('TC/YKN (girilen / déclaré) : $employeeIdentity'),
+      pw.Text('Başlık bilgileri kullanıcı tarafından girilmiştir / En-tête saisi par l’utilisateur.', style: const pw.TextStyle(fontSize: 9)),
       pw.Text('Ödeme dönemi / Dates de paiement : $from - $to'),
       pw.Text('Hazırlandı / Établi : $prepared'),
       pw.SizedBox(height: 10),
