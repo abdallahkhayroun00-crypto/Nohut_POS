@@ -24,7 +24,7 @@ class PaymentHistory {
         to.compareTo(today) > 0) {
       throw const FormatException('Geçmiş ve geçerli bir tarih aralığı seçin.');
     }
-    if (DateTime.parse(today).difference(DateTime.parse(from)).inDays > 120) {
+    if (DateTime.parse(today).difference(DateTime.parse(from)).inDays >= 120) {
       throw const FormatException('Ödeme geçmişi son 120 gün ile sınırlıdır.');
     }
     final key = team ? 'teamPayments' : 'payments';
@@ -42,8 +42,8 @@ class PaymentHistory {
       if (!_day(p['paidOn'])) throw const FormatException('Ödeme tarihi doğrulanamadı.');
       final day = p['paidOn'] as String;
       if (day.compareTo(from) < 0 || day.compareTo(to) > 0) continue;
-      if (p['waiting'] == true || p['amountCents'] is! int || p['id'] == null ||
-          !_day(p['weekStart']) || !ids.add('${p['id']}') ||
+      if (p['waiting'] == true || p['amountCents'] is! int ||
+          !_day(p['weekStart']) || (p['id'] != null && !ids.add('${p['id']}')) ||
           !const {'Nakit', 'Havale/EFT', 'Karma'}.contains(p['method']) ||
           !const {'Ödeme', 'Avans'}.contains(p['kind'])) {
         throw const FormatException('Eksik veya yinelenen ödeme kaydı.');
@@ -78,9 +78,9 @@ Future<Uint8List> paymentHistoryPdf(PaymentHistory data, {required String employ
   final doc = pw.Document(title: 'Ödeme Geçmişi / Relevé des paiements', author: 'Nohut Falafel');
   const ink = PdfColor(0.07, 0.23, 0.18);
   final note = 'POS kayıt özeti; resmi ücret bordrosu, banka dekontu veya çalışma izni değildir. '
-      'Kayıt kapsamı POS ve eşitleme durumuna bağlıdır. Banka referansı doğrulanmamıştır.\n'
+      'Kayıt kapsamı POS ve eşitleme durumuna bağlıdır. Kayıt kimliği sağlanmayan satırlar sunulduğu gibi listelenir. Banka referansı doğrulanmamıştır.\n'
       'Relevé des paiements enregistrés dans le POS. Ni bulletin de paie officiel, ni justificatif bancaire, ni autorisation de travail. '
-      'La couverture dépend des données synchronisées. Les références bancaires ne sont pas vérifiées.';
+      'La couverture dépend des données synchronisées; les lignes sans identifiant sont reprises telles que fournies. Les références bancaires ne sont pas vérifiées.';
   String method(Object? value) => switch (value) {
     'Havale/EFT' => 'Havale/EFT / Virement',
     'Nakit' => 'Nakit / Espèces',
