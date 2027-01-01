@@ -557,7 +557,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
         Text(central
           ? 'İşveren bilgileri merkezi kayıttan alındı. TC/YKN isteğe bağlıdır ve kaydedilmez.'
           : 'Merkezi işveren kaydı alınamadı. Elle girilen bilgiler doğrulanmamıştır; TC/YKN kaydedilmez.'),
-        const Text('POS kayıt özeti resmi bordro veya banka dekontu değildir.'),
+        const Text('Bu belge kayıtlı ödemelerin özetidir; resmi bordro veya banka dekontu değildir.'),
         for (var i = 0; i < fields.length; i++)
           TextFormField(initialValue: fields[i], readOnly: central && i < 5, maxLength: i >= 4 ? 11 : 160,
             keyboardType: i >= 4 ? TextInputType.number : TextInputType.text,
@@ -607,7 +607,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
       if (report.records.isEmpty) throw const FormatException('Bu dönemde kayıtlı ödeme bulunamadı.');
       return paymentHistoryPdf(report, employee: who.name, from: a, to: b, prepared: today,
         business: values[0], issuer: values[1], address: values[2],
-        taxOffice: values[3], taxId: values[4], employeeIdentity: values[5]);
+        taxOffice: values[3], taxId: values[4], employeeIdentity: values[5], centralHeader: central);
     });
   }
 
