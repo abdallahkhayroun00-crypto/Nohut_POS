@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/review/personel_employer_pdf_header*.sql'
+      - 'supabase/migrations/*_personel_employer_pdf_header.sql'
       - '.github/workflows/nohut-personel-header-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -24,19 +25,12 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
-        with:
-          version: 3.4.0
-      - name: Generate candidate with CLI, never link production
+      - name: Verify committed CLI-generated migration matches review
         shell: bash
         run: |
           set -euo pipefail
-          tmp="$(mktemp -d)"
-          mkdir -p "$tmp/supabase/migrations"
-          (cd "$tmp" && supabase migration new personel_employer_pdf_header)
-          f="$(find "$tmp/supabase/migrations" -maxdepth 1 -name '*_personel_employer_pdf_header.sql')"
-          test -n "$f"
-          cp supabase/review/personel_employer_pdf_header.sql "$f"
+          f="supabase/migrations/20270101010136_personel_employer_pdf_header.sql"
+          cmp supabase/review/personel_employer_pdf_header.sql "$f"
           mkdir -p "$RUNNER_TEMP/nohut-candidate"
           cp "$f" "$RUNNER_TEMP/nohut-candidate/"
           sha256sum "$f"
@@ -50,10 +44,13 @@ jobs:
           }
           psql_ci -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role nohut_qr_runtime nologin nosuperuser nobypassrls nocreatedb nocreaterole noreplication;'
           psql_ci < supabase/ci/supabase_auth_stub.sql
-          for f in supabase/migrations/*.sql; do psql_ci < "$f"; done
-          # Synthetic stand-in for the decrypted Vault view only; no real Vault data or encryption claims.
-          psql_ci -c 'create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); revoke all on schema vault from public, anon, authenticated; revoke all on vault.decrypted_secrets from public, anon, authenticated;'
-          psql_ci < supabase/review/personel_employer_pdf_header.sql
+          for f in supabase/migrations/*.sql; do
+            if [ "$f" = "supabase/migrations/20270101010136_personel_employer_pdf_header.sql" ]; then
+              # Stand-in for decrypted Vault view, only in this disposable CI database.
+              psql_ci -c 'create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); revoke all on schema vault from public, anon, authenticated; revoke all on vault.decrypted_secrets from public, anon, authenticated;'
+            fi
+            psql_ci < "$f"
+          done
           psql_ci < supabase/review/personel_employer_pdf_header.test.sql
       - uses: actions/upload-artifact@v4
         with:
