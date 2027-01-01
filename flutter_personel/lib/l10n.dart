@@ -4,6 +4,7 @@
 library;
 
 const l10n = <String, (String, String, String)>{
+  'İyileştirmeler': ('Improvements', 'Améliorations', 'تحسينات'),
   'Bugün veya daha eski bir bitiş tarihi seçin.': ('Choose today or an earlier end date.', 'Choisissez aujourd’hui ou une date de fin antérieure.', 'اختر تاريخ انتهاء اليوم أو قبله.'),
   'Ödeme Geçmişi · A4': ('Payment history · A4', 'Historique des paiements · A4', 'سجل المدفوعات · A4'),
   'Ödeme Geçmişi · A4 PDF': ('Payment history · A4 PDF', 'Historique des paiements · PDF A4', 'سجل المدفوعات · PDF A4'),
