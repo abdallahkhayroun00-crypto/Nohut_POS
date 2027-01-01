@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' as m show Text;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
@@ -21,6 +22,8 @@ import 'cloud_link.dart' hide Json;
 import 'currency.dart';
 import 'currency_switch.dart';
 import 'pay_slip.dart';
+import 'payment_history.dart';
+import 'money_page.dart' show loadMoney;
 import 'pos_api.dart' show Json, money;
 import 'save_file.dart';
 import 'style.dart';
@@ -480,13 +483,13 @@ class _PaySlipPageState extends State<PaySlipPage> {
     await _load();
   }
 
-  Future<void> _pdf(String name, String title, {required bool share}) async {
+  Future<void> _pdf(String name, String title, {required bool share, Future<Uint8List> Function()? makeBytes}) async {
     if (making) return;
     setState(() => making = true);
     final box = context.findRenderObject() as RenderBox?, page = ScaffoldMessenger.of(context);
     void say(String text, [SnackBarAction? action]) => page..clearSnackBars()..showSnackBar(SnackBar(content: Text(text), action: action));
     try {
-      final bytes = await slipPdf(_keys, title: title);
+      final bytes = await (makeBytes?.call() ?? slipPdf(_keys, title: title));
       final saved = share ? null : await widget.save(name, bytes, 'application/pdf');
       if (saved == null) {
         await (widget.share ?? (String name, Uint8List bytes) => SharePlus.instance.share(ShareParams(
@@ -497,11 +500,115 @@ class _PaySlipPageState extends State<PaySlipPage> {
           if (!await openSaved(saved, 'application/pdf')) say('Bu telefonda PDF açan bir uygulama yok. “Paylaş” ile gönderebilirsiniz.');
         }));
       }
+    } on FormatException catch (e) {
+      if (mounted) say(e.message);
     } catch (_) {
       if (mounted) say('PDF hazırlanamadı. Tekrar deneyin.');
     } finally {
       if (mounted) setState(() => making = false);
     }
+  }
+
+  // Employer header, not employee identity. Native secure storage is scoped
+  // to the signed-in personnel account. Web retains it only in this page.
+  List<String>? _recentEmployerHeader;
+  String? _recentEmployerScope;
+
+  Future<void> _history(SlipPerson who) async {
+    if (widget.team || shop || making || loading) return;
+    final a = from, b = to;
+    if (b.compareTo(today) > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bugün veya daha eski bir bitiş tarihi seçin.')));
+      return;
+    }
+    final username = widget.link.info?.username;
+    if (username == null || username.isEmpty || who.id.isEmpty) return;
+    final storageKey = 'payment_employer_header_v1:${Uri.encodeComponent(username.toLowerCase())}:${Uri.encodeComponent(who.id)}';
+    const storage = FlutterSecureStorage();
+    final fields = ['Nohut Falafel', '', 'Kemalpaşa Mah. Yeni Cd. No: 4/B, Serdivan/Sakarya', 'Gümrükönü', '', ''];
+    List<String>? saved = _recentEmployerScope == storageKey ? _recentEmployerHeader : null;
+    if (!kIsWeb) {
+      try {
+        final raw = await storage.read(key: storageKey);
+        final decoded = raw == null ? null : jsonDecode(raw);
+        if (decoded is List && decoded.length == 5 && decoded.every((v) => v is String)) saved = decoded.cast<String>();
+      } catch (_) { /* Never block an export for storage errors. */ }
+    }
+    if (!mounted || widget.link.info?.username != username) return;
+    if (saved != null && saved.length == 5) fields.setRange(0, 5, saved);
+    var central = false;
+    try {
+      final header = await widget.link.read('nohut_personel_employer_pdf_header', const {});
+      const keys = ['business', 'employer', 'address', 'tax_office', 'tax_number'];
+      final data = keys.map((k) => header[k]).toList();
+      if (header['status'] == 'ok' &&
+          data.every((v) => v is String && v.trim().isNotEmpty && v.length <= 160) &&
+          RegExp(r'^\d{10,11}$').hasMatch(data[4] as String)) {
+        fields.setRange(0, 5, data.cast<String>());
+        central = true;
+      }
+    } catch (_) { /* Older server or unavailable connection: manual, unverified header. */ }
+    if (!mounted || widget.link.info?.username != username) return;
+    const labels = ['İşletme / Employeur', 'İşveren adı', 'Adres', 'Vergi dairesi', 'Vergi no (isteğe bağlı)', 'TC/YKN (isteğe bağlı)'];
+    final formKey = GlobalKey<FormState>();
+    final values = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Ödeme Geçmişi · A4'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(central
+          ? 'İşveren bilgileri merkezi kayıttan alındı. TC/YKN isteğe bağlıdır ve kaydedilmez.'
+          : 'Merkezi işveren kaydı alınamadı. Elle girilen bilgiler doğrulanmamıştır; TC/YKN kaydedilmez.'),
+        const Text('Bu belge kayıtlı ödemelerin özetidir; resmi bordro veya banka dekontu değildir.'),
+        for (var i = 0; i < fields.length; i++)
+          TextFormField(initialValue: fields[i], readOnly: central && i < 5, maxLength: i >= 4 ? 11 : 160,
+            keyboardType: i >= 4 ? TextInputType.number : TextInputType.text,
+            decoration: InputDecoration(labelText: labels[i]),
+            onSaved: (v) => fields[i] = (v ?? '').trim(),
+            validator: (v) {
+              final value = (v ?? '').trim();
+              if (i == 0 && value.isEmpty) return 'İşletme adı gerekli.';
+              if (i == 4 && value.isNotEmpty && !RegExp(r'^\d{10,11}$').hasMatch(value)) return '10 veya 11 rakam girin.';
+              if (i == 5 && value.isNotEmpty && !RegExp(r'^\d{11}$').hasMatch(value)) return '11 rakam girin.';
+              return null;
+            }),
+      ])))),
+      actions: [
+        if (!central) TextButton(onPressed: () async {
+          _recentEmployerHeader = null;
+          _recentEmployerScope = null;
+          if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
+          if (ctx.mounted) Navigator.pop(ctx);
+        }, child: const Text('Bilgileri unut')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () {
+          if (formKey.currentState?.validate() == true) {
+            formKey.currentState!.save();
+            Navigator.pop(ctx, List<String>.of(fields));
+          }
+        }, child: const Text('PDF indir')),
+      ],
+    ));
+    if (!mounted || values == null || widget.link.info?.username != username) return;
+    if (!central) {
+      _recentEmployerHeader = values.take(5).toList();
+      _recentEmployerScope = storageKey;
+      if (!kIsWeb) {
+        try { await storage.write(key: storageKey, value: jsonEncode(_recentEmployerHeader)); } catch (_) {}
+      }
+    } else {
+      // Never cache the central tax identifier; remove any previous manual cache.
+      _recentEmployerHeader = null;
+      _recentEmployerScope = null;
+      if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
+    }
+    if (!mounted || widget.link.info?.username != username) return;
+    await _pdf('Odeme-Gecmisi_${a}_${b}.pdf', 'Ödeme Geçmişi', share: false, makeBytes: () async {
+      final money = await loadMoney(widget.link);
+      final report = PaymentHistory.fromMoney(money, team: false, employeeId: who.id, from: a, to: b, today: today);
+      if (report.records.isEmpty) throw const FormatException('Bu dönemde kayıtlı ödeme bulunamadı.');
+      return paymentHistoryPdf(report, employee: who.name, from: a, to: b, prepared: today,
+        business: values[0], issuer: values[1], address: values[2],
+        taxOffice: values[3], taxId: values[4], employeeIdentity: values[5], centralHeader: central);
+    });
   }
 
   @override
@@ -562,6 +669,11 @@ class _PaySlipPageState extends State<PaySlipPage> {
             Expanded(child: Text('${WorkFormat.day(start)}${start == to ? '' : ' – ${WorkFormat.day(to)}'}', key: const ValueKey('slip-range'),
                 style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600))),
           ])),
+          if (!widget.team && !shop && who != null)
+            OutlinedButton.icon(key: const ValueKey('payment-history-a4'),
+              onPressed: loading || making ? null : () => _history(who),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Ödeme Geçmişi · A4 PDF')),
           // Everything about the look of the slip in one place (owner 2026-12-24).
           Card(key: const ValueKey('slip-options'), margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 4), child: Column(children: [
             option(Icons.translate, 'Fişin dili', PopupMenuButton<AppLang>(key: const ValueKey('slip-lang'), enabled: !making, initialValue: lang, tooltip: tr('Fişin dili'),

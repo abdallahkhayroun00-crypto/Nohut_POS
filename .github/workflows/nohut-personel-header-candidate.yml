@@ -1,0 +1,59 @@
+name: Review Personel employer header (synthetic)
+on:
+  pull_request:
+    paths:
+      - 'supabase/review/personel_employer_pdf_header*.sql'
+      - 'supabase/migrations/*_personel_employer_pdf_header.sql'
+      - '.github/workflows/nohut-personel-header-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: nohut_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nohut_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify committed CLI-generated migration matches review
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="supabase/migrations/20270101010136_personel_employer_pdf_header.sql"
+          cmp supabase/review/personel_employer_pdf_header.sql "$f"
+          mkdir -p "$RUNNER_TEMP/nohut-candidate"
+          cp "$f" "$RUNNER_TEMP/nohut-candidate/"
+          sha256sum "$f"
+      - name: Synthetic tenant and device authorization
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          psql_ci() {
+            docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d nohut_synthetic "$@"
+          }
+          psql_ci -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role nohut_qr_runtime nologin nosuperuser nobypassrls nocreatedb nocreaterole noreplication;'
+          psql_ci < supabase/ci/supabase_auth_stub.sql
+          for f in supabase/migrations/*.sql; do
+            if [ "$f" = "supabase/migrations/20270101010136_personel_employer_pdf_header.sql" ]; then
+              # Stand-in for decrypted Vault view, only in this disposable CI database.
+              psql_ci -c 'create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); revoke all on schema vault from public, anon, authenticated; revoke all on vault.decrypted_secrets from public, anon, authenticated;'
+            fi
+            psql_ci < "$f"
+          done
+          psql_ci < supabase/review/personel_employer_pdf_header.test.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: personel-employer-header-migration-candidate
+          path: ${{ runner.temp }}/nohut-candidate/
+          if-no-files-found: error

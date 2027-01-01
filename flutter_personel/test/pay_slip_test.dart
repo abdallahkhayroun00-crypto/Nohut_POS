@@ -158,13 +158,13 @@ void main() {
 
   for (final role in ['personel', 'yonetici']) {
     testWidgets('$role: periods, numbers, download and share', (t) async {
-      final cloud = SyntheticCloud(), saved = <String>[], shared = <String>[];
+      final cloud = SyntheticCloud(clock: DateTime.utc(2026, 12, 24, 9)), saved = <String>[], shared = <String>[];
       final CloudLink link = cloud.link(role)..pollEvery = Duration.zero;
       await t.runAsync(() => link.login('syn-$role', '47302'));
       t.view.physicalSize = const Size(412, 1500);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      await t.pumpWidget(RepaintBoundary(key: shotKey, child: LangApp(theme: NohutStyle.theme, home: PaySlipPage(link: link, team: role == 'yonetici',
+      await t.pumpWidget(RepaintBoundary(key: shotKey, child: LangApp(theme: NohutStyle.theme, home: PaySlipPage(link: link, team: role == 'yonetici', now: cloud.now,
         save: (name, bytes, mime) async { saved.add('$name ${String.fromCharCodes(bytes.take(4))} $mime'); return ''; },
         share: (name, bytes) async => shared.add(name)))));
       await settle(t);
