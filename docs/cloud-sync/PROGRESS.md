@@ -4,6 +4,10 @@ The **single shared status board** for every agent (Claude Code, ChatGPT automat
 
 Repository: `abdallahkhayroun00-crypto/Nohut_POS` (renamed from `brand-management-proposal`; same repository ID).
 
+## 2027-01-01 — Personel payment history A4 (ChatGPT)
+
+- Owner asks for a personal, bilingual Turkish/French A4 PDF of recorded weekly payments. Candidate adds a Personel-only export from Maaş Fişi, using a fresh existing self-scoped money RPC; date-of-payment selection, signed adjustment amounts, monthly and total amounts, no pending payments, no new grants, no DB or payroll writes. Explicitly a POS record extract, not statutory payroll, bank evidence or work authorization; bank references are not supplied by the RPC. Header supplied per export, business address/tax office defaults; personal fiscal identifier and employee TC/YKN never committed or persisted. No simulated stamp/signature. Profile storage and database identity handling remain deferred pending privacy/security design. Existing slips unchanged. Synthetic tests authored; Flutter SDK unavailable locally, exact-head CI and physical Personel app acceptance pending. No deployment.
+
 ## 2026-12-31 — Combined release candidate
 
 - Integration of #214, #215, #217, #219, #220 and #221 at their recorded heads. #221 exact-head checks all passed, including PostgreSQL and native APK tests. Overlapping file additions were merged against main 8296e79; independent PR heads retained as parents. Combined candidate must pass its own CI before merging or releasing; no production migration, deletion, or physical verification performed. Bahşiş (#216) and exact provider delivery event (#218) are separate, unimplemented issues. Offline APK #212 remains separate.
