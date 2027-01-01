@@ -512,6 +512,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
   // Employer header, not employee identity. Native secure storage is scoped
   // to the signed-in personnel account. Web retains it only in this page.
   List<String>? _recentEmployerHeader;
+  String? _recentEmployerScope;
 
   Future<void> _history(SlipPerson who) async {
     if (widget.team || shop || making || loading) return;
@@ -525,7 +526,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
     final storageKey = 'payment_employer_header_v1:${Uri.encodeComponent(username.toLowerCase())}:${Uri.encodeComponent(who.id)}';
     const storage = FlutterSecureStorage();
     final fields = ['Nohut Falafel', '', 'Kemalpaşa Mah. Yeni Cd. No: 4/B, Serdivan/Sakarya', 'Gümrükönü', '', ''];
-    List<String>? saved = _recentEmployerHeader;
+    List<String>? saved = _recentEmployerScope == storageKey ? _recentEmployerHeader : null;
     if (!kIsWeb) {
       try {
         final raw = await storage.read(key: storageKey);
@@ -560,6 +561,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
       actions: [
         TextButton(onPressed: () async {
           _recentEmployerHeader = null;
+          _recentEmployerScope = null;
           if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
           if (ctx.mounted) Navigator.pop(ctx);
         }, child: const Text('Bilgileri unut')),
@@ -574,6 +576,7 @@ class _PaySlipPageState extends State<PaySlipPage> {
     ));
     if (!mounted || values == null || widget.link.info?.username != username) return;
     _recentEmployerHeader = values.take(5).toList();
+    _recentEmployerScope = storageKey;
     if (!kIsWeb) {
       try { await storage.write(key: storageKey, value: jsonEncode(_recentEmployerHeader)); } catch (_) {}
     }
