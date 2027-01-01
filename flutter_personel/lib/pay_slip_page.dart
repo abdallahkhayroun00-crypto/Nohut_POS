@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' as m show Text;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
@@ -508,6 +509,10 @@ class _PaySlipPageState extends State<PaySlipPage> {
     }
   }
 
+  // Employer header, not employee identity. Native secure storage is scoped
+  // to the signed-in personnel account. Web retains it only in this page.
+  List<String>? _recentEmployerHeader;
+
   Future<void> _history(SlipPerson who) async {
     if (widget.team || shop || making || loading) return;
     final a = from, b = to;
@@ -515,14 +520,30 @@ class _PaySlipPageState extends State<PaySlipPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bugün veya daha eski bir bitiş tarihi seçin.')));
       return;
     }
-    // Header fields are used for this export only; no sensitive data persisted.
+    final username = widget.link.info?.username;
+    if (username == null || username.isEmpty || who.id.isEmpty) return;
+    final storageKey = 'payment_employer_header_v1:${Uri.encodeComponent(username.toLowerCase())}:${Uri.encodeComponent(who.id)}';
+    const storage = FlutterSecureStorage();
     final fields = ['Nohut Falafel', '', 'Kemalpaşa Mah. Yeni Cd. No: 4/B, Serdivan/Sakarya', 'Gümrükönü', '', ''];
+    List<String>? saved = _recentEmployerHeader;
+    if (!kIsWeb) {
+      try {
+        final raw = await storage.read(key: storageKey);
+        final decoded = raw == null ? null : jsonDecode(raw);
+        if (decoded is List && decoded.length == 5 && decoded.every((v) => v is String)) saved = decoded.cast<String>();
+      } catch (_) { /* Never block an export for storage errors. */ }
+    }
+    if (!mounted || widget.link.info?.username != username) return;
+    if (saved != null && saved.length == 5) fields.setRange(0, 5, saved);
     const labels = ['İşletme / Employeur', 'İşveren adı', 'Adres', 'Vergi dairesi', 'Vergi no (isteğe bağlı)', 'TC/YKN (isteğe bağlı)'];
     final formKey = GlobalKey<FormState>();
     final values = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Ödeme Geçmişi · A4'),
       content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Bu bilgiler yalnızca bu PDF için kullanılır. POS kayıt özeti resmi bordro veya banka dekontu değildir.'),
+        Text(kIsWeb
+          ? 'İşveren bilgileri bu sayfada hatırlanır; kimlik numarası kaydedilmez.'
+          : 'İşveren bilgileri bu hesap için cihazda güvenli şekilde hatırlanır; personel TC/YKN saklanmaz.'),
+        const Text('POS kayıt özeti resmi bordro veya banka dekontu değildir.'),
         for (var i = 0; i < fields.length; i++)
           TextFormField(initialValue: fields[i], maxLength: i >= 4 ? 11 : 160,
             keyboardType: i >= 4 ? TextInputType.number : TextInputType.text,
@@ -537,6 +558,11 @@ class _PaySlipPageState extends State<PaySlipPage> {
             }),
       ])))),
       actions: [
+        TextButton(onPressed: () async {
+          _recentEmployerHeader = null;
+          if (!kIsWeb) { try { await storage.delete(key: storageKey); } catch (_) {} }
+          if (ctx.mounted) Navigator.pop(ctx);
+        }, child: const Text('Bilgileri unut')),
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
         FilledButton(onPressed: () {
           if (formKey.currentState?.validate() == true) {
@@ -546,7 +572,12 @@ class _PaySlipPageState extends State<PaySlipPage> {
         }, child: const Text('PDF indir')),
       ],
     ));
-    if (!mounted || values == null) return;
+    if (!mounted || values == null || widget.link.info?.username != username) return;
+    _recentEmployerHeader = values.take(5).toList();
+    if (!kIsWeb) {
+      try { await storage.write(key: storageKey, value: jsonEncode(_recentEmployerHeader)); } catch (_) {}
+    }
+    if (!mounted || widget.link.info?.username != username) return;
     await _pdf('Odeme-Gecmisi_${a}_${b}.pdf', 'Ödeme Geçmişi', share: false, makeBytes: () async {
       final money = await loadMoney(widget.link);
       final report = PaymentHistory.fromMoney(money, team: false, employeeId: who.id, from: a, to: b, today: today);
