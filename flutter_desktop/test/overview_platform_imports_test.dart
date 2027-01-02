@@ -136,4 +136,79 @@ void main() {
     expect(find.textContaining('14.12 – 20.12'), findsWidgets);
     await _shot(t, 'overview-lastweek');
   });
+  testWidgets('kitchen counters align at desktop and narrow widths; footer switches persist independently', (t) async {
+    final directory = Directory.systemTemp.createTempSync('nohut-footer-test-');
+    final path = '${directory.path}/pos.sqlite3';
+    var store = PosStore(databaseFile: path);
+    addTearDown(() {
+      store.dispose();
+      directory.deleteSync(recursive: true);
+    });
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1440, 1000);
+    addTearDown(t.view.reset);
+    final frame = GlobalKey();
+    Future<void> mount() => t.pumpWidget(MaterialApp(
+      theme: NohutBrand.theme(),
+      home: Scaffold(body: StatefulBuilder(
+        key: frame,
+        builder: (context, refresh) => SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: OverviewPanel(
+            state: store.read().data,
+            businessDay: '2026-12-21', now: now, onNavigate: (_) {},
+            onEdit: (change) {
+              final snap = store.read();
+              change(snap.data);
+              final ok = store.replace(snap.data, snap.revision).ok;
+              refresh(() {});
+              return ok;
+            },
+          ),
+        ),
+      )),
+    ));
+    Finder counter(String label) => find.byKey(ValueKey('overview-kitchen-$label'));
+    Finder toggle(String name) => find.byKey(ValueKey(name));
+    bool enabled(String name) => t.widget<Switch>(toggle(name)).value;
+    Future<void> tap(String name) async {
+      await t.ensureVisible(toggle(name));
+      await t.tap(toggle(name));
+      await t.pump();
+      expect(t.takeException(), isNull);
+    }
+    await mount();
+    await t.pump();
+    expect(t.takeException(), isNull);
+    final top = t.getTopLeft(counter('Falafel')).dy;
+    for (final name in ['Dürüm', 'Porsiyon', 'Fatte']) {
+      expect(t.getTopLeft(counter(name)).dy, closeTo(top, 1));
+    }
+    expect(enabled('receiptReviewQr'), isTrue);
+    expect(enabled('receiptDirectOrderQr'), isFalse);
+    await tap('receiptDirectOrderQr');
+    expect(enabled('receiptReviewQr'), isTrue);
+    expect(enabled('receiptDirectOrderQr'), isTrue);
+    await tap('receiptReviewQr');
+    expect(enabled('receiptReviewQr'), isFalse);
+    expect(enabled('receiptDirectOrderQr'), isTrue);
+    await tap('receiptDirectOrderQr');
+    expect(enabled('receiptReviewQr'), isFalse);
+    expect(enabled('receiptDirectOrderQr'), isFalse);
+    await tap('receiptDirectOrderQr');
+    store.dispose();
+    store = PosStore(databaseFile: path);
+    await mount();
+    await t.pump();
+    expect(enabled('receiptReviewQr'), isFalse);
+    expect(enabled('receiptDirectOrderQr'), isTrue);
+    expect((store.read().data['settings'] as Map)['receiptDirectOrderQr'], isTrue);
+    t.view.physicalSize = const Size(720, 1000);
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(t.getTopLeft(counter('Falafel')).dy, closeTo(t.getTopLeft(counter('Dürüm')).dy, 1));
+    expect(t.getTopLeft(counter('Porsiyon')).dy, greaterThan(t.getTopLeft(counter('Falafel')).dy));
+    expect(t.getTopLeft(counter('Porsiyon')).dy, closeTo(t.getTopLeft(counter('Fatte')).dy, 1));
+  });
+
 }

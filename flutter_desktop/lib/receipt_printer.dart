@@ -239,13 +239,8 @@ Future<void> _windowsPrintOnce(String text, String printer, {Map? settings}) asy
       throw const FormatException(
         'ESC/POS için yatay kaydırma 0 olmalı; kağıdı ortalayın',
       );
-    final artwork = await renderReceipt(text, settings: settings);
-    // A very long slip goes out as consecutive parts (Ayarlar › Yazıcı ›
-    // Uzun fişi böl), because receipt drivers reject over-long pages.
-    final parts = await splitReceipt(
-      artwork,
-      settings: settings,
-    );
+    // Use the same rendered pages as ReceiptPaper, including any long-slip cuts.
+    final parts = await renderReceiptParts(text, settings: settings);
     final images = <String>[], raws = <String>[];
     for (var i = 0; i < parts.length; i++) {
       images.add('${dir.path}/receipt-${i + 1}.png');
@@ -314,3 +309,4 @@ Future<void> _windowsPrintOnce(String text, String printer, {Map? settings}) asy
     await dir.delete(recursive: true);
   }
 }
+
