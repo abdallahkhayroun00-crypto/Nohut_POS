@@ -120,7 +120,7 @@ class _ReceiptPaperState extends State<ReceiptPaper> {
     if (signature == _signature) return;
     _signature = signature;
     final settings = {...widget.settings}, text = widget.text;
-    _parts = renderReceipt(text, settings: settings).then((art) => splitReceipt(art, settings: settings));
+    _parts = renderReceiptParts(text, settings: settings);
   }
 
   static String _mm(int dots) => '${(dots / 8).round()} mm';
@@ -204,3 +204,4 @@ class _Ruler extends CustomPainter {
   @override
   bool shouldRepaint(_Ruler old) => old.mm != mm || old.scale != scale;
 }
+

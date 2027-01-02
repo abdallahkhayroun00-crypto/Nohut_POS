@@ -98,6 +98,18 @@ String? receiptReviewLink(Map? settings, String text) {
   return isReviewLink(own) ? own : googleReviewUrl;
 }
 
+const directOrderPhone = '0541 384 33 14';
+const directOrderNumber = '905413843314';
+const directOrderMessage = 'Merhaba, Nohut Falafel’den sipariş vermek istiyorum.';
+
+/// Opt-in on existing installations; the Google setting remains independent.
+String? receiptDirectOrderLink(Map? settings, String text) {
+  if (settings?['receiptDirectOrderQr'] != true) return null;
+  final title = receiptTitle(readReceiptLanguage(text).$2);
+  if (title == staffSlipTitle || title == staffTeamSlipTitle || text.contains('\n!! İPTAL')) return null;
+  return Uri.https('wa.me', '/$directOrderNumber', {'text': directOrderMessage}).toString();
+}
+
 bool isReviewLink(String value) {
   final u = Uri.tryParse(value);
   return u != null && u.scheme == 'https' && u.host.contains('.') && value.length <= 300;
@@ -116,6 +128,7 @@ Future<ReceiptArtwork> renderReceipt(String text, {Map? settings}) {
     cfg.logo,
     cfg.side,
     receiptReviewLink(settings, text),
+    receiptDirectOrderLink(settings, text),
   ]);
   if (key != _cachedKey || _cachedArtwork == null) {
     _cachedKey = key;
@@ -445,18 +458,16 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
     final code = QrImage(QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M));
     // Whole printer dots per square, or a phone cannot read it. Four empty
     // squares stay around it inside the frame.
-    final dot = (w / (code.moduleCount + 8)).floor().clamp(3, 10);
+    final dot = ((w - 8) / (code.moduleCount + 8)).floor().clamp(1, 10);
     final size = (code.moduleCount * dot).toDouble(), left = ((w - size) / 2).roundToDouble();
-    // Stands out on the slip (owner 2026-12-22): a black head with stars, the
-    // invitation in large letters and a frame around the code.
+    // Preserve the five-star review invitation and frame, with a white
+    // background to reduce thermal ink coverage.
     y = (y + 16).roundToDouble();
     final top = y;
     final head = rich([('Bizi Google’da değerlendirin', false)], w - 24, size: 33, heading: true,
-        align: TextAlign.center, color: Colors.white);
+        align: TextAlign.center);
     final band = (head.height + 62).roundToDouble();
-    drawing.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(0, top, w, band),
-        topLeft: const Radius.circular(12), topRight: const Radius.circular(12)), ink);
-    final star = Paint()..color = Colors.white;
+    final star = Paint()..color = Colors.black;
     for (var i = 0; i < 5; i++) {
       final cx = w / 2 + (i - 2) * 38, cy = top + 28;
       final path = Path();
@@ -478,10 +489,41 @@ Future<ReceiptArtwork> _renderReceipt(String marked, {Map? settings}) async {
         }
       }
     }
-    y += size + 4 * dot - 12;
+    y += size + 4 * dot;
     y += put(rich([('Kamerayla okutun, bir dakika sürer', true)], w - 16, size: 21, align: TextAlign.center), 8) + 12;
     drawing.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(1.5, top + 1.5, w - 1.5, y), const Radius.circular(12)),
         Paint()..color = Colors.black..style = PaintingStyle.stroke..strokeWidth = 3);
+    y += 4;
+  }
+  if (receiptDirectOrderLink(settings, marked) case final link?) {
+    final code = QrImage(QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M));
+    final dot = ((w - 8) / (code.moduleCount + 8)).floor().clamp(1, 5);
+    final size = (code.moduleCount * dot).toDouble();
+    final left = ((w - size) / 2).roundToDouble();
+    y = (y + 16).roundToDouble();
+    final top = y;
+    y += 14;
+    y += put(rich([('DOĞRUDAN SİPARİŞ', true)], w - 24, size: 26,
+        align: TextAlign.center), 12) + 6;
+    y += put(rich([('Bir sonraki siparişinizi arayarak veya WhatsApp’tan verebilirsiniz.', false)],
+        w - 24, size: 21, align: TextAlign.center), 12);
+    // Four fully white modules on all sides; no logo or decoration over QR.
+    y = (y + 4 * dot).ceilToDouble();
+    final square = Paint()..color = Colors.black..isAntiAlias = false;
+    for (var row = 0; row < code.moduleCount; row++) {
+      for (var col = 0; col < code.moduleCount; col++) {
+        if (code.isDark(row, col)) {
+          drawing.drawRect(Rect.fromLTWH(left + col * dot, y + row * dot,
+              dot.toDouble(), dot.toDouble()), square);
+        }
+      }
+    }
+    y += size + 4 * dot;
+    y += put(rich([(directOrderPhone, true)], w - 24, size: 30,
+        align: TextAlign.center), 12) + 10;
+    drawing.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTRB(1.5, top + 1.5, w - 1.5, y), const Radius.circular(8)),
+        Paint()..color = Colors.black..style = PaintingStyle.stroke..strokeWidth = 2);
     y += 4;
   }
   y += gap;
@@ -644,6 +686,12 @@ List<(int, int)> _cuts(ReceiptArtwork art, int maxDots, int gapDots, int leadDot
   }
 }
 
+/// The exact same rendered pages are consumed by the paper preview and spooler.
+Future<List<ReceiptArtwork>> renderReceiptParts(String text, {Map? settings}) async {
+  final snapshot = settings == null ? null : Map.of(settings);
+  return splitReceipt(await renderReceipt(text, settings: snapshot), settings: snapshot);
+}
+
 /// [art] split for printing; a single-element list when it fits or the owner
 /// turned splitting off.
 Future<List<ReceiptArtwork>> splitReceipt(
@@ -704,3 +752,4 @@ Future<List<ReceiptArtwork>> splitReceipt(
   }
   return parts;
 }
+

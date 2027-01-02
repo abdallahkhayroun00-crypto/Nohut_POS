@@ -99,9 +99,6 @@ class OverviewPanel extends StatelessWidget {
               change: percentChange(collected.cardCents, before.cardCents), week: percentChange(collected.cardCents, weekBefore.cardCents)),
             right: _Half('Nakit', Icons.payments_outlined, formatTry(collected.cashCents), _up,
               change: percentChange(collected.cashCents, before.cashCents), week: percentChange(collected.cashCents, weekBefore.cashCents))),
-          // Owner 2026-12-24: what the kitchen made, online included; the days
-          // before with the arrows or a swipe.
-          _KitchenCard(kitchen: kitchen, minute: minute, onTap: () => onNavigate('products')),
           _Kpi(
             icon: Icons.receipt_long_outlined,
             label: 'Sipariş',
@@ -117,6 +114,14 @@ class OverviewPanel extends StatelessWidget {
             lastWeek: comparableWeek ? netChange(netAverage, lastWeek.estimatedNetAverageCents) : null,
           ),
         ]),
+        const SizedBox(height: 12),
+        // Give the four production counters their own responsive row instead
+        // of making the cash and sales cards as tall as the kitchen card.
+        _KitchenCard(kitchen: kitchen, minute: minute, onTap: () => onNavigate('products')),
+        if (onEdit != null) ...[
+          const SizedBox(height: 12),
+          _ReceiptFooterOptions(state: state, edit: onEdit!),
+        ],
         const SizedBox(height: 12),
         // Owner 2026-12-21: three money cards next to Bugün Toplam.
         NohutFigures(minWidth: 250, [
@@ -1078,7 +1083,7 @@ class _HalvesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget half(_Half h) => Expanded(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.start, children: [
         Row(children: [
           Icon(h.icon, size: 18, color: h.color),
           const SizedBox(width: 7),
@@ -1095,6 +1100,15 @@ class _HalvesCard extends StatelessWidget {
         _Deltas(h.change, h.week, today: today),
       ]),
     );
+    Widget metricRow(List<_Half> metrics) => IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, metric) in metrics.indexed) ...[
+          if (i > 0) Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
+          half(metric),
+        ],
+      ]),
+    );
+    final additional = extraLeft != null && extraRight != null;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
@@ -1107,21 +1121,22 @@ class _HalvesCard extends StatelessWidget {
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             ?head,
-            IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              half(left),
-              Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
-              half(right),
-            ])),
-            if (extraLeft != null && extraRight != null) ...[
-              const Divider(height: 14, color: _border),
-              IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                half(extraLeft!),
-                Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: _border),
-                half(extraRight!),
-              ])),
-            ],
-            const SizedBox(height: 8),
-            Tooltip(message: note, child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
+            if (head != null) const SizedBox(height: 12),
+            if (additional)
+              LayoutBuilder(builder: (context, box) {
+                if (box.maxWidth >= 700) {
+                  return metricRow([left, right, extraLeft!, extraRight!]);
+                }
+                return Column(children: [
+                  metricRow([left, right]),
+                  const Divider(height: 24, color: _border),
+                  metricRow([extraLeft!, extraRight!]),
+                ]);
+              })
+            else
+              metricRow([left, right]),
+            const SizedBox(height: 12),
+            Tooltip(message: note, child: Text(note, maxLines: additional ? 2 : 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11.5, color: NohutBrand.muted))),
           ]),
         ),
@@ -1130,7 +1145,48 @@ class _HalvesCard extends StatelessWidget {
   }
 }
 
-/// Falafel | Dürüm of today and of the seven days before.
+/// The owner can change only the two receipt footer options from Genel Bakış.
+class _ReceiptFooterOptions extends StatelessWidget {
+  const _ReceiptFooterOptions({required this.state, required this.edit});
+  final Json state;
+  final bool Function(void Function(Json state)) edit;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = state['settings'] as Map? ?? const {};
+    void save(String key, bool value) {
+      edit((db) => (db.putIfAbsent('settings', () => <String, dynamic>{}) as Map)[key] = value);
+    }
+    Widget option(String key, String label, IconData icon, bool value) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: NohutBrand.green),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 6),
+        Switch.adaptive(
+          key: ValueKey(key), value: value, onChanged: (v) => save(key, v),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _border)),
+      child: Wrap(
+        spacing: 22, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('Fiş altı', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+          option('receiptReviewQr', 'Google Değerlendirme', Icons.star_outline, settings['receiptReviewQr'] != false),
+          option('receiptDirectOrderQr', 'Doğrudan Sipariş', Icons.chat_bubble_outline, settings['receiptDirectOrderQr'] == true),
+        ],
+      ),
+    );
+  }
+}
+
+/// Falafel, Dürüm, Porsiyon and Fatte of today and the seven days before.
 class _KitchenCard extends StatefulWidget {
   const _KitchenCard({required this.kitchen, required this.minute, required this.onTap});
   final KitchenDay kitchen;
@@ -1163,7 +1219,9 @@ class _KitchenCardState extends State<_KitchenCard> {
       onHorizontalDragEnd: (d) { final v = d.primaryVelocity ?? 0; if (v.abs() > 200) _move(v > 0 ? 1 : -1); },
       child: _HalvesCard(keyName: 'kitchen', onTap: widget.onTap, today: back == 0,
         head: Row(children: [
-          Expanded(child: Text(switch (back) { 0 => 'Bugün', 1 => 'Dün', _ => _dayName(day) }, key: const ValueKey('overview-kitchen-day'),
+          const Expanded(child: Text('Hazırlanan ürünler', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          const SizedBox(width: 8),
+          Flexible(child: Text(switch (back) { 0 => 'Bugün', 1 => 'Dün', _ => _dayName(day) }, key: const ValueKey('overview-kitchen-day'),
             maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: NohutBrand.green))),
           arrow('overview-kitchen-prev', 'Önceki gün', Icons.chevron_left, back < KitchenDay.daysBack ? () => _move(1) : null),
           arrow('overview-kitchen-next', 'Sonraki gün', Icons.chevron_right, back > 0 ? () => _move(-1) : null),
@@ -1657,3 +1715,4 @@ class _WeekRosterState extends State<WeekRoster> {
     );
   }
 }
+
